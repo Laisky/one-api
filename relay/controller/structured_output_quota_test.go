@@ -111,7 +111,7 @@ func TestPreConsumedQuotaWithStructuredOutput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			compRatio := getTestCompletionRatio(tt.textRequest.Model, channeltype.OpenAI)
-			preConsumedQuota := getPreConsumedQuota(tt.textRequest, tt.promptTokens, tt.ratio, compRatio)
+			preConsumedQuota := getPreConsumedQuota(tt.textRequest, tt.promptTokens, tt.ratio, tt.ratio, compRatio)
 
 			// Calculate what the quota would be without structured output
 			promptQuota := float64(config.PreConsumedQuota+int64(tt.promptTokens)) * tt.ratio
@@ -151,7 +151,7 @@ func TestStructuredOutputQuotaConsistency(t *testing.T) {
 	compRatio := getTestCompletionRatio("gpt-4o", channeltype.OpenAI)
 
 	// Calculate pre-consumed quota
-	preConsumedQuota := getPreConsumedQuota(textRequest, promptTokens, modelRatio, compRatio)
+	preConsumedQuota := getPreConsumedQuota(textRequest, promptTokens, modelRatio, modelRatio, compRatio)
 
 	// Simulate post-consumption calculation (no structured output surcharge)
 	// Get completion ratio using the new two-layer approach

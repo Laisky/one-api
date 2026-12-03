@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"strings"
 
@@ -115,7 +116,10 @@ func getPromptTokens(ctx context.Context, textRequest *relaymodel.GeneralOpenAIR
 	return 0
 }
 
-func getPreConsumedQuota(textRequest *relaymodel.GeneralOpenAIRequest, promptTokens int, ratio float64, completionRatio float64) int64 {
+// getPreConsumedQuota prices flat Chat admission. ratio pays for the original
+// extra prompt buffer and output scale; promptRate prices the estimated input
+// itself. It preserves legacy rounding unless the cache-read premium applies.
+func getPreConsumedQuota(textRequest *relaymodel.GeneralOpenAIRequest, promptTokens int, ratio, promptRate, completionRatio float64) int64 {
 	promptQuota := float64(config.PreConsumedQuota+int64(promptTokens)) * ratio
 	completionQuota := 0.0
 	// Prefer max_completion_tokens; fall back to deprecated max_tokens
@@ -125,7 +129,22 @@ func getPreConsumedQuota(textRequest *relaymodel.GeneralOpenAIRequest, promptTok
 		completionQuota = float64(textRequest.MaxTokens) * ratio * completionRatio
 	}
 
+	if promptTokens > 0 && promptRate > ratio {
+		// The buffer is still a normal-rate allowance, not actual cacheable input.
+		promptQuota = float64(config.PreConsumedQuota)*ratio + float64(promptTokens)*promptRate
+		return roundFlatCacheAdmissionCost(promptQuota + completionQuota)
+	}
 	return int64(promptQuota + completionQuota)
+}
+
+// roundFlatCacheAdmissionCost rounds a premium hold up like usage settlement.
+// A negative result means the quote cannot be safely represented as quota.
+func roundFlatCacheAdmissionCost(cost float64) int64 {
+	rounded := math.Ceil(cost)
+	if math.IsNaN(rounded) || rounded < 0 || rounded >= float64(math.MaxInt64) {
+		return -1
+	}
+	return int64(rounded)
 }
 
 // estimatePromptUsage computes the prompt-side usage used for quota reservation.
@@ -252,8 +271,11 @@ func estimatePreConsumedQuotaWithCachePolicy(
 		return computeResult.TotalQuota + bufferQuota, promptCacheAdmission{}, nil
 	}
 
+	normalInputRate := modelRatio * groupRatio
+	promptInputRate := normalInputRate
 	if meta != nil {
 		cfg, _ := pricing.ResolveModelConfigRatioOnly(textRequest.Model, channelModelConfigs, resolvePricingAdaptor(meta), meta.StartTime)
+		promptInputRate = quotautil.FlatAdmissionPromptRate(normalInputRate, groupRatio, cfg)
 		includeFlatTariff := includeFlatPromptCacheTariff(meta, textRequest.Model)
 		if len(cfg.Tiers) > 0 || includeFlatTariff {
 			maxOutput := textRequest.MaxTokens
@@ -286,7 +308,10 @@ func estimatePreConsumedQuotaWithCachePolicy(
 			}
 		}
 	}
-	quote := getPreConsumedQuota(textRequest, promptTokens, modelRatio*groupRatio, completionRatio)
+	quote := getPreConsumedQuota(textRequest, promptTokens, normalInputRate, promptInputRate, completionRatio)
+	if quote < 0 && promptInputRate > normalInputRate {
+		return 0, promptCacheAdmission{}, errors.New("flat cache admission quote exceeds quota range")
+	}
 	if !isNativeGoogleChannel(meta) {
 		return quote, promptCacheAdmission{}, nil
 	}
