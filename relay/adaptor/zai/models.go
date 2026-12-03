@@ -130,6 +130,8 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 	"glm-5.3-flashx-legal": derive("glm-5.3-flashx-legal", usdPrice{Input: .37, Cached: .075, Output: 1.25},
 		describe("GLM-5.3-FlashX-Legal on Z.AI: legal-specialized multimodal FlashX with 1M context, 128K output and always-on low/high/max reasoning. Flat USD 0.37 input, 0.075 cached input and 1.25 output per million tokens. No AutoClaw legal-database tools or Coding Plan entitlement are implied.")),
 	// ---- flagship text ------------------------------------------------------
+	"glm-5.4": derive("glm-5.4", usdPrice{Input: 1.40, Cached: 0.26, Output: 4.40},
+		describe("GLM-5.4 on Z.AI: 1M context, 128K output and always-on thinking. USD 1.40 input, 0.26 cache hit and 4.40 output per million tokens; cache writes are currently promotional.")),
 	"glm-5.3": derive("glm-5.3", usdPrice{Input: 1.40, Cached: 0.26, Output: 4.40},
 		describe("GLM-5.3 on Z.AI: 1M context, 128K max output, always-on thinking with reasoning_effort low/high/max. Flat $1.40/$4.40 per 1M input/output, $0.26 cached input.")),
 	"glm-5.2": derive("glm-5.2", usdPrice{Input: 1.40, Cached: 0.26, Output: 4.40},

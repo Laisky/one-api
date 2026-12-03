@@ -43,8 +43,9 @@ func metaLlamaModels() map[string]adaptor.ModelConfig {
 			Description:                 "meta-llama/llama-3.1-70b-instruct on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"meta-llama/llama-3.1-8b-instruct": {
-			Ratio:           nativeRate(0.02),
-			CompletionRatio: 2,
+			Ratio:            nativeRate(0.05),
+			CompletionRatio:  0.08 / 0.05,
+			CachedInputRatio: nativeRate(0.025),
 			// The 2026-11-18 listing (top provider DeepInfra fp8) publishes no
 			// input_cache_read price, so cached prompt tokens bill at the input rate.
 			// The former $0.025 cache-read price came from another endpoint (Groq).
@@ -55,7 +56,7 @@ func metaLlamaModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "meta-llama/Meta-Llama-3.1-8B-Instruct",
-			Description:                 "meta-llama/llama-3.1-8b-instruct on OpenRouter; public routing-default token tariff checked 2026-11-18 (listing fetched 14:16 UTC). Provider selection and separately metered tools can change charges.",
+			Description:                 "meta-llama/llama-3.1-8b-instruct on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"meta-llama/llama-3.2-11b-vision-instruct": {
 			Ratio:                       nativeRate(0.345),
@@ -104,9 +105,9 @@ func metaLlamaModels() map[string]adaptor.ModelConfig {
 			Description:                 "Llama 3.2 3B is a 3-billion-parameter multilingual large language model, optimized for advanced natural language processing tasks like dialogue generation, reasoning, and summarization. Designed with the latest transformer architecture, it...",
 		},
 		"meta-llama/llama-3.3-70b-instruct": {
-			Ratio:                       nativeRate(0.71),
-			CompletionRatio:             1,
-			CachedInputRatio:            nativeRate(0.71),
+			Ratio:                       nativeRate(0.59),
+			CompletionRatio:             0.79 / 0.59,
+			CachedInputRatio:            nativeRate(0.295),
 			ContextLength:               131072,
 			MaxOutputTokens:             115200,
 			InputModalities:             []string{"text"},
@@ -114,7 +115,7 @@ func metaLlamaModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "meta-llama/Llama-3.3-70B-Instruct",
-			Description:                 "meta-llama/llama-3.3-70b-instruct on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "meta-llama/llama-3.3-70b-instruct on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"meta-llama/llama-3.3-70b-instruct:free": {
 			Ratio:                       0,

@@ -296,6 +296,18 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: stepfunSamplingParams,
 		Description:                 "StepFun Step-1X mid-tier multimodal chat model (legacy estimated pricing; image generation billed per image). Officially retired 2026-07-08; migrate to step-3.7-flash (or step-1o-turbo-vision for vision / step-2x-large for image-gen).",
 	},
+	// Step 5 GA uses its own public rate; the preview keeps its account-dependent cache tariff.
+	// https://platform.stepfun.com/docs/zh/guides/models/step-5
+	// https://platform.stepfun.com/docs/zh/guides/pricing/details
+	"step-5": {
+		Ratio: 7 * ratio.MilliTokensRmb, CompletionRatio: 20.0 / 7,
+		CachedInputRatio: 0.70 * ratio.MilliTokensRmb,
+		ContextLength:    1_000_000, MaxOutputTokens: 64_000,
+		InputModalities: []string{"text", "image", "video"}, OutputModalities: []string{"text"},
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+		SupportedSamplingParameters: []string{"max_tokens"},
+		Description:                 "Step 5 GA: text, image and video input; 1M context, 64K output. Standard CNY 7 input, 0.70 cache hit and 20 output per million tokens. The existing relay does not forward explicit StepFun reasoning-effort controls.",
+	},
 	// Sources checked 2026-10-12:
 	// https://platform.stepfun.com/docs/zh/guides/models/step-5-preview
 	// https://platform.stepfun.com/docs/zh/guides/pricing/details

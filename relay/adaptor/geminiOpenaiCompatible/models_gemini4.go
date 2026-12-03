@@ -75,7 +75,8 @@ func gemini4ArgonConfig() adaptor.ModelConfig {
 			"32,768-token non-streaming and 65,536-token streaming generateContent hop limits. " +
 			"Discovery uses the conservative non-streaming limit. Caching is implicit only. " +
 			"Long decode requires continuation and is not advertised by this relay. " +
-			"Text output only; no image generation, audio generation, or Live API.",
+			"Text output only; no image generation, audio generation, or Live API. " +
+			"Gemini Developer API deprecates this ID and routes it to gemini-4-carbon starting December 15, 2026. This notice does not apply to Vertex AI.",
 	}
 }
 

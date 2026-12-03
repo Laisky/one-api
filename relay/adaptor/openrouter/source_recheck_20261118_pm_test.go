@@ -26,31 +26,31 @@ type recheck20261118PMTariff struct {
 // in the November 18 regression set. Published decimals are refreshed against
 // https://openrouter.ai/api/v1/models on 2026-11-22; scheduled models use the peak base.
 var recheck20261118PMTariffs = []recheck20261118PMTariff{
-	{"deepseek/deepseek-r1-0528", 0.571, 0, 2.286, 0},
+	{"deepseek/deepseek-r1-0528", 0.5, 0.35, 2.15, 0},
 	{"deepseek/deepseek-v3.1-terminus", 0.27, 0, 1, 0},
-	{"deepseek/deepseek-v4.1-flash", 0.0498, 0.000996, 0.1992, 0},
+	{"deepseek/deepseek-v4.1-flash", 0.051, 0.018, 0.48, 0},
 	{"deepseek/deepseek-v4.1-flash-1017", 0.3, 0.006, 1.2, 0},
 	{"google/gemma-3-27b-it", 0.08, 0.04, 0.45, 0},
 	{"google/gemma-4-31b-it", 0.2, 0, 0.4, 0},
-	{"meta/muse-glimmer-30b", 0.35, 0.04, 1.5, 0},
-	{"meta-llama/llama-3.1-8b-instruct", 0.02, 0, 0.04, 0},
+	{"meta/muse-glimmer-30b", 0.25, 0.03, 1.1, 0},
+	{"meta-llama/llama-3.1-8b-instruct", 0.05, 0.025, 0.08, 0},
 	{"mistralai/mistral-medium-3", 0.44, 0.044, 2.2, 0},
 	{"mistralai/mistral-medium-3.1", 0.44, 0.044, 2.2, 0},
 	{"mistralai/mistral-small-3.2-24b-instruct", 0.075, 0, 0.2, 0},
-	{"moonshotai/kimi-k2.7-code", 0.6, 0.12, 3, 0},
-	{"nvidia/nemotron-3-ultra-550b-a55b", 0.5, 0.1, 2.2, 0},
-	{"openai/gpt-oss-20b", 0.017, 0.0085, 0.085, 0},
+	{"moonshotai/kimi-k2.7-code", 0.63, 0.15, 3.5, 0},
+	{"nvidia/nemotron-3-ultra-550b-a55b", 0.5, 0.1, 2.15, 0},
+	{"openai/gpt-oss-20b", 0.17, 0.09, 0.36, 0},
 	{"qwen/qwen3-next-80b-a3b-instruct", 0.1, 0.07, 1.1, 0},
 	{"qwen/qwen3.5-27b", 0.26, 0, 2.6, 0},
-	{"qwen/qwen3.5-9b", 0.17, 0, 0.25, 0},
-	{"qwen/qwen3.8-27b", 0.035, 0.0175, 1.5, 0},
+	{"qwen/qwen3.5-9b", 0.085, 0.0765, 0.125, 0},
+	{"qwen/qwen3.8-27b", 0.06, 0.059, 1.96, 0},
 	{"qwen/qwen4-max", 1.425, 0.07125, 4.275, 1.78125},
-	{"tencent/hy4-flash", 0.035, 0.0015, 0.1405, 0},
+	{"tencent/hy4-flash", 0.07, 0.003, 0.281, 0},
 	{"xiaomi/mimo-v2.5-pro", 0.48, 0.096, 1.8, 0},
-	{"z-ai/glm-4.6v", 0.3, 0.055, 0.9, 0},
+	{"z-ai/glm-4.6v", 0.3, 0.05, 0.9, 0},
 	{"z-ai/glm-4.7-flash", 0.0605, 0, 0.4, 0},
-	{"z-ai/glm-5.3-flash", 0.0399, 0.03, 0.0784, 0},
-	{"~z-ai/glm-flash-latest", 0.0399, 0.03, 0.0784, 0},
+	{"z-ai/glm-5.3-flash", 0.15, 0.03, 0.5, 0},
+	{"~z-ai/glm-flash-latest", 0.15, 0.03, 0.5, 0},
 	{"z-ai/glm-5.3-prime", 1.68, 0.336, 5.28, 0},
 }
 
@@ -98,10 +98,10 @@ func TestOpenRouterRecheck20261118PMUnpublishedCacheReadBillsAtInput(t *testing.
 		id          string
 		cachedPrice float64
 	}{
-		{"deepseek/deepseek-r1-0528", 0.571},
+		{"deepseek/deepseek-r1-0528", 0.35},
 		{"deepseek/deepseek-v3.1-terminus", 0.27},
 		{"google/gemma-4-31b-it", 0.2},
-		{"meta-llama/llama-3.1-8b-instruct", 0.02},
+		{"meta-llama/llama-3.1-8b-instruct", 0.025},
 		{"mistralai/mistral-small-3.2-24b-instruct", 0.075},
 		{"z-ai/glm-4.7-flash", 0.0605},
 		{"z-ai/glm-5.3-flash", 0.03},
@@ -159,10 +159,10 @@ func TestOpenRouterRoutingAliasesKeepPublishedTariffs(t *testing.T) {
 		input, cached, output float64
 		windows               int
 	}{
-		{"~deepseek/deepseek-flash-latest", 0.036, 0.01, 0.5, 0},
+		{"~deepseek/deepseek-flash-latest", 0.02, 0.001, 0.2, 0},
 		{"deepseek/deepseek-v4.1-flash-1017", 0.3, 0.006, 1.2, 2},
-		{"~z-ai/glm-flash-latest", 0.0399, 0.03, 0.0784, 0},
-		{"z-ai/glm-5.3-flash", 0.0399, 0.03, 0.0784, 0},
+		{"~z-ai/glm-flash-latest", 0.15, 0.03, 0.5, 0},
+		{"z-ai/glm-5.3-flash", 0.15, 0.03, 0.5, 0},
 	} {
 		cfg, exists := openrouter.ModelRatios[tc.id]
 		require.True(t, exists, tc.id)

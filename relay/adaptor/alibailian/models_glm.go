@@ -27,6 +27,15 @@ func glmModels() map[string]adaptor.ModelConfig {
 			CompletionRatio: 3.5,
 			Description:     "ZHIPU/GLM-5.2 on alibailian; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		// https://help.aliyun.com/en/model-studio/glm-5-4-by-zhipu
+		"ZHIPU/GLM-5.4": {
+			Ratio: nativeRate(8), CompletionRatio: 28.0 / 8, CachedInputRatio: nativeRate(2),
+			ContextLength: 1_000_000, MaxOutputTokens: 131_072,
+			InputModalities: []string{"text", "image", "video", "file"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens"},
+			Description:                 "Alibaba Cloud Model Studio Beijing GLM-5.4 on the OpenAI-compatible third-party model route. CNY 8 input, 2 implicit cache hit and 28 output per million tokens. No built-in web search.",
+		},
 		"ZHIPU/GLM-5.3": {
 			Ratio:           nativeRate(8),
 			CompletionRatio: 3.5,

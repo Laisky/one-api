@@ -281,8 +281,9 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			Description:                 "openai/gpt-chat-latest on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"openai/gpt-oss-120b": {
-			Ratio:                       nativeRate(0.09),
-			CompletionRatio:             0.36 / 0.09,
+			Ratio:                       nativeRate(0.03),
+			CompletionRatio:             0.187 / 0.03,
+			CachedInputRatio:            nativeRate(0.03),
 			ContextLength:               131072,
 			MaxOutputTokens:             117964,
 			InputModalities:             []string{"text"},
@@ -292,7 +293,7 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"high", "medium", "low"},
 			DefaultReasoningEffort:      "medium",
 			HuggingFaceID:               "openai/gpt-oss-120b",
-			Description:                 "openai/gpt-oss-120b on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "openai/gpt-oss-120b on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"openai/gpt-oss-120b:free": {
 			Ratio:                       0,
@@ -307,9 +308,9 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			Description:                 "gpt-oss-120b is an open-weight, 117B-parameter Mixture-of-Experts (MoE) language model from OpenAI designed for high-reasoning, agentic, and general-purpose production use cases. It activates 5.1B parameters per forward pass and is optimized...",
 		},
 		"openai/gpt-oss-20b": {
-			Ratio:                       nativeRate(0.017),
-			CompletionRatio:             0.085 / 0.017,
-			CachedInputRatio:            nativeRate(0.0085),
+			Ratio:                       nativeRate(0.17),
+			CompletionRatio:             0.36 / 0.17,
+			CachedInputRatio:            nativeRate(0.09),
 			ContextLength:               131072,
 			MaxOutputTokens:             117964,
 			InputModalities:             []string{"text"},
@@ -319,7 +320,7 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"high", "medium", "low"},
 			DefaultReasoningEffort:      "medium",
 			HuggingFaceID:               "openai/gpt-oss-20b",
-			Description:                 "openai/gpt-oss-20b on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "openai/gpt-oss-20b on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"openai/gpt-oss-20b:free": {
 			Ratio:                       0,
@@ -334,9 +335,9 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			Description:                 "gpt-oss-20b is an open-weight 21B parameter model released by OpenAI under the Apache 2.0 license. It uses a Mixture-of-Experts (MoE) architecture with 3.6B active parameters per forward pass, optimized for...",
 		},
 		"openai/gpt-oss-safeguard-20b": {
-			Ratio:                       nativeRate(0.075),
-			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(0.0375),
+			Ratio:                       nativeRate(0.17),
+			CompletionRatio:             0.36 / 0.17,
+			CachedInputRatio:            nativeRate(0.09),
 			ContextLength:               131072,
 			MaxOutputTokens:             65536,
 			InputModalities:             []string{"text"},
@@ -344,7 +345,7 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
 			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"},
 			HuggingFaceID:               "openai/gpt-oss-safeguard-20b",
-			Description:                 "openai/gpt-oss-safeguard-20b on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
+			Description:                 "openai/gpt-oss-safeguard-20b on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled. [Provider tariff verified 2026-12-03.]",
 		},
 	}
 }

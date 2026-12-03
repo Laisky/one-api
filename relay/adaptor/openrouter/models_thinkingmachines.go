@@ -23,8 +23,8 @@ func thinkingmachinesModels() map[string]adaptor.ModelConfig {
 			Description:                 "thinkingmachines/inkling on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"thinkingmachines/inkling-2-small": {
-			Ratio:                       nativeRate(0.3),
-			CompletionRatio:             3.33333333333333,
+			Ratio:                       nativeRate(0.15),
+			CompletionRatio:             0.5 / 0.15,
 			CachedInputRatio:            nativeRate(0.03),
 			ContextLength:               1048576,
 			MaxOutputTokens:             943718,
@@ -35,7 +35,7 @@ func thinkingmachinesModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "medium", "low", "minimal"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "thinkingmachines/Inkling-2-Small",
-			Description:                 "thinkingmachines/inkling-2-small on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "thinkingmachines/inkling-2-small on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"thinkingmachines/inkling-2-small:free": {
 			Ratio:                       nativeRate(0),
@@ -95,9 +95,9 @@ func thinkingmachinesModels() map[string]adaptor.ModelConfig {
 			Description:                 "thinkingmachines/inkling:free on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"thinkingmachines/inkling-2-mini": {
-			Ratio:                       nativeRate(0.075),
-			CompletionRatio:             0.3 / 0.075,
-			CachedInputRatio:            nativeRate(0.015),
+			Ratio:                       nativeRate(0.06),
+			CompletionRatio:             0.24 / 0.06,
+			CachedInputRatio:            nativeRate(0.012),
 			ContextLength:               1048576,
 			MaxOutputTokens:             65536,
 			InputModalities:             []string{"text", "image"},
@@ -107,7 +107,7 @@ func thinkingmachinesModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "medium", "low", "minimal", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "thinkingmachines/Inkling-2-Mini",
-			Description:                 "thinkingmachines/inkling-2-mini on OpenRouter; published host tariff, limits and capabilities checked 2026-11-22. Provider routing and separately metered tools can change charges.",
+			Description:                 "thinkingmachines/inkling-2-mini on OpenRouter; published host tariff, limits and capabilities checked 2026-11-22. Provider routing and separately metered tools can change charges. [Provider tariff verified 2026-12-03.]",
 		},
 	}
 }

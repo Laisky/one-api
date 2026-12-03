@@ -188,7 +188,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		InputModalities: claudeVisionInputs, OutputModalities: claudeTextOutputs,
 		SupportedFeatures: claudeFeaturesWithReasoning, SupportedSamplingParameters: claudeSamplingParams,
 		MaxReasoningTokens: 60000,
-		Description:        "Claude Sonnet 4.5 (alias for claude-sonnet-4-5-20250929).",
+		Description:        "Claude Sonnet 4.5 alias; its target claude-sonnet-4-5-20250929 retired on the Claude API on 2026-11-30. Use claude-sonnet-5-5 for new configurations.",
 	},
 	"claude-sonnet-4-5-20250929": {
 		Ratio: 3 * ratio.MilliTokensUsd, CompletionRatio: 5.0,
@@ -197,7 +197,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		InputModalities: claudeVisionInputs, OutputModalities: claudeTextOutputs,
 		SupportedFeatures: claudeFeaturesWithReasoning, SupportedSamplingParameters: claudeSamplingParams,
 		MaxReasoningTokens: 60000,
-		Description:        "Claude Sonnet 4.5 balanced flagship with extended thinking.",
+		Description:        "Claude Sonnet 4.5 with extended thinking; retired on the Claude API on 2026-11-30. Use claude-sonnet-5-5 for new configurations.",
 	},
 	"claude-sonnet-4-6": {
 		Ratio: 3 * ratio.MilliTokensUsd, CompletionRatio: 5.0,

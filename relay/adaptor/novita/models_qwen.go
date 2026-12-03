@@ -21,15 +21,15 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen/qwen-2.5-72b-instruct on novita; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"qwen/qwen-mt-plus": {
-			Ratio:                       nativeRate(0.25),
-			CompletionRatio:             3,
+			Ratio:                       nativeRate(0.259),
+			CompletionRatio:             0.775 / 0.259,
 			ContextLength:               16384,
 			MaxOutputTokens:             8192,
 			InputModalities:             []string{"text"},
 			OutputModalities:            []string{"text"},
 			SupportedFeatures:           []string{},
 			SupportedSamplingParameters: []string{"temperature", "top_p", "top_k", "min_p", "max_tokens", "stop", "presence_penalty", "frequency_penalty", "repetition_penalty", "seed", "n", "logit_bias", "logprobs", "top_logprobs", "response_format", "tools", "tool_choice"},
-			Description:                 "qwen/qwen-mt-plus on novita; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
+			Description:                 "qwen/qwen-mt-plus on novita; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled. [Provider tariff verified 2026-12-03.]",
 		},
 		"qwen/qwen2.5-7b-instruct": {
 			Ratio:                       nativeRate(0.07),

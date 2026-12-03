@@ -109,5 +109,18 @@ func xiaomiModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "max_tokens", "presence_penalty", "reasoning", "response_format", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"},
 			Description:                 "xiaomi/mimo-v2.6-pro-ultraspeed on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		"xiaomi/mimo-v2.6-flash-mopd": {
+			Ratio:                       nativeRate(0.25),
+			CompletionRatio:             0.5 / 0.25,
+			CachedInputRatio:            nativeRate(0.025),
+			ContextLength:               1048576,
+			MaxOutputTokens:             32768,
+			InputModalities:             []string{"text", "image", "video", "audio"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "reasoning"},
+			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "seed", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"},
+			Description:                 "xiaomi/mimo-v2.6-flash-mopd on OpenRouter; host routing-default tariff verified 2026-12-03. Prices and availability may differ by selected endpoint.",
+			HuggingFaceID:               "XiaomiMiMo/MiMo-V2.6-Flash-MOPD",
+		},
 	}
 }

@@ -104,16 +104,16 @@ func tencentModels() map[string]adaptor.ModelConfig {
 		},
 		"tencent/hy4-flash": {
 			// The 2026-11-18 listing (sole endpoint Tencent fp8) carries a 50% discount.
-			Ratio:                       nativeRate(0.035),
-			CompletionRatio:             0.1405 / 0.035,
-			CachedInputRatio:            nativeRate(0.0015),
+			Ratio:                       nativeRate(0.07),
+			CompletionRatio:             0.281 / 0.07,
+			CachedInputRatio:            nativeRate(0.003),
 			ContextLength:               1048576,
 			MaxOutputTokens:             65536,
 			InputModalities:             []string{"text", "image"},
 			OutputModalities:            []string{"text"},
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
 			SupportedSamplingParameters: []string{"include_reasoning", "max_completion_tokens", "max_tokens", "reasoning", "response_format", "stop", "structured_outputs", "temperature", "tool_choice", "tools"},
-			Description:                 "tencent/hy4-flash on OpenRouter; public routing-default token tariff checked 2026-11-18 (listing fetched 14:16 UTC). Provider selection and separately metered tools can change charges.",
+			Description:                 "tencent/hy4-flash on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"tencent/hy4-preview": {
 			Ratio:            nativeRate(0.834),

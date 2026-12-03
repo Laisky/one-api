@@ -68,9 +68,9 @@ func minimaxModels() map[string]adaptor.ModelConfig {
 			Description:                 "minimax/minimax-m2.1 on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"minimax/minimax-m2.5": {
-			Ratio:                       nativeRate(0.27),
-			CompletionRatio:             0.95 / 0.27,
-			CachedInputRatio:            nativeRate(0.03),
+			Ratio:                       nativeRate(0.3),
+			CompletionRatio:             1.2 / 0.3,
+			CachedInputRatio:            nativeRate(0.06),
 			ContextLength:               198000,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text"},
@@ -78,7 +78,7 @@ func minimaxModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logprobs", "max_tokens", "presence_penalty", "reasoning", "response_format", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "MiniMaxAI/MiniMax-M2.5",
-			Description:                 "minimax/minimax-m2.5 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "minimax/minimax-m2.5 on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"minimax/minimax-m2.5:free": {
 			Ratio:                       0,
