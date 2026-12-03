@@ -57,6 +57,31 @@ func TestRefreshedAdaptorCatalog(t *testing.T) {
 	}
 }
 
+// TestRefreshedModelDiscoveryMetadata checks the hosted context limit and
+// ensures Google's Argon redirect is described only on the old model ID.
+func TestRefreshedModelDiscoveryMetadata(t *testing.T) {
+	t.Run("OpenRouter MiniMax M2.5", func(t *testing.T) {
+		a := pricingAdaptorForChannel(channeltype.OpenRouter)
+		const id = "minimax/minimax-m2.5"
+		require.Contains(t, a.GetModelList(), id)
+		cfg, ok := a.GetDefaultModelPricing()[id]
+		require.True(t, ok)
+		// OpenRouter's only listed endpoint (DigitalOcean) publishes this limit.
+		require.EqualValues(t, 65_536, cfg.ContextLength)
+		require.EqualValues(t, 32_768, cfg.MaxOutputTokens)
+	})
+	t.Run("Gemini Developer API Argon and Carbon", func(t *testing.T) {
+		a := pricingAdaptorForChannel(channeltype.GeminiOpenAICompatible)
+		catalog := a.GetDefaultModelPricing()
+		require.Contains(t, a.GetModelList(), "gemini-4-argon")
+		require.Contains(t, a.GetModelList(), "gemini-4-carbon")
+		require.Contains(t, catalog["gemini-4-argon"].Description, "routes it to gemini-4-carbon starting December 15, 2026")
+		require.Contains(t, catalog["gemini-4-carbon"].Description, "Gemini 4 Carbon stable reasoning model")
+		require.NotContains(t, catalog["gemini-4-carbon"].Description, "deprecates")
+		require.NotContains(t, catalog["gemini-4-carbon"].Description, "routes it to")
+	})
+}
+
 // TestRefreshedChatModelsKeepUpstreamWireIDs checks that newly published IDs
 // are passed unchanged to the existing compatible Chat Completions converters.
 func TestRefreshedChatModelsKeepUpstreamWireIDs(t *testing.T) {

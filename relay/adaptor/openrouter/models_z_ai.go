@@ -317,8 +317,12 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			OutputModalities:            []string{"text"},
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
-			Description:                 "z-ai/glm-5.4 on OpenRouter; host routing-default tariff verified 2026-12-03. Prices and availability may differ by selected endpoint. The publisher documents 128K maximum output; the listing reports a higher ceiling.",
-			HuggingFaceID:               "zai-org/GLM-5.4",
+			// The OpenRouter model catalog publishes these efforts and default
+			// independently for both this ID and the rolling alias.
+			SupportedReasoningEfforts: []string{"max", "high", "low"},
+			DefaultReasoningEffort:    "max",
+			Description:               "z-ai/glm-5.4 on OpenRouter; host routing-default tariff verified 2026-12-03. Prices and availability may differ by selected endpoint. The publisher documents 128K maximum output; the listing reports a higher ceiling.",
+			HuggingFaceID:             "zai-org/GLM-5.4",
 		},
 	}
 }

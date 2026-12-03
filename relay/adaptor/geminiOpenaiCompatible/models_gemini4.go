@@ -1,9 +1,10 @@
 package geminiOpenaiCompatible
 
 import (
+	"strings"
+
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
-	"strings"
 )
 
 // gemini4ModelRatios contains complete gemini4 catalog entries.
@@ -35,13 +36,22 @@ const (
 // its introductory discount is delivered as credits, not a lower gross invoice.
 // Non-global endpoints and account-specific discounts require channel overrides.
 func gemini4ArgonConfig() adaptor.ModelConfig {
+	cfg := gemini4ArgonCarbonDefaults("Gemini 4 Argon", "argon-standard-pricing-from-december-2026")
+	cfg.Description += " Gemini Developer API deprecates this ID and routes it to gemini-4-carbon starting December 15, 2026. This notice does not apply to Vertex AI."
+	return cfg
+}
+
+// gemini4ArgonCarbonDefaults returns independently owned pricing and REST
+// discovery shared by Argon and Carbon. name and windowName identify the model
+// and its pricing window; lifecycle notices belong to the model-specific config.
+func gemini4ArgonCarbonDefaults(name, windowName string) adaptor.ModelConfig {
 	return adaptor.ModelConfig{
 		Ratio:            2.00 * ratio.MilliTokensUsd,
 		CompletionRatio:  10.00 / 2.00,
 		CachedInputRatio: 0.10 * ratio.MilliTokensUsd,
 		TimeWindows: []adaptor.TimeWindow{
 			{
-				Name:     "argon-standard-pricing-from-december-2026",
+				Name:     windowName,
 				TimeZone: "UTC",
 				DateFrom: "2026-12-01",
 				Ranges:   []adaptor.ClockRange{{Start: "00:00", End: "00:00"}},
@@ -71,12 +81,11 @@ func gemini4ArgonConfig() adaptor.ModelConfig {
 		SupportedSamplingParameters: []string{"max_tokens"},
 		SupportedReasoningEfforts:   []string{"low", "medium", "high"},
 		DefaultReasoningEffort:      "medium",
-		Description: "Gemini 4 Argon stable reasoning model. Shared 1,048,576-token input/thinking/output context; " +
+		Description: name + " stable reasoning model. Shared 1,048,576-token input/thinking/output context; " +
 			"32,768-token non-streaming and 65,536-token streaming generateContent hop limits. " +
 			"Discovery uses the conservative non-streaming limit. Caching is implicit only. " +
 			"Long decode requires continuation and is not advertised by this relay. " +
-			"Text output only; no image generation, audio generation, or Live API. " +
-			"Gemini Developer API deprecates this ID and routes it to gemini-4-carbon starting December 15, 2026. This notice does not apply to Vertex AI.",
+			"Text output only; no image generation, audio generation, or Live API.",
 	}
 }
 
@@ -100,10 +109,7 @@ func IsGemini4Model(model string) bool {
 //   - https://aistudio.google.com/docs/pricing#gemini-4-carbon
 //   - https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon
 func gemini4CarbonConfig() adaptor.ModelConfig {
-	cfg := gemini4ArgonConfig()
-	cfg.TimeWindows[0].Name = "carbon-standard-pricing-from-december-2026"
-	cfg.Description = strings.Replace(cfg.Description, "Gemini 4 Argon", "Gemini 4 Carbon", 1)
-	return cfg
+	return gemini4ArgonCarbonDefaults("Gemini 4 Carbon", "carbon-standard-pricing-from-december-2026")
 }
 
 // gemini4HydrogenConfig returns independent Hydrogen pricing and discovery
