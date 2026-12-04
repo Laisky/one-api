@@ -3,14 +3,23 @@ import type { Plugin } from 'vite';
 // Bound work even if a future route adds a large shared dependency.
 const MAX_ROUTE_BYTES = 512 * 1024; // Uncompressed JavaScript.
 const MAX_ROUTE_FILES = 6;
+// Keep the destinations that improved in the route audit. MCP Servers, Settings and Top Up
+// stay on demand: moving bytes before the click did not reliably help their navigation time.
 const ROUTE_MODULES = {
   '/models': '/src/pages/models/ModelsPage.tsx',
   '/tools': '/src/pages/tools/ToolsPage.tsx',
   '/status': '/src/pages/status/StatusPage.tsx',
   '/about': '/src/pages/about/AboutPage.tsx',
+  '/dashboard': '/src/pages/dashboard/DashboardPage.tsx',
+  '/tokens': '/src/pages/tokens/TokensPage.tsx',
+  '/logs': '/src/pages/logs/LogsPage.tsx',
+  '/users': '/src/pages/users/UsersPage.tsx',
+  '/channels': '/src/pages/channels/ChannelsPage.tsx',
+  '/redemptions': '/src/pages/redemptions/RedemptionsPage.tsx',
+  '/chat': '/src/pages/chat/PlaygroundPage.tsx',
 } as const;
 
-/** routePrefetch emits build-specific asset hints for a small set of public primary navigation routes. */
+/** routePrefetch emits build-specific asset hints for the destinations exposed by primary navigation. */
 export function routePrefetch(): Plugin {
   return {
     name: 'one-api-route-prefetch',

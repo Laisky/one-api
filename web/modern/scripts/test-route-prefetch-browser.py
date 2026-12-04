@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
 from pathlib import Path
-import re
+from html.parser import HTMLParser
 from threading import Thread
 import time
 from urllib.parse import urlsplit
@@ -17,8 +17,33 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 BUILD = Path(__file__).resolve().parents[2] / "build/modern"
-MANIFEST = re.compile(r'<script(?=[^>]*id="one-api-route-assets")[^>]*>([^<]+)</script>')
 MODEL_API = "/api/models/display"
+
+
+class HintParser(HTMLParser):
+    """HintParser finds the generated inert manifest without treating HTML as a regular expression."""
+
+    def __init__(self):
+        """__init__ prepares to collect the one generated route hint."""
+        super().__init__(convert_charrefs=False)
+        self.active = False
+        self.payload = None
+
+    def handle_starttag(self, tag, attrs):
+        """handle_starttag tracks the inert script by tag, type, and ID."""
+        attributes = dict(attrs)
+        self.active = tag == "script" and attributes.get("id") == "one-api-route-assets" and (
+            attributes.get("type") == "application/json"
+        )
+
+    def handle_data(self, data):
+        """handle_data records the JSON text from the generated script only."""
+        if self.active:
+            self.payload = data
+
+    def handle_endtag(self, _tag):
+        """handle_endtag ends collection after the script."""
+        self.active = False
 
 
 def check(browser, build, html, assets, mode, port):
@@ -56,7 +81,7 @@ def check(browser, build, html, assets, mode, port):
             else:
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-cache")
-                body = (MANIFEST.sub("", html) if mode == "cold" else html).encode()
+                body = html.encode()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -72,6 +97,11 @@ def check(browser, build, html, assets, mode, port):
         )
         try:
             page = context.new_page()
+            if mode == "cold":
+                page.add_init_script("""(() => {
+                    const get = document.getElementById.bind(document);
+                    document.getElementById = id => id === 'one-api-route-assets' ? null : get(id);
+                })()""")
             page.set_default_timeout(8000)
             if mode == "save-data":
                 page.add_init_script("Object.defineProperty(navigator, 'connection', {value: {saveData: true}})")
@@ -105,9 +135,15 @@ def check(browser, build, html, assets, mode, port):
                 link.tap() if mobile else link.click()
             elapsed = round((time.perf_counter() - start) * 1000)
             assert urlsplit(page.url).path == "/models"
-            after = [path for path, _ in requests[before:] if path in assets]
-            assert sorted(after) == ([] if warm else sorted(cold_assets)), (mode, after, requests)
-            return {"mode": mode, "click_to_models_api_ms": elapsed, "post_click_asset_requests": len(after)}
+            page.wait_for_timeout(550)  # Include follow-on script loads after the data request starts.
+            after = [path for path, _ in requests[before:]]
+            hint_assets = [path for path in after if path in assets]
+            assert sorted(hint_assets) == ([] if warm else sorted(cold_assets)), (mode, hint_assets, requests)
+            return {
+                "mode": mode, "click_to_models_api_ms": elapsed,
+                "post_click_hint_asset_requests": len(hint_assets),
+                "post_click_javascript_requests": sum(path.endswith(".js") for path in after),
+            }
         finally:
             context.close()
             server.shutdown()
@@ -124,9 +160,10 @@ def main():
     args = parser.parse_args()
     args.build = args.build.resolve()
     html = (args.build / "index.html").read_text()
-    match = MANIFEST.search(html)
-    assert match, "Modern build did not emit route prefetch hints"
-    assets = {f"/{file}" for file in json.loads(match[1])["/models"]}
+    manifest = HintParser()
+    manifest.feed(html)
+    assert manifest.payload, "Modern build did not emit route prefetch hints"
+    assets = {f"/{file}" for file in json.loads(manifest.payload)["/models"]}
     assert assets, "Models route has no candidates"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium, args=[
