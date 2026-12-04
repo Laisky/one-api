@@ -217,7 +217,7 @@ func TestEstimatePreConsumedQuotaUsesEmbeddingDetails(t *testing.T) {
 		nil,
 		metaInfo,
 	)
-	legacyQuota := getPreConsumedQuota(request, promptUsage.PromptTokens, modelRatio, 1)
+	legacyQuota := getPreConsumedQuota(request, promptUsage.PromptTokens, modelRatio, modelRatio, 1)
 
 	require.Greater(t, quota, legacyQuota)
 }

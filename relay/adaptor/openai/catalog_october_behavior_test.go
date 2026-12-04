@@ -112,7 +112,7 @@ func TestOpenAIOctoberPublishedSnapshots(t *testing.T) {
 func TestOpenAIOctoberChatAlias(t *testing.T) {
 	cfg := ModelRatios["chat-latest"]
 	require.NotContains(t, cfg.Description, "GPT-5.5")
-	require.Contains(t, cfg.Description, "2026-10-07")
+	require.Contains(t, cfg.Description, "2026-11-24")
 	require.Contains(t, cfg.SupportedFeatures, "web_search")
 	require.EqualValues(t, 400000, cfg.ContextLength)
 	require.EqualValues(t, 128000, cfg.MaxOutputTokens)

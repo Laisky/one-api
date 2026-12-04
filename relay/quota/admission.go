@@ -5,6 +5,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/relay/adaptor"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -17,6 +18,31 @@ type AdmissionOptions struct {
 	// conservative quote even when a channel override has no context tiers.
 	// Callers retain responsibility for qualifying the provider and model.
 	IncludeFlatTariff bool
+}
+
+// FlatAdmissionPromptRate returns the conservative group-adjusted input rate
+// for an ordinary flat token quote. normal is the already resolved group-adjusted
+// normal rate, group scales the cache price, and cfg is the resolved tariff.
+// Unknown cache composition cannot make a paid input cheaper to reserve.
+// A free input/group and tier contracts retain their existing admission paths.
+func FlatAdmissionPromptRate(normal, group float64, cfg adaptor.ModelConfig) float64 {
+	if normal <= 0 || group <= 0 || len(cfg.Tiers) != 0 {
+		return normal
+	}
+	return highestAdmissionInputRate(normal, group, cfg.CachedInputRatio)
+}
+
+// highestAdmissionInputRate compares the normal rate with the configured raw
+// cache bucket rates after group weighting. Zero inherits normal; a negative
+// rate means the cache bucket is free.
+func highestAdmissionInputRate(normal, group float64, cacheRates ...float64) float64 {
+	highest := normal
+	for _, rate := range cacheRates {
+		if rate != 0 {
+			highest = max(highest, max(rate, 0)*group)
+		}
+	}
+	return highest
 }
 
 // EstimateTierAdmission prices the full estimated input once and every possible
@@ -77,7 +103,6 @@ func EstimateTierAdmission(input ComputeInput, maxOutputTokens int, bufferTokens
 		rates := resolveTokenPricing(candidate, cfg, known)
 		normal := rates.input * input.GroupRatio
 		completion := normal * rates.completion
-		inputRate := normal
 		cacheRates := []float64{rates.effective.CachedInputRatio}
 		if options.CacheWrite5m {
 			cacheRates = append(cacheRates, rates.effective.CacheWrite5mRatio)
@@ -85,14 +110,7 @@ func EstimateTierAdmission(input ComputeInput, maxOutputTokens int, bufferTokens
 		if options.CacheWrite1h {
 			cacheRates = append(cacheRates, rates.effective.CacheWrite1hRatio)
 		}
-		for _, rate := range cacheRates {
-			if rate == 0 {
-				rate = rates.input
-			} else if rate < 0 {
-				rate = 0
-			}
-			inputRate = max(inputRate, rate*input.GroupRatio)
-		}
+		inputRate := highestAdmissionInputRate(normal, input.GroupRatio, cacheRates...)
 		for _, rate := range []float64{normal, completion, inputRate} {
 			if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
 				return 0, true, errors.New("invalid tier admission ratio")

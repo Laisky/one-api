@@ -55,7 +55,7 @@ func newChatLatestConfig() adaptor.ModelConfig {
 		SupportedSamplingParameters: reasoningSamplingParameters(),
 		SupportedReasoningEfforts:   []string{"medium"},
 		DefaultReasoningEffort:      "medium",
-		Description:                 "chat-latest: rolling alias for the latest Instant model used in ChatGPT; snapshot updated 2026-10-07. OpenAI recommends the GPT-6 family for production API use. The alias is not version-pinned.",
+		Description:                 "chat-latest: rolling alias for the latest Instant model used in ChatGPT; snapshot updated 2026-11-24; maximum input is 272,000 tokens. OpenAI recommends GPT-6.2 Astra for production API use. The alias is not version-pinned.",
 	}
 }
 

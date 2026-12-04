@@ -442,7 +442,7 @@ func otherModels() map[string]adaptor.ModelConfig {
 		"particle-ai/particle-1": {
 			Ratio:                       nativeRate(0.07),
 			CompletionRatio:             0.5 / 0.07,
-			CachedInputRatio:            nativeRate(0.006),
+			CachedInputRatio:            nativeRate(0.03),
 			ContextLength:               1048576,
 			MaxOutputTokens:             131072,
 			InputModalities:             []string{"text", "image"},
@@ -451,7 +451,7 @@ func otherModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logprobs", "max_tokens", "min_p", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			SupportedReasoningEfforts:   []string{"max", "xhigh", "high", "medium", "low", "minimal", "none"},
 			DefaultReasoningEffort:      "high",
-			Description:                 "particle-ai/particle-1 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "particle-ai/particle-1 on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"particle-ai/particle-1:free": {
 			Ratio:                       nativeRate(0),
@@ -697,6 +697,27 @@ func otherModels() map[string]adaptor.ModelConfig {
 			DefaultReasoningEffort:      "xhigh",
 			HuggingFaceID:               "RadixArk/DaisyRose-27B",
 			Description:                 "radixark/daisyrose-27b on OpenRouter; published host tariff, limits and capabilities checked 2026-11-22. Provider routing and separately metered tools can change charges.",
+		},
+		"recursive/flint-v1.1:free": {
+			Ratio: 0, CompletionRatio: 1,
+			ContextLength: 262144, MaxOutputTokens: 235929,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"tools", "json_mode", "reasoning", "logprobs"}, SupportedSamplingParameters: []string{"include_reasoning", "logprobs", "max_tokens", "reasoning", "response_format", "seed", "stop", "temperature", "tools", "top_logprobs", "top_p"},
+			Description: "OpenRouter free variant with explicit zero token rates, verified 2026-12-03. OpenRouter account, rate and availability limits still apply.",
+		},
+		"~recursive/flint-latest:free": {
+			Ratio: 0, CompletionRatio: 1,
+			ContextLength: 262144, MaxOutputTokens: 235929,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"tools", "json_mode", "reasoning", "logprobs"}, SupportedSamplingParameters: []string{"include_reasoning", "logprobs", "max_tokens", "reasoning", "response_format", "seed", "stop", "temperature", "tools", "top_logprobs", "top_p"},
+			Description: "OpenRouter free variant with explicit zero token rates, verified 2026-12-03. OpenRouter account, rate and availability limits still apply.",
+		},
+		"scaledown/toolcall:free": {
+			Ratio: 0, CompletionRatio: 1,
+			ContextLength: 1000000, MaxOutputTokens: 900000,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"tools"}, SupportedSamplingParameters: []string{"tool_choice", "tools"},
+			Description: "OpenRouter free variant with explicit zero token rates, verified 2026-12-03. OpenRouter account, rate and availability limits still apply.",
 		},
 	}
 }

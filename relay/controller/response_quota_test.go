@@ -16,7 +16,7 @@ func TestCalculateResponseAPIPreconsumeQuotaBackground(t *testing.T) {
 	completionMultiplier := 2.0
 	outputRatio := inputRatio * completionMultiplier
 
-	quota := calculateResponseAPIPreconsumeQuota(200, &maxOutput, inputRatio, outputRatio, true)
+	quota := calculateResponseAPIPreconsumeQuota(200, &maxOutput, inputRatio, inputRatio, outputRatio, true)
 
 	expectedMin := int64(math.Ceil(float64(config.PreconsumeTokenForBackgroundRequest) * outputRatio))
 	require.GreaterOrEqual(t, quota, expectedMin, "expected quota to be at least %d when background is enabled", expectedMin)
@@ -28,7 +28,7 @@ func TestCalculateResponseAPIPreconsumeQuotaForeground(t *testing.T) {
 	inputRatio := 1.0
 	outputRatio := inputRatio
 
-	quota := calculateResponseAPIPreconsumeQuota(200, &maxOutput, inputRatio, outputRatio, false)
+	quota := calculateResponseAPIPreconsumeQuota(200, &maxOutput, inputRatio, inputRatio, outputRatio, false)
 
 	expected := int64(float64(200+maxOutput) * inputRatio)
 	require.Equal(t, expected, quota, "expected quota %d for foreground request", expected)
@@ -43,7 +43,7 @@ func TestCalculateResponseAPIPreconsumeQuotaForegroundOutputRatio(t *testing.T) 
 	inputRatio := 1.0
 	outputRatio := 2.0
 
-	quota := calculateResponseAPIPreconsumeQuota(100, &maxOutput, inputRatio, outputRatio, false)
+	quota := calculateResponseAPIPreconsumeQuota(100, &maxOutput, inputRatio, inputRatio, outputRatio, false)
 
 	expected := int64(float64(100)*inputRatio + float64(maxOutput)*outputRatio)
 	require.Equal(t, expected, quota, "expected quota %d for output ratio scaling", expected)
@@ -56,7 +56,7 @@ func TestCalculateResponseAPIPreconsumeQuotaBackgroundLargeEstimate(t *testing.T
 	completionMultiplier := 0.5
 	outputRatio := inputRatio * completionMultiplier
 
-	quota := calculateResponseAPIPreconsumeQuota(100, &maxOutput, inputRatio, outputRatio, true)
+	quota := calculateResponseAPIPreconsumeQuota(100, &maxOutput, inputRatio, inputRatio, outputRatio, true)
 
 	expectedBase := int64(float64(100)*inputRatio + float64(maxOutput)*outputRatio)
 	expectedMin := int64(math.Ceil(float64(config.PreconsumeTokenForBackgroundRequest) * outputRatio))

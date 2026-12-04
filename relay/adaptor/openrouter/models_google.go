@@ -483,9 +483,9 @@ func googleModels() map[string]adaptor.ModelConfig {
 			Description:                 "Gemma 3n E4B-it is optimized for efficient execution on mobile and low-resource devices, such as phones, laptops, and tablets. It supports multimodal inputs—including text, visual data, and audio—enabling diverse tasks...",
 		},
 		"google/gemma-4-26b-a4b-it": {
-			Ratio:                       nativeRate(0.0675),
-			CompletionRatio:             0.225 / 0.0675,
-			CachedInputRatio:            nativeRate(0.0375),
+			Ratio:                       nativeRate(0.0765),
+			CompletionRatio:             0.255 / 0.0765,
+			CachedInputRatio:            nativeRate(0.0425),
 			ContextLength:               262144,
 			MaxOutputTokens:             235929,
 			InputModalities:             []string{"image", "text", "video"},
@@ -493,7 +493,7 @@ func googleModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_completion_tokens", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "google/gemma-4-26B-A4B-it",
-			Description:                 "google/gemma-4-26b-a4b-it on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "google/gemma-4-26b-a4b-it on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"google/gemma-4-26b-a4b-it:free": {
 			Ratio:                       0,

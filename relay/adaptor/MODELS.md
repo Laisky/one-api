@@ -31,6 +31,8 @@ is not assumed from a shared source URL.
 
 Prices and provenance
 ---------------------
+The [December 3, 2026 review](../../docs/adaptor-model-refresh-20261203.md) records the next upstream comparison and its compatibility exceptions.
+
 The nativeRate helper expresses a native-currency per-million input-unit price in
 the project's existing billing units. Output/input multipliers, free-cache
 sentinels, specialized audio/image/embedding/per-call units, input thresholds,

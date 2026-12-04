@@ -55,7 +55,13 @@ func preConsumeResponseAPIQuota(
 		return reservePaidRequestQuota(c, meta, saturatingQuotaAdd(tierQuote, tooling.ConservativeDeepSeekToolQuota(c)), "response_api_preconsume")
 	}
 	ctx := gmw.Ctx(c)
-	baseQuota := saturatingQuotaAdd(calculateResponseAPIPreconsumeQuota(promptTokens, responseAPIRequest.MaxOutputTokens, inputRatio, outputRatio, background), tooling.ConservativeDeepSeekToolQuota(c))
+	cfg, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, getChannelModelConfigs(c), resolvePricingAdaptor(meta), meta.StartTime)
+	promptRate := quotautil.FlatAdmissionPromptRate(inputRatio, c.GetFloat64(ctxkey.ChannelRatio), cfg)
+	baseQuota := calculateResponseAPIPreconsumeQuota(promptTokens, responseAPIRequest.MaxOutputTokens, inputRatio, promptRate, outputRatio, background)
+	if baseQuota < 0 && promptRate > inputRatio {
+		return 0, openai.ErrorWrapper(errors.New("flat cache admission quote exceeds quota range"), "invalid_request_quota", http.StatusBadRequest)
+	}
+	baseQuota = saturatingQuotaAdd(baseQuota, tooling.ConservativeDeepSeekToolQuota(c))
 	// This reservation prices tokens itself, so validate catalog media contracts
 	// here too: unresolved tariffs and per-generation models fail before dispatch.
 	if _, tariffErr := mediaTariffAdmission(c, meta, baseQuota, "response_api_preconsume"); tariffErr != nil {
@@ -85,15 +91,28 @@ func preConsumeResponseAPIQuota(
 	return baseQuota, nil
 }
 
-// calculateResponseAPIPreconsumeQuota calculates the estimated quota to pre-consume for Response API requests
-func calculateResponseAPIPreconsumeQuota(promptTokens int, maxOutputTokens *int, inputRatio float64, outputRatio float64, background bool) int64 {
+// calculateResponseAPIPreconsumeQuota prices flat Responses admission. inputRatio
+// is the normal rate, promptRate prices input with unknown cache composition,
+// and outputRatio and the background floor retain the existing output allowance.
+func calculateResponseAPIPreconsumeQuota(promptTokens int, maxOutputTokens *int, inputRatio, promptRate, outputRatio float64, background bool) int64 {
+	premium := promptTokens > 0 && promptRate > inputRatio
 	promptQuota := float64(promptTokens) * inputRatio
+	if premium {
+		promptQuota = float64(promptTokens) * promptRate
+	}
 	completionQuota := 0.0
 	if maxOutputTokens != nil {
 		completionQuota = float64(*maxOutputTokens) * outputRatio
 	}
 
-	baseQuota := int64(promptQuota + completionQuota)
+	cost := promptQuota + completionQuota
+	baseQuota := int64(cost)
+	if premium {
+		baseQuota = roundFlatCacheAdmissionCost(cost)
+		if baseQuota < 0 {
+			return -1
+		}
+	}
 	if inputRatio != 0 && baseQuota <= 0 {
 		baseQuota = 1
 	}

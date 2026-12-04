@@ -57,8 +57,9 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			Description:                 "deepseek/deepseek-r1 on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"deepseek/deepseek-r1-0528": {
-			Ratio:           nativeRate(0.571),
-			CompletionRatio: 2.286 / 0.571,
+			Ratio:            nativeRate(0.5),
+			CompletionRatio:  2.15 / 0.5,
+			CachedInputRatio: nativeRate(0.35),
 			// The 2026-11-18 listing (top provider StreamLake) publishes no
 			// input_cache_read price. The former $0.35 cache-read discount belonged to
 			// another endpoint, so cached prompt tokens bill at the input rate instead
@@ -70,7 +71,7 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "deepseek-ai/DeepSeek-R1-0528",
-			Description:                 "deepseek/deepseek-r1-0528 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "deepseek/deepseek-r1-0528 on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"deepseek/deepseek-r1-distill-llama-70b": {
 			Ratio:                       nativeRate(0.8),
@@ -165,9 +166,9 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			Description:                 "deepseek/deepseek-v4-flash on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"deepseek/deepseek-v4-flash-0731": {
-			Ratio:                       nativeRate(0.0443),
-			CompletionRatio:             0.3 / 0.0443,
-			CachedInputRatio:            nativeRate(0.035),
+			Ratio:                       nativeRate(0.13),
+			CompletionRatio:             0.23 / 0.13,
+			CachedInputRatio:            nativeRate(0.125),
 			ContextLength:               1048576,
 			MaxOutputTokens:             943718,
 			InputModalities:             []string{"text"},
@@ -177,7 +178,7 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V4-Flash-0731",
-			Description:                 "deepseek/deepseek-v4-flash-0731 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "deepseek/deepseek-v4-flash-0731 on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"deepseek/deepseek-v4-flash-vision-exp": {
 			Ratio:                       nativeRate(0.2156),
@@ -207,8 +208,8 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			Description:                 "Free tier of DeepSeek V4 Flash with rate limits. [Deprecated: no longer listed on OpenRouter's live model catalog as of 2026-07-13]",
 		},
 		"deepseek/deepseek-v4-pro": {
-			Ratio:                       nativeRate(0.9),
-			CompletionRatio:             1.5 / 0.9,
+			Ratio:                       nativeRate(0.888188),
+			CompletionRatio:             1.5082 / 0.888188,
 			CachedInputRatio:            nativeRate(0.2),
 			ContextLength:               1048576,
 			MaxOutputTokens:             393216,
@@ -219,12 +220,12 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"xhigh", "high", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V4-Pro",
-			Description:                 "deepseek/deepseek-v4-pro on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "deepseek/deepseek-v4-pro on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"deepseek/deepseek-v4-pro-0813": {
-			Ratio:                       nativeRate(1.32),
-			CompletionRatio:             3.96 / 1.32,
-			CachedInputRatio:            nativeRate(0.044),
+			Ratio:                       nativeRate(0.275),
+			CompletionRatio:             4.3 / 0.275,
+			CachedInputRatio:            nativeRate(0.274),
 			ContextLength:               1048576,
 			MaxOutputTokens:             943718,
 			InputModalities:             []string{"text"},
@@ -234,14 +235,14 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V4-Pro-0813",
-			Description:                 "deepseek/deepseek-v4-pro-0813 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "deepseek/deepseek-v4-pro-0813 on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"deepseek/deepseek-v4.1-flash": {
 			// Public routing quotes can select a discounted endpoint; this is the
 			// current OpenRouter quote, not the native DeepSeek tariff.
-			Ratio:                       nativeRate(0.0498),
-			CompletionRatio:             0.1992 / 0.0498,
-			CachedInputRatio:            nativeRate(0.000996),
+			Ratio:                       nativeRate(0.051),
+			CompletionRatio:             0.48 / 0.051,
+			CachedInputRatio:            nativeRate(0.018),
 			ContextLength:               1048576,
 			MaxOutputTokens:             393216,
 			InputModalities:             []string{"text", "image"},
@@ -251,7 +252,7 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V4.1-Flash",
-			Description:                 "deepseek/deepseek-v4.1-flash on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "deepseek/deepseek-v4.1-flash on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"deepseek/deepseek-v4.1-flash-1017": {
 			// The 2026-11-22 listing again publishes weekday UTC peak windows.
@@ -300,9 +301,9 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			Description:                 "deepseek/deepseek-v4.1-flash-1017 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
 		},
 		"~deepseek/deepseek-flash-latest": {
-			Ratio:                       nativeRate(0.036),
-			CompletionRatio:             13.8888888888889,
-			CachedInputRatio:            nativeRate(0.01),
+			Ratio:                       nativeRate(0.02),
+			CompletionRatio:             0.2 / 0.02,
+			CachedInputRatio:            nativeRate(0.001),
 			ContextLength:               1048576,
 			MaxOutputTokens:             943718,
 			InputModalities:             []string{"text", "image"},
@@ -311,12 +312,12 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_completion_tokens", "max_tokens", "min_p", "parallel_tool_calls", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
-			Description:                 "~deepseek/deepseek-flash-latest on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "~deepseek/deepseek-flash-latest on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"~deepseek/deepseek-pro-latest": {
-			Ratio:                       nativeRate(0.0999),
-			CompletionRatio:             80.0800800800801,
-			CachedInputRatio:            nativeRate(0.0999),
+			Ratio:                       nativeRate(0.2475),
+			CompletionRatio:             4.4 / 0.2475,
+			CachedInputRatio:            nativeRate(0.25),
 			ContextLength:               1048576,
 			MaxOutputTokens:             393216,
 			InputModalities:             []string{"text"},
@@ -325,12 +326,12 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
-			Description:                 "~deepseek/deepseek-pro-latest on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "~deepseek/deepseek-pro-latest on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"~deepseek/deepseek-v4-flash-latest": {
-			Ratio:                       nativeRate(0.044),
-			CompletionRatio:             0.132 / 0.044,
-			CachedInputRatio:            nativeRate(0.0014),
+			Ratio:                       nativeRate(0.0456),
+			CompletionRatio:             0.27 / 0.0456,
+			CachedInputRatio:            nativeRate(0.035),
 			ContextLength:               1048576,
 			MaxOutputTokens:             131072,
 			InputModalities:             []string{"text"},
@@ -339,7 +340,7 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "parallel_tool_calls", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_a", "top_k", "top_logprobs", "top_p"},
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
-			Description:                 "~deepseek/deepseek-v4-flash-latest on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "~deepseek/deepseek-v4-flash-latest on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 	}
 }

@@ -85,7 +85,7 @@ func nvidiaModels() map[string]adaptor.ModelConfig {
 		},
 		"nvidia/nemotron-3-ultra-550b-a55b": {
 			Ratio:                       nativeRate(0.5),
-			CompletionRatio:             2.2 / 0.5,
+			CompletionRatio:             2.15 / 0.5,
 			CachedInputRatio:            nativeRate(0.1),
 			ContextLength:               262144,
 			MaxOutputTokens:             16384,
@@ -96,7 +96,7 @@ func nvidiaModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"high", "medium", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
-			Description:                 "nvidia/nemotron-3-ultra-550b-a55b on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "nvidia/nemotron-3-ultra-550b-a55b on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"nvidia/nemotron-3-ultra-550b-a55b:free": {
 			Ratio:                       0,
@@ -137,9 +137,9 @@ func nvidiaModels() map[string]adaptor.ModelConfig {
 			Description:                 "nvidia/nemotron-3.5-content-safety:free on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"nvidia/nemotron-3.5-lightning": {
-			Ratio:                       nativeRate(0.07),
-			CompletionRatio:             (0.2 * 1.0) / 0.07,
-			CachedInputRatio:            nativeRate(0.04),
+			Ratio:                       nativeRate(0.05),
+			CompletionRatio:             0.16 / 0.05,
+			CachedInputRatio:            nativeRate(0.01),
 			ContextLength:               1048576,
 			MaxOutputTokens:             235929,
 			InputModalities:             []string{"text"},
@@ -147,7 +147,7 @@ func nvidiaModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
-			Description:                 "nvidia/nemotron-3.5-lightning on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "nvidia/nemotron-3.5-lightning on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"nvidia/nemotron-3.5-lightning:free": {
 			Ratio:                       0,

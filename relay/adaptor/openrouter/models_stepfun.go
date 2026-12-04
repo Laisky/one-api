@@ -49,5 +49,17 @@ func stepfunModels() map[string]adaptor.ModelConfig {
 			Description:                 "stepfun/step-5-preview on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 			HuggingFaceID:               "stepfun-ai/Step-5-Preview",
 		},
+		"stepfun/step-5": {
+			Ratio:                       nativeRate(1),
+			CompletionRatio:             2.7 / 1,
+			CachedInputRatio:            nativeRate(0.1),
+			ContextLength:               1000000,
+			MaxOutputTokens:             64000,
+			InputModalities:             []string{"text", "image", "video"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
+			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logprobs", "max_tokens", "reasoning", "reasoning_effort", "response_format", "stop", "structured_outputs", "temperature", "tools", "top_logprobs", "top_p"},
+			Description:                 "stepfun/step-5 on OpenRouter; host routing-default tariff verified 2026-12-03. Prices and availability may differ by selected endpoint.",
+		},
 	}
 }

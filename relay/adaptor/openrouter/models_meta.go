@@ -23,9 +23,9 @@ func metaModels() map[string]adaptor.ModelConfig {
 			Description:                 "meta/muse-ember on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"meta/muse-glimmer-30b": {
-			Ratio:                       nativeRate(0.35),
-			CompletionRatio:             1.5 / 0.35,
-			CachedInputRatio:            nativeRate(0.04),
+			Ratio:                       nativeRate(0.25),
+			CompletionRatio:             1.1 / 0.25,
+			CachedInputRatio:            nativeRate(0.03),
 			ContextLength:               131072,
 			MaxOutputTokens:             117964,
 			InputModalities:             []string{"text", "image"},
@@ -35,7 +35,7 @@ func metaModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"xhigh", "high", "medium", "low"},
 			DefaultReasoningEffort:      "medium",
 			HuggingFaceID:               "meta-models/Muse-Glimmer-30B",
-			Description:                 "meta/muse-glimmer-30b on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "meta/muse-glimmer-30b on OpenRouter [Provider tariff verified 2026-12-03.]",
 		},
 		"meta/muse-spark-1.1": {
 			Ratio:                       nativeRate(1.25),

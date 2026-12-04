@@ -173,7 +173,7 @@ func otherModels() map[string]adaptor.ModelConfig {
 		"XingChenAGI/Xing4.0-29B": {
 			Ratio:           0,
 			CompletionRatio: 1,
-			Description:     "XingChenAGI/Xing4.0-29B on siliconflow; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
+			Description:     "SiliconFlow scheduled retirement of XingChenAGI/Xing4.0-29B for 2026-12-04. Historical discovery and tariffs are retained for existing configurations.",
 		},
 		"black-forest-labs/FLUX-1.1-pro": {
 			Ratio:           0,
@@ -550,7 +550,7 @@ func otherModels() map[string]adaptor.ModelConfig {
 			Ratio:            nativeRate(6),
 			CompletionRatio:  3,
 			CachedInputRatio: nativeRate(0.3),
-			Description:      "tencent/Hy4-preview on siliconflow; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
+			Description:      "SiliconFlow scheduled retirement of tencent/Hy4-preview for 2026-12-07. Historical discovery and tariffs are retained for existing configurations.",
 		},
 	}
 }

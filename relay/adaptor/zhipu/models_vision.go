@@ -17,6 +17,18 @@ import (
 // rows read 输入长度 [0, 32K) / ≥32K (or [32K, 128K), [32K, 64K)), so the long tier
 // applies FROM 32K. K is undefined there; 32_000 is the smaller, never under-billing reading.
 var flagshipVisionModels = map[string]adaptor.ModelConfig{
+	// https://docs.bigmodel.cn/cn/guide/start/pricing
+	// https://docs.z.ai/guides/llm/glm-5.4
+	"glm-5.4": {
+		Ratio: 8 * ratio.MilliTokensRmb, CompletionRatio: 28.0 / 8,
+		CachedInputRatio: 2 * ratio.MilliTokensRmb,
+		ContextLength:    1_000_000, MaxOutputTokens: 131_072,
+		InputModalities: textImageVideoFileInput(), OutputModalities: textOutput(),
+		SupportedFeatures:           []string{"tools", "json_mode", "reasoning"},
+		SupportedSamplingParameters: []string{"temperature", "top_p", "max_tokens", "stop", "reasoning_effort"},
+		SupportedReasoningEfforts:   []string{"low", "high", "max"},
+		Description:                 "GLM-5.4 on BigModel: 1M context, 128K output and always-on thinking. CNY 8 input, 2 cache hit and 28 output per million tokens; cache writes are currently promotional.",
+	},
 	// AutoGLM-Phone: vision-language AI phone assistant (free for a limited time).
 	"autoglm-phone": {
 		Ratio:                       0,
