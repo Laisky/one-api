@@ -116,6 +116,7 @@ export function HeaderNav({ items, className }: HeaderNavProps) {
           <Link
             key={item.to}
             to={item.to}
+            data-prefetch-route
             ref={(el) => { itemsRef.current[index] = el; }}
             aria-current={item.isActive ? 'page' : undefined}
             className={cn(
@@ -147,6 +148,7 @@ export function HeaderNav({ items, className }: HeaderNavProps) {
                 <DropdownMenuItem key={item.to} asChild>
                   <Link
                     to={item.to}
+                    data-prefetch-route
                     aria-current={item.isActive ? 'page' : undefined}
                     className={cn('flex items-center gap-2 w-full', ACTIVE_LINK_INDICATOR, item.isActive && 'bg-muted font-medium')}
                   >
