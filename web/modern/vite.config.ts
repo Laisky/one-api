@@ -2,6 +2,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { routePrefetch } from './scripts/route-prefetch.ts';
 import { fileURLToPath } from 'node:url';
 import { browserBuildContract } from '../legacy/browser-release.mjs';
 
@@ -83,7 +84,7 @@ process.env.BROWSERSLIST_IGNORE_OLD_DATA ??= '1';
 export default defineConfig(({ mode }) => {
   const browserBuild = browserBuildContract('modern', { mode });
   return {
-    plugins: [browserBuild.plugin, react()],
+    plugins: [browserBuild.plugin, react(), routePrefetch()],
     define: { __ONEAPI_BROWSER_RELEASE__: JSON.stringify(browserBuild.release) },
     resolve: {
       alias: {

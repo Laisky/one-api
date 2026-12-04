@@ -20,6 +20,7 @@
       "web/modern/index.html",
       "web/modern/package.json",
       "web/modern/postcss.config.js",
+      "web/modern/scripts/route-prefetch.ts",
       "web/modern/tailwind.config.js",
       "web/modern/tsconfig.json",
       "web/modern/vite.config.ts",
