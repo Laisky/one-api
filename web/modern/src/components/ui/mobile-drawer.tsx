@@ -1,4 +1,5 @@
-import { ReactNode, useCallback, useId, useRef } from 'react';
+import { observeDrawerRoutePrefetch } from '@/lib/route-prefetch';
+import { ReactNode, useCallback, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { FocusScope } from '@radix-ui/react-focus-scope';
 import { DismissableLayer } from '@radix-ui/react-dismissable-layer';
@@ -223,15 +224,20 @@ interface NavigationDrawerProps {
  */
 export function NavigationDrawer({ isOpen, onClose, navigationItems, title, footer, id }: NavigationDrawerProps) {
   const { t } = useTranslation();
+  const navigationRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (isOpen && navigationRef.current) return observeDrawerRoutePrefetch(navigationRef.current);
+  }, [isOpen]);
   const drawerTitle = title || t('header.navigation', 'Navigation');
 
   return (
     <MobileDrawer id={id} isOpen={isOpen} onClose={onClose} title={drawerTitle} position="left" size="md">
-      <nav className="space-y-1" aria-label={t('common.primary_navigation')}>
+      <nav ref={navigationRef} className="space-y-1" aria-label={t('common.primary_navigation')}>
         {navigationItems.map((item) => (
           <Link
             key={item.href}
             to={item.href}
+            data-prefetch-route
             aria-current={item.isActive ? 'page' : undefined}
             className={cn(
               'flex items-center space-x-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',

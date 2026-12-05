@@ -3,6 +3,7 @@ import { Layout } from '@/components/layout/Layout';
 import { PageLoader } from '@/components/layout/PageLoader';
 import { ThemeProvider } from '@/components/theme-provider';
 import { NotificationsProvider } from '@/components/ui/notifications';
+import { installRoutePrefetch } from '@/lib/route-prefetch';
 import { initializeSystem } from '@/lib/utils';
 import { Suspense, lazy, useEffect } from 'react';
 import { Navigate, Route, BrowserRouter as Router, Routes, useLocation } from 'react-router-dom';
@@ -60,6 +61,8 @@ function App() {
   useEffect(() => {
     void initializeSystem();
   }, []);
+
+  useEffect(installRoutePrefetch, []);
 
   return (
     <ThemeProvider defaultTheme="system" storageKey="one-api-theme">
