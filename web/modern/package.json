@@ -38,12 +38,11 @@
     "@simplewebauthn/browser": "^14.0.0",
     "@tanstack/react-query": "^5.104.0",
     "@tanstack/react-table": "^9.2.4",
-    "@types/dompurify": "^3.2.0",
     "axios": "^1.20.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "i18next": "^26.4.2",
     "i18next-browser-languagedetector": "^8.2.1",
     "lucide-react": "^1.49.0",
@@ -55,7 +54,7 @@
     "react-i18next": "^17.0.15",
     "react-is": "^19.3.0",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.5",
     "recharts": "^3.10.1",
     "rehype-highlight": "^7.0.2",
     "rehype-katex": "^7.0.1",
@@ -103,10 +102,11 @@
     "vitest": "^5.0.3"
   },
   "resolutions": {
+    "**/eslint/cross-spawn": "7.1.1",
     "katex": "0.18.2",
     "@tailwindcss/typography/postcss-selector-parser": "7.1.6",
-    "**/eslint/minimatch": "11.0.4",
-    "**/@eslint/config-array/minimatch": "11.0.4",
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.4"
+    "**/eslint/minimatch": "11.0.10",
+    "**/@eslint/config-array/minimatch": "11.0.10",
+    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10"
   }
 }
