@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common"

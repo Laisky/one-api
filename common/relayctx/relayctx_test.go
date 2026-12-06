@@ -5,16 +5,16 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	gutils "github.com/Laisky/go-utils/v6"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	glog "github.com/Laisky/go-utils/v7/log"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
 // TestDetach_DoesNotRetainGinContext is the load-bearing invariant: a goroutine
 // holding the detached context must not be able to reach the recycled *gin.Context.
-// gmw.BackgroundCtx fails this (it stores c under CtxKeyGin); Detach must pass it.
+// The synchronous context still exposes Gin while both detached paths do not.
 func TestDetach_DoesNotRetainGinContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -27,10 +27,11 @@ func TestDetach_DoesNotRetainGinContext(t *testing.T) {
 		"Detach must not retain *gin.Context; otherwise a background goroutine can "+
 			"read c.Keys after gin recycles the context via sync.Pool")
 
-	// Sanity: gmw.BackgroundCtx, the unsafe alternative, DOES retain c — proving the
-	// distinction this primitive exists to make.
 	_, bgOK := gmw.GetGinCtxFromStdCtx(gmw.BackgroundCtx(c))
-	require.True(t, bgOK, "gmw.BackgroundCtx is expected to retain c (the hazard Detach avoids)")
+	require.False(t, bgOK, "background contexts contain observability values only")
+	live, liveOK := gmw.GetGinCtxFromStdCtx(gmw.Ctx(c))
+	require.True(t, liveOK)
+	require.Same(t, c, live, "synchronous access still resolves the current Gin context")
 }
 
 // TestDetach_SnapshotsLogger verifies the request logger is carried by value, so

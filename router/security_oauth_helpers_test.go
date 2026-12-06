@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

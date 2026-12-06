@@ -4,8 +4,7 @@ import (
 	"context"
 	"strings"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	"github.com/gin-gonic/gin"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor/common/claudevision"
@@ -22,7 +21,7 @@ func claudeImageReservationModel(ctx context.Context, name string) string {
 		return name
 	}
 	m, ok := ctx.Value(ctxkey.Meta).(*meta.Meta)
-	if c, found := ctx.Value(gmw.CtxKeyGin).(*gin.Context); found && c != nil {
+	if c, found := gmw.GetGinCtxFromStdCtx(ctx); found && c != nil {
 		if value, found := c.Get(ctxkey.Meta); found {
 			m, ok = value.(*meta.Meta)
 		}

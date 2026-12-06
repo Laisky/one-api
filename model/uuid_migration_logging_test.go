@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/logger"
