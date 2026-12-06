@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-contrib/sessions/cookie"

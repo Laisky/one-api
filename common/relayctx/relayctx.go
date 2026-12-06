@@ -7,19 +7,16 @@
 // calls c.GetInt(...)/c.Set(...)/gmw.GetLogger(c) then races that map, which can
 // bill the wrong user/token or crash the process with a concurrent map panic.
 //
-// gmw.BackgroundCtx(c) detaches request cancellation but still stores c itself via
-// context.WithValue(ctx, CtxKeyGin, c), so any code that later resolves the gin
-// context out of the std context (gmw.GetGinCtxFromStdCtx) and reads c.Keys is back
-// in the same use-after-return hazard. Detach is the c-free alternative: it copies
-// the request logger and trace id by value into a fresh context.Background() and
-// never references the gin context.
+// gmw.Ctx(c) retains the live Gin context for synchronous adapters only.
+// Detach is the background-safe alternative: it copies the request logger,
+// trace ID, and immutable relay identity rather than retaining Gin state.
 package relayctx
 
 import (
 	"context"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/graceful"
@@ -34,9 +31,8 @@ import (
 // trace id off ctx works, but gmw.GetGinCtxFromStdCtx(ctx) returns (nil, false) —
 // so no code path can dereference the recycled gin context through it.
 //
-// Unlike gmw.BackgroundCtx, the result is detached from request cancellation
-// (rooted at context.Background()), so a DB write that runs after the handler
-// returns is not aborted by the request context being cancelled.
+// Like gmw.BackgroundCtx, it survives cancellation of the HTTP request.
+// Unlike that observability-only helper, Detach also snapshots relay identity.
 func Detach(c *gin.Context) context.Context {
 	ctx := context.Background()
 	if c == nil {

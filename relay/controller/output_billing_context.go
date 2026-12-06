@@ -3,8 +3,8 @@ package controller
 import (
 	"time"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 

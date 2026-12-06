@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
 	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/channeltype"

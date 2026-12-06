@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 

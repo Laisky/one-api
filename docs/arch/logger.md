@@ -139,11 +139,11 @@ Install the core logging and middleware libraries:
 
 ```bash
 # Core logging utilities and structured logger (Zap-based)
-go get github.com/Laisky/go-utils/v6
+go get github.com/Laisky/go-utils/v7@v7.1.0
 go get github.com/Laisky/zap
 
 # Gin middleware for structured logging and request context
-go get github.com/Laisky/gin-middlewares/v7
+go get github.com/Laisky/gin-middlewares/v8@v8.1.0
 
 # Error wrapping with context
 go get github.com/Laisky/errors/v2
@@ -157,7 +157,7 @@ Typically, you will need these imports in your server initialization and request
 import (
 	"github.com/gin-gonic/gin"
 	"github.com/Laisky/zap"
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	errors "github.com/Laisky/errors/v2"
 
 	// Internal project packages
@@ -183,7 +183,7 @@ The reference implementation lives in `common/logger`:
 
 ### 4.2 Gin integration
 
-Gin request logging is handled by `gmw.NewLoggerMiddleware(...)` (from `github.com/Laisky/gin-middlewares/v7`).
+Gin request logging is handled by `gmw.NewLoggerMiddleware(...)` (from `internal/requestctx`). The application owns the Zap access-log schema and the legacy trace header. The v8 middleware library supplies standard-context access and detached OpenTelemetry correlation; it no longer owns the logger or emits a second access line.
 
 Your service should:
 

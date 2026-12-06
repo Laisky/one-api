@@ -3,7 +3,7 @@ package controller
 import (
 	"context"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
@@ -28,9 +28,8 @@ type billingIdentityKey struct{}
 
 // detachForBilling returns a detached, c-free context (relayctx.Detach) that also
 // carries a snapshot of the request's billing identifiers. Post-billing goroutines
-// must be spawned with this context instead of gmw.BackgroundCtx(c): the returned
-// context is non-cancelled (so a client disconnect cannot abort the billing DB write)
-// and holds no live *gin.Context (so postConsume* cannot race gin's recycle of c).
+// need this snapshot, not just the observability values from gmw.BackgroundCtx(c).
+// The snapshot survives client disconnect and does not hold a live *gin.Context.
 //
 // It must be called on the request goroutine, before the spawn.
 func detachForBilling(c *gin.Context) context.Context {
@@ -71,7 +70,7 @@ func billingIdentityFromGinContext(c *gin.Context) billingIdentity {
 // reaches the fallback below.
 //
 // The embedded-gin fallback is a SYNCHRONOUS-ONLY escape hatch: a caller that still passes
-// a context embedding the live *gin.Context (gmw.Ctx/BackgroundCtx) and carries no snapshot.
+// a context embedding the live *gin.Context (gmw.Ctx) and carries no snapshot.
 // Reading c there is safe only because c has not been recycled (the caller is on the request
 // goroutine). A relayctx.Detach/detachForBilling context never reaches this branch:
 // gmw.GetGinCtxFromStdCtx returns (nil, false) for it, so a detached context can never
