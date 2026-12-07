@@ -8,7 +8,7 @@ import (
 	"os"
 	"testing"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 	"github.com/stretchr/testify/require"
 )
 

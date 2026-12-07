@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	gutils "github.com/Laisky/go-utils/v6"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	glog "github.com/Laisky/go-utils/v7/log"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/Laisky/zap/zapcore"
 	"github.com/stretchr/testify/require"

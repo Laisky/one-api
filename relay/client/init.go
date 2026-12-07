@@ -5,7 +5,7 @@ package client
 // 	"os"
 // 	"time"
 
-// 	gutils "github.com/Laisky/go-utils/v6"
+// 	gutils "github.com/Laisky/go-utils/v7"
 // 	"github.com/Laisky/one-api/common/config"
 // )
 

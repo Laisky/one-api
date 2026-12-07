@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/Laisky/zap/zapcore"
 	"github.com/Laisky/zap/zaptest/observer"
@@ -98,13 +98,11 @@ func TestFromContextFallsBackToTheProcessLogger(t *testing.T) {
 }
 
 // TestFromContextReturnsTheRequestLogger proves the fallback above did not
-// break the primary path: a request logger stored with gin-middlewares' public
+// break the primary path: a request logger stored with the application's
 // SetLogger is returned for a std context, a gin context, and a std context
 // derived from a gin context.
 //
-// It also pins the context key FromContext relies on. gin-middlewares does not
-// export it, so if that library ever renames it, these cases fail instead of
-// request logs silently losing their request fields.
+// All callers use the application-owned accessor instead of a third-party key.
 //
 // Parameters:
 //   - t: the test handle.

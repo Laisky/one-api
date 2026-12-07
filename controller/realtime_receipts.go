@@ -3,7 +3,7 @@ package controller
 import (
 	"encoding/json"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 
 	"github.com/Laisky/one-api/model"
 	rmodel "github.com/Laisky/one-api/relay/model"

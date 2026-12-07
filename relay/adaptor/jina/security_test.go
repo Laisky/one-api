@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/client"

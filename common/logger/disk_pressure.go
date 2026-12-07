@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 	"github.com/Laisky/zap"
 
 	"github.com/Laisky/one-api/common/config"

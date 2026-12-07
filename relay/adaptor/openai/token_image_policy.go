@@ -6,9 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
-	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/apitype"
@@ -139,7 +138,7 @@ func imageDetailForProvider(ctx context.Context, detail string) string {
 		return detail
 	}
 	m, _ := ctx.Value(ctxkey.Meta).(*meta.Meta)
-	if c, ok := ctx.Value(gmw.CtxKeyGin).(*gin.Context); ok && c != nil {
+	if c, ok := gmw.GetGinCtxFromStdCtx(ctx); ok && c != nil {
 		if value, exists := c.Get(ctxkey.Meta); exists {
 			m, _ = value.(*meta.Meta)
 		}

@@ -4,7 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -56,7 +56,7 @@ func TestDetachForBilling_SnapshotsIdentifiers(t *testing.T) {
 }
 
 // TestBillingIdentityFromContext_SyncFallback verifies that a synchronous caller that
-// still passes an embedded *gin.Context (gmw.Ctx/BackgroundCtx) — i.e. NOT a
+// still passes an embedded *gin.Context (gmw.Ctx) — i.e. NOT a
 // detachForBilling context — resolves identifiers off the gin context. This keeps the
 // legacy synchronous path working while the goroutine path uses the snapshot.
 func TestBillingIdentityFromContext_SyncFallback(t *testing.T) {
@@ -66,9 +66,9 @@ func TestBillingIdentityFromContext_SyncFallback(t *testing.T) {
 	c.Set(ctxkey.RequestId, "req_sync")
 	c.Set(ctxkey.ProvisionalLogId, 77)
 
-	// gmw.BackgroundCtx embeds c (the legacy path) and carries no billing snapshot, so
+	// The live context embeds c for the synchronous path and carries no billing snapshot, so
 	// billingIdentityFromContext falls back to reading the gin context.
-	id := billingIdentityFromContext(gmw.BackgroundCtx(c))
+	id := billingIdentityFromContext(gmw.Ctx(c))
 	require.Equal(t, "req_sync", id.requestID)
 	require.Equal(t, 77, id.provisionalLogID)
 }

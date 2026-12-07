@@ -12,9 +12,9 @@ import (
 	"testing"
 
 	errors "github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	gutils "github.com/Laisky/go-utils/v6"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	glog "github.com/Laisky/go-utils/v7/log"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/Laisky/zap/zapcore"
 	"github.com/gin-gonic/gin"
@@ -44,12 +44,8 @@ func initLogger() {
 			panic(fmt.Sprintf("failed to create logger: %+v", err))
 		}
 
-		// Two library loggers write alongside Logger: glog.Shared, which
-		// gmw.GetLogger falls back to when handed a context that carries no
-		// request logger, and gmw.Logger, which gin-middlewares builds for
-		// itself at info. Align both so one verbosity knob governs the process.
+		// Align the shared request logger fallback with the process verbosity.
 		alignLibraryLogger("shared", glog.Shared, level)
-		alignLibraryLogger("gin-mw", gmw.Logger, level)
 	})
 }
 
@@ -63,7 +59,7 @@ func alignLibraryLogger(name string, target glog.Logger, level glog.Level) {
 	if target == nil {
 		return
 	}
-	// glog.Shared and gmw.Logger are interface values holding pointers, so a nil
+	// Logger interfaces can hold pointers, so a nil
 	// logger can still compare non-nil as an interface.
 	if v := reflect.ValueOf(target); v.Kind() == reflect.Pointer && v.IsNil() {
 		return
@@ -251,41 +247,10 @@ func SetupLogger() {
 // writes to stdout only. Background work handed a process context therefore
 // bypassed the log file, the OTLP export, sampling and alerting.
 func FromContext(ctx context.Context) glog.Logger {
-	if ctx == nil || !carriesRequestLogger(ctx) {
-		return Logger
-	}
-	if lg := gmw.GetLogger(ctx); lg != nil {
-		return lg
+	if logger, ok := gmw.LoggerFromContext(ctx); ok {
+		return logger
 	}
 	return Logger
-}
-
-// gmwLoggerKey is the context key gmw.SetLogger stores a request logger under.
-// gin-middlewares does not export it; TestFromContextReturnsTheRequestLogger
-// fails if the library ever renames it.
-const gmwLoggerKey gutils.CtxKey = "gmw-logger"
-
-// carriesRequestLogger reports whether ctx holds a request logger, looking where
-// gmw.GetLogger looks: the gin key store for a gin context, the context values
-// otherwise.
-//
-// Parameters:
-//   - ctx: a non-nil context.
-//
-// Return values:
-//   - bool: whether gmw.GetLogger would return a stored logger rather than its fallback.
-func carriesRequestLogger(ctx context.Context) bool {
-	var stored any
-	if c, ok := ctx.(*gin.Context); ok {
-		if c == nil {
-			return false
-		}
-		stored, _ = c.Get(gmwLoggerKey)
-	} else {
-		stored = ctx.Value(gmwLoggerKey)
-	}
-	lg, ok := stored.(glog.Logger)
-	return ok && lg != nil
 }
 
 // configureGlobalLogger reinitializes the shared logger with the provided output paths.

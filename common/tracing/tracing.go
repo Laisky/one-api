@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	gmw "github.com/Laisky/gin-middlewares/v7"
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/attribute"
@@ -31,7 +31,7 @@ func otelTraceIDFromContext(ctx context.Context) string {
 	return ""
 }
 
-// GetTraceID extracts the per-request TraceID from gin context using gin-middlewares.
+// GetTraceID extracts the per-request TraceID from gin context using the application request context.
 //
 // This TraceID is intended to be unique per incoming HTTP request. It may be derived
 // from the OpenTelemetry span context, but it includes span-level information (e.g.
@@ -50,7 +50,7 @@ func GetTraceID(c *gin.Context) string {
 // GetTraceIDFromContext extracts the per-request TraceID from a standard context.
 //
 // Resolution order:
-//  1. When the context contains an embedded gin.Context (gmw.BackgroundCtx pattern),
+//  1. When the context contains an embedded gin.Context (gmw.Ctx pattern),
 //     the span-scoped gin-middlewares TraceID is returned.
 //  2. Otherwise it reads the trace id snapshotted under gutils.TracingKey. This is the
 //     relayctx.Detach pattern: a c-free background context carries the trace id BY
