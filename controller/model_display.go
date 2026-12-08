@@ -100,8 +100,21 @@ func GetModelsDisplay(c *gin.Context) {
 					actual = mapped
 				}
 			}
+			if requirement, refused := displayPricingRefusal(adaptor, modelName, modelMapping, overrides, displayNow); refused {
+				// The gateway never serves the model through this channel, so
+				// any price shown would be one billing never charges.
+				if lg != nil {
+					lg.Debug("model display omits model billing refuses on channel",
+						channel.Ref().AppendZap([]zap.Field{
+							zap.String("model", modelName),
+							zap.String("resolved_model", actual),
+							zap.String("pricing_requirement", requirement),
+						})...)
+				}
+				continue
+			}
 
-			override := lookupDisplayOverride(overrides, modelName, actual)
+			override := lookupDisplayOverride(overrides, actual)
 			info := dc.buildModelDisplay(actual, override)
 			if !filters.matchesModel(info) {
 				continue

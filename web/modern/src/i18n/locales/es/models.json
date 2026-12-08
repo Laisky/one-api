@@ -71,6 +71,7 @@
       "supported_sampling_parameters": "Parámetros de muestreo compatibles",
       "text": "Texto",
       "text_tokens": "Precio de tokens de texto",
+      "tier_embedding": "Embedding",
       "tier_threshold": "Umbral",
       "tiered_pricing": "Precios escalonados",
       "time_pricing": "Precios por hora del día",

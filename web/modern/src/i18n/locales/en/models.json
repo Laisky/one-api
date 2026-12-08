@@ -71,6 +71,7 @@
       "supported_sampling_parameters": "Supported Sampling Parameters",
       "text": "Text",
       "text_tokens": "Text Token Pricing",
+      "tier_embedding": "Embedding",
       "tier_threshold": "Threshold",
       "tiered_pricing": "Tiered Pricing",
       "time_pricing": "Time-of-day Pricing",

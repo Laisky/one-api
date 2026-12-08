@@ -243,6 +243,75 @@ func TestGetModelsDisplayEmbeddingPricingUsesChannelOverride(t *testing.T) {
 		"a channel config without an embedding block keeps the adaptor display")
 }
 
+// TestGetModelsDisplayEmbeddingPricingMatchesInheritedBilling verifies the
+// displayed embedding block is the one token billing resolves for a doubao
+// multimodal embedding model under each channel entry shape (the base block
+// is the inactive base pricing while a window is active): a metadata-only
+// entry shows (and bills) the provider's modality prices, an operator ratio
+// shows no modality prices because billing charges every token that ratio,
+// an entry's own block replaces the provider's, and an entry window that
+// states an input ratio shows the floored modality prices billing applies.
+func TestGetModelsDisplayEmbeddingPricingMatchesInheritedBilling(t *testing.T) {
+	setupModelsDisplayTestEnv(t)
+	const name = "doubao-embedding-vision"
+	r := ratio.MilliTokensRmb
+	entries := map[string]model.ModelConfigLocal{
+		"emb-metadata": {MaxTokens: 4096},
+		"emb-ratio":    {Ratio: 1.0 * r},
+		"emb-own":      {Embedding: &model.EmbeddingPricingLocal{TextTokenRatio: 0.5 * r, ImageTokenRatio: 3 * r}},
+		"emb-window": {TimeWindows: []model.TimeWindowLocal{{Name: "always", TimeZone: "UTC",
+			Ranges: []model.ClockRangeLocal{{Start: "00:00", End: "00:00"}}, Overlay: model.ModelConfigLocal{Ratio: 2 * r}}}},
+	}
+	channels := make(map[string]*model.Channel, len(entries))
+	for channelName, local := range entries {
+		channels[channelName] = createDisplayChannel(t, channelName, channeltype.Doubao, name, "public", map[string]model.ModelConfigLocal{name: local})
+	}
+	data := fetchModelsDisplay(t, 0, "").Data
+	providerBlock := displayProvider(t, channels["emb-metadata"]).GetDefaultModelPricing()[name].Embedding
+	require.NotNil(t, providerBlock)
+
+	for channelName, ch := range channels {
+		provider := displayProvider(t, ch)
+		configs := ch.GetModelPriceConfigs()
+		info := data[channeltype.IdToName(ch.Type)+":"+ch.Name].Models[name]
+		// The top level quotes the active window's tariff; the unwindowed
+		// base block is then kept as the inactive base pricing.
+		base := info.ModelDisplayTariff
+		if info.ActiveTimeWindow != "" {
+			require.NotNil(t, info.InactiveBasePricing, channelName)
+			base = *info.InactiveBasePricing
+		}
+		require.Equal(t, buildEmbeddingDisplayPricing(pricing.ResolveTariff(pricing.TariffQuery{Model: name, Configs: configs, ModelRatios: ch.GetModelRatioFromConfigs(),
+			CompletionRatios: ch.GetCompletionRatioFromConfigs(), Provider: provider}).Token.Embedding, convertDisplayRatio), base.EmbeddingPricing, channelName)
+
+		at := time.Now()
+		billed := quota.Compute(quota.ComputeInput{
+			Usage: &relaymodel.Usage{PromptTokens: 3500, PromptTokensDetails: &relaymodel.UsagePromptTokensDetails{
+				TextTokens: 1000, ImageTokens: 2000, VideoTokens: 500}},
+			ModelName: name, ModelRatio: pricing.ResolveModelRatioAt(name, configs, ch.GetModelRatioFromConfigs(), provider, at),
+			ChannelModelRatio: ch.GetModelRatioFromConfigs(), ChannelCompletionRatio: ch.GetCompletionRatioFromConfigs(),
+			GroupRatio: 1, ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: at,
+		})
+		shown, inputPrice := info.EmbeddingPricing, info.InputPrice
+		if info.ActiveTimeWindow != "" {
+			require.Len(t, info.TimeWindows, 1, channelName)
+			shown, inputPrice = info.TimeWindows[0].Overlay.EmbeddingPricing, info.TimeWindows[0].Overlay.InputPrice
+		}
+		require.InDelta(t, displayedEmbeddingQuote(shown, inputPrice, 1000, 2000, 500), float64(billed.TotalQuota), 1,
+			"%s embedding display must quote billing", channelName)
+	}
+	models := func(channelName string) ModelDisplayInfo {
+		return data[channeltype.IdToName(channeltype.Doubao)+":"+channelName].Models[name]
+	}
+	require.Equal(t, buildEmbeddingDisplayPricing(providerBlock, convertDisplayRatio), models("emb-metadata").EmbeddingPricing,
+		"a metadata-only entry shows the provider block it inherits")
+	require.Nil(t, models("emb-ratio").EmbeddingPricing, "an operator ratio bills every token at that ratio")
+	require.InDelta(t, convertDisplayRatio(3*r), models("emb-own").EmbeddingPricing.ImageTokenPrice, 1e-12)
+	window := models("emb-window").TimeWindows[0].Overlay.EmbeddingPricing
+	require.NotNil(t, window)
+	require.InDelta(t, convertDisplayRatio(2*r), window.ImageTokenPrice, 1e-12, "the window's input ratio floors the inherited image price")
+}
+
 // convertDisplayRatio mirrors the display handler's quota-ratio to USD-per-1M conversion.
 // Parameters: r is a quota ratio per token. Returns: USD per million tokens.
 func convertDisplayRatio(r float64) float64 {
