@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"bytes"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -14,7 +13,6 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/common/helper"
@@ -25,88 +23,7 @@ import (
 	"github.com/Laisky/one-api/relay/pricing"
 )
 
-type channelPayload struct {
-	*model.Channel
-	Tooling json.RawMessage `json:"tooling"`
-}
-
-type channelPayloadMeta struct {
-	HiddenModelsProvided   bool
-	NullableFieldsProvided map[string]bool
-}
-
 const duplicateChannelNameSuffix = " Copy"
-
-func bindChannelPayload(c *gin.Context) (*model.Channel, json.RawMessage, channelPayloadMeta, error) {
-	payload := channelPayload{Channel: &model.Channel{}}
-	if err := common.UnmarshalBodyReusable(c, &payload); err != nil {
-		return nil, nil, channelPayloadMeta{}, errors.Wrap(err, "unmarshal channel payload")
-	}
-
-	requestBody, err := common.GetRequestBody(c)
-	if err != nil {
-		return nil, nil, channelPayloadMeta{}, errors.Wrap(err, "get request body")
-	}
-	rawFields := make(map[string]json.RawMessage)
-	if len(requestBody) > 0 {
-		if err := json.Unmarshal(requestBody, &rawFields); err != nil {
-			return nil, nil, channelPayloadMeta{}, errors.Wrap(err, "unmarshal raw channel fields")
-		}
-	}
-	_, hiddenModelsProvided := rawFields["hidden_models"]
-	// Presence is recorded so an explicit null clears a field while an omitted field
-	// keeps it; testing_model null selects auto-select instead of being ignored.
-	nullableFieldNames := []string{"model_mapping", "model_configs", "system_prompt", "inference_profile_arn_map",
-		model.ChannelTestingModelField}
-	nullableProvided := make(map[string]bool, len(nullableFieldNames))
-	for _, name := range nullableFieldNames {
-		if _, ok := rawFields[name]; ok {
-			nullableProvided[name] = true
-		}
-	}
-	return payload.Channel, payload.Tooling, channelPayloadMeta{
-		HiddenModelsProvided:   hiddenModelsProvided,
-		NullableFieldsProvided: nullableProvided,
-	}, nil
-}
-
-func parseToolingConfigPayload(raw json.RawMessage) (*model.ChannelToolingConfig, bool, error) {
-	if raw == nil {
-		return nil, false, nil
-	}
-
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return nil, true, nil
-	}
-	if bytes.Equal(trimmed, []byte("null")) {
-		return nil, true, nil
-	}
-
-	// Handle the common case where the tooling payload is provided as a JSON string.
-	var toolingString string
-	if err := json.Unmarshal(trimmed, &toolingString); err == nil {
-		if strings.TrimSpace(toolingString) == "" {
-			return nil, true, nil
-		}
-		if strings.EqualFold(strings.TrimSpace(toolingString), "null") {
-			return nil, true, nil
-		}
-
-		var cfg model.ChannelToolingConfig
-		if err := json.Unmarshal([]byte(toolingString), &cfg); err != nil {
-			return nil, true, errors.Wrap(err, "unmarshal tooling config string")
-		}
-		return &cfg, true, nil
-	}
-
-	// Otherwise, treat the payload as a JSON object.
-	var cfg model.ChannelToolingConfig
-	if err := json.Unmarshal(trimmed, &cfg); err != nil {
-		return nil, true, errors.Wrap(err, "unmarshal tooling config object")
-	}
-	return &cfg, true, nil
-}
 
 // convertAdaptorVideoPricing converts a provider default video tariff into the
 // channel model_configs form used by "Load Default". It keeps the realtime
@@ -182,7 +99,7 @@ func cloneChannelForDuplicate(source *model.Channel) *model.Channel {
 	return &duplicate
 }
 
-// buildChannelResponsePayload renders a channel response with strict external identifiers and optional tooling JSON.
+// buildChannelResponsePayload renders a channel response with strict external identifiers, the canonical config and optional tooling JSON.
 // Parameters:
 //   - lg: request-scoped logger used for non-fatal tooling serialization diagnostics.
 //   - c: current request context used for channel configuration logging.
@@ -192,10 +109,10 @@ func cloneChannelForDuplicate(source *model.Channel) *model.Channel {
 //   - any: JSON-ready channel response payload.
 func buildChannelResponsePayload(c *gin.Context, lg glog.Logger, channel *model.Channel) any {
 	response := gin.H{}
-	// Build from the explicit boundary DTO (byte-identical to the retired
-	// Channel.MarshalJSON) so the internal integer id never crosses the API, then
+	// Build from the explicit boundary DTO so the internal integer id never
+	// crosses the API, with the config in canonical form for the editors, then
 	// splice the optional tooling JSON as before.
-	if payload, err := json.Marshal(channel.ToResponse()); err == nil {
+	if payload, err := json.Marshal(servedChannelResponse(lg, channel)); err == nil {
 		if err = json.Unmarshal(payload, &response); err != nil && lg != nil {
 			lg.Error("failed to unmarshal channel response payload", append(channel.Ref().Zap(), zap.Error(err))...)
 		}
@@ -217,6 +134,7 @@ func buildChannelResponsePayload(c *gin.Context, lg glog.Logger, channel *model.
 
 // GetAllChannels lists channel records with pagination and optional sorting parameters.
 func GetAllChannels(c *gin.Context) {
+	lg := gmw.GetLogger(c)
 	p, _ := strconv.Atoi(c.Query("p"))
 	if p < 0 {
 		p = 0
@@ -253,13 +171,14 @@ func GetAllChannels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    buildChannelListResponse(channels),
+		"data":    buildChannelListResponse(lg, channels),
 		"total":   totalCount,
 	})
 }
 
 // SearchChannels performs a keyword search across channels and returns the matching results.
 func SearchChannels(c *gin.Context) {
+	lg := gmw.GetLogger(c)
 	keyword := c.Query("keyword")
 	sortBy := c.Query("sort")
 	sortOrder := c.Query("order")
@@ -275,7 +194,7 @@ func SearchChannels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    buildChannelListResponse(channels),
+		"data":    buildChannelListResponse(lg, channels),
 	})
 }
 

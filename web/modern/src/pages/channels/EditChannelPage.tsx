@@ -28,6 +28,8 @@ export function EditChannelPage() {
     isSubmitting,
     modelsCatalog,
     defaultModelsCatalog,
+    defaultModelsStatus,
+    retryDefaultModels,
     defaultPricing,
     defaultTooling,
     defaultBaseURL,
@@ -79,7 +81,7 @@ export function EditChannelPage() {
   }
 
   // Selector options and known mapping targets come from the complete provider catalog; the Fill
-  // actions add only the zero-config default suggestions.
+  // actions add only the zero-config default suggestions, and nothing while those are unavailable.
   const availableModels = (modelsCatalog[normalizedChannelType ?? -1] ?? [])
     .map((model) => ({ id: model, name: model }))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -174,6 +176,8 @@ export function EditChannelPage() {
                   form={form}
                   availableModels={availableModels}
                   defaultModels={defaultModels}
+                  defaultModelsStatus={defaultModelsStatus}
+                  onRetryDefaultModels={retryDefaultModels}
                   defaultPricing={defaultPricing}
                   tr={tr}
                   notify={notify}

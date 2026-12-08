@@ -23,21 +23,19 @@ const RENDERED_FIELDS = theme === 'air'
   ? { 3: 'input[name="azure_other"]', 18: 'input[name="other"]', 21: 'input[name="other"]' }
   : { 3: '#channel-other-label', 17: '#channel-other-label', 18: '#channel-other-label', 24: '#channel-other-label' };
 
-/** expectedEntries lists the override members a fixture state places in config, in document order, possibly repeating a key. */
-function expectedEntries(entry, state) {
-  if (state.spellings) return state.spellings;
-  return state.override === null ? [] : [[entry.config_key ?? entry.override_key, state.override]];
-}
+/** UNRELATED_CONFIG is the served config of a stub channel: unrelated keys only, no override of `other`. */
+const UNRELATED_CONFIG = '{"api_format":"chat_completion","future_backend_key":"kept"}';
 
-/** storedChannel returns the GET /api/channel/:id body for the supplied fixture case; its config is raw text that may repeat a key. */
+/**
+ * storedChannel returns the GET /api/channel/:id body for the supplied fixture case or stub. Its config is the
+ * served text, which the backend serves in canonical form (served_config), or UNRELATED_CONFIG for a stub.
+ */
 function storedChannel(entry) {
-  const members = ['"api_format":"chat_completion"', '"future_backend_key":"kept"', ...expectedEntries(entry, entry.stored).map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`)];
-  const config = `{${members.join(',')}}`;
   return {
     id: 7, uuid: 'channel-7', name: 'Stored channel', type: entry.type, key: '', status: 1,
     base_url: 'https://upstream.example.test', other: entry.stored.other, models: 'stored-model', group: 'default',
     model_mapping: '', system_prompt: '', model_configs: '', inference_profile_arn_map: '', ratelimit: 0, auto_ban: 1,
-    config,
+    config: entry.served_config ?? UNRELATED_CONFIG,
   };
 }
 
@@ -145,11 +143,29 @@ async function finishCloseAnimations() {
   await settle();
 }
 
-/** savedOverrideEntries lists, in order, every key of the submitted config JSON that spells key in any letter case. */
-function savedOverrideEntries(body, key) {
+/** parseServedConfig returns the parsed served config text, or null when it is not a JSON object. */
+function parseServedConfig(text) {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * assertSubmittedConfig asserts the submitted config JSON against a fixture case: the override key holds
+ * payload.override (absent when null), no other spelling of it is sent, and every other served member round-trips.
+ */
+function assertSubmittedConfig(body, entry) {
   const config = JSON.parse(body.config);
-  assert.equal(config.future_backend_key, 'kept', 'Unrelated config keys round-trip');
-  return Object.entries(config).filter(([name]) => name.toLowerCase() === key);
+  const key = entry.override_key;
+  if (entry.payload.override === null) assert.equal(Object.hasOwn(config, key), false, 'The update carries no override');
+  else assert.equal(config[key], entry.payload.override, 'The update carries the contract override');
+  assert.deepEqual(Object.keys(config).filter(name => name !== key && name.toLowerCase() === key), [], 'The update spells the override key once');
+  for (const [name, value] of Object.entries(parseServedConfig(entry.served_config) ?? {})) {
+    if (name !== key) assert.deepEqual(config[name], value, `Unrelated config key ${name} round-trips`);
+  }
 }
 
 /** savedOverride returns the override value in the submitted config JSON, or null when the key is absent. */
@@ -167,17 +183,14 @@ test(`${theme}: the shared fixture covers every type whose field this theme rend
   for (const type of Object.keys(RENDERED_FIELDS).map(Number).filter(type => type !== 24)) assert.ok(fixtureTypes.has(type), `Fixture covers type ${type}`);
 });
 
-test(`${theme}: the config scanner keeps repeated keys, escapes and nested values in document order`, () => {
-  const { scanConfigMembers, storedOtherOverride } = loadModule(theme === 'air' ? 'web/air/src/helpers/channel-other.js' : 'web/berry/src/utils/channel-other.js');
-  assert.deepEqual(scanConfigMembers('{"a":1,"A":"x","a":2}'), [['a', 1], ['A', 'x'], ['a', 2]]);
-  assert.deepEqual(
-    scanConfigMembers(' {\n "\\u0061pi_version" : "v" ,\t"n": {"api_version": ["}", "\\\\"]}, "z": [1, {"k": null}] } '),
-    [['api_version', 'v'], ['n', { api_version: ['}', '\\'] }], ['z', [1, { k: null }]]],
-  );
-  for (const text of ['[1]', 'null', '{"a":', '']) assert.equal(scanConfigMembers(text), null, `Reject ${text}`);
-  assert.equal(storedOtherOverride(3, '{"api_version":"a","API_VERSION":"b","api_version":"c"}'), 'c', 'The raw text keeps the relay value');
-  assert.equal(storedOtherOverride(3, JSON.parse('{"api_version":"a","API_VERSION":"b","api_version":"c"}')), 'b', 'JSON.parse collapses the repeated key');
-  assert.equal(storedOtherOverride(3, { ['api_ver\u017fion']: 'long-s', APIVERSION: 'x' }), 'long-s');
+test(`${theme}: the override is read from the canonical key the backend serves`, () => {
+  const { storedOtherOverride } = loadModule(theme === 'air' ? 'web/air/src/helpers/channel-other.js' : 'web/berry/src/utils/channel-other.js');
+  assert.equal(storedOtherOverride(3, { api_version: 'v' }), 'v');
+  assert.equal(storedOtherOverride(17, { plugin: 'p' }), 'p');
+  assert.equal(storedOtherOverride(21, { library_id: 'l' }), 'l');
+  assert.equal(storedOtherOverride(3, { api_version: 5 }), '', 'A value the relay cannot use is no override');
+  assert.equal(storedOtherOverride(1, { api_version: 'v' }), '', 'Only typed overrides of other count');
+  assert.equal(storedOtherOverride(3, null), '');
 });
 
 for (const entry of fixture.cases) {
@@ -201,7 +214,7 @@ for (const entry of fixture.cases) {
       assert.equal(editor.updates.length, 1, 'The editor sends one update');
       const { body } = editor.updates[0];
       assert.equal(body.other, entry.payload.other, 'The update carries the contract `other` value');
-      assert.deepEqual(savedOverrideEntries(body, entry.override_key), expectedEntries(entry, entry.payload), 'The update carries the contract override spellings');
+      assertSubmittedConfig(body, entry);
     } finally {
       await editor.unmount();
     }
@@ -228,7 +241,7 @@ for (const failure of theme === 'berry' ? ['unsuccessful', 'rejected'] : ['unsuc
       assert.equal(editor.updates.length, 2, 'The retry is sent');
       for (const { body } of editor.updates) {
         assert.equal(body.other, entry.payload.other, 'Each attempt resends the stored `other` value');
-        assert.deepEqual(savedOverrideEntries(body, entry.override_key), expectedEntries(entry, entry.payload), 'Each attempt resends the stored override');
+        assertSubmittedConfig(body, entry);
       }
     } finally {
       await editor.unmount();
@@ -253,7 +266,7 @@ for (const [type, fallback] of theme === 'air' ? [[3, '2024-03-01-preview'], [18
 }
 
 test(`${theme}: changing the channel type forgets the loaded override`, async () => {
-  const channel = storedChannel({ type: 3, override_key: 'api_version', stored: { other: '2024-02-01', override: '2024-10-21' } });
+  const channel = storedChannel({ type: 3, stored: { other: '2024-02-01' }, served_config: '{"api_format":"chat_completion","api_version":"2024-10-21"}' });
   const editor = await mountEditor({ channel });
   try {
     assert.equal(editor.field(3).value, '2024-10-21');
@@ -278,15 +291,40 @@ if (theme === 'berry') {
   const catalog = { 1: ['full-a', 'full-b', 'needs-pricing'], 3: ['azure-full'] };
   const defaults = { 1: ['full-a'], 3: [] };
 
-  /** catalogRequests answers the full catalog and, unless failing, the zero-config defaults. */
-  const catalogRequests = (failDefaults = false) => request => {
-    if (request.path === '/api/models') return { success: true, message: '', data: catalog };
-    if (request.path === '/api/models/defaults') {
-      if (failDefaults) throw new Error('defaults unavailable');
-      return { success: true, message: '', data: defaults };
-    }
-    return undefined;
+  /** httpError returns an axios-shaped rejection carrying the supplied HTTP status. */
+  const httpError = status => Object.assign(new Error(`Request failed with status code ${status}`), { name: 'AxiosError', response: { status, data: {} } });
+
+  /**
+   * answerDefaults answers one /api/models/defaults request: 'ok' with the defaults, 'not-found' like a
+   * server that predates the endpoint (HTTP 404), and every other mode like a transient failure.
+   */
+  const answerDefaults = mode => {
+    if (mode === 'not-found') throw httpError(404);
+    if (mode === 'server-error') throw httpError(500);
+    if (mode === 'network') throw Object.assign(new Error('Network Error'), { name: 'AxiosError', code: 'ERR_NETWORK' });
+    if (mode === 'unsuccessful') return { success: false, message: 'temporarily unavailable' };
+    return { success: true, message: '', data: defaults };
   };
+
+  /** catalogRequests answers the full catalog and the zero-config defaults; successive defaults requests take the supplied modes, the last one repeating. */
+  const catalogRequests = (...modes) => {
+    let defaultsRequests = 0;
+    return request => {
+      if (request.path === '/api/models') return { success: true, message: '', data: catalog };
+      if (request.path === '/api/models/defaults') {
+        const mode = modes.length === 0 ? 'ok' : modes[Math.min(defaultsRequests, modes.length - 1)];
+        defaultsRequests += 1;
+        return answerDefaults(mode);
+      }
+      return undefined;
+    };
+  };
+
+  /** defaultsRequestCount counts the /api/models/defaults requests the editor's transport recorded. */
+  const defaultsRequestCount = editor => editor.requests.filter(request => request.path === '/api/models/defaults').length;
+
+  /** UNAVAILABLE matches the notice fill-related reports while the defaults are unavailable. */
+  const UNAVAILABLE = /default models could not be loaded/i;
 
   /** clearModelCaches removes every persisted model cache so each test starts cold. */
   const clearModelCaches = () => {
@@ -324,14 +362,52 @@ if (theme === 'berry') {
     });
   }
 
-  test('berry: fill-related falls back to the full catalog when the defaults request fails', async () => {
+  test('berry: fill-related falls back to the full catalog only when the server lacks the defaults endpoint (HTTP 404)', async () => {
     clearModelCaches();
     localStorage.setItem('channel_default_models', JSON.stringify({ 1: ['stale-default'] }));
     const channel = storedChannel({ type: 1, override_key: 'api_version', stored: { other: '', override: null } });
-    const editor = await mountEditor({ channel, extra: catalogRequests(true), before: common => common.loadChannelModels() });
+    const editor = await mountEditor({ channel, extra: catalogRequests('not-found'), before: common => common.loadChannelModels() });
     try {
-      assert.equal(localStorage.getItem('channel_default_models'), null, 'A failed refresh drops stale defaults');
+      assert.equal(localStorage.getItem('channel_default_models'), null, 'A server without the endpoint drops stale defaults');
       assert.equal(await modelsAfterFill(editor), 'full-a,full-b,needs-pricing');
+      assert.deepEqual(editor.failures, []);
+      assert.equal(defaultsRequestCount(editor), 1);
+    } finally {
+      await editor.unmount();
+    }
+  });
+
+  for (const mode of ['server-error', 'network', 'unsuccessful']) {
+    test(`berry: fill-related adds nothing and retries when the defaults are unavailable (${mode})`, async () => {
+      clearModelCaches();
+      localStorage.setItem('channel_default_models', JSON.stringify({ 1: ['stale-default'] }));
+      const channel = storedChannel({ type: 1, override_key: 'api_version', stored: { other: '', override: null } });
+      const editor = await mountEditor({ channel, extra: catalogRequests(mode), before: common => common.loadChannelModels() });
+      try {
+        assert.equal(localStorage.getItem('channel_default_models'), null, 'A failed refresh drops stale defaults');
+        assert.equal(await modelsAfterFill(editor), 'stored-model', 'Fill leaves the selection untouched instead of filling the full catalog');
+        assert.equal(editor.failures.length, 1);
+        assert.match(String(editor.failures[0]), UNAVAILABLE);
+        assert.equal(defaultsRequestCount(editor), 2, 'The fill click requests the defaults again');
+      } finally {
+        await editor.unmount();
+      }
+    });
+  }
+
+  test('berry: fill-related fills the defaults once a retry loads them', async () => {
+    clearModelCaches();
+    const channel = storedChannel({ type: 1, override_key: 'api_version', stored: { other: '', override: null } });
+    const editor = await mountEditor({ channel, extra: catalogRequests('server-error', 'ok'), before: common => common.loadChannelModels() });
+    try {
+      await editor.click(findButton('填入相关模型'));
+      await settle();
+      assert.equal(editor.failures.length, 1);
+      assert.match(String(editor.failures[0]), UNAVAILABLE);
+      assert.equal(defaultsRequestCount(editor), 2, 'The fill click requests the defaults again');
+      assert.deepEqual(JSON.parse(localStorage.getItem('channel_default_models')), defaults, 'The retried defaults are cached');
+      assert.equal(await modelsAfterFill(editor), 'full-a');
+      assert.equal(editor.failures.length, 1, 'A fill with loaded defaults reports nothing');
     } finally {
       await editor.unmount();
     }
@@ -361,7 +437,7 @@ if (theme === 'berry') {
         assert.equal(await raceTimeout(common.loadChannelModels()), outcome, 'The catalog outcome must not wait for the defaults request');
         if (outcome === 'loaded') {
           assert.deepEqual(JSON.parse(localStorage.getItem('channel_models')), catalog, 'The catalog is cached as soon as it arrives');
-          assert.deepEqual(common.getChannelDefaultModels(1), catalog[1], 'Until the defaults arrive, fill-related uses the full catalog');
+          assert.equal(common.getChannelDefaultModels(1), null, 'Until the defaults arrive, fill-related has nothing to fill');
         }
         releaseDefaults({ success: true, message: '', data: defaults });
         await settle();
@@ -374,13 +450,19 @@ if (theme === 'berry') {
     });
   }
 
-  test('berry: fill-related falls back to the persisted full catalog when no defaults are cached', async () => {
+  test('berry: fill-related requests the defaults instead of filling the persisted full catalog when none are cached', async () => {
     clearModelCaches();
     localStorage.setItem('channel_models', JSON.stringify(catalog));
     const channel = storedChannel({ type: 1, override_key: 'api_version', stored: { other: '', override: null } });
-    const editor = await mountEditor({ channel });
+    const editor = await mountEditor({ channel, extra: catalogRequests() });
     try {
-      assert.equal(await modelsAfterFill(editor), 'full-a,full-b,needs-pricing');
+      assert.equal(defaultsRequestCount(editor), 0);
+      await editor.click(findButton('填入相关模型'));
+      await settle();
+      assert.equal(editor.failures.length, 1);
+      assert.match(String(editor.failures[0]), UNAVAILABLE);
+      assert.equal(defaultsRequestCount(editor), 1, 'The fill click requests the defaults');
+      assert.equal(await modelsAfterFill(editor), 'full-a');
     } finally {
       await editor.unmount();
     }

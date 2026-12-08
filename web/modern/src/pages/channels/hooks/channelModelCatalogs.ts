@@ -1,4 +1,5 @@
 import { api } from '@/lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** ChannelModelCatalog maps a channel type ID to model names. */
 export type ChannelModelCatalog = Record<number, string[]>;
@@ -18,14 +19,18 @@ export const CHANNEL_MODELS_CATALOG_ENDPOINT = '/api/models';
 export const CHANNEL_DEFAULT_MODELS_ENDPOINT = '/api/models/defaults';
 
 /**
- * ChannelModelCatalogs holds both catalogs the channel editor uses: `full` (the complete provider
- * catalog) and `defaults` (the default suggestions, or the complete catalog when the suggestions
- * could not be loaded).
+ * ChannelDefaultModelsStatus describes the default suggestions the Fill actions use: `loading`
+ * while a request is in flight, `ready` once they are known (the server's suggestions, or the
+ * complete catalog when the server predates the endpoint), and `unavailable` after any other
+ * failure, in which case Fill adds nothing until a retry loads them.
  */
-export interface ChannelModelCatalogs {
-  full: ChannelModelCatalog;
-  defaults: ChannelModelCatalog;
-}
+export type ChannelDefaultModelsStatus = 'loading' | 'ready' | 'unavailable';
+
+/**
+ * ChannelDefaultModels is the settled outcome of one default suggestions request: the catalog Fill
+ * uses when `ready`, or no catalog at all when `unavailable`.
+ */
+export type ChannelDefaultModels = { status: 'ready'; catalog: ChannelModelCatalog } | { status: 'unavailable' };
 
 /**
  * parseChannelModelCatalog decodes the `data` object of a catalog response. It takes the raw value
@@ -67,51 +72,97 @@ const requestChannelModelCatalog = async (endpoint: string): Promise<ChannelMode
 const describeError = (reason: unknown): string => (reason instanceof Error ? reason.message : String(reason));
 
 /**
- * ChannelModelCatalogListener receives each catalog as soon as it is known: `onFull` with the
- * complete catalog, and `onDefaults` with the default suggestions (or with the complete catalog
- * once both the suggestions failed and the complete catalog has settled).
+ * isEndpointNotFound reports whether a rejected request means the server has no such route: an
+ * HTTP 404, which is how a one-api release that predates the endpoint answers an unknown /api path.
+ * Network errors, other statuses, and unsuccessful or malformed bodies are not.
  */
-export interface ChannelModelCatalogListener {
-  onFull?: (catalog: ChannelModelCatalog) => void;
-  onDefaults?: (catalog: ChannelModelCatalog) => void;
+const isEndpointNotFound = (reason: unknown): boolean =>
+  typeof reason === 'object' && reason !== null && (reason as { response?: { status?: unknown } }).response?.status === 404;
+
+/**
+ * loadFullChannelModelCatalog requests the complete provider catalog. It resolves to the catalog,
+ * or, after a string-only console error, to an empty catalog (so mapping target checks are skipped
+ * rather than guessed); it never rejects.
+ */
+export const loadFullChannelModelCatalog = (): Promise<ChannelModelCatalog> =>
+  requestChannelModelCatalog(CHANNEL_MODELS_CATALOG_ENDPOINT).catch((reason: unknown): ChannelModelCatalog => {
+    console.error(`Error loading models catalog: ${describeError(reason)}`);
+    return {};
+  });
+
+/**
+ * loadChannelDefaultModels requests the default suggestions. It takes the pending or settled
+ * complete catalog and resolves to `ready` with the suggestions; to `ready` with the complete
+ * catalog once it settles when the server answers 404 (an older server without the endpoint); and
+ * to `unavailable` after any other failure, so a transient error never makes Fill add models that
+ * need operator pricing. Each failure logs one string-only console warning; it never rejects.
+ */
+export const loadChannelDefaultModels = async (fullSettled: Promise<ChannelModelCatalog>): Promise<ChannelDefaultModels> => {
+  try {
+    return { status: 'ready', catalog: await requestChannelModelCatalog(CHANNEL_DEFAULT_MODELS_ENDPOINT) };
+  } catch (reason) {
+    if (isEndpointNotFound(reason)) {
+      console.warn(
+        `[channel-models] server has no default model suggestions endpoint, Fill uses the complete catalog: ${describeError(reason)}`
+      );
+      return { status: 'ready', catalog: await fullSettled };
+    }
+    console.warn(`[channel-models] default model suggestions unavailable, Fill is disabled until they load: ${describeError(reason)}`);
+    return { status: 'unavailable' };
+  }
+};
+
+/**
+ * ChannelModelCatalogsState is what useChannelModelCatalogs exposes: the complete catalog, the
+ * default suggestions with their status, and retryDefaultModels, which requests the suggestions
+ * again unless a request is already in flight.
+ */
+export interface ChannelModelCatalogsState {
+  modelsCatalog: ChannelModelCatalog;
+  defaultModelsCatalog: ChannelModelCatalog;
+  defaultModelsStatus: ChannelDefaultModelsStatus;
+  retryDefaultModels: () => Promise<void>;
 }
 
 /**
- * loadChannelModelCatalogs requests the complete provider catalog and the default suggestions in
- * parallel and hands each to the listener as soon as its own request settles, so a slow or failed
- * suggestions request never delays the complete catalog. It takes an optional listener and
- * resolves to both catalogs once both requests settled; it never rejects. A failed complete
- * catalog resolves to an empty catalog (so mapping target checks are skipped rather than guessed)
- * after a string-only console error. Failed default suggestions fall back to the complete catalog,
- * after a string-only console warning, so the Fill actions keep working against an older server.
+ * useChannelModelCatalogs loads the complete provider catalog and the default suggestions in
+ * parallel on mount and publishes each as soon as its own request settles, so slow suggestions never
+ * delay the complete catalog. It takes no parameters and returns the ChannelModelCatalogsState.
  */
-export const loadChannelModelCatalogs = async (listener: ChannelModelCatalogListener = {}): Promise<ChannelModelCatalogs> => {
-  // Whichever request settles second publishes the fallback, so it is published exactly once.
-  let settledFull: ChannelModelCatalog | null = null;
-  let defaultsFailed = false;
-  const fullSettled = requestChannelModelCatalog(CHANNEL_MODELS_CATALOG_ENDPOINT)
-    .catch((reason: unknown): ChannelModelCatalog => {
-      console.error(`Error loading models catalog: ${describeError(reason)}`);
-      return {};
-    })
-    .then((full) => {
-      settledFull = full;
-      listener.onFull?.(full);
-      if (defaultsFailed) listener.onDefaults?.(full);
-      return full;
-    });
-  const defaultsSettled = requestChannelModelCatalog(CHANNEL_DEFAULT_MODELS_ENDPOINT).then(
-    (defaults) => {
-      listener.onDefaults?.(defaults);
-      return defaults;
-    },
-    (reason: unknown) => {
-      console.warn(`[channel-models] default model suggestions unavailable, Fill uses the complete catalog: ${describeError(reason)}`);
-      defaultsFailed = true;
-      if (settledFull !== null) listener.onDefaults?.(settledFull);
-      return fullSettled;
-    }
-  );
-  const [full, defaults] = await Promise.all([fullSettled, defaultsSettled]);
-  return { full, defaults };
+export const useChannelModelCatalogs = (): ChannelModelCatalogsState => {
+  // The complete provider catalog: model selector options and known Model Mapping targets.
+  const [modelsCatalog, setModelsCatalog] = useState<ChannelModelCatalog>({});
+  // The default suggestions the Fill actions use; only meaningful while the status is `ready`.
+  const [defaultModelsCatalog, setDefaultModelsCatalog] = useState<ChannelModelCatalog>({});
+  const [defaultModelsStatus, setDefaultModelsStatus] = useState<ChannelDefaultModelsStatus>('loading');
+  const fullSettledRef = useRef<Promise<ChannelModelCatalog> | null>(null);
+  const defaultsRequestRef = useRef<Promise<void> | null>(null);
+
+  // requestDefaults runs one suggestions request at a time and publishes its outcome.
+  const requestDefaults = useCallback((fullSettled: Promise<ChannelModelCatalog>): Promise<void> => {
+    if (defaultsRequestRef.current) return defaultsRequestRef.current;
+    setDefaultModelsStatus('loading');
+    const request = loadChannelDefaultModels(fullSettled)
+      .then((result) => {
+        if (result.status === 'ready') setDefaultModelsCatalog(result.catalog);
+        setDefaultModelsStatus(result.status);
+      })
+      .finally(() => {
+        defaultsRequestRef.current = null;
+      });
+    defaultsRequestRef.current = request;
+    return request;
+  }, []);
+
+  useEffect(() => {
+    const fullSettled = loadFullChannelModelCatalog();
+    fullSettledRef.current = fullSettled;
+    fullSettled.then(setModelsCatalog);
+    requestDefaults(fullSettled);
+  }, [requestDefaults]);
+
+  // retryDefaultModels reuses the complete catalog request started on mount for the 404 fallback.
+  const retryDefaultModels = useCallback(() => requestDefaults(fullSettledRef.current ?? Promise.resolve({})), [requestDefaults]);
+
+  return { modelsCatalog, defaultModelsCatalog, defaultModelsStatus, retryDefaultModels };
 };

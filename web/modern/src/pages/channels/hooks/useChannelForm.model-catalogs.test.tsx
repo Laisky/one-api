@@ -36,11 +36,21 @@ const FULL_CATALOG = { [GROQ]: ['llama-3.1-8b-instant', 'openai/gpt-oss-120b', P
 const DEFAULT_SUGGESTIONS = { [GROQ]: ['llama-3.1-8b-instant', 'openai/gpt-oss-120b'], 1: ['gpt-4o'] };
 const TARGET_PRICING = '{"minimaxai/minimax-m2.7":{"ratio":0.15,"completion_ratio":4}}';
 
+/** httpError returns an axios-shaped rejection carrying the supplied HTTP status. */
+const httpError = (status: number) =>
+  Object.assign(new Error(`Request failed with status code ${status}`), { isAxiosError: true, response: { status, data: {} } });
+
+/**
+ * DefaultsMode decides how /api/models/defaults answers: `ok` with the suggestions, `not-found` like a server that
+ * predates the endpoint (HTTP 404), and every other mode like a transient failure of a server that has it.
+ */
+type DefaultsMode = 'ok' | 'not-found' | 'server-error' | 'network' | 'unsuccessful';
+
 /**
  * mockGroqEditor serves the editor's GETs for a stored Groq channel; `defaults` decides what /api/models/defaults does
  * (a promise answers it when settled), and `full`, when supplied, answers /api/models instead of the catalog.
  */
-const mockGroqEditor = (defaults: 'ok' | 'reject' | 'unsuccessful' | Promise<unknown> = 'ok', full?: Promise<unknown>) => {
+const mockGroqEditor = (defaults: DefaultsMode | Promise<unknown> = 'ok', full?: Promise<unknown>) => {
   mockApiGet.mockImplementation((url: string) => {
     if (url.startsWith('/api/channel/1')) {
       return Promise.resolve({
@@ -52,7 +62,9 @@ const mockGroqEditor = (defaults: 'ok' | 'reject' | 'unsuccessful' | Promise<unk
     }
     if (url.startsWith('/api/models/defaults')) {
       if (typeof defaults !== 'string') return defaults;
-      if (defaults === 'reject') return Promise.reject(new Error('Request failed with status code 404'));
+      if (defaults === 'not-found') return Promise.reject(httpError(404));
+      if (defaults === 'server-error') return Promise.reject(httpError(503));
+      if (defaults === 'network') return Promise.reject(Object.assign(new Error('Network Error'), { isAxiosError: true, request: {} }));
       if (defaults === 'unsuccessful') return Promise.resolve({ data: { success: false, message: 'not found' } });
       return Promise.resolve({ data: { success: true, data: DEFAULT_SUGGESTIONS } });
     }
@@ -69,6 +81,10 @@ const mockGroqEditor = (defaults: 'ok' | 'reject' | 'unsuccessful' | Promise<unk
     return Promise.resolve({ data: { success: false } });
   });
 };
+
+/** suggestionWarnings returns the console warnings the catalog loader emitted about the default suggestions. */
+const suggestionWarnings = (warn: ReturnType<typeof vi.spyOn>) =>
+  warn.mock.calls.filter((call: unknown[]) => String(call[0]).includes('default model suggestions'));
 
 /** gapForAlias is the readiness gap of the alias `m2` while its upstream target has no channel pricing. */
 const gapForAlias = (upstream: string) => ({
@@ -119,17 +135,38 @@ describe('useChannelForm model catalogs', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it.each(['reject', 'unsuccessful'] as const)(
-    'falls back to the complete catalog for suggestions when the defaults request is %s',
+  it('falls back to the complete catalog for suggestions only when the server lacks the defaults endpoint (HTTP 404)', async () => {
+    mockGroqEditor('not-found');
+    const { result } = await renderLoadedEditor();
+
+    await waitFor(() => expect(result.current.defaultModelsCatalog).toEqual(FULL_CATALOG));
+    expect(result.current.defaultModelsStatus).toBe('ready');
+    const warnings = suggestionWarnings(warn);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toHaveLength(1);
+    expect(typeof warnings[0][0]).toBe('string');
+  });
+
+  it.each(['server-error', 'network', 'unsuccessful'] as const)(
+    'marks the suggestions unavailable instead of using the complete catalog when the defaults request is %s',
     async (mode) => {
       mockGroqEditor(mode);
       const { result } = await renderLoadedEditor();
 
-      await waitFor(() => expect(result.current.defaultModelsCatalog).toEqual(FULL_CATALOG));
-      const catalogWarnings = warn.mock.calls.filter((call: unknown[]) => String(call[0]).includes('default model suggestions'));
-      expect(catalogWarnings).toHaveLength(1);
-      expect(catalogWarnings[0]).toHaveLength(1);
-      expect(typeof catalogWarnings[0][0]).toBe('string');
+      await waitFor(() => expect(result.current.defaultModelsStatus).toBe('unavailable'));
+      expect(result.current.defaultModelsCatalog).toEqual({});
+      expect(result.current.modelsCatalog).toEqual(FULL_CATALOG);
+      const warnings = suggestionWarnings(warn);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toHaveLength(1);
+      expect(typeof warnings[0][0]).toBe('string');
+
+      // A retry that succeeds publishes the suggestions.
+      mockGroqEditor('ok');
+      await act(async () => result.current.retryDefaultModels());
+      await waitFor(() => expect(result.current.defaultModelsStatus).toBe('ready'));
+      expect(result.current.defaultModelsCatalog).toEqual(DEFAULT_SUGGESTIONS);
+      expect(mockApiGet.mock.calls.filter((call) => call[0] === '/api/models/defaults')).toHaveLength(2);
     }
   );
 
@@ -149,18 +186,18 @@ describe('useChannelForm model catalogs', () => {
     }
   });
 
-  it('falls back to the complete catalog once it arrives after the default suggestions failed', async () => {
+  it('falls back to the complete catalog once it arrives after the server answered 404 for the default suggestions', async () => {
     let releaseFull: (value: unknown) => void = () => {};
-    mockGroqEditor('reject', new Promise((resolve) => (releaseFull = resolve)));
+    mockGroqEditor('not-found', new Promise((resolve) => (releaseFull = resolve)));
     const { result } = renderHook(() => useChannelForm());
     try {
-      await waitFor(() =>
-        expect(warn.mock.calls.some((call: unknown[]) => String(call[0]).includes('default model suggestions'))).toBe(true)
-      );
+      await waitFor(() => expect(suggestionWarnings(warn).length).toBeGreaterThan(0));
       expect(result.current.defaultModelsCatalog).toEqual({});
+      expect(result.current.defaultModelsStatus).toBe('loading');
 
       await act(async () => releaseFull({ data: { success: true, data: FULL_CATALOG } }));
       await waitFor(() => expect(result.current.defaultModelsCatalog).toEqual(FULL_CATALOG));
+      expect(result.current.defaultModelsStatus).toBe('ready');
       expect(result.current.modelsCatalog).toEqual(FULL_CATALOG);
     } finally {
       releaseFull({ data: { success: true, data: FULL_CATALOG } });

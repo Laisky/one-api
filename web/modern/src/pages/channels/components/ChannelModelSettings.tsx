@@ -6,6 +6,7 @@ import { AlertCircle } from 'lucide-react';
 import { useMemo } from 'react';
 import { MODEL_CONFIGS_EXAMPLE, MODEL_MAPPING_EXAMPLE } from '../constants';
 import { formatJSON, sanitizeJsonInput } from '../helpers';
+import type { ChannelDefaultModelsStatus } from '../hooks/channelModelCatalogs';
 import type { ChannelFormMethods } from '../schemas';
 import { LabelWithHelp } from './LabelWithHelp';
 
@@ -15,19 +16,31 @@ const EMPTY_MODELS: string[] = [];
  * ChannelModelSettingsProps configures ChannelModelSettings. `availableModels` is the complete
  * provider catalog for the channel type: the selector options and the known Model Mapping targets.
  * `defaultModels` are the zero-config default suggestions that Fill Related and Fill All add; they
- * never decide whether a mapping target is valid.
+ * never decide whether a mapping target is valid. `defaultModelsStatus` says whether they are
+ * known; while they are unavailable Fill adds nothing and `onRetryDefaultModels` requests them again.
  */
 interface ChannelModelSettingsProps {
   form: ChannelFormMethods;
   availableModels: { id: string; name: string }[];
   defaultModels: string[];
+  defaultModelsStatus: ChannelDefaultModelsStatus;
+  onRetryDefaultModels: () => Promise<void>;
   defaultPricing: string;
   tr: (key: string, defaultValue: string, options?: Record<string, unknown>) => string;
   notify: (options: any) => void;
 }
 
 /** ChannelModelSettings renders the supported, hidden, mapped, and priced model fields of the channel editor. */
-export const ChannelModelSettings = ({ form, availableModels, defaultModels, defaultPricing, tr, notify }: ChannelModelSettingsProps) => {
+export const ChannelModelSettings = ({
+  form,
+  availableModels,
+  defaultModels,
+  defaultModelsStatus,
+  onRetryDefaultModels,
+  defaultPricing,
+  tr,
+  notify,
+}: ChannelModelSettingsProps) => {
   const fieldHasError = (name: string) => !!(form.formState.errors as any)?.[name];
   const errorClass = (name: string) => (fieldHasError(name) ? 'border-destructive focus-visible:ring-destructive' : '');
   const selectedModels = form.watch('models') ?? EMPTY_MODELS;
@@ -163,12 +176,33 @@ export const ChannelModelSettings = ({ form, availableModels, defaultModels, def
   const hasUnknownMappingTargets = mappingTargetsOutsideCatalog.length > 0;
   const hasMappingWarning = hasUnreachableMappingKeys || hasUnknownMappingTargets;
 
+  const defaultsUnavailableMessage = tr(
+    'models.defaults_unavailable',
+    'Default model suggestions could not be loaded, so Fill adds nothing. Retry to load them.'
+  );
+
+  /** retryDefaultModels requests the default suggestions again; the hook skips it while a request is in flight. */
+  const retryDefaultModels = () => {
+    console.debug('[ChannelModelSettings] Retry loading default model suggestions');
+    void onRetryDefaultModels();
+  };
+
   /**
    * addDefaultModels appends the default suggestions that are not yet supported. Models outside the
-   * suggestions need operator pricing, so the admin adds them deliberately from the selector.
+   * suggestions need operator pricing, so the admin adds them deliberately from the selector. While
+   * the suggestions are unavailable it leaves the selection untouched, reports why, and retries them.
    */
   const addDefaultModels = () => {
-    if (defaultModels.length === 0) {
+    if (defaultModelsStatus === 'unavailable') {
+      notify({
+        type: 'error',
+        title: tr('models.defaults_unavailable_title', 'Default models unavailable'),
+        message: defaultsUnavailableMessage,
+      });
+      retryDefaultModels();
+      return;
+    }
+    if (defaultModelsStatus !== 'ready' || defaultModels.length === 0) {
       return;
     }
     const currentModels = form.getValues('models') ?? [];
@@ -252,6 +286,20 @@ export const ChannelModelSettings = ({ form, availableModels, defaultModels, def
                 </>
               }
             />
+            {defaultModelsStatus === 'unavailable' && (
+              <div
+                role="alert"
+                className="flex flex-col gap-2 rounded-lg border border-warning-border bg-warning-muted p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                  <span className="text-sm text-warning-foreground">{defaultsUnavailableMessage}</span>
+                </div>
+                <Button type="button" variant="outline" size="sm" className="self-start sm:self-auto" onClick={retryDefaultModels}>
+                  {tr('models.defaults_retry', 'Retry')}
+                </Button>
+              </div>
+            )}
             <FormMessage />
           </FormItem>
         )}

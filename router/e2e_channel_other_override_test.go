@@ -46,30 +46,32 @@ const (
 	overrideAliPath = "/api/v1/services/aigc/text-generation/generation"
 )
 
-// overrideState is the stored or submitted pair of the legacy `other` value
-// and the relay-effective typed config override (nil when no override member
-// is present). Spellings, when set, lists the config's override members in
-// document order and may repeat a key; otherwise the config holds Override
-// under the case's config key.
-type overrideState struct {
-	Other     string      `json:"other"`
-	Override  *string     `json:"override"`
-	Spellings [][2]string `json:"spellings"`
+// overridePayload is the legacy `other` value and the typed config override
+// (nil when the config holds no override member) one editor save sends.
+type overridePayload struct {
+	Other    string  `json:"other"`
+	Override *string `json:"override"`
+}
+
+// overrideStored is a channel row as stored: the legacy `other` value and the
+// raw config text, which may repeat or misspell an override key or be malformed.
+type overrideStored struct {
+	Other  string `json:"other"`
+	Config string `json:"config"`
 }
 
 // overrideCase is one case of the shared contract fixture.
 type overrideCase struct {
-	Name        string `json:"name"`
-	Type        int    `json:"type"`
-	OverrideKey string `json:"override_key"`
-	// ConfigKey is the exact spelling of the single override member a stored
-	// config holds and every save sends; empty means OverrideKey.
-	ConfigKey string        `json:"config_key"`
-	Stored    overrideState `json:"stored"`
-	Edit      *string       `json:"edit"`
-	Displayed string        `json:"displayed"`
-	Payload   overrideState `json:"payload"`
-	Effective string        `json:"effective"`
+	Name        string         `json:"name"`
+	Type        int            `json:"type"`
+	OverrideKey string         `json:"override_key"`
+	Stored      overrideStored `json:"stored"`
+	// ServedConfig is the exact config text GET /api/channel/:id returns.
+	ServedConfig string          `json:"served_config"`
+	Edit         *string         `json:"edit"`
+	Displayed    string          `json:"displayed"`
+	Payload      overridePayload `json:"payload"`
+	Effective    string          `json:"effective"`
 }
 
 // overrideProvider describes how one channel type is served and observed.
@@ -181,53 +183,52 @@ func loadOverrideCases(t *testing.T) []overrideCase {
 	return fixture.Cases
 }
 
-// resolveOverride applies the distributor precedence: a non-empty override
-// wins, otherwise the legacy value is used. Parameters: state is the pair.
-// Returns: the effective value.
-func resolveOverride(state overrideState) string {
-	if state.Override != nil && *state.Override != "" {
-		return *state.Override
+// servedOverrideMember returns the override member of a served config as an
+// editor reads it with a plain JSON parse (exact key, no case folding): a
+// pointer to its string value, or nil when the text is not a JSON object or
+// holds no string member under key. Parameters: t owns assertions, served is
+// the served config text and key the override key.
+func servedOverrideMember(t *testing.T, served, key string) *string {
+	t.Helper()
+	var members map[string]any
+	if json.Unmarshal([]byte(served), &members) != nil {
+		return nil // an editor falls back to its default config for malformed text.
 	}
-	return state.Other
-}
-
-// configKey returns the exact config key spelling tc stores and saves its
-// override under. Parameters: tc is the fixture case. Returns: the spelling.
-func (tc overrideCase) configKey() string {
-	if tc.ConfigKey != "" {
-		return tc.ConfigKey
-	}
-	return tc.OverrideKey
-}
-
-// overrideEntries returns the override members state places in a config, in
-// document order: its explicit spellings, or Override under the case's config
-// key. Parameters: tc names the spelling and state is the pair. Returns:
-// key/value pairs, possibly repeating a key.
-func overrideEntries(tc overrideCase, state overrideState) [][2]string {
-	if state.Spellings != nil {
-		return state.Spellings
-	}
-	if state.Override == nil {
+	value, ok := members[key]
+	if !ok {
 		return nil
 	}
-	return [][2]string{{tc.configKey(), *state.Override}}
+	text, ok := value.(string)
+	require.True(t, ok, "a served override must be a string; config=%s", served)
+	return &text
 }
 
-// overrideConfigJSON renders a channel config holding the override members of
-// state in order (repeated keys included), then the kept custom header.
-// Parameters: t owns assertions, tc names the spelling and state is the
-// pair. Returns: JSON.
-func overrideConfigJSON(t *testing.T, tc overrideCase, state overrideState) string {
+// editorDisplayed applies the editors' display rule to a served channel: a
+// non-empty override member wins, otherwise the legacy `other` value shows.
+// Parameters: t owns assertions, other and served are the served values and key
+// the override key. Returns: the displayed value.
+func editorDisplayed(t *testing.T, other, served, key string) string {
+	t.Helper()
+	if override := servedOverrideMember(t, served, key); override != nil && *override != "" {
+		return *override
+	}
+	return other
+}
+
+// payloadConfigJSON renders the config one editor save sends: the override
+// member under the canonical key (omitted when override is nil), then the kept
+// custom header. Parameters: t owns assertions, key is the override key and
+// override its value. Returns: JSON without repeated keys.
+func payloadConfigJSON(t *testing.T, key string, override *string) string {
 	t.Helper()
 	var buf bytes.Buffer
 	buf.WriteByte('{')
-	for _, entry := range overrideEntries(tc, state) {
-		key, err := json.Marshal(entry[0])
+	if override != nil {
+		name, err := json.Marshal(key)
 		require.NoError(t, err)
-		value, err := json.Marshal(entry[1])
+		value, err := json.Marshal(*override)
 		require.NoError(t, err)
-		buf.Write(key)
+		buf.Write(name)
 		buf.WriteByte(':')
 		buf.Write(value)
 		buf.WriteByte(',')
@@ -240,39 +241,45 @@ func overrideConfigJSON(t *testing.T, tc overrideCase, state overrideState) stri
 	return buf.String()
 }
 
-// persistedOverrideEntries returns, in document order, every root key of the
-// config JSON raw that encoding/json decodes into the override field key
-// (a case-insensitive match), with its string value. Parameters: t owns
-// assertions, raw is the config JSON and key the override key. Returns: pairs.
-func persistedOverrideEntries(t *testing.T, raw, key string) [][2]string {
+// decodedChannelConfig decodes raw as the relay does (LoadConfig), keeping the
+// partial value encoding/json leaves behind a kind mismatch. Parameters: raw is
+// config text. Returns: the decoded configuration and whether decoding failed.
+func decodedChannelConfig(raw string) (model.ChannelConfig, bool) {
+	cfg, err := (&model.Channel{Config: raw}).LoadConfig()
+	return cfg, err != nil
+}
+
+// overrideSpellingCount counts the top-level members of raw that encoding/json
+// decodes into the override field key (a case-insensitive match), repeated keys
+// included. Parameters: t owns assertions, raw is config text and key the
+// override key. Returns: the count, 0 for text that is not a JSON object.
+func overrideSpellingCount(t *testing.T, raw, key string) int {
 	t.Helper()
+	if !json.Valid([]byte(raw)) {
+		return 0
+	}
 	dec := json.NewDecoder(strings.NewReader(raw))
-	open, err := dec.Token()
-	require.NoError(t, err)
-	require.Equal(t, json.Delim('{'), open, "config must be an object; config=%s", raw)
-	var entries [][2]string
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return 0
+	}
+	count := 0
 	for dec.More() {
 		token, err := dec.Token()
 		require.NoError(t, err)
-		name, ok := token.(string)
-		require.True(t, ok, "config key must be a string; config=%s", raw)
 		var value json.RawMessage
 		require.NoError(t, dec.Decode(&value))
-		if !strings.EqualFold(name, key) {
-			continue
+		if name, ok := token.(string); ok && strings.EqualFold(name, key) {
+			count++
 		}
-		var text string
-		require.NoError(t, json.Unmarshal(value, &text), "config.%s must be a string; config=%s", name, raw)
-		entries = append(entries, [2]string{name, text})
 	}
-	return entries
+	return count
 }
 
-// newOverrideEnv stores the channel of tc in state stored and mounts the admin
-// API, a distributor probe and the relay on one ledger. Parameters: t owns
-// cleanup, tc names the channel type and stored is its persisted state.
+// newOverrideEnv stores the channel of tc as stored and mounts the admin API, a
+// distributor probe and the relay on one ledger. Parameters: t owns cleanup, tc
+// names the channel type and stored is its persisted `other` and raw config.
 // Returns: the env.
-func newOverrideEnv(t *testing.T, tc overrideCase, stored overrideState) *overrideEnv {
+func newOverrideEnv(t *testing.T, tc overrideCase, stored overrideStored) *overrideEnv {
 	t.Helper()
 	provider := overrideProviders[tc.Type]
 	env := &overrideEnv{e2eEnv: newE2EEnv(t, func(call e2eCall) e2eReply {
@@ -291,7 +298,8 @@ func newOverrideEnv(t *testing.T, tc overrideCase, stored overrideState) *overri
 	other, baseURL, priority := stored.Other, provider.baseURL, int64(0)
 	row := &model.Channel{Id: overrideChannelID, UUID: uuid.NewString(), Type: tc.Type, Status: model.ChannelStatusEnabled,
 		Name: "override-" + tc.Name, Models: provider.modelName, Group: "default", BaseURL: &baseURL, Key: overrideChannelKey(tc.Type),
-		Priority: &priority, Other: &other, Config: overrideConfigJSON(t, tc, stored)}
+		Priority: &priority, Other: &other, Config: stored.Config}
+	// The row is seeded directly so it keeps legacy text no channel write stores today.
 	require.NoError(t, model.DB.Create(row).Error)
 	require.NoError(t, row.AddAbilities())
 	require.NoError(t, model.DB.Create(&model.User{Id: overrideAdminID, UUID: uuid.NewString(), Username: "e2e-override-admin",
@@ -328,60 +336,101 @@ func overrideChannelKey(channelType int) string {
 	return fmt.Sprintf("e2e-override-%d", channelType)
 }
 
-// save submits payload through PUT /api/channel/ exactly as the editors do:
-// the stored config with the override spellings set or removed, the new
-// `other`, a renamed channel and no key (an empty key keeps the stored secret).
-// Parameters: t owns assertions, tc names the channel and payload is the
-// submitted pair. Returns: the persisted channel row.
-func (e *overrideEnv) save(t *testing.T, tc overrideCase, payload overrideState) model.Channel {
+// storedRow reads the channel under edit straight from the database.
+// Parameters: t owns assertions. Returns: the row.
+func (e *overrideEnv) storedRow(t *testing.T) model.Channel {
 	t.Helper()
 	var stored model.Channel
 	require.NoError(t, model.DB.Where("id = ?", overrideChannelID).Take(&stored).Error)
-	body, err := json.Marshal(map[string]any{
-		"uuid": stored.UUID, "name": "override-saved", "type": tc.Type, "base_url": stored.GetBaseURL(), "models": stored.Models,
-		"group": "default", "other": payload.Other, "config": overrideConfigJSON(t, tc, payload),
-	})
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPut, "/api/channel/", strings.NewReader(string(body)))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+overrideAdminToken)
-	w := httptest.NewRecorder()
-	e.admin.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), `"success":true`, w.Body.String())
-
-	var saved model.Channel
-	require.NoError(t, model.DB.Where("id = ?", overrideChannelID).Take(&saved).Error)
-	return saved
+	return stored
 }
 
-// requirePersisted asserts the saved row holds payload unchanged: the same
+// served loads the channel under edit through GET /api/channel/:id exactly as
+// the editors do. Parameters: t owns assertions. Returns: the served `other`
+// value and config text.
+func (e *overrideEnv) served(t *testing.T) overrideStored {
+	t.Helper()
+	body := e.adminRequest(t, http.MethodGet, "/api/channel/"+e.storedRow(t).UUID, nil)
+	var response struct {
+		Data struct {
+			Other  *string `json:"other"`
+			Config *string `json:"config"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(body, &response), string(body))
+	require.NotNil(t, response.Data.Other, "the response must carry other; body=%s", body)
+	require.NotNil(t, response.Data.Config, "the response must carry config; body=%s", body)
+	return overrideStored{Other: *response.Data.Other, Config: *response.Data.Config}
+}
+
+// listed returns the config text a channel listing route serves for the
+// channel under edit, so every admin read serves one form of the same row.
+// Parameters: t owns assertions and path is the list or search route with its
+// query. Returns: the served config text.
+func (e *overrideEnv) listed(t *testing.T, path string) string {
+	t.Helper()
+	stored := e.storedRow(t)
+	body := e.adminRequest(t, http.MethodGet, path, nil)
+	var response struct {
+		Data []struct {
+			UUID   string  `json:"uuid"`
+			Config *string `json:"config"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(body, &response), string(body))
+	for _, row := range response.Data {
+		if row.UUID == stored.UUID {
+			require.NotNil(t, row.Config, "the listed row must carry config; body=%s", body)
+			return *row.Config
+		}
+	}
+	require.Failf(t, "channel not listed", "path %s body %s", path, body)
+	return ""
+}
+
+// save submits one editor save through PUT /api/channel/: the new `other`, the
+// config text, a renamed channel and no key (an empty key keeps the stored
+// secret). Parameters: t owns assertions, tc names the channel, other and
+// config are the submitted values. Returns: the persisted channel row.
+func (e *overrideEnv) save(t *testing.T, tc overrideCase, other, config string) model.Channel {
+	t.Helper()
+	stored := e.storedRow(t)
+	e.adminRequest(t, http.MethodPut, "/api/channel/", map[string]any{
+		"uuid": stored.UUID, "name": "override-saved", "type": tc.Type, "base_url": stored.GetBaseURL(), "models": stored.Models,
+		"group": "default", "other": other, "config": config,
+	})
+	return e.storedRow(t)
+}
+
+// requirePersisted asserts the saved row holds the submitted values: the same
 // `other`, the submitted config byte for byte (it repeats no key, so the
 // backend must not rewrite it), the unrelated config key and the stored key.
-// Parameters: t owns assertions, tc names the channel, payload is the
-// submitted pair and saved the read-back row.
-func requirePersisted(t *testing.T, tc overrideCase, payload overrideState, saved model.Channel) {
+// Parameters: t owns assertions, tc names the channel, other and config are
+// the submitted values and saved the read-back row.
+func requirePersisted(t *testing.T, tc overrideCase, other, config string, saved model.Channel) {
 	t.Helper()
-	provider := overrideProviders[tc.Type]
 	require.Equal(t, "override-saved", saved.Name, "the save must be applied")
 	require.Equal(t, overrideChannelKey(tc.Type), saved.Key, "an omitted key keeps the stored secret")
 	require.NotNil(t, saved.Other, "other must be persisted")
-	require.Equal(t, payload.Other, *saved.Other, "persisted other")
-	require.Equal(t, overrideEntries(tc, payload), persistedOverrideEntries(t, saved.Config, provider.key),
-		"persisted override spellings of config.%s; config=%s", provider.key, saved.Config)
-	require.Equal(t, overrideConfigJSON(t, tc, payload), saved.Config, "a config that repeats no key is stored byte for byte")
+	require.Equal(t, other, *saved.Other, "persisted other")
+	require.Equal(t, config, saved.Config, "a config that repeats no key is stored byte for byte")
 	var cfg map[string]any
 	require.NoError(t, json.Unmarshal([]byte(saved.Config), &cfg), "persisted config=%s", saved.Config)
 	require.Equal(t, map[string]any{overrideKeptHeader: "kept"}, cfg["custom_headers"], "unrelated config keys must survive the save")
 }
 
 // requireEffective drives the persisted channel through the distributor and,
-// for HTTP providers, a real relay, asserting the provider uses effective.
-// Parameters: t owns assertions, tc names the channel and effective is the
-// value the relay must use.
-func (e *overrideEnv) requireEffective(t *testing.T, tc overrideCase, effective string) {
+// for HTTP providers, a real relay, asserting the provider uses effective and
+// receives the custom header the stored config decodes to. A config the relay
+// cannot decode resolves effective in the distributor, but the relay refuses
+// the request before any provider call. Parameters: t owns assertions, tc
+// names the channel, config is the stored config text and effective the value
+// the relay must use.
+func (e *overrideEnv) requireEffective(t *testing.T, tc overrideCase, config, effective string) {
 	t.Helper()
 	provider := overrideProviders[tc.Type]
+	decoded, malformed := decodedChannelConfig(config)
+	kept := decoded.CustomHeaders[overrideKeptHeader]
 	body := `{"model":"` + provider.modelName + `","messages":[{"role":"user","content":"hello"}],"max_tokens":` + fmt.Sprint(e2eMaxTokens) + `}`
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
@@ -392,13 +441,18 @@ func (e *overrideEnv) requireEffective(t *testing.T, tc overrideCase, effective 
 	require.Equal(t, http.StatusNoContent, w.Code, "the distributor must select the saved channel; body=%s", w.Body.String())
 	resolved := map[string]string{"api_version": e.probed.APIVersion, "library_id": e.probed.LibraryID, "plugin": e.probed.Plugin}
 	require.Equal(t, effective, resolved[provider.key], "resolved relay config.%s", provider.key)
-	require.Equal(t, "kept", e.probed.CustomHeaders[overrideKeptHeader], "unrelated config keys reach the relay")
+	require.Equal(t, kept, e.probed.CustomHeaders[overrideKeptHeader], "unrelated config keys reach the relay")
 	if !provider.httpRelay {
 		return
 	}
 
 	callsBefore, sentBefore := len(e.upstream.callsFor(overrideChannelKey(tc.Type))), len(e.recorder.sent())
 	res := e.post(t, "/v1/chat/completions", body)
+	if malformed {
+		require.GreaterOrEqual(t, res.Code, http.StatusBadRequest, "a config the relay cannot decode is refused; body=%s", res.Body)
+		require.Len(t, e.recorder.sent(), sentBefore, "a refused request never reaches the provider")
+		return
+	}
 	require.Equal(t, http.StatusOK, res.Code, res.Body)
 	calls := e.upstream.callsFor(overrideChannelKey(tc.Type))
 	require.Len(t, calls, callsBefore+1, "the saved channel serves the request exactly once")
@@ -407,146 +461,176 @@ func (e *overrideEnv) requireEffective(t *testing.T, tc overrideCase, effective 
 	sent := e.recorder.sent()
 	require.Len(t, sent, sentBefore+1, "exactly one provider request is dispatched")
 	last := sent[len(sent)-1]
-	require.Equal(t, []string{"kept"}, last.Header.Values(overrideKeptHeader), "the kept custom header reaches the provider")
+	if kept == "" {
+		require.Empty(t, last.Header.Values(overrideKeptHeader), "a header the config does not decode is not sent")
+	} else {
+		require.Equal(t, []string{kept}, last.Header.Values(overrideKeptHeader), "the kept custom header reaches the provider")
+	}
 	provider.observe(t, last, call, effective)
 }
 
+// requireFixtureCase checks that a fixture case follows the contract rules
+// before it is exercised: the served config holds at most one spelling of the
+// override key, `displayed` follows the editors' plain reading of it, and the
+// payload follows the save rule. Parameters: t owns assertions and tc is the case.
+func requireFixtureCase(t *testing.T, tc overrideCase) {
+	t.Helper()
+	provider, ok := overrideProviders[tc.Type]
+	require.True(t, ok, "fixture type %d has no provider surface", tc.Type)
+	require.Equal(t, provider.key, tc.OverrideKey, "the fixture override key must match the distributor rule")
+	require.LessOrEqual(t, overrideSpellingCount(t, tc.ServedConfig, tc.OverrideKey), 1, "a served config spells the override key at most once")
+	require.Equal(t, tc.Displayed, editorDisplayed(t, tc.Stored.Other, tc.ServedConfig, tc.OverrideKey), "displayed follows the served config")
+	servedOverride := servedOverrideMember(t, tc.ServedConfig, tc.OverrideKey)
+	switch {
+	case tc.Edit == nil:
+		require.Equal(t, tc.Stored.Other, tc.Payload.Other, "an unrelated save must leave other untouched")
+		require.Equal(t, servedOverride, tc.Payload.Override, "an unrelated save resends the served override")
+	case servedOverride != nil && *servedOverride != "":
+		require.Equal(t, *tc.Edit, tc.Payload.Other, "an explicit edit writes other")
+		if *tc.Edit == "" {
+			require.Nil(t, tc.Payload.Override, "clearing the field removes the override")
+		} else {
+			require.Equal(t, tc.Edit, tc.Payload.Override, "an explicit edit replaces the override")
+		}
+	default:
+		require.Equal(t, *tc.Edit, tc.Payload.Other, "an explicit edit writes other")
+		require.Equal(t, servedOverride, tc.Payload.Override, "an edit never creates an override")
+	}
+	if override := tc.Payload.Override; override != nil && *override != "" {
+		require.Equal(t, *override, tc.Effective, "effective must follow distributor precedence")
+	} else {
+		require.Equal(t, tc.Payload.Other, tc.Effective, "effective must follow distributor precedence")
+	}
+}
+
 // TestE2EChannelOtherOverrideContract proves the backend half of the shared
-// editor contract for every fixture case: the stored channel is saved through
-// the shipped admin API with the payload the editors send, the row holds that
-// payload unchanged, and the relay (distributor plus the real provider
-// request) uses the effective value, including overrides stored under another
-// letter case and a shadowed earlier spelling. The final cases pin the
-// reviewers' bugs at the backend boundary: an editor that edits only `other`
-// while a conflicting override is stored, or that clears only the exact
-// lowercase key while another spelling is stored, leaves the provider on a
-// stale override.
+// editor contract for every fixture case, end to end: the raw stored text is
+// served canonically by GET /api/channel/:id without rewriting the row, the
+// served text decodes to the configuration the relay uses and displays what
+// the relay uses under a plain JSON reading, the editor payload is stored byte
+// for byte through the shipped admin API, and the relay (distributor plus the
+// real provider request) uses the effective value. The pre-fix subtests pin
+// the reviewers' bugs at the backend boundary: an editor that edits only
+// `other` while a conflicting override is stored, or that clears only the
+// exact lowercase key of raw text holding another spelling, leaves the
+// provider on a stale override.
 func TestE2EChannelOtherOverrideContract(t *testing.T) {
 	cases := loadOverrideCases(t)
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			provider, ok := overrideProviders[tc.Type]
-			require.True(t, ok, "fixture type %d has no provider surface", tc.Type)
-			require.Equal(t, provider.key, tc.OverrideKey, "the fixture override key must match the distributor rule")
-			require.True(t, strings.EqualFold(tc.configKey(), tc.OverrideKey), "config_key must be a spelling of the override key")
-			for _, spelling := range tc.Stored.Spellings {
-				require.True(t, strings.EqualFold(spelling[0], tc.OverrideKey), "a stored spelling must spell the override key")
-			}
-			if len(tc.Stored.Spellings) > 1 {
-				require.Empty(t, tc.ConfigKey, "a repeated override key is saved under the canonical key")
-			}
-			require.Nil(t, tc.Payload.Spellings, "a save sends exactly one override member")
-			require.Equal(t, resolveOverride(tc.Stored), tc.Displayed, "displayed must be the stored effective value")
-			require.Equal(t, resolveOverride(tc.Payload), tc.Effective, "effective must follow distributor precedence")
-			if tc.Edit == nil {
-				require.Equal(t, tc.Stored.Other, tc.Payload.Other, "an unrelated save must leave other untouched")
-				require.Equal(t, tc.Stored.Override, tc.Payload.Override, "an unrelated save must keep the relay-effective override")
-			} else {
-				require.Equal(t, *tc.Edit, tc.Payload.Other, "an explicit edit writes other")
-				require.Equal(t, *tc.Edit, tc.Effective, "an explicit edit must take effect")
-			}
-
+			requireFixtureCase(t, tc)
 			env := newOverrideEnv(t, tc, tc.Stored)
-			// Baseline: before the save the relay uses what the editor displays.
-			env.requireEffective(t, tc, tc.Displayed)
 
-			saved := env.save(t, tc, tc.Payload)
-			requirePersisted(t, tc, tc.Payload, saved)
-			env.requireEffective(t, tc, tc.Effective)
+			served := env.served(t)
+			require.Equal(t, tc.Stored.Other, served.Other, "the served other")
+			require.Equal(t, tc.ServedConfig, served.Config, "GET serves the canonical config")
+			require.Equal(t, tc.ServedConfig, env.listed(t, "/api/channel/?p=0&size=10"), "the channel list serves the canonical config")
+			require.Equal(t, tc.ServedConfig, env.listed(t, "/api/channel/search?keyword="+url.QueryEscape(env.storedRow(t).Name)),
+				"channel search serves the canonical config")
+			require.Equal(t, tc.Stored.Config, env.storedRow(t).Config, "a read never rewrites the stored row")
+			storedCfg, storedFailed := decodedChannelConfig(tc.Stored.Config)
+			servedCfg, servedFailed := decodedChannelConfig(served.Config)
+			require.Equal(t, storedCfg, servedCfg, "the served config decodes to what the relay uses")
+			if !storedFailed {
+				require.False(t, servedFailed, "a decodable stored config is served decodable")
+			}
+			// Baseline: before the save the relay uses what the editor displays.
+			env.requireEffective(t, tc, tc.Stored.Config, tc.Displayed)
+
+			payload := payloadConfigJSON(t, tc.OverrideKey, tc.Payload.Override)
+			saved := env.save(t, tc, tc.Payload.Other, payload)
+			requirePersisted(t, tc, tc.Payload.Other, payload, saved)
+			env.requireEffective(t, tc, payload, tc.Effective)
 		})
 	}
 
 	t.Run("pre_fix_editor_payload_keeps_stale_override", func(t *testing.T) {
-		var conflict overrideCase
-		for _, tc := range cases {
-			if tc.Name == "azure_conflict_edit" {
-				conflict = tc
-			}
-		}
-		require.NotNil(t, conflict.Edit, "the fixture must keep azure_conflict_edit")
-		require.NotNil(t, conflict.Stored.Override)
-		require.NotEqual(t, *conflict.Edit, *conflict.Stored.Override, "the case must conflict to show the edit is ignored")
+		conflict := overrideCaseNamed(t, cases, "azure_conflict_edit")
+		require.NotNil(t, conflict.Edit)
+		stored := servedOverrideMember(t, conflict.ServedConfig, conflict.OverrideKey)
+		require.NotNil(t, stored)
+		require.NotEqual(t, *conflict.Edit, *stored, "the case must conflict to show the edit is ignored")
 		// The pre-fix editors wrote only `other` and round-tripped config, so
 		// the stored override keeps winning and the typed value never applies.
-		stale := overrideState{Other: *conflict.Edit, Override: conflict.Stored.Override}
-
 		env := newOverrideEnv(t, conflict, conflict.Stored)
-		saved := env.save(t, conflict, stale)
-		requirePersisted(t, conflict, stale, saved)
-		env.requireEffective(t, conflict, *conflict.Stored.Override)
+		staleConfig := payloadConfigJSON(t, conflict.OverrideKey, stored)
+		saved := env.save(t, conflict, *conflict.Edit, staleConfig)
+		requirePersisted(t, conflict, *conflict.Edit, staleConfig, saved)
+		env.requireEffective(t, conflict, staleConfig, *stored)
 	})
 
 	t.Run("pre_fix_exact_key_clear_keeps_shadowed_spelling", func(t *testing.T) {
-		var cleared overrideCase
-		for _, tc := range cases {
-			if tc.Name == "ali_shadowed_spelling_cleared" {
-				cleared = tc
-			}
-		}
-		require.Len(t, cleared.Stored.Spellings, 2, "the fixture must keep ali_shadowed_spelling_cleared")
+		cleared := overrideCaseNamed(t, cases, "ali_shadowed_spelling_cleared")
+		require.Equal(t, 2, overrideSpellingCount(t, cleared.Stored.Config, cleared.OverrideKey), "the stored config must keep a shadowed spelling")
 		require.Nil(t, cleared.Payload.Override)
-		// The pre-fix editors deleted only the exact lowercase key, so the
-		// shadowed spelling survived the clear and the relay applied it.
-		shadow := cleared.Stored.Spellings[0]
-		stale := overrideState{Other: "", Spellings: [][2]string{shadow}}
-
+		// The pre-fix editors deleted only the exact lowercase key from the raw
+		// stored text, so the shadowed spelling survived the clear and the relay
+		// applied it.
+		staleConfig := `{"PLUGIN":"plugin-stale","custom_headers":{"` + overrideKeptHeader + `":"kept"}}`
+		require.Contains(t, cleared.Stored.Config, `"PLUGIN":"plugin-stale"`)
 		env := newOverrideEnv(t, cleared, cleared.Stored)
-		saved := env.save(t, cleared, stale)
-		requirePersisted(t, cleared, stale, saved)
-		env.requireEffective(t, cleared, shadow[1])
+		saved := env.save(t, cleared, "", staleConfig)
+		requirePersisted(t, cleared, "", staleConfig, saved)
+		env.requireEffective(t, cleared, staleConfig, "plugin-stale")
 	})
 
-	// A client that resends a stored config repeating an override key (an
-	// older editor, or a direct API call) gets it collapsed into one canonical
-	// member holding the relay-effective value; the relay result is unchanged.
+	// A client that resends a stored config repeating an override key (an older
+	// editor, or a direct API call) gets it collapsed into one canonical member
+	// holding the relay-effective value, which is what a read serves; the relay
+	// result is unchanged.
 	for _, tc := range cases {
-		if len(tc.Stored.Spellings) < 2 {
+		if overrideSpellingCount(t, tc.Stored.Config, tc.OverrideKey) < 2 {
 			continue
 		}
 		t.Run("backend_canonicalizes_"+tc.Name, func(t *testing.T) {
 			env := newOverrideEnv(t, tc, tc.Stored)
-			saved := env.save(t, tc, tc.Stored)
-			canonical := overrideState{Other: tc.Stored.Other, Override: tc.Stored.Override}
-			require.Equal(t, overrideConfigJSON(t, tc, canonical), saved.Config, "one canonical member at the first spelling's position")
+			saved := env.save(t, tc, tc.Stored.Other, tc.Stored.Config)
+			require.Equal(t, tc.ServedConfig, saved.Config, "one canonical member at the first spelling's position")
 			require.Equal(t, tc.Stored.Other, *saved.Other)
-			env.requireEffective(t, tc, tc.Displayed)
+			env.requireEffective(t, tc, saved.Config, tc.Displayed)
 		})
 	}
 
 	t.Run("backend_canonicalizes_on_create_and_duplicate", func(t *testing.T) {
-		var tc overrideCase
-		for _, candidate := range cases {
-			if candidate.Name == "azure_duplicate_spellings_unrelated_save" {
-				tc = candidate
-			}
-		}
-		require.Len(t, tc.Stored.Spellings, 3, "the fixture must keep azure_duplicate_spellings_unrelated_save")
+		tc := overrideCaseNamed(t, cases, "azure_duplicate_spellings_unrelated_save")
+		require.Equal(t, 3, overrideSpellingCount(t, tc.Stored.Config, tc.OverrideKey), "the stored config must repeat the override key")
 		env := newOverrideEnv(t, tc, tc.Stored)
-		canonical := overrideConfigJSON(t, tc, overrideState{Other: tc.Stored.Other, Override: tc.Stored.Override})
 
 		// The seeded row predates canonicalization; duplicating it stores a canonical copy.
-		var stored model.Channel
-		require.NoError(t, model.DB.Where("id = ?", overrideChannelID).Take(&stored).Error)
-		require.Equal(t, overrideConfigJSON(t, tc, tc.Stored), stored.Config, "the legacy row keeps its repeated keys")
+		stored := env.storedRow(t)
+		require.Equal(t, tc.Stored.Config, stored.Config, "the legacy row keeps its repeated keys")
 		env.adminRequest(t, http.MethodPost, "/api/channel/"+stored.UUID+"/duplicate", nil)
 		var duplicate model.Channel
 		require.NoError(t, model.DB.Where("id <> ? AND name <> ?", overrideChannelID, "override-created").Take(&duplicate).Error)
-		require.Equal(t, canonical, duplicate.Config, "the duplicate stores the canonical config")
+		require.Equal(t, tc.ServedConfig, duplicate.Config, "the duplicate stores the canonical config")
 
 		env.adminRequest(t, http.MethodPost, "/api/channel/", map[string]any{
 			"name": "override-created", "type": tc.Type, "key": "e2e-created-key", "base_url": stored.GetBaseURL(),
-			"models": stored.Models, "group": "default", "other": tc.Stored.Other, "config": overrideConfigJSON(t, tc, tc.Stored),
+			"models": stored.Models, "group": "default", "other": tc.Stored.Other, "config": tc.Stored.Config,
 		})
 		var created model.Channel
 		require.NoError(t, model.DB.Where("name = ?", "override-created").Take(&created).Error)
-		require.Equal(t, canonical, created.Config, "a created channel stores the canonical config")
+		require.Equal(t, tc.ServedConfig, created.Config, "a created channel stores the canonical config")
 	})
+}
+
+// overrideCaseNamed returns the fixture case called name. Parameters: t owns
+// assertions, cases is the fixture and name the case name. Returns: the case.
+func overrideCaseNamed(t *testing.T, cases []overrideCase, name string) overrideCase {
+	t.Helper()
+	for _, tc := range cases {
+		if tc.Name == name {
+			return tc
+		}
+	}
+	require.FailNow(t, "the fixture must keep case "+name)
+	return overrideCase{}
 }
 
 // adminRequest sends one authenticated admin API request and requires success.
 // Parameters: t owns assertions, method and path address the route and body,
-// when non-nil, is marshaled as the JSON request body.
-func (e *overrideEnv) adminRequest(t *testing.T, method, path string, body map[string]any) {
+// when non-nil, is marshaled as the JSON request body. Returns: the response body.
+func (e *overrideEnv) adminRequest(t *testing.T, method, path string, body map[string]any) []byte {
 	t.Helper()
 	var payload []byte
 	if body != nil {
@@ -561,4 +645,5 @@ func (e *overrideEnv) adminRequest(t *testing.T, method, path string, body map[s
 	e.admin.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"success":true`, w.Body.String())
+	return w.Body.Bytes()
 }

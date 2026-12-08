@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { buildChannelSubmitPayload, CONFIG_OVERRIDES_OF_OTHER } from '../helpers';
@@ -11,47 +8,10 @@ import {
   otherOverrideKeyFor,
   readOtherOverride,
   removeOtherOverrides,
-  scanConfigMembers,
   snapshotStoredOther,
 } from '../otherOverride';
 import type { ChannelForm } from '../schemas';
-
-/** OverrideState is the stored or submitted `other` value, relay-effective override, and optional stored spellings. */
-interface OverrideState {
-  other: string;
-  override: string | null;
-  spellings?: [string, string][];
-}
-
-/** OtherOverrideCase is one entry of the shared Go/frontend contract fixture. */
-interface OtherOverrideCase {
-  name: string;
-  type: number;
-  override_key: string;
-  config_key?: string;
-  stored: OverrideState;
-  edit: string | null;
-  displayed: string;
-  payload: OverrideState;
-  effective: string;
-}
-
-const repoRoot = resolve(__dirname, '../../../../../..');
-const fixture = JSON.parse(readFileSync(resolve(repoRoot, 'test/testdata/channel_other_override_cases.json'), 'utf8')) as {
-  cases: OtherOverrideCase[];
-};
-
-/** stateEntries lists the override members a fixture state places in config, in document order, possibly repeating a key. */
-const stateEntries = (testCase: OtherOverrideCase, state: OverrideState): [string, string][] =>
-  state.spellings ?? (state.override === null ? [] : [[testCase.config_key ?? testCase.override_key, state.override]]);
-
-/** overrideEntries lists, in config order, every key of config that spells the override key in any letter case. */
-const overrideEntries = (config: Record<string, unknown>, key: string): [string, unknown][] =>
-  Object.entries(config).filter(([name]) => name.toLowerCase() === key);
-
-/** storedConfigText renders the raw stored config text of a fixture case: an unrelated key, then the override members, repeated keys kept. */
-const storedConfigText = (testCase: OtherOverrideCase): string =>
-  `{${['"kept":1', ...stateEntries(testCase, testCase.stored).map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`)].join(',')}}`;
+import { expectSubmittedConfig, otherOverrideCases, parseServedConfig } from './otherOverrideFixture';
 
 /** baseForm returns a validated channel form for the payload builder. */
 const baseForm = (overrides: Partial<ChannelForm>): ChannelForm =>
@@ -85,54 +45,20 @@ describe('OTHER_OVERRIDE_KEY_BY_TYPE', () => {
   });
 
   it('agrees with the shared fixture about each case override key', () => {
-    for (const testCase of fixture.cases) {
+    for (const testCase of otherOverrideCases) {
       expect(otherOverrideKeyFor(testCase.type)).toBe(testCase.override_key);
     }
   });
 });
 
 describe('effectiveOtherValue and readOtherOverride', () => {
-  it('match override keys the way Go encoding/json decodes the relay config', () => {
-    // Pinned against model.Channel.LoadConfig on Go 1.27: keys match case-insensitively with
-    // Unicode simple folding (U+017F long s folds to s), underscores stay significant, keys apply
-    // in document order so the last string wins, and null or non-string values are skipped.
-    expect(readOtherOverride(3, { API_VERSION: 'upper' })).toBe('upper');
-    expect(readOtherOverride(3, { Api_Version: 'mixed' })).toBe('mixed');
-    expect(readOtherOverride(3, { ['api_ver\u017fion']: 'long-s' })).toBe('long-s');
-    expect(readOtherOverride(3, { APIVERSION: 'x', 'api-version': 'y', apiversion: 'z' })).toBe('');
-    expect(readOtherOverride(3, { api_version: 'a', API_VERSION: 'b' })).toBe('b');
-    expect(readOtherOverride(3, { API_VERSION: 'b', api_version: 'a' })).toBe('a');
-    expect(readOtherOverride(3, { api_version: 'a', API_VERSION: '' })).toBe('');
-    expect(readOtherOverride(3, { api_version: 'a', API_VERSION: null })).toBe('a');
-    expect(readOtherOverride(3, { api_version: 'a', API_VERSION: 5 })).toBe('a');
-    expect(readOtherOverride(17, { PLUGIN: 'p' })).toBe('p');
-    expect(readOtherOverride(21, { LIBRARY_ID: 'l', library_id: '' })).toBe('');
-    expect(effectiveOtherValue(3, 'legacy', { API_VERSION: '2024-10-21' })).toBe('2024-10-21');
-    // Raw stored text keeps the repeated keys JSON.parse collapses into the first position.
-    const repeated = '{"api_version":"a","API_VERSION":"b","api_version":"c"}';
-    expect(readOtherOverride(3, repeated)).toBe('c');
-    expect(readOtherOverride(3, JSON.parse(repeated))).toBe('b');
-    expect(readOtherOverride(3, '{"API_VERSION":"b","api_version":"a","api_version":""}')).toBe('');
-    expect(readOtherOverride(3, '{"api_version":"a","API_VERSION":5}')).toBe('a');
-    expect(readOtherOverride(3, 'not json')).toBe('');
-  });
-
-  it('scans the top-level members of a JSON object text in document order', () => {
-    expect(scanConfigMembers('{"a":1,"A":"x","a":2}')).toEqual([
-      ['a', 1],
-      ['A', 'x'],
-      ['a', 2],
-    ]);
-    expect(scanConfigMembers(' {\n "\\u0061pi_version" : "v" ,\t"n": {"api_version": ["}", "\\\\"]}, "z": [1, {"k": null}] } ')).toEqual([
-      ['api_version', 'v'],
-      ['n', { api_version: ['}', '\\'] }],
-      ['z', [1, { k: null }]],
-    ]);
-    expect(scanConfigMembers('{}')).toEqual([]);
-    expect(scanConfigMembers('[1]')).toBeNull();
-    expect(scanConfigMembers('null')).toBeNull();
-    expect(scanConfigMembers('{"a":')).toBeNull();
-    expect(scanConfigMembers('')).toBeNull();
+  it('read the canonical key the backend serves and ignore values the relay would not use', () => {
+    expect(readOtherOverride(3, { api_version: '2024-10-21' })).toBe('2024-10-21');
+    expect(readOtherOverride(17, { plugin: 'p' })).toBe('p');
+    expect(readOtherOverride(21, { library_id: 'l' })).toBe('l');
+    expect(readOtherOverride(17, { plugin: 7 })).toBe('');
+    expect(readOtherOverride(3, { api_version: null })).toBe('');
+    expect(readOtherOverride(3, null)).toBe('');
   });
 
   it('prefer a non-empty override and fall back to other like the relay', () => {
@@ -142,74 +68,59 @@ describe('effectiveOtherValue and readOtherOverride', () => {
     expect(effectiveOtherValue(1, 'legacy', { api_version: 'not-for-openai' })).toBe('legacy');
     expect(effectiveOtherValue(24, '', { api_version: 'v1beta' })).toBe('v1beta');
     expect(effectiveOtherValue(3, undefined, null)).toBe('');
-    expect(readOtherOverride(17, { plugin: 7 })).toBe('');
   });
 
-  it.each(fixture.cases.map((testCase) => [testCase.name, testCase] as const))('%s: displays the fixture value', (_name, testCase) => {
-    expect(effectiveOtherValue(testCase.type, testCase.stored.other, storedConfigText(testCase))).toBe(testCase.displayed);
-  });
+  it.each(otherOverrideCases.map((testCase) => [testCase.name, testCase] as const))(
+    '%s: displays the fixture value from the served config',
+    (_name, testCase) => {
+      expect(effectiveOtherValue(testCase.type, testCase.stored.other, parseServedConfig(testCase.served_config))).toBe(testCase.displayed);
+    }
+  );
 });
 
 describe('applyOtherFieldEdit', () => {
-  it.each(fixture.cases.map((testCase) => [testCase.name, testCase] as const))(
+  it.each(otherOverrideCases.map((testCase) => [testCase.name, testCase] as const))(
     '%s: produces the fixture payload and effective value',
     (_name, testCase) => {
-      // The editor reads the binding from the raw text and edits the JSON.parse result.
-      const text = storedConfigText(testCase);
-      const config = JSON.parse(text) as Record<string, unknown>;
-      const stored = snapshotStoredOther(testCase.type, testCase.stored.other, text);
+      // The editor edits the parsed served config, or its defaults when the text is malformed.
+      const config = parseServedConfig(testCase.served_config) ?? {};
+      const stored = snapshotStoredOther(testCase.type, testCase.stored.other, config);
       const formOther = testCase.edit ?? testCase.displayed;
 
       const result = applyOtherFieldEdit(stored, testCase.type, formOther, config);
 
       expect(result.other).toBe(testCase.payload.other);
-      expect(overrideEntries(result.config, testCase.override_key)).toEqual(stateEntries(testCase, testCase.payload));
-      expect(result.config.kept).toBe(1);
+      expectSubmittedConfig(testCase, result.config);
       expect(effectiveOtherValue(testCase.type, result.other, result.config)).toBe(testCase.effective);
       // The input config is never mutated.
-      expect(config).toEqual(JSON.parse(text));
+      expect(config).toEqual(parseServedConfig(testCase.served_config) ?? {});
     }
   );
 
-  it('collapses repeated spellings into one canonical member at the first position', () => {
-    const text = '{"kept":1,"API_VERSION":"a","mid":true,"api_version":"b","Api_Version":"c"}';
-    const form = JSON.parse(text) as Record<string, unknown>;
-    const binding = snapshotStoredOther(3, 'legacy', text);
-    expect(binding).toEqual({ type: 3, other: 'legacy', override: 'c', spellings: 3, key: 'api_version' });
-
-    const untouched = applyOtherFieldEdit(binding, 3, 'c', form);
-    expect(Object.entries(untouched.config)).toEqual([
-      ['kept', 1],
-      ['api_version', 'c'],
-      ['mid', true],
-    ]);
-    expect(untouched.other).toBe('legacy');
-    expect(applyOtherFieldEdit(binding, 3, 'next', form).config).toEqual({ kept: 1, api_version: 'next', mid: true });
-    expect(applyOtherFieldEdit(binding, 3, '', form).config).toEqual({ kept: 1, mid: true });
+  it('keeps an empty stored override member that does not apply', () => {
+    const config = { api_version: '' };
+    const binding = snapshotStoredOther(3, 'legacy', config);
+    expect(binding).toEqual({ type: 3, other: 'legacy', override: '' });
+    expect(applyOtherFieldEdit(binding, 3, 'legacy', config)).toEqual({ other: 'legacy', config: { api_version: '' } });
+    expect(applyOtherFieldEdit(binding, 3, 'typed', config)).toEqual({ other: 'typed', config: { api_version: '' } });
   });
 
-  it('keeps one empty member when the repeated spellings hold no override', () => {
-    const text = '{"api_version":"a","API_VERSION":""}';
-    const binding = snapshotStoredOther(3, 'legacy', text);
-    expect(binding.override).toBe('');
-    expect(applyOtherFieldEdit(binding, 3, 'legacy', JSON.parse(text)).config).toEqual({ api_version: '' });
-    expect(applyOtherFieldEdit(binding, 3, 'typed', JSON.parse(text))).toEqual({ other: 'typed', config: { api_version: '' } });
-  });
-
-  it('keeps a single stored spelling in place', () => {
-    const config = { API_VERSION: 'win', kept: 1, after: true };
+  it('updates the override in place and resends a value it cannot use unchanged', () => {
+    const config = { kept: 1, api_version: 'win', after: true };
     const edited = applyOtherFieldEdit(snapshotStoredOther(3, '', config), 3, 'next', config);
-    expect(Object.keys(edited.config)).toEqual(['API_VERSION', 'kept', 'after']);
-    expect(edited.config.API_VERSION).toBe('next');
-    expect(edited.config).not.toHaveProperty('api_version');
+    expect(Object.entries(edited.config)).toEqual([
+      ['kept', 1],
+      ['api_version', 'next'],
+      ['after', true],
+    ]);
     const untouched = { api_version: 5, kept: 1 };
     expect(applyOtherFieldEdit(snapshotStoredOther(3, 'legacy', untouched), 3, 'legacy', untouched).config).toEqual(untouched);
   });
 
-  it('removes every spelling of every override key', () => {
-    const config = { kept: 1, API_VERSION: 'a', Plugin: 'b', library_id: 'c', APIVERSION: 'unrelated' };
+  it('removes every override key', () => {
+    const config = { kept: 1, api_version: 'a', plugin: 'b', library_id: 'c', APIVERSION: 'unrelated' };
     expect(removeOtherOverrides(config)).toEqual({ kept: 1, APIVERSION: 'unrelated' });
-    expect(config).toHaveProperty('API_VERSION', 'a');
+    expect(config).toHaveProperty('api_version', 'a');
   });
 
   it('passes form values through when creating or after a channel type change', () => {
@@ -223,10 +134,12 @@ describe('applyOtherFieldEdit', () => {
     expect(applyOtherFieldEdit(stored, 3, 'override', {})).toEqual({ other: 'legacy', config: { api_version: 'override' } });
   });
 
-  it('never creates an override for a channel that stored none', () => {
+  it('never creates an override for a channel that stored none, but keeps one the form gained in step', () => {
     const stored = snapshotStoredOther(18, 'v3.1', {});
     expect(applyOtherFieldEdit(stored, 18, 'v3.5', {})).toEqual({ other: 'v3.5', config: {} });
     expect(applyOtherFieldEdit(stored, 18, 'v3.5', { api_version: '' })).toEqual({ other: 'v3.5', config: { api_version: '' } });
+    expect(applyOtherFieldEdit(stored, 18, 'v3.5', { api_version: 'typed' })).toEqual({ other: 'v3.5', config: { api_version: 'v3.5' } });
+    expect(applyOtherFieldEdit(stored, 18, '', { api_version: 'typed' })).toEqual({ other: '', config: {} });
   });
 
   it('resends a Gemini override untouched because no editor field changes other', () => {
