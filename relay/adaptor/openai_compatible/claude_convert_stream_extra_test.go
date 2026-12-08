@@ -301,7 +301,7 @@ func TestConvertOpenAIStreamToClaudeSSE_MultipleToolCalls(t *testing.T) {
 	assert.Contains(t, toolBlocks, "call_b")
 	assert.NotEqual(t, toolBlocks["call_a"], toolBlocks["call_b"], "tool blocks should have different indices")
 
-	// Verify input_json_delta events
+	// Each tool's input is validated, then delivered as one input_json_delta.
 	jsonDeltas := 0
 	for _, ev := range events {
 		if ev["type"] == "content_block_delta" {
@@ -313,7 +313,12 @@ func TestConvertOpenAIStreamToClaudeSSE_MultipleToolCalls(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 3, jsonDeltas, "expected 3 input_json_delta events (2 for call_a, 1 for call_b)")
+	assert.Equal(t, 2, jsonDeltas, "expected one input_json_delta per tool call")
+	msg := requireConformantClaudeStream(t, out)
+	tools := msg.ToolUses()
+	require.Len(t, tools, 2)
+	require.JSONEq(t, `{"city":"NYC"}`, tools[0].Input)
+	require.JSONEq(t, `{"tz":"UTC"}`, tools[1].Input)
 
 	// Verify tool name is set on content_block_start
 	assert.Contains(t, out, `"name":"get_weather"`)

@@ -16,7 +16,10 @@ import (
 func appendClaudeNativeBlocks(blocks []model.ClaudeContent, part Part) []model.ClaudeContent {
 	metadata := geminiPartExtraContent(part, 0, false)
 	if part.FunctionCall != nil {
-		return append(blocks, model.ClaudeContent{Type: "tool_use", ID: claudeGeminiToolID(), Name: part.FunctionCall.FunctionName, Input: openai_compatible.ClaudeToolInputFromArguments(part.FunctionCall.Arguments), ExtraContent: metadata})
+		// Malformed arguments are kept as {"INVALID_JSON": ...}; this helper has
+		// no request context, so it does not log them.
+		input, _ := openai_compatible.ClaudeToolInputFromArguments(part.FunctionCall.Arguments)
+		return append(blocks, model.ClaudeContent{Type: "tool_use", ID: claudeGeminiToolID(), Name: part.FunctionCall.FunctionName, Input: input, ExtraContent: metadata})
 	}
 	if part.Text != "" || (metadata != nil && part.InlineData == nil && part.FileData == nil) {
 		blocks = append(blocks, model.ClaudeContent{Type: "text", Text: part.Text, ExtraContent: metadata})

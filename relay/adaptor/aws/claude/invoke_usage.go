@@ -99,7 +99,9 @@ func (r *invokeUsageReceipt) snapshot() *model.Usage {
 	if r.input == nil && r.output == nil && r.cached == nil && r.creation == nil && r.write5m == nil && r.write1h == nil {
 		return nil
 	}
-	usage := &model.Usage{}
+	// Bedrock InvokeModel returns the Anthropic Messages usage object, whose
+	// input_tokens excludes cache reads and writes.
+	usage := &model.Usage{PromptCache: model.PromptCacheExcluded}
 	if r.input != nil {
 		usage.PromptTokens = *r.input
 	}

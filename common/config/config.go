@@ -1233,8 +1233,11 @@ var (
 	// Example: "price", "quality"
 	OpenrouterProviderSort = env.String("OPENROUTER_PROVIDER_SORT", "")
 
-	// DefaultMaxToken enforces a global max token value when model-specific
-	// limits are unknown. Acts as a fallback limit.
+	// DefaultMaxToken is the output-token limit the gateway sends upstream when
+	// the client set none and the converter fills one. Every converter sends
+	// min(model maximum output, DefaultMaxToken), with the model maximum read
+	// from the channel model config, then the provider and global catalogs, so
+	// models that publish a smaller maximum are never asked for more.
 	//
 	// Environment variable: DEFAULT_MAX_TOKEN
 	// Default: 2048

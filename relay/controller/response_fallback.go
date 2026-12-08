@@ -203,6 +203,10 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	}
 	promptTokens := promptUsage.PromptTokens
 	meta.PromptTokens = promptTokens
+	stampDefaultMaxTokens(meta, chatRequest, channelModelConfigs, pricingAdaptor)
+	// Before the reservation, so the hold covers the output ceiling a
+	// Claude-lowered request sends when the client set none.
+	applyResponseFallbackClaudeMaxOutput(c, meta, responseAPIRequest, chatRequest, channelModelConfigs, pricingAdaptor, promptTokens)
 	preConsumedQuota, bizErr := preConsumeQuota(c, preparedChatQuotaRequest(c, chatRequest), promptUsage, modelRatio, completionRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta)
 	if bizErr != nil {
 		// The returned error is logged once by the relay outcome at its
@@ -231,9 +235,6 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		defer bindStreamingUpstreamContext(c)()
 
 	}
-	// After the reservation: the hold keeps its current basis and only the
-	// upstream request gains the model's maximum output.
-	applyResponseFallbackClaudeMaxOutput(c, meta, responseAPIRequest, chatRequest, channelModelConfigs, pricingAdaptor, promptTokens)
 	requestAdaptor.Init(meta)
 	if registry != nil {
 		c.Set(ctxkey.ResponseRewriteHandler, nil)

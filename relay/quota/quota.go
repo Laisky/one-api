@@ -103,12 +103,11 @@ func Compute(input ComputeInput) ComputeResult {
 		write1h = 0
 	}
 
-	isClaudeModel := isClaudeModelName(input.ModelName)
-
-	// Some providers (e.g. Anthropic Claude prompt caching) report prompt tokens as
-	// post-breakpoint input only, while cache-read/write tokens are separate buckets.
-	// In that case, we should not clamp or subtract cache buckets from prompt tokens.
-	promptExcludesCacheBuckets := isClaudeModel || cachedPromptRaw > promptTokens || write5m+write1h > promptTokens
+	// Anthropic-semantics receipts report prompt tokens as uncached input only,
+	// with cache reads and writes in separate buckets; those buckets must not be
+	// clamped or subtracted from the prompt. The receipt's declared semantics
+	// decide, shared with the Claude usage presentation (PromptIncludesCacheBuckets).
+	promptExcludesCacheBuckets := !usage.PromptIncludesCacheBuckets(input.ModelName)
 	if promptExcludesCacheBuckets {
 		cachedPrompt = cachedPromptRaw
 	} else {
@@ -238,52 +237,6 @@ func resolveCompletionRatio(
 		return resolvedModelCfg.CompletionRatio
 	}
 	return pricing.ResolveCompletionRatioAt(modelName, nil, channelOverrides, provider, at)
-}
-
-// isClaudeModelName reports whether modelName contains the ASCII token "claude" regardless of case.
-func isClaudeModelName(modelName string) bool {
-	return containsASCIIFold(modelName, "claude")
-}
-
-// containsASCIIFold reports whether s contains substr using ASCII-only case folding.
-// Parameters: s is the model name and substr is the lowercase ASCII token to match.
-// Returns: true when substr appears in s without allocating a normalized copy.
-func containsASCIIFold(s string, substr string) bool {
-	if len(substr) == 0 {
-		return true
-	}
-	if len(s) < len(substr) {
-		return false
-	}
-
-	last := len(s) - len(substr)
-	for i := 0; i <= last; i++ {
-		if asciiLower(s[i]) != substr[0] {
-			continue
-		}
-
-		matched := true
-		for j := 1; j < len(substr); j++ {
-			if asciiLower(s[i+j]) != substr[j] {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			return true
-		}
-	}
-	return false
-}
-
-// asciiLower converts ASCII uppercase bytes to lowercase.
-// Parameter: b is the byte to normalize.
-// Returns: the lowercase byte when b is an ASCII uppercase letter, otherwise b unchanged.
-func asciiLower(b byte) byte {
-	if b >= 'A' && b <= 'Z' {
-		return b + ('a' - 'A')
-	}
-	return b
 }
 
 // computeEmbeddingPromptCost calculates modality-aware prompt billing for embedding models.

@@ -44,17 +44,20 @@ func (t deepSeekReceiptTransport) RoundTrip(request *http.Request) (*http.Respon
 // and unrelated-provider token/cache/physical-ledger behavior.
 func TestDeepSeekToolReceiptClaudeFetchHTTP(t *testing.T) {
 	const response = `{"id":"fetch_receipt","type":"message","role":"assistant","model":"deepseek-v4-pro","content":[{"type":"server_tool_use","id":"fetch1","name":"web_fetch","input":{}},{"type":"text","text":"ok"}],"stop_reason":"end_turn","vendor_extension":{"precise":9007199254740993},"usage":{"input_tokens":12,"cache_read_input_tokens":4,"output_tokens":3,"server_tool_use":{"web_fetch_requests":1}}}`
+	// DeepSeek's Anthropic API documents that input_tokens excludes cache hits,
+	// so the receipt bills 12 input + 4 cache reads at 0.5 + 3 output at 2.
+	const tokens = int64(12 + 4/2 + 3*2)
 	for _, tc := range []struct {
 		name, base string
 		price      model.ToolPricingLocal
 		local      bool
 		charge     int64
 	}{
-		{"quota_paid", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{QuotaPerCall: 23}, false, 246},
-		{"usd_paid", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{UsdPerCall: 0.01}, false, 16 + 10*ratio.QuotaPerUsd/100},
-		{"intentional_zero", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{}, false, 16},
-		{"local_function_collision", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{QuotaPerCall: 23}, true, 16},
-		{"unrelated_anthropic", "https://api.anthropic.com", model.ToolPricingLocal{QuotaPerCall: 23}, false, 39},
+		{"quota_paid", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{QuotaPerCall: 23}, false, 230 + tokens},
+		{"usd_paid", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{UsdPerCall: 0.01}, false, tokens + 10*ratio.QuotaPerUsd/100},
+		{"intentional_zero", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{}, false, tokens},
+		{"local_function_collision", "https://api.deepseek.com/anthropic", model.ToolPricingLocal{QuotaPerCall: 23}, true, tokens},
+		{"unrelated_anthropic", "https://api.anthropic.com", model.ToolPricingLocal{QuotaPerCall: 23}, false, 23 + tokens},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const balance int64 = 1000000
@@ -104,7 +107,7 @@ func TestDeepSeekToolReceiptClaudeFetchHTTP(t *testing.T) {
 			require.Len(t, logs, 1, "native Claude incorporates its tool cost into the consume receipt")
 			require.EqualValues(t, tc.charge, logs[0].Quota)
 			require.Equal(t, model.LogTypeConsume, logs[0].Type)
-			if tc.charge > 16 {
+			if tc.charge > tokens {
 				require.Contains(t, logs[0].Content, "tools cost")
 			} else {
 				require.NotContains(t, logs[0].Content, "tools cost")

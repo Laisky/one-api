@@ -96,5 +96,5 @@ func TestClaude431NativeJSONPreservesOpaqueFields(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `"future_number":9007199254740993`)
 	require.Contains(t, rec.Body.String(), `"future_root":9007199254740993`)
 	require.Contains(t, rec.Body.String(), `"stop_details":{"type":"future"}`)
-	require.Equal(t, &model.Usage{PromptTokens: 21, CompletionTokens: 50, TotalTokens: 71}, usage)
+	require.Equal(t, &model.Usage{PromptTokens: 21, CompletionTokens: 50, TotalTokens: 71, PromptCache: model.PromptCacheExcluded}, usage)
 }

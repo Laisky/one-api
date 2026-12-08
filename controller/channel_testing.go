@@ -187,6 +187,8 @@ func testChannel(ctx context.Context, channel *model.Channel, request *relaymode
 		zap.Int("api_type", apiType),
 		zap.String("request_path", c.Request.URL.Path),
 	)
+	// Probe with the same omitted-limit default real traffic gets.
+	request.DefaultMaxTokens = pricing.DefaultMaxOutputTokens(request.Model, channel.GetModelPriceConfigsWithContext(ctx), adaptor, meta.StartTime)
 	convertedRequest, err := adaptor.ConvertRequest(c, relaymode.ChatCompletions, request)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to convert request"), nil

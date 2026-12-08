@@ -1,0 +1,23 @@
+package controller
+
+import (
+	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
+	metalib "github.com/Laisky/one-api/relay/meta"
+	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/pricing"
+)
+
+// stampDefaultMaxTokens resolves, before conversion, the output limit every
+// converter sends when the client set none: min(model maximum output,
+// DEFAULT_MAX_TOKEN). A model that publishes a smaller maximum then never
+// receives a limit its upstream rejects. Parameters: meta carries the request
+// time, request is the canonical request (mutated; client limits are left
+// as they are), configs are the channel model configs and provider the pricing
+// adaptor.
+func stampDefaultMaxTokens(meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) {
+	if meta == nil || request == nil {
+		return
+	}
+	request.DefaultMaxTokens = pricing.DefaultMaxOutputTokens(request.Model, configs, provider, meta.StartTime)
+}

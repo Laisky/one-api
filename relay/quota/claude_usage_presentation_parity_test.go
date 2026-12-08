@@ -15,7 +15,8 @@ import (
 // to the cache-bucket interpretation Compute settles with: pricing the presented
 // Anthropic buckets (fresh input, cache read, 5m and 1h writes) at their own
 // prices must reproduce the billed quota, for OpenAI-semantics receipts, Claude
-// model receipts, and receipts whose buckets exceed the prompt. A drift between
+// model receipts, receipts whose buckets exceed the prompt, and receipts whose
+// producer declared the semantics regardless of the model name. A drift between
 // the two interpretations would show Claude clients a prompt size that differs
 // from what was billed.
 func TestClaudeUsagePresentationMatchesBilling(t *testing.T) {
@@ -43,15 +44,14 @@ func TestClaudeUsagePresentationMatchesBilling(t *testing.T) {
 		{name: "openai_writes_trimmed", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 100, CompletionTokens: 8, PromptTokensDetails: details(60), CacheWrite5mTokens: 32, CacheWrite1hTokens: 24}, includes: true},
 		{name: "claude_model", modelName: "claude-sonnet-4-5", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: details(800), CacheWrite5mTokens: 120, CacheWrite1hTokens: 80}},
 		{name: "buckets_exceed_prompt", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 8, CompletionTokens: 4, PromptTokensDetails: details(12), CacheWrite5mTokens: 4}},
+		{name: "declared_excluded_non_claude", modelName: "zai-org/GLM-4.6", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: details(800), CacheWrite5mTokens: 120, PromptCache: relaymodel.PromptCacheExcluded}},
+		{name: "declared_included_claude", modelName: "claude-sonnet-4-5", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: details(800), CacheWrite1hTokens: 80, PromptCache: relaymodel.PromptCacheIncluded}, includes: true},
+		{name: "declared_included_inconsistent", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 8, CompletionTokens: 4, PromptTokensDetails: details(12), PromptCache: relaymodel.PromptCacheIncluded}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			usage := tc.usage
 			require.Equal(t, tc.includes, usage.PromptIncludesCacheBuckets(tc.modelName))
-			require.Equal(t, !tc.includes, isClaudeModelName(tc.modelName) ||
-				usage.PromptTokensDetails != nil && usage.PromptTokensDetails.CachedTokens > usage.PromptTokens ||
-				usage.CacheWrite5mTokens+usage.CacheWrite1hTokens > usage.PromptTokens,
-				"PromptIncludesCacheBuckets must mirror Compute's promptExcludesCacheBuckets")
 
 			presented := relaymodel.ClaudeUsageFromUsage(&usage, tc.modelName)
 			write5m, write1h := 0, 0

@@ -71,6 +71,11 @@ type GeneralOpenAIRequest struct {
 	// MaxTokens is not deprecated; most open-source models use max_tokens, not max_completion_tokens.
 	MaxTokens           int  `json:"max_tokens,omitempty"`
 	MaxCompletionTokens *int `json:"max_completion_tokens,omitempty"`
+	// DefaultMaxTokens is the output-token limit the gateway resolved for this
+	// request, min(model maximum output, DEFAULT_MAX_TOKEN), which converters
+	// send when the client set no limit. Zero means unresolved. It is never
+	// serialized and never read from client JSON.
+	DefaultMaxTokens int `json:"-"`
 	// N is how many chat completion choices to generate for each input message,
 	// default to 1.
 	N *int `json:"n,omitempty" binding:"omitempty,min=0"`

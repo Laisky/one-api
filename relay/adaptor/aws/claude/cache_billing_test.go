@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/Laisky/one-api/relay/model"
 )
 
 // TestBuildClaudeUsageMapsCacheBuckets verifies all five token categories are
@@ -75,4 +77,20 @@ func TestInvokeReceiptMissingZeroAndInvalid(t *testing.T) {
 	require.NoError(t, receipt.apply(json.RawMessage(`{"output_tokens":0}`)))
 	require.Equal(t, 7, receipt.snapshot().PromptTokens)
 	require.Zero(t, receipt.snapshot().CompletionTokens)
+}
+
+// TestInvokeReceiptDeclaresAnthropicSemantics verifies the Bedrock receipt
+// declares that input_tokens excludes the cache buckets, so billing reads it
+// as Anthropic usage even under a model id without "claude", such as an
+// application inference profile ARN.
+func TestInvokeReceiptDeclaresAnthropicSemantics(t *testing.T) {
+	t.Parallel()
+	var receipt invokeUsageReceipt
+	require.NoError(t, receipt.apply(json.RawMessage(`{"input_tokens":500,"output_tokens":10,"cache_read_input_tokens":300,"cache_creation_input_tokens":100}`)))
+	usage := receipt.snapshot()
+	require.NotNil(t, usage)
+	require.Equal(t, model.PromptCacheExcluded, usage.PromptCache)
+	const profile = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3"
+	require.False(t, usage.PromptIncludesCacheBuckets(profile))
+	require.Equal(t, 900, usage.PromptTokensWithCache(profile))
 }

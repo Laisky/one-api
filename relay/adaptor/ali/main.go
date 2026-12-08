@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
 	commonsse "github.com/Laisky/one-api/common/sse"
@@ -59,7 +58,7 @@ func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
 		},
 	}
 	if chatRequest.Parameters.MaxTokens == 0 {
-		chatRequest.Parameters.MaxTokens = config.DefaultMaxToken
+		chatRequest.Parameters.MaxTokens = request.FallbackMaxTokens()
 	}
 	return chatRequest
 }

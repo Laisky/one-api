@@ -172,7 +172,7 @@ func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymo
 				Type:  claudeBlockToolUse,
 				ID:    ids.Allocate(callID),
 				Name:  toolnamesafe.RestoreToolName(c, item.Name),
-				Input: ClaudeToolInputFromArguments(item.Arguments),
+				Input: ClaudeToolInput(c, item.Name, item.Arguments),
 			})
 		}
 	}
@@ -253,7 +253,7 @@ func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.Claude
 					Type:         claudeBlockToolUse,
 					ID:           ids.Allocate(tc.Id),
 					Name:         name,
-					Input:        ClaudeToolInputFromArguments(args),
+					Input:        ClaudeToolInput(c, name, args),
 					ExtraContent: tc.ExtraContent,
 				})
 			}
@@ -388,6 +388,10 @@ func ConvertOpenAIStreamToClaudeSSE(c *gin.Context, resp *http.Response, promptT
 	}
 	if dropped := em.Dropped(); dropped > 0 {
 		lg.Debug("suppressed out-of-order Claude stream events", zap.Int("dropped", dropped))
+	}
+	if malformed := em.MalformedToolInputs(); malformed > 0 {
+		lg.Warn("upstream tool call arguments are not a JSON object; rendered as INVALID_JSON input",
+			zap.Int("tool_calls", malformed))
 	}
 	if writeErr := em.Err(); writeErr != nil {
 		lg.Debug("Claude SSE downstream write failed", zap.Error(writeErr))

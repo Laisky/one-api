@@ -267,7 +267,7 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 					Type:  "tool_use",
 					ID:    ids.Allocate(toolCall.Id),
 					Name:  name,
-					Input: openai_compatible.ClaudeToolInputFromArguments(args),
+					Input: openai_compatible.ClaudeToolInput(c, name, args),
 				})
 			}
 		}
@@ -343,7 +343,7 @@ func (a *Adaptor) ConvertResponseAPIToClaudeResponse(c *gin.Context, resp *http.
 				Type:  "tool_use",
 				ID:    ids.Allocate(id),
 				Name:  toolnamesafe.RestoreToolName(c, name),
-				Input: openai_compatible.ClaudeToolInputFromArguments(outputItem.Arguments),
+				Input: openai_compatible.ClaudeToolInput(c, name, outputItem.Arguments),
 			})
 		}
 	}

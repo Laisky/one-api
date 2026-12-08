@@ -185,7 +185,9 @@ func (r *httpUsageReceipt) snapshot() *model.Usage {
 	if r.input == nil && r.output == nil && r.cached == nil && r.creation == nil && r.write5m == nil && r.write1h == nil {
 		return nil
 	}
-	usage := &model.Usage{ServiceTier: r.serviceTier}
+	// Messages input_tokens never counts cache reads or writes, whatever the
+	// model is called (Claude, or another model served over Messages).
+	usage := &model.Usage{ServiceTier: r.serviceTier, PromptCache: model.PromptCacheExcluded}
 	if r.input != nil {
 		usage.PromptTokens = *r.input
 	}

@@ -27,6 +27,11 @@ type Usage struct {
 	BillingEstimateQuotaFloor int64 `json:"-"`
 	// Realtime is server-only accounting evidence; clients cannot inject it via JSON.
 	Realtime *realtime.Ledger `json:"-"`
+	// PromptCache is the producer's declaration of whether PromptTokens counts
+	// the cache buckets. Adaptors that parse a wire format whose semantics are
+	// fixed set it; readers then never guess from the model name. It is
+	// server-only and never read from upstream or client JSON.
+	PromptCache PromptCacheSemantics `json:"-"`
 	// Omitting this field using 'omitempty' is crucial to avoid returning zero values
 	// when conversion mechanisms are not employed, particularly in scenarios like image generation.
 	//

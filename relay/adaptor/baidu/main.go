@@ -16,7 +16,6 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/client"
-	"github.com/Laisky/one-api/common/config"
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -69,7 +68,7 @@ func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
 		UserId:          request.User,
 	}
 	if baiduRequest.MaxOutputTokens == 0 {
-		baiduRequest.MaxOutputTokens = config.DefaultMaxToken
+		baiduRequest.MaxOutputTokens = request.FallbackMaxTokens()
 	}
 	for _, message := range request.Messages {
 		if message.Role == "system" {

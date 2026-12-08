@@ -94,7 +94,7 @@ func TestClaude431FailedJSONDeliveryRetainsReceipt(t *testing.T) {
 			}
 			failure, usage := handler(c, &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(raw))}, 0, "claude-sonnet-5-5")
 			require.NotNil(t, failure)
-			require.Equal(t, &model.Usage{PromptTokens: 21, CompletionTokens: 50, TotalTokens: 71}, usage)
+			require.Equal(t, &model.Usage{PromptTokens: 21, CompletionTokens: 50, TotalTokens: 71, PromptCache: model.PromptCacheExcluded}, usage)
 		}
 	}
 }

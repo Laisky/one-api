@@ -12,7 +12,6 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -257,7 +256,7 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 	}
 
 	if claudeRequest.MaxTokens == 0 {
-		claudeRequest.MaxTokens = config.DefaultMaxToken
+		claudeRequest.MaxTokens = textRequest.FallbackMaxTokens()
 	}
 
 	// Track if we need to use fallback mode (will be set if any signature restoration fails)

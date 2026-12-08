@@ -122,6 +122,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		structuredjson.EnsureInstruction(textRequest)
 		textRequest.ResponseFormat = nil
 	}
+	stampDefaultMaxTokens(meta, textRequest, channelModelConfigs, pricingAdaptor)
 	requestAdaptor.Init(meta)
 	requestBody, err := getRequestBody(c, meta, textRequest, requestAdaptor, systemPromptReset)
 	if err != nil {

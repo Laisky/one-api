@@ -1,6 +1,7 @@
 package openai_compatible
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -171,20 +172,23 @@ func TestClaudeStreamResponsesFailedEmitsError(t *testing.T) {
 
 // TestClaudeStreamChatDropWithoutCompletion keeps the honest-proxy contract: a
 // stream that ends with no finish_reason, terminal event, or [DONE] does not
-// receive a fabricated stop_reason, content_block_stop, or message_stop.
+// receive a fabricated stop_reason, content_block_stop, or message_stop, and
+// the unfinished tool call's partial arguments are never delivered as input.
 func TestClaudeStreamChatDropWithoutCompletion(t *testing.T) {
 	t.Parallel()
 	out := convertClaudeStreamForTest(t,
 		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"f","arguments":"{\"x\":"}}]}}]}`,
 	)
 	report := claudeconformance.ValidateStream([]byte(out))
-	require.Equal(t, []string{"message_start", "content_block_start", "content_block_delta"}, report.Events)
+	require.Equal(t, []string{"message_start", "content_block_start"}, report.Events)
+	require.NotContains(t, out, "input_json_delta")
 }
 
 // TestClaudeNonStreamChatNormalizesBlocks verifies non-streaming Chat
 // conversion yields a conformant Message: explicit null stop_sequence, tool
-// inputs that are always objects, valid unique tool ids, and tool_use when a
-// provider reports "stop" for a tool turn.
+// inputs that are always objects ({} without arguments, INVALID_JSON for
+// malformed ones), valid unique tool ids, and tool_use when a provider reports
+// "stop" for a tool turn.
 func TestClaudeNonStreamChatNormalizesBlocks(t *testing.T) {
 	t.Parallel()
 	c, _ := newGinTestContext()
@@ -207,7 +211,7 @@ func TestClaudeNonStreamChatNormalizesBlocks(t *testing.T) {
 	require.Equal(t, "call_1", tools[0].ID)
 	require.Equal(t, "call_1_2", tools[1].ID)
 	require.JSONEq(t, `{}`, tools[0].Input)
-	require.JSONEq(t, `{}`, tools[1].Input)
+	require.JSONEq(t, `{"INVALID_JSON":"{\"a\":"}`, tools[1].Input, "truncated arguments keep their text")
 }
 
 // TestClaudeNonStreamResponsesIncomplete maps an incomplete Responses object to
@@ -227,23 +231,35 @@ func TestClaudeNonStreamResponsesIncomplete(t *testing.T) {
 	require.Equal(t, "cut", msg.Text())
 }
 
-// TestClaudeToolInputFromArguments pins the tool input normalization rules.
+// TestClaudeToolInputFromArguments pins the tool input normalization rules:
+// only absent arguments become {}, and nonempty arguments that are not a JSON
+// object keep their text under INVALID_JSON instead of being discarded.
 func TestClaudeToolInputFromArguments(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		args any
-		want string
+		args      any
+		want      string
+		malformed bool
 	}{
-		"object_string":  {`{"a":1}`, `{"a":1}`},
-		"empty_string":   {"", `{}`},
-		"null":           {"null", `{}`},
-		"invalid":        {`{"a":`, `{}`},
-		"array":          {`[1,2]`, `{}`},
-		"double_encoded": {`"{\"a\":1}"`, `{"a":1}`},
-		"decoded_map":    {map[string]any{"a": 1}, `{"a":1}`},
-		"nil":            {nil, `{}`},
+		"object_string":   {args: `{"a":1}`, want: `{"a":1}`},
+		"empty_string":    {args: "", want: `{}`},
+		"whitespace":      {args: " \n", want: `{}`},
+		"null":            {args: "null", want: `{}`},
+		"truncated":       {args: `{"a":`, want: `{"INVALID_JSON":"{\"a\":"}`, malformed: true},
+		"array":           {args: `[1,2]`, want: `{"INVALID_JSON":"[1,2]"}`, malformed: true},
+		"scalar":          {args: `42`, want: `{"INVALID_JSON":"42"}`, malformed: true},
+		"plain_string":    {args: `"a.go"`, want: `{"INVALID_JSON":"\"a.go\""}`, malformed: true},
+		"double_encoded":  {args: `"{\"a\":1}"`, want: `{"a":1}`},
+		"decoded_map":     {args: map[string]any{"a": 1}, want: `{"a":1}`},
+		"decoded_array":   {args: []any{1, 2}, want: `{"INVALID_JSON":"[1,2]"}`, malformed: true},
+		"raw_message":     {args: json.RawMessage(` {"a":1} `), want: `{"a":1}`},
+		"invalid_utf8":    {args: "{\"a\":\"\xff", want: `{"INVALID_JSON":"{\"a\":\"�"}`, malformed: true},
+		"nil":             {args: nil, want: `{}`},
+		"two_json_values": {args: `{"a":1}{"b":2}`, want: `{"INVALID_JSON":"{\"a\":1}{\"b\":2}"}`, malformed: true},
 	} {
-		require.JSONEq(t, tc.want, string(ClaudeToolInputFromArguments(tc.args)), name)
+		got, malformed := ClaudeToolInputFromArguments(tc.args)
+		require.JSONEq(t, tc.want, string(got), name)
+		require.Equal(t, tc.malformed, malformed, name)
 	}
 }
 

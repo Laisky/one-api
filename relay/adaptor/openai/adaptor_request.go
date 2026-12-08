@@ -313,7 +313,7 @@ func (a *Adaptor) applyRequestTransformations(meta *meta.Meta, request *model.Ge
 	}
 
 	if request.MaxCompletionTokens == nil || *request.MaxCompletionTokens <= 0 {
-		defaultMaxCompletionTokens := config.DefaultMaxToken
+		defaultMaxCompletionTokens := request.FallbackMaxTokens()
 		request.MaxCompletionTokens = &defaultMaxCompletionTokens
 	}
 
