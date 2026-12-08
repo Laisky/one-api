@@ -276,8 +276,8 @@ func estimatePreConsumedQuotaWithCachePolicy(
 	if meta != nil {
 		cfg, _ := pricing.ResolveModelConfigRatioOnly(textRequest.Model, channelModelConfigs, resolvePricingAdaptor(meta), meta.StartTime)
 		promptInputRate = quotautil.FlatAdmissionPromptRate(normalInputRate, groupRatio, cfg)
-		includeFlatTariff := includeFlatPromptCacheTariff(meta, textRequest.Model)
-		if len(cfg.Tiers) > 0 || includeFlatTariff {
+		contract := promptCacheContractFor(meta, textRequest.Model)
+		if contract.completeAdmission(cfg) {
 			maxOutput := textRequest.MaxTokens
 			if textRequest.MaxCompletionTokens != nil && *textRequest.MaxCompletionTokens > 0 {
 				maxOutput = *textRequest.MaxCompletionTokens
@@ -299,7 +299,7 @@ func estimatePreConsumedQuotaWithCachePolicy(
 				ChannelModelRatio: channelModelRatio, GroupRatio: groupRatio,
 				ChannelModelConfigs: channelModelConfigs, ChannelCompletionRatio: channelCompletionRatio,
 				PricingAdaptor: resolvePricingAdaptor(meta), RequestTime: meta.StartTime,
-			}, maxOutput, config.PreConsumedQuota, quotautil.AdmissionOptions{CacheWrite5m: cache.write5m, CacheWrite1h: cache.write1h, OutputCount: count, IncludeFlatTariff: includeFlatTariff})
+			}, maxOutput, config.PreConsumedQuota, contract.admissionOptions(cache.write5m, cache.write1h, count))
 			if applies {
 				if err != nil {
 					return -1, promptCacheAdmission{}, nil

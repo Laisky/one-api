@@ -538,8 +538,7 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 			)
 		}
 		if passthroughBody != nil && (c.Request == nil || c.Request.URL == nil || !c.Request.URL.Query().Has("thinking")) && chatRawPassthroughSafe(passthroughBody) {
-			c.Set(tierAdmissionProviderBodyKey, passthroughBody)
-			return bytes.NewBuffer(passthroughBody), nil
+			return finalizeChatProviderBody(c, meta, passthroughBody)
 		}
 		jsonData, err := json.Marshal(textRequest)
 		if err != nil {
@@ -558,8 +557,7 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 				zap.Int("extra_body_rejected", stats.ExtraBodyRejected),
 			)
 		}
-		c.Set(tierAdmissionProviderBodyKey, merged)
-		return bytes.NewBuffer(merged), nil
+		return finalizeChatProviderBody(c, meta, merged)
 	}
 
 	convertedRequest, err := adaptor.ConvertRequest(c, meta.Mode, textRequest)
@@ -598,8 +596,21 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 	}
 
 	lg.Debug("converted request", zap.ByteString("json", jsonData))
-	c.Set(tierAdmissionProviderBodyKey, jsonData)
-	return bytes.NewBuffer(jsonData), nil
+	return finalizeChatProviderBody(c, meta, jsonData)
+}
+
+// finalizeChatProviderBody applies destination-level wire policies to the final
+// Chat provider bytes and records them as the exact payload admission prices.
+// Parameters: c carries the request, meta identifies the destination and body
+// is the serialized payload. It returns the reader to dispatch, or a client
+// refusal (see applyClientPromptCacheOptions) raised before any reservation.
+func finalizeChatProviderBody(c *gin.Context, meta *metalib.Meta, body []byte) (io.Reader, error) {
+	body, err := applyClientPromptCacheOptions(c, meta, body)
+	if err != nil {
+		return nil, errors.Wrap(err, "apply prompt-cache controls")
+	}
+	c.Set(tierAdmissionProviderBodyKey, body)
+	return bytes.NewBuffer(body), nil
 }
 
 // requiresJSONSchemaDowngrade reports whether the selected channel requires the legacy JSON-schema downgrade.

@@ -11,8 +11,6 @@ import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/adaptor/openrouter"
-	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -49,7 +47,8 @@ func decideTierAdmissionCacheWrites(m *metalib.Meta, modelName string, payload a
 		return promptCacheAdmission{}, err
 	}
 	decision := promptCacheAdmission{write5m: write5m, write1h: write1h}
-	if m != nil && m.ChannelType == channeltype.OpenRouter && openrouter.ImplicitPromptCacheWrites(modelName) {
+	contract := promptCacheContractFor(m, modelName)
+	if contract.host == promptCacheHostOpenRouter {
 		writes, err := inspectOpenRouterPromptCacheWrites(payload)
 		if err != nil {
 			return promptCacheAdmission{}, errors.Wrap(err, "inspect OpenRouter prompt-cache controls")
@@ -59,7 +58,7 @@ func decideTierAdmissionCacheWrites(m *metalib.Meta, modelName string, payload a
 		// stored in the legacy 5m bucket. Native pinning does not apply here.
 		return promptCacheAdmission{write5m: write5m || write1h || writes}, nil
 	}
-	if m == nil || !openai.ImplicitPromptCacheWrites(m.ChannelType, modelName) {
+	if contract.host != promptCacheHostNativeOpenAI {
 		return decision, nil
 	}
 	raw, err := tierAdmissionPayloadJSON(payload)

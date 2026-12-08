@@ -196,7 +196,7 @@ func TestFlatCacheReadAdmissionUsesEffectiveCatalog(t *testing.T) {
 					cfg, found := pricing.ResolveModelConfigRatioOnly(tc.modelName, configs, provider, meta.StartTime)
 					require.True(t, found)
 					require.Empty(t, cfg.Tiers)
-					require.False(t, includeFlatPromptCacheTariff(meta, tc.modelName))
+					require.False(t, promptCacheContractFor(meta, tc.modelName).meteredAutomaticWrites())
 					normal := pricing.ResolveModelRatioAt(tc.modelName, configs, rates, provider, meta.StartTime)
 					output := pricing.ResolveCompletionRatioAt(tc.modelName, configs, completions, provider, meta.StartTime)
 					usage := &relaymodel.Usage{PromptTokens: promptTokens, PromptTokensDetails: &relaymodel.UsagePromptTokensDetails{CachedTokens: promptTokens}}

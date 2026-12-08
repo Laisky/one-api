@@ -371,7 +371,7 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 	ratio := modelRatio * groupRatio
 	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(request.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	tiered := len(tierConfig.Tiers) > 0 || includeFlatPromptCacheTariff(meta, request.Model)
+	tiered := promptCacheContractFor(meta, request.Model).completeAdmission(tierConfig)
 
 	var accumulated *relaymodel.Usage
 	var incrementalCharged int64
@@ -543,6 +543,9 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 		if err != nil {
 			return nil, nil, openai.ErrorWrapper(err, "marshal_converted_request_failed", 500)
 		}
+		if jsonData, err = applyClientPromptCacheOptions(c, meta, jsonData); err != nil {
+			return nil, nil, wrapConvertRequestError(err)
+		}
 	}
 	resp, err := adaptorInstance.DoRequest(c, meta, strings.NewReader(string(jsonData)))
 	if err != nil {
@@ -705,6 +708,9 @@ func prepareMCPChatRound(c *gin.Context, meta *metalib.Meta, adaptorInstance ada
 	body, err := json.Marshal(converted)
 	if err != nil {
 		return nil, openai.ErrorWrapper(err, "marshal_converted_request_failed", 500)
+	}
+	if body, err = applyClientPromptCacheOptions(c, meta, body); err != nil {
+		return nil, wrapConvertRequestError(err)
 	}
 	return body, nil
 }

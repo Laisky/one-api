@@ -170,11 +170,11 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	outputRatio := ratio * completionRatio
 	backgroundEnabled := responseAPIRequest.Background != nil && *responseAPIRequest.Background
 
-	// Tiered requests and qualified OpenRouter cache-write contracts quote and
-	// dispatch the same normalized bytes. Other flat pricing retains its order.
+	// Tiered requests and metered prompt-cache contracts quote and dispatch
+	// the same normalized bytes. Other flat pricing retains its order.
 	var preparedBody []byte
 	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	if len(tierConfig.Tiers) > 0 || includeFlatPromptCacheTariff(meta, responseAPIRequest.Model) {
+	if promptCacheContractFor(meta, responseAPIRequest.Model).completeAdmission(tierConfig) {
 		preparedBody, err = prepareResponseTierBody(c, meta, responseAPIRequest, requestAdaptor)
 		if err != nil {
 			return wrapConvertRequestError(err)

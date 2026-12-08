@@ -184,6 +184,12 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		return searchErr
 	}
 
+	// Refuse an invalid client prompt_cache_options before the reservation;
+	// the sanitized value is applied to the serialized provider bytes below.
+	if _, _, err := clientPromptCacheControlsFor(c, meta); err != nil {
+		return wrapConvertRequestError(err)
+	}
+
 	channelModelRatio, channelCompletionRatio := getChannelRatios(c)
 	channelModelConfigs := getChannelModelConfigs(c)
 	pricingAdaptor := resolvePricingAdaptor(meta)
@@ -383,6 +389,10 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	if err != nil {
 		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "marshal_converted_request_failed")
 		return openai.ErrorWrapper(err, "marshal_converted_request_failed", http.StatusInternalServerError)
+	}
+	if jsonData, err = applyClientPromptCacheOptions(c, meta, jsonData); err != nil {
+		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "prompt_cache_options_refused")
+		return wrapConvertRequestError(err)
 	}
 	requestBody := bytes.NewBuffer(jsonData)
 
