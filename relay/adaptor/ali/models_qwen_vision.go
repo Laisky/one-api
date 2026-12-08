@@ -7,6 +7,13 @@ import (
 // qwenVisionModels returns independently owned qwen vision defaults for ali.
 // It takes no arguments and returns the complete family catalog.
 // Source: https://help.aliyun.com/zh/model-studio/model-pricing
+// Cache rule: only qwen-vl-max and qwen-vl-plus (not their -latest aliases)
+// were tagged 上下文缓存 on the Beijing price list and listed for implicit
+// cache at 20% of input before their 2026-10-10 retirement; qvq-max and the
+// open-weight qwen3-vl-* checkpoints never were, so they bill cache hits as
+// input. Pre-retirement sources:
+// https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing
+// https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache
 func qwenVisionModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
 		"qvq-72b-preview": {
@@ -63,6 +70,7 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen-vl-max": {
 			Ratio:                       nativeRate(1.6),
 			CompletionRatio:             2.5,
+			CachedInputRatio:            nativeRate(0.32),
 			ContextLength:               32000,
 			MaxOutputTokens:             2000,
 			InputModalities:             []string{"text", "image"},
@@ -109,6 +117,7 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen-vl-plus": {
 			Ratio:                       nativeRate(0.8),
 			CompletionRatio:             2.5,
+			CachedInputRatio:            nativeRate(0.16),
 			ContextLength:               32000,
 			MaxOutputTokens:             2000,
 			InputModalities:             []string{"text", "image"},

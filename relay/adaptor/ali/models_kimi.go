@@ -78,10 +78,13 @@ func kimiModels() map[string]adaptor.ModelConfig {
 			CompletionRatio: 54.0 / 13.0,
 			Description:     "kimi/kimi-k2.7-code-highspeed on ali; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		// Moonshot-supplied K3 cache hits bill at 10% of the CNY 20 input
+		// (https://help.aliyun.com/zh/model-studio/context-cache, checked 2026-11-24).
 		"kimi/kimi-k3": {
-			Ratio:           nativeRate(20),
-			CompletionRatio: 5,
-			Description:     "kimi/kimi-k3 on ali; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
+			Ratio:            nativeRate(20),
+			CompletionRatio:  5,
+			CachedInputRatio: nativeRate(2),
+			Description:      "kimi/kimi-k3 on ali; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"kimi/kimi-k3.1-pro": {
 			Ratio: nativeRate(13), CompletionRatio: 68.0 / 13, CachedInputRatio: nativeRate(1.3),

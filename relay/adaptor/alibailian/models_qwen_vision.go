@@ -11,12 +11,18 @@ import (
 // https://help.aliyun.com/zh/model-studio/qwen3-5-ocr
 // https://help.aliyun.com/zh/model-studio/qwenvl-ocr
 // https://help.aliyun.com/zh/model-studio/qwen-vl-ocr
+// Cache rule: only qwen-vl-max and qwen-vl-plus were tagged 上下文缓存 on the
+// Beijing price list and listed for implicit cache at 20% of input before
+// their 2026-10-10 retirement; qvq-max and the open-weight qwen3-vl-*
+// checkpoints never were, so they bill cache hits as input. Pre-retirement
+// sources:
+// https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing
+// https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache
 func qwenVisionModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
 		"qvq-max": {
 			Ratio:                       nativeRate(8),
 			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(1.648),
 			ContextLength:               131072,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text", "image"},
@@ -69,7 +75,7 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen-vl-plus": {
 			Ratio:                       nativeRate(0.8),
 			CompletionRatio:             2.5,
-			CachedInputRatio:            nativeRate(0.164),
+			CachedInputRatio:            nativeRate(0.16),
 			ContextLength:               32000,
 			MaxOutputTokens:             2000,
 			InputModalities:             []string{"text", "image"},
@@ -82,7 +88,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-235b-a22b-instruct": {
 			Ratio:                       nativeRate(2),
 			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(0.4),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},
@@ -96,7 +101,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-235b-a22b-thinking": {
 			Ratio:                       nativeRate(2),
 			CompletionRatio:             10,
-			CachedInputRatio:            nativeRate(0.4),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},
@@ -111,7 +115,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-30b-a3b-instruct": {
 			Ratio:                       nativeRate(0.75),
 			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(0.15),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},
@@ -125,7 +128,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-30b-a3b-thinking": {
 			Ratio:                       nativeRate(0.75),
 			CompletionRatio:             10,
-			CachedInputRatio:            nativeRate(0.15),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},
@@ -140,7 +142,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-32b-instruct": {
 			Ratio:                       nativeRate(2),
 			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(0.4),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},
@@ -154,7 +155,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-32b-thinking": {
 			Ratio:                       nativeRate(2),
 			CompletionRatio:             10,
-			CachedInputRatio:            nativeRate(0.4),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},
@@ -169,7 +169,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-8b-instruct": {
 			Ratio:                       nativeRate(0.5),
 			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(0.1),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},
@@ -183,7 +182,6 @@ func qwenVisionModels() map[string]adaptor.ModelConfig {
 		"qwen3-vl-8b-thinking": {
 			Ratio:                       nativeRate(0.5),
 			CompletionRatio:             10,
-			CachedInputRatio:            nativeRate(0.1),
 			ContextLength:               262144,
 			MaxOutputTokens:             32768,
 			InputModalities:             []string{"text", "image"},

@@ -10,11 +10,19 @@ import (
 // Additional model and cache sources checked 2026-11-16:
 // https://help.aliyun.com/zh/model-studio/context-cache
 // https://help.aliyun.com/zh/model-studio/qwen-api-via-dashscope
+// Cache rule (checked 2026-11-24): deepseek-v3.2 and deepseek-v4-flash carried
+// the 上下文缓存 tag and a 20%-of-input hit price before their 2026-10-10
+// retirement. deepseek-r1, deepseek-v3 and deepseek-v3.1 were listed for
+// implicit cache but never tagged on the price list, so their discount is
+// ambiguous and cache hits bill as input (never under-bill). Sources:
+// https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing
+// https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache
 func deepseekModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
 		"deepseek-r1": {
 			Ratio:                       nativeRate(4),
 			CompletionRatio:             4,
+			CachedInputRatio:            nativeRate(0.8),
 			ContextLength:               16384,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text"},
@@ -127,6 +135,7 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 		"deepseek-v3": {
 			Ratio:                       nativeRate(2),
 			CompletionRatio:             4,
+			CachedInputRatio:            nativeRate(0.4),
 			ContextLength:               131072,
 			MaxOutputTokens:             8192,
 			InputModalities:             []string{"text"},
@@ -214,10 +223,15 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			},
 			Description: "deepseek-v4-flash-0731 on ali; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		// Alibaba lists deepseek-v4-pro for implicit cache but states its hit
+		// price is NOT the usual 20% of input and publishes it only in the
+		// console (https://help.aliyun.com/zh/model-studio/context-cache, checked
+		// 2026-11-24). An unpublished rate cannot be confirmed, so cache hits
+		// bill as input (never under-bill); configure the console rate as a
+		// channel override.
 		"deepseek-v4-pro": {
 			Ratio:                       nativeRate(12),
 			CompletionRatio:             2,
-			CachedInputRatio:            nativeRate(2.4),
 			ContextLength:               1000000,
 			MaxOutputTokens:             393216,
 			InputModalities:             []string{"text"},

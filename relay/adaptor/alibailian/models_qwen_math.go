@@ -19,10 +19,13 @@ func qwenMathModels() map[string]adaptor.ModelConfig {
 			CompletionRatio: 3,
 			Description:     "qwen-math-turbo on alibailian; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		// Beijing CNY 2 / 6 per million input/output tokens with no cache tag
+		// (https://web.archive.org/web/20260119052546/https://help.aliyun.com/zh/model-studio/model-pricing);
+		// qwq-plus (CNY 1.6 / 4) was never tagged 上下文缓存 either
+		// (https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing).
 		"qwq-32b-preview": {
-			Ratio:                       nativeRate(2.06),
-			CompletionRatio:             2.995,
-			CachedInputRatio:            nativeRate(0.412),
+			Ratio:                       nativeRate(2),
+			CompletionRatio:             3,
 			ContextLength:               32768,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text"},
@@ -37,7 +40,6 @@ func qwenMathModels() map[string]adaptor.ModelConfig {
 		"qwq-plus": {
 			Ratio:                       nativeRate(1.6),
 			CompletionRatio:             2.5,
-			CachedInputRatio:            nativeRate(0.33),
 			ContextLength:               131072,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text"},

@@ -22,10 +22,11 @@ func qwenTranslationModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen-mt-plus translation model; Beijing standard CNY 1.8/5.4 per million input/output tokens, verified 2026-10-12. No context caching or tool/structured-output support. Requires a single user turn and translation_options; this retained catalogue entry does not add those provider-specific request fields. Other regions and negotiated tariffs require overrides.",
 			SupportedFeatures:           nil,
 		},
+		// Beijing CNY 0.7 / 1.95 per million input/output tokens with no cache tag
+		// (https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing).
 		"qwen-mt-turbo": {
-			Ratio:                       nativeRate(0.72),
-			CompletionRatio:             2.79,
-			CachedInputRatio:            nativeRate(0.144),
+			Ratio:                       nativeRate(0.7),
+			CompletionRatio:             1.95 / 0.7,
 			ContextLength:               4096,
 			MaxOutputTokens:             2048,
 			InputModalities:             []string{"text"},
