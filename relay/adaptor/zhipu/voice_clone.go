@@ -66,11 +66,13 @@ func (a *Adaptor) DoVoiceCloneResponse(c *gin.Context, resp *http.Response, _ *m
 	}
 
 	if resp.StatusCode >= http.StatusBadRequest {
+		// Never echo the raw provider body to the client or into diagnostics.
+		message := model.UpstreamErrorBodyMessage(resp.StatusCode, resp.Header.Get("Content-Type"), body)
 		return nil, &model.ErrorWithStatusCode{
 			Error: model.Error{
-				Message:  string(body),
+				Message:  message,
 				Type:     model.ErrorTypeZhipu,
-				RawError: errors.New(string(body)),
+				RawError: errors.New(message),
 			},
 			StatusCode: resp.StatusCode,
 		}
