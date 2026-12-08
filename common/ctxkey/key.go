@@ -247,6 +247,13 @@ const (
 	// Read in: embedding adaptors and quota billing to preserve multimodal costs.
 	EmbeddingPromptTokensDetails = "embedding_prompt_tokens_details"
 
+	// EmbeddingInputMedia stores the non-text items an admitted embedding request
+	// carried (*relaymodel.EmbeddingMediaItems, nil for text-only input).
+	// Set in: relay/controller admission (estimatePromptUsage) per attempt.
+	// Read in: relay/controller after the upstream response, to attach it to the
+	// receipt so settlement prices unattributed tokens at the highest modality price.
+	EmbeddingInputMedia = "embedding_input_media"
+
 	// RateLimit is the per-channel request-per-minute limit (integer).
 	// Set in: middleware/distributor based on channel.RateLimit (or 0 if disabled).
 	// Read in: middleware/rate-limit to enforce QPS/RPM limits.

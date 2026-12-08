@@ -20,6 +20,7 @@ import (
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/pricing"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -204,7 +205,7 @@ func TestStrictGPTImageUnusableReceiptFallbackIsFlagged(t *testing.T) {
 // cache discount (an operator prompt_ratio of 1), where the charge is exact.
 func TestStrictGPTImageCacheSplitFlagIsAccurate(t *testing.T) {
 	t.Parallel()
-	catalog := gptImageTokenBucketPrices["gpt-image-2.6-sunburst"]
+	catalog, _ := pricing.GPTImageTokenBucketPrices("gpt-image-2.6-sunburst")
 	split := func(text, image, cached int) *relaymodel.Usage {
 		return &relaymodel.Usage{PromptTokens: text + image, CompletionTokens: 100,
 			PromptTokensDetails: &relaymodel.UsagePromptTokensDetails{TextTokens: text, ImageTokens: image, CachedTokens: cached}}
@@ -215,7 +216,7 @@ func TestStrictGPTImageCacheSplitFlagIsAccurate(t *testing.T) {
 	require.InDelta(t, (500*1.25+500*2.0+100*30.0)*0.5, allCached.quota, 1e-9)
 
 	equal := catalog
-	equal.inputImageUSD, equal.cachedInputImageUSD = equal.inputTextUSD, equal.cachedInputTextUSD
+	equal.InputImageUSD, equal.CachedInputImageUSD = equal.InputTextUSD, equal.CachedInputTextUSD
 	sameDiscount := computeStrictGPTImageTokenQuote(split(500, 500, 300), equal, 1)
 	require.False(t, sameDiscount.upperBound, "equal discounts make every split cost the same")
 	require.InDelta(t, (700*5.0+300*1.25+100*30.0)*0.5, sameDiscount.quota, 1e-9)

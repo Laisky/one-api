@@ -75,7 +75,8 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 
 // TestVertexLiveIncompletePricingCannotStartWork verifies that published catalog
 // entries cannot silently borrow another backend's rates. Parameters: t owns
-// the test. Returns: none; zero input pricing remains explicitly configurable.
+// the test. Returns: none; zero input pricing remains explicitly configurable
+// as ratio 0 with the Live blocks.
 func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 	t.Parallel()
 	m := vertexLiveFixtureMeta("gemini-3.8-live")
@@ -97,8 +98,14 @@ func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
-	free, err := estimateRealtimeSessionReservation(m, 0, 1,
-		map[string]dbmodel.ModelConfigLocal{m.ActualModelName: {}}, provider)
+	// A free tariff states ratio 0 with the Live blocks; an entry without
+	// them (metadata only) is not a tariff and never counts as free.
+	free, err := estimateRealtimeSessionReservation(m, 0, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: {
+		Audio: &dbmodel.AudioPricingLocal{}, Image: &dbmodel.ImagePricingLocal{}}}, provider)
 	require.NoError(t, err)
 	require.Zero(t, free)
+	for _, metadata := range []dbmodel.ModelConfigLocal{{}, {MaxTokens: 4096}, {Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}}} {
+		_, err = estimateRealtimeSessionReservation(m, 0, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: metadata}, provider)
+		require.ErrorIs(t, err, quota.ErrRealtimePriceUnavailable)
+	}
 }

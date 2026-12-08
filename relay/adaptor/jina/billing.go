@@ -25,7 +25,8 @@ const (
 
 // BillingBudget is an immutable, conservative token allowance, not measured usage.
 // Search budgets cover every submitted item, never just top_n returned results.
-type BillingBudget struct{ Input, Output int }
+// Images counts the admitted image items, so pricing can apply the image price.
+type BillingBudget struct{ Input, Output, Images int }
 
 // StoreBillingBudget attaches a validated allowance to c for response accounting.
 // It does not deduct balances and returns no value.
@@ -115,9 +116,9 @@ func QuoteRequest(request *model.GeneralOpenAIRequest, mode int) (BillingBudget,
 	if len(items) == 0 || len(items) > maxBillingItems {
 		return BillingBudget{}, errors.New("jina input batch must contain 1 to 512 items")
 	}
-	total := 0
+	total, images := 0, 0
 	for _, item := range items {
-		allowance, err := quoteItem(item, int(cfg.ContextLength), image)
+		allowance, isImage, err := quoteItem(item, int(cfg.ContextLength), image)
 		if err != nil {
 			return BillingBudget{}, errors.Wrap(err, "quote jina embedding item")
 		}
@@ -125,8 +126,11 @@ func QuoteRequest(request *model.GeneralOpenAIRequest, mode int) (BillingBudget,
 			return BillingBudget{}, errors.New("jina request exceeds billing token admission limit")
 		}
 		total += allowance
+		if isImage {
+			images++
+		}
 	}
-	return BillingBudget{Input: total}, nil
+	return BillingBudget{Input: total, Images: images}, nil
 }
 
 // QuoteRerank returns a conservative allowance for all query/document work.
@@ -160,11 +164,14 @@ func QuoteRerank(request *model.RerankRequest) (BillingBudget, error) {
 				"jina model %s requires a plain string rerank query", request.Model)
 		}
 	}
-	q, err := quoteItem(query, int(cfg.ContextLength), multimodal)
+	q, queryImage, err := quoteItem(query, int(cfg.ContextLength), multimodal)
 	if err != nil {
 		return BillingBudget{}, errors.Wrap(err, "quote jina rerank query")
 	}
-	total := 0
+	total, images := 0, 0
+	if queryImage {
+		images++
+	}
 	for i, doc := range request.Documents {
 		item := any(doc)
 		if len(request.NativeDocuments) > 0 {
@@ -175,7 +182,7 @@ func QuoteRerank(request *model.RerankRequest) (BillingBudget, error) {
 				return BillingBudget{}, errors.Wrap(err, "decode jina rerank document")
 			}
 		}
-		d, err := quoteItem(item, int(cfg.ContextLength), multimodal)
+		d, docImage, err := quoteItem(item, int(cfg.ContextLength), multimodal)
 		if err != nil {
 			return BillingBudget{}, errors.Wrap(err, "quote jina rerank document")
 		}
@@ -183,8 +190,11 @@ func QuoteRerank(request *model.RerankRequest) (BillingBudget, error) {
 			return BillingBudget{}, errors.New("jina rerank exceeds billing token admission limit")
 		}
 		total += q + d
+		if docImage {
+			images++
+		}
 	}
-	return BillingBudget{Input: total}, nil
+	return BillingBudget{Input: total, Images: images}, nil
 }
 
 // supportsImageInput reports whether a catalog entry accepts image input. The
@@ -199,27 +209,29 @@ func supportsImageInput(cfg adaptor.ModelConfig) bool {
 // quoteItem returns a conservative text/image allowance or rejects opaque work.
 // PDFs, audio, video and grouped content have no verified billing bound here.
 // A remote URL's byte length is never treated as its downloaded content length.
-func quoteItem(value any, contextLength int, images bool) (int, error) {
+// It returns the allowance, whether the item is an image, and an error for
+// unsupported or unbounded input.
+func quoteItem(value any, contextLength int, images bool) (int, bool, error) {
 	switch item := value.(type) {
 	case string:
 		if len(item) == 0 || len(item) > 1024*1024 {
-			return 0, errors.New("jina text item must contain 1 byte to 1 MiB")
+			return 0, false, errors.New("jina text item must contain 1 byte to 1 MiB")
 		}
 		// Reserve context plus a byte-based allowance for chunked long text and
 		// provider task prefixes. This is explicitly an estimate, not a tokenizer.
-		return contextLength + 4*len(item), nil
+		return contextLength + 4*len(item), false, nil
 	case map[string]any:
 		if len(item) != 1 {
-			return 0, errors.New("jina grouped/opaque input has no verified billing bound")
+			return 0, false, errors.New("jina grouped/opaque input has no verified billing bound")
 		}
 		if text, ok := item["text"].(string); ok {
 			return quoteItem(text, contextLength, images)
 		}
 		if image, ok := item["image"].(string); ok && images && image != "" && len(image) <= 8*1024*1024 {
-			return contextLength, nil
+			return contextLength, true, nil
 		}
 	}
-	return 0, errors.New("jina input modality has no verified billing bound; only supported text/image inputs are admitted")
+	return 0, false, errors.New("jina input modality has no verified billing bound; only supported text/image inputs are admitted")
 }
 
 // validateOCRContent rejects unbounded OCR modalities while accepting typed or

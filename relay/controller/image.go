@@ -1,11 +1,8 @@
 package controller
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -22,13 +19,11 @@ import (
 	"github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/adaptor/replicate"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
-	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // RelayImageHelper relays one image request and reconciles its billing state.
@@ -121,124 +116,10 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		return openai.ErrorWrapper(err, "get_request_body_failed", http.StatusInternalServerError)
 	}
 
-	var requestBody io.Reader
-	// bodyReencoded reports that the provider receives the normalized request
-	// (defaults applied, n clamped) rather than the client's body verbatim.
-	bodyReencoded := true
-	// An edit that must name another model, or reach Azure, is rewritten from
-	// the client's own body rather than re-encoded from the typed request, which
-	// cannot carry reference images, the mask, or edit-only controls. The
-	// provider then receives the client's values, so billing treats it as a
-	// verbatim body.
-	editRewritten := false
-	if meta.Mode == relaymode.ImagesEdits && (isModelMapped || meta.ChannelType == channeltype.Azure) {
-		var omit []string
-		if meta.ChannelType == channeltype.Azure {
-			omit = azureImageEditOmittedFields
-		}
-		rewritten, ok, rewriteErr := rewriteImageEditBody(c, rawBody, imageRequest.Model, omit)
-		if rewriteErr != nil {
-			return openai.ErrorWrapper(rewriteErr, "invalid_image_request", http.StatusBadRequest)
-		}
-		if ok {
-			requestBody = bytes.NewReader(rewritten)
-			bodyReencoded = false
-			editRewritten = true
-		}
-	}
-	// Re-encode a mapped request whenever the typed request was decoded from the
-	// body as JSON, so the provider renders the model that billing priced.
-	if editRewritten {
-		lg.Debug("rewrote image edit body for the provider model",
-			zap.String("model", imageRequest.Model), zap.Bool("azure", meta.ChannelType == channeltype.Azure))
-	} else if common.IsJSONRequestBody(c, rawBody) &&
-		isModelMapped || meta.ChannelType == channeltype.Azure { // make Azure channel request body
-		requestToMarshal := any(imageRequest)
-		if meta.Mode != relaymode.ImagesEdits &&
-			(meta.ChannelType == channeltype.OpenAI || meta.ChannelType == channeltype.Azure) {
-			requestToMarshal = buildOpenAIImageRequestForChannel(imageRequest, meta.ChannelType)
-		} else if meta.ChannelType == channeltype.Azure {
-			// Azure documents neither control for image edits either; keep
-			// omitting them as before they were decoded.
-			scoped := *imageRequest
-			scoped.SafetyIdentifier, scoped.Complexity = "", ""
-			requestToMarshal = &scoped
-		}
-		jsonStr, err := json.Marshal(requestToMarshal)
-		if err != nil {
-			return openai.ErrorWrapper(err, "marshal_image_request_failed", http.StatusInternalServerError)
-		}
-		requestBody = bytes.NewBuffer(jsonStr)
-	} else {
-		requestBody = c.Request.Body
-		bodyReencoded = false
-	}
-
 	adaptor.Init(meta)
-
-	// these adaptors need to convert the request
-	switch meta.ChannelType {
-	case channeltype.Zhipu,
-		channeltype.Zai,
-		channeltype.Ali,
-		channeltype.VertextAI,
-		channeltype.Baidu,
-		channeltype.XAI:
-		finalRequest, err := convertImageRequestForUpstream(c, imageRequest, adaptor.ConvertImageRequest)
-		if err != nil {
-			// Check if this is a validation error and preserve the correct HTTP status code for AWS Bedrock
-			if strings.Contains(err.Error(), "does not support image generation") {
-				return openai.ErrorWrapper(err, "invalid_request_error", http.StatusBadRequest)
-			}
-
-			return openai.ErrorWrapper(err, "convert_image_request_failed", http.StatusInternalServerError)
-		}
-
-		jsonStr, err := json.Marshal(finalRequest)
-		if err != nil {
-			return openai.ErrorWrapper(err, "marshal_image_request_failed", http.StatusInternalServerError)
-		}
-		requestBody = bytes.NewBuffer(jsonStr)
-		bodyReencoded = true
-	case channeltype.SiliconFlow:
-		converted, err := openai.ConvertSiliconFlowImage(c, imageRequest)
-		if err != nil {
-			return openai.ErrorWrapper(err, "invalid_image_request", http.StatusBadRequest)
-		}
-		encoded, err := json.Marshal(converted)
-		if err != nil {
-			return openai.ErrorWrapper(err, "marshal_image_request_failed", http.StatusInternalServerError)
-		}
-		requestBody = bytes.NewReader(encoded)
-		bodyReencoded = true
-	case channeltype.Replicate:
-		finalRequest, err := convertImageRequestForUpstream(c, imageRequest, replicate.ConvertImageRequest)
-		if err != nil {
-			return openai.ErrorWrapper(err, "convert_image_request_failed", http.StatusInternalServerError)
-		}
-		jsonStr, err := json.Marshal(finalRequest)
-		if err != nil {
-			return openai.ErrorWrapper(err, "marshal_image_request_failed", http.StatusInternalServerError)
-		}
-		requestBody = bytes.NewBuffer(jsonStr)
-		bodyReencoded = true
-	case channeltype.TogetherAI:
-		encoded, err := togetherImage.body(imageRequest.Model)
-		if err != nil {
-			return openai.ErrorWrapper(err, "marshal_image_request_failed", http.StatusInternalServerError)
-		}
-		requestBody = bytes.NewReader(encoded)
-		bodyReencoded = true
-	case channeltype.OpenAI:
-		if meta.Mode != relaymode.ImagesEdits {
-			jsonStr, err := json.Marshal(buildOpenAIImageRequestForChannel(imageRequest, meta.ChannelType))
-			if err != nil {
-				return openai.ErrorWrapper(err, "marshal_image_request_failed", http.StatusInternalServerError)
-			}
-
-			requestBody = bytes.NewBuffer(jsonStr)
-			bodyReencoded = true
-		}
+	wire, wireErr := buildImageWireRequest(c, meta, adaptor, imageRequest, rawBody, isModelMapped, togetherImage)
+	if wireErr != nil {
+		return wireErr
 	}
 
 	// Resolve model ratio using unified three-layer pricing (channel overrides → adapter defaults → global fallback)
@@ -278,36 +159,33 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	if requestedCount <= 0 {
 		requestedCount = 1
 	}
-	billedCount := requestedCount
-	if meta.ChannelType == channeltype.Replicate && billedCount > 1 {
-		billedCount = 1
+	normalizedCount := requestedCount
+	if meta.ChannelType == channeltype.Replicate && normalizedCount > 1 {
+		normalizedCount = 1
 	}
-	billedCount = verbatimImageBilledCount(billedCount, clientImageN, bodyReencoded, usesStrictGPTImageTokenBilling(imageModel))
+	// Hold, and charge without a usable receipt, the images the provider is
+	// asked to render, whichever source prices each one.
+	rendered := renderedImageRequest(imageRequest, imageClientValues{
+		Size: clientImageSize, Quality: clientImageQuality, N: clientImageN,
+	}, normalizedCount, wire.reencoded, usesStrictGPTImageTokenBilling(imageModel))
+	billedCount := rendered.Count
 	// Strict GPT Image settlement prices the receipt with the request-start
 	// token tariff; the default reservation below is priced from the same one.
 	imageUsageConfig := resolveStrictGPTImageUsageConfig(imageModel, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
 	defaultImageFallback := false
 	if megapixelCharge == nil && usesStrictGPTImageTokenBilling(imageModel) {
-		rendered := strictGPTImageRenderedRequest(imageRequest, strictGPTImageClientValues{
-			Size: clientImageSize, Quality: clientImageQuality, N: clientImageN,
-		}, billedCount, bodyReencoded)
-		// Hold, and charge without a usable receipt, the images the provider
-		// is asked to render, whichever source prices each one.
-		billedCount = rendered.Count
-		if imagePriceUsd <= 0 {
-			// The derived default prices output and prompt text only. An
-			// edit's reference images are billed as image input tokens that no
-			// published rule bounds, so an edit needs an explicit fallback.
-			if imageRequest.IsEdit {
-				return openai.ErrorWrapper(strictGPTImageEditFallbackError(), "image_billing_not_configured", http.StatusServiceUnavailable)
-			}
-			// Without an operator per-image fallback, reserve OpenAI's
-			// calculator estimate for this request instead of refusing it.
-			if strictGPTImageDefaultReservationAllowed(imageModel, channelModelConfigs, pricingAdaptor, meta.StartTime) {
-				imagePriceUsd = strictGPTImageDefaultReservationUSD(imageModel, rendered.Size, rendered.Quality,
-					len(imageRequest.Prompt), rendered.PartialImages, billedCount, imageUsageConfig)
-				defaultImageFallback = imagePriceUsd > 0
-			}
+		// The derived default prices output and prompt text only. An edit's
+		// reference images are billed as image input tokens that no published
+		// rule bounds, so an edit needs an explicit fallback.
+		if imagePriceUsd <= 0 && imageRequest.IsEdit {
+			return openai.ErrorWrapper(strictGPTImageEditFallbackError(), "image_billing_not_configured", http.StatusServiceUnavailable)
+		}
+		// Without an operator per-image fallback, reserve OpenAI's calculator
+		// estimate for this request instead of refusing it.
+		if imagePriceUsd <= 0 && strictGPTImageDefaultReservationAllowed(imageModel, channelModelConfigs, pricingAdaptor, meta.StartTime) {
+			imagePriceUsd = strictGPTImageDefaultReservationUSD(imageModel, rendered.Size, rendered.Quality,
+				len(imageRequest.Prompt), rendered.PartialImages, billedCount, imageUsageConfig)
+			defaultImageFallback = imagePriceUsd > 0
 		}
 		if defaultImageFallback {
 			// Size/quality tier multipliers scale a configured per-image price;
@@ -317,14 +195,19 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		lg.Debug("strict GPT Image reservation basis",
 			zap.String("model", imageModel), zap.String("size", rendered.Size),
 			zap.String("quality", rendered.Quality), zap.Int("billed_n", billedCount),
-			zap.Int("partial_images", rendered.PartialImages), zap.Bool("body_reencoded", bodyReencoded),
+			zap.Int("partial_images", rendered.PartialImages), zap.Bool("body_reencoded", wire.reencoded),
 			zap.Bool("derived_default", defaultImageFallback), zap.Float64("per_image_usd", imagePriceUsd))
 	}
 	if err := validateStrictGPTImageBilling(imageModel, imagePriceUsd, imageCostRatio, groupRatio, billedCount); err != nil {
 		return openai.ErrorWrapper(err, "image_billing_not_configured", http.StatusServiceUnavailable)
 	}
 	perImageBilling := imagePriceUsd > 0
-	baseQuota := calculateImageBaseQuota(imagePriceUsd, ratio, imageCostRatio, groupRatio, billedCount)
+	baseQuota, err := calculateImageBaseQuota(imagePriceUsd, ratio, imageCostRatio, groupRatio, billedCount)
+	if err != nil {
+		// billedCount is the count the provider is asked to render, the
+		// client's own n for a verbatim body, so this is the client's error.
+		return openai.ErrorWrapper(err, "image_quota_out_of_range", http.StatusBadRequest)
+	}
 	if meta.ChannelType == channeltype.SiliconFlow {
 		// This native profile has a fixed per-image tariff. An unknown model
 		// without an explicit tariff is not safe to bill at a token fallback.
@@ -371,7 +254,7 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	}
 
 	// do request
-	resp, err := adaptor.DoRequest(c, meta, requestBody)
+	resp, err := adaptor.DoRequest(c, meta, wire.body)
 	if err != nil {
 		// ErrorWrapper will log the error, so we don't need to log it here
 		bgCtx, cancel := context.WithTimeout(gmw.BackgroundCtx(c), time.Minute)
@@ -522,22 +405,9 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 
 	// do response
 	usage, respErr := adaptor.DoResponse(c, resp, meta)
-	usage = annotateImageStreamUsage(c, usage, billedCount, requestedPartialImages(imageRequest))
-	if respErr != nil {
-		// If upstream already responded and usage is available but the client canceled (write failed),
-		// compute usedQuota here so the logging goroutine can record requestId and cost.
-		if usage != nil {
-			promptTokens = usage.PromptTokens
-			completionTokens = usage.CompletionTokens
-			summary := finalizeImageQuota(baseQuota, perImageBilling, imageModel, meta.ActualModelName, usage, groupRatio, imageUsageConfig)
-			tokenQuota = summary.TokenQuota
-			tokenQuotaFloat = summary.TokenQuotaFloat
-			usedQuota = summary.TotalQuota
-			estimateReason = labelStrictImageFallback(summary.EstimateReason, defaultImageFallback)
-		}
-		return respErr
-	}
-
+	usage = annotateImageStreamUsage(c, usage, billedCount, rendered.PartialImages)
+	// Settle whatever usage arrived, even when delivery to the client then
+	// failed, so the deferred settlement records the request and its cost.
 	if usage != nil {
 		promptTokens = usage.PromptTokens
 		completionTokens = usage.CompletionTokens
@@ -550,7 +420,7 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		estimateReason = labelStrictImageFallback(summary.EstimateReason, defaultImageFallback)
 	}
 
-	return nil
+	return respErr
 }
 
 // reconcileImageFailureBilling settles image billing after an upstream or

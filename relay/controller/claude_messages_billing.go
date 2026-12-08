@@ -151,7 +151,7 @@ func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId st
 	retainUnpricedUsage(ctx, usage, computeResult)
 
 	quota := exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, preConsumedQuota+incrementalCharged,
-		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, groupRatio)
+		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, groupRatio, nil)
 	if !hasBillableUsage(usage) {
 		quota = preConsumedQuota + incrementalCharged
 		usage.BillingEstimateReason = "missing_or_zero_usage_retained_reservation"

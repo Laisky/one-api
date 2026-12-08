@@ -6,7 +6,6 @@ import (
 
 	modelcfg "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
-	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -35,7 +34,10 @@ type ComputeResult struct {
 	// Realtime and generation contracts set it when their tariff is unresolved.
 	UnpricedUsage bool
 	// BillingIssues marks unresolved Realtime receipts; never silently treat them as fully settled.
-	BillingIssues       []string
+	BillingIssues []string
+	// UpperBoundReason labels a charge that priced receipt tokens the provider
+	// did not attribute to a modality at the highest applicable modality price.
+	UpperBoundReason    string
 	TotalQuota          int64
 	PromptTokens        int
 	CompletionTokens    int
@@ -152,9 +154,15 @@ func Compute(input ComputeInput) ComputeResult {
 	}
 
 	promptCost := float64(nonCachedPrompt) * normalInputPrice
+	upperBoundReason := ""
 	if hasResolvedModelCfg {
-		if multimodalPromptCost, ok := computeEmbeddingPromptCost(nonCachedPrompt, usage.PromptTokensDetails, resolvedModelCfg.Embedding, input.GroupRatio, normalInputPrice); ok {
+		// The applicable tier selects the embedding block (pricing.EffectivePricing.Embedding).
+		if multimodalPromptCost, upperBound, ok := computeEmbeddingPromptCost(nonCachedPrompt, usage.PromptTokensDetails,
+			eff.Embedding, input.GroupRatio, normalInputPrice, usage.EmbeddingMedia.Modalities()); ok {
 			promptCost = multimodalPromptCost
+			if upperBound {
+				upperBoundReason = EmbeddingUpperBoundReason
+			}
 		}
 	}
 
@@ -179,6 +187,7 @@ func Compute(input ComputeInput) ComputeResult {
 		// but an unexpected provider receipt must not be settled as Standard.
 		UnpricedUsage: audioUnpriced || usage.CacheWrite12hTokens > 0 ||
 			hasUnpricedOpenAIReceipt(input, resolvedModelCfg),
+		UpperBoundReason:    upperBoundReason,
 		TotalQuota:          totalQuota,
 		PromptTokens:        promptTokens,
 		CompletionTokens:    completionTokens,
@@ -237,66 +246,4 @@ func resolveCompletionRatio(
 		return resolvedModelCfg.CompletionRatio
 	}
 	return pricing.ResolveCompletionRatioAt(modelName, nil, channelOverrides, provider, at)
-}
-
-// computeEmbeddingPromptCost calculates modality-aware prompt billing for embedding models.
-// It returns false when the usage snapshot does not contain multimodal embedding details.
-func computeEmbeddingPromptCost(promptTokens int, details *relaymodel.UsagePromptTokensDetails, cfg *adaptor.EmbeddingPricingConfig, groupRatio float64, fallbackTokenPrice float64) (float64, bool) {
-	if cfg == nil || !cfg.HasData() || details == nil {
-		return 0, false
-	}
-
-	hasDetailedUsage := details.TextTokens > 0 || details.ImageTokens > 0 || details.AudioTokens > 0 ||
-		details.VideoTokens > 0 || details.DocumentTokens > 0 || details.ImageCount > 0 || details.AudioSeconds > 0 ||
-		details.VideoFrames > 0 || details.DocumentPages > 0
-	if !hasDetailedUsage {
-		return 0, false
-	}
-
-	textRatio := cfg.TextTokenRatio
-	if textRatio == 0 {
-		if groupRatio == 0 {
-			textRatio = 0
-		} else {
-			textRatio = fallbackTokenPrice / groupRatio
-		}
-	}
-	imageRatio := resolveEmbeddingTokenRatio(cfg.ImageTokenRatio, textRatio)
-	audioRatio := resolveEmbeddingTokenRatio(cfg.AudioTokenRatio, textRatio)
-	videoRatio := resolveEmbeddingTokenRatio(cfg.VideoTokenRatio, textRatio)
-	documentRatio := resolveEmbeddingTokenRatio(cfg.DocumentTokenRatio, textRatio)
-
-	countedPromptTokens := max(details.TextTokens, 0) + max(details.ImageTokens, 0) +
-		max(details.AudioTokens, 0) + max(details.VideoTokens, 0) + max(details.DocumentTokens, 0)
-	remainingPromptTokens := max(promptTokens-countedPromptTokens, 0)
-
-	cost := float64(max(details.TextTokens, 0))*textRatio*groupRatio +
-		float64(max(details.ImageTokens, 0))*imageRatio*groupRatio +
-		float64(max(details.AudioTokens, 0))*audioRatio*groupRatio +
-		float64(max(details.VideoTokens, 0))*videoRatio*groupRatio +
-		float64(max(details.DocumentTokens, 0))*documentRatio*groupRatio +
-		float64(remainingPromptTokens)*documentRatio*groupRatio
-
-	if details.ImageTokens == 0 && details.ImageCount > 0 && cfg.UsdPerImage > 0 {
-		cost += float64(details.ImageCount) * cfg.UsdPerImage * billingratio.QuotaPerUsd * groupRatio
-	}
-	if details.AudioTokens == 0 && details.AudioSeconds > 0 && cfg.UsdPerAudioSecond > 0 {
-		cost += float64(details.AudioSeconds) * cfg.UsdPerAudioSecond * billingratio.QuotaPerUsd * groupRatio
-	}
-	if details.VideoTokens == 0 && details.VideoFrames > 0 && cfg.UsdPerVideoFrame > 0 {
-		cost += float64(details.VideoFrames) * cfg.UsdPerVideoFrame * billingratio.QuotaPerUsd * groupRatio
-	}
-	if details.DocumentPages > 0 && cfg.UsdPerDocumentPage > 0 {
-		cost += float64(details.DocumentPages) * cfg.UsdPerDocumentPage * billingratio.QuotaPerUsd * groupRatio
-	}
-
-	return cost, true
-}
-
-// resolveEmbeddingTokenRatio returns fallback when the modality-specific embedding token ratio is unset.
-func resolveEmbeddingTokenRatio(value float64, fallback float64) float64 {
-	if value != 0 {
-		return value
-	}
-	return fallback
 }

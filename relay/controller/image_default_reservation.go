@@ -25,59 +25,6 @@ const (
 	strictGPTImageMaxPartialImages   = 3
 )
 
-// strictGPTImageClientValues are the size, quality, and image count exactly as
-// the client sent them, before catalog or channel defaults and clamping.
-type strictGPTImageClientValues struct {
-	Size    string
-	Quality string
-	N       int
-}
-
-// strictGPTImageRendered describes what the provider will render for a strict
-// GPT Image request, the basis of the derived default reservation.
-type strictGPTImageRendered struct {
-	Size          string
-	Quality       string
-	Count         int
-	PartialImages int
-}
-
-// strictGPTImageRenderedRequest resolves what the provider renders. A
-// re-encoded body carries the normalized request, so its size, quality, and
-// clamped count are what the provider receives. A body forwarded verbatim
-// (edits, OpenAI-compatible channel types) carries the client's values
-// instead: an omitted size or quality is the provider's own default, auto; and
-// the client's own positive n is rendered, whether the gateway's copy raised it
-// to a channel min_images or clamped it to max_images. Both bodies carry the
-// client's streamed partial_images, which add output tokens. Parameters: req is
-// the normalized request, client the pre-default client values, billedCount
-// the normalized billed count, and reencoded whether the body was re-encoded.
-// Returns: the rendered request.
-func strictGPTImageRenderedRequest(req *relaymodel.ImageRequest, client strictGPTImageClientValues, billedCount int, reencoded bool) strictGPTImageRendered {
-	rendered := strictGPTImageRendered{
-		Size:          normalizeImageSizeKey(req.Size),
-		Quality:       normalizeImageQualityKey(req.Quality),
-		Count:         billedCount,
-		PartialImages: requestedPartialImages(req),
-	}
-	if reencoded {
-		return rendered
-	}
-	if normalizeImageSizeKey(client.Size) == "" {
-		rendered.Size = "auto"
-	}
-	if normalizeImageQualityKey(client.Quality) == "" {
-		rendered.Quality = "auto"
-	}
-	if client.N > 0 {
-		// The provider receives the client's n, not the normalized copy. A
-		// non-positive n keeps the normalized count; the provider rejects it
-		// or renders its own default of at least one image.
-		rendered.Count = client.N
-	}
-	return rendered
-}
-
 // requestedPartialImages returns the streamed partial images a GPT Image
 // request asks for per image, clamped to the documented 0 to 3, since the
 // provider rejects any other value. Parameters: req is the decoded request.
@@ -115,14 +62,19 @@ func strictGPTImageDefaultReservationUSD(name, size, quality string, promptBytes
 	}
 	tokens += partialImages * strictGPTImagePartialImageTokens
 	// Price at the tier the estimated request reaches, exactly as settlement
-	// selects it from a receipt.
-	estimate := &relaymodel.Usage{PromptTokens: promptBytes, CompletionTokens: tokens * count}
+	// selects it from a receipt. A count whose output tokens overflow reaches
+	// every tier; calculateImageBaseQuota then refuses its reservation.
+	completion := math.MaxInt
+	if count <= math.MaxInt/tokens {
+		completion = tokens * count
+	}
+	estimate := &relaymodel.Usage{PromptTokens: promptBytes, CompletionTokens: completion}
 	prices := strictGPTImageConfiguredPrices(estimate, cfg)
-	if prices.outputImageUSD <= 0 {
+	if prices.OutputImageUSD <= 0 {
 		return 0
 	}
-	perImage := float64(tokens)*prices.outputImageUSD/1e6 +
-		float64(promptBytes)*max(prices.inputTextUSD, 0)/1e6/float64(count)
+	perImage := float64(tokens)*prices.OutputImageUSD/1e6 +
+		float64(promptBytes)*max(prices.InputTextUSD, 0)/1e6/float64(count)
 	if math.IsNaN(perImage) || math.IsInf(perImage, 0) || perImage <= 0 {
 		return 0
 	}

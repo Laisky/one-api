@@ -284,44 +284,44 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		Ratio:           0.10 * ratio.MilliTokensUsd,
 		CompletionRatio: 1.0,
 		ContextLength:   512,
-		InputModalities: cohereMultimodalInputs,
+		InputModalities: cohereTextInputs,
 		Embedding: &adaptor.EmbeddingPricingConfig{
 			TextTokenRatio: 0.10 * ratio.MilliTokensUsd,
 		},
-		Description: "Cohere Embed English Light v3 384-dim faster text embedding model.",
+		Description: "Cohere Embed English Light v3 384-dim faster text embedding model. Text input only through this gateway: Cohere publishes no Embed v3 image tariff.",
 	},
 	"embed-english-v3.0": {
 		// $0.10 per 1M input tokens.
 		Ratio:           0.10 * ratio.MilliTokensUsd,
 		CompletionRatio: 1.0,
 		ContextLength:   512,
-		InputModalities: cohereMultimodalInputs,
+		InputModalities: cohereTextInputs,
 		Embedding: &adaptor.EmbeddingPricingConfig{
 			TextTokenRatio: 0.10 * ratio.MilliTokensUsd,
 		},
-		Description: "Cohere Embed English v3 1024-dim text embedding model.",
+		Description: "Cohere Embed English v3 1024-dim text embedding model. Text input only through this gateway: Cohere publishes no Embed v3 image tariff.",
 	},
 	"embed-multilingual-light-v3.0": {
 		// $0.10 per 1M input tokens (lightweight 384-dim variant).
 		Ratio:           0.10 * ratio.MilliTokensUsd,
 		CompletionRatio: 1.0,
 		ContextLength:   512,
-		InputModalities: cohereMultimodalInputs,
+		InputModalities: cohereTextInputs,
 		Embedding: &adaptor.EmbeddingPricingConfig{
 			TextTokenRatio: 0.10 * ratio.MilliTokensUsd,
 		},
-		Description: "Cohere Embed Multilingual Light v3 384-dim faster multilingual embedding model.",
+		Description: "Cohere Embed Multilingual Light v3 384-dim faster multilingual embedding model. Text input only through this gateway: Cohere publishes no Embed v3 image tariff.",
 	},
 	"embed-multilingual-v3.0": {
 		// $0.10 per 1M input tokens.
 		Ratio:           0.10 * ratio.MilliTokensUsd,
 		CompletionRatio: 1.0,
 		ContextLength:   512,
-		InputModalities: cohereMultimodalInputs,
+		InputModalities: cohereTextInputs,
 		Embedding: &adaptor.EmbeddingPricingConfig{
 			TextTokenRatio: 0.10 * ratio.MilliTokensUsd,
 		},
-		Description: "Cohere Embed Multilingual v3 1024-dim 100+ language embedding model.",
+		Description: "Cohere Embed Multilingual v3 1024-dim 100+ language embedding model. Text input only through this gateway: Cohere publishes no Embed v3 image tariff.",
 	},
 	"embed-v4.0": {
 		// $0.12 per 1M text tokens, $0.47 per 1M image tokens.
@@ -343,7 +343,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 			TextTokenRatio:  0.08 * ratio.MilliTokensUsd,
 			ImageTokenRatio: 0.40 * ratio.MilliTokensUsd,
 		},
-		Description: "Cohere Embed 5 via /v2/embed, 128k context, configurable dimensions 256/512/768/1024/1536/2048 (default 2048). This adaptor admits text input only; the documented $0.40/M image-token tariff does not imply support for the provider's native media payload. Text billing uses meta.billed_units.input_tokens.",
+		Description: "Cohere Embed 5 via /v2/embed, 128k context, configurable dimensions 256/512/768/1024/1536/2048 (default 2048). This adaptor admits text input only: Cohere's pricing page publishes no Embed 5 image rate (checked 2026-12-08; the $0.40/M image-token ratio is a third-party figure), so images are refused rather than billed at an unverified price. Text billing uses meta.billed_units.input_tokens.",
 	},
 	"embed-v5.0-pro": {
 		Ratio: 0.12 * ratio.MilliTokensUsd, CompletionRatio: 1,
@@ -353,7 +353,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 			TextTokenRatio:  0.12 * ratio.MilliTokensUsd,
 			ImageTokenRatio: 0.40 * ratio.MilliTokensUsd,
 		},
-		Description: "Cohere Embed 5 via /v2/embed, 128k context, configurable dimensions 256/512/768/1024/1536/2048 (default 2048). This adaptor admits text input only; the documented $0.40/M image-token tariff does not imply support for the provider's native media payload. Text billing uses meta.billed_units.input_tokens.",
+		Description: "Cohere Embed 5 via /v2/embed, 128k context, configurable dimensions 256/512/768/1024/1536/2048 (default 2048). This adaptor admits text input only: Cohere's pricing page publishes no Embed 5 image rate (checked 2026-12-08; the $0.40/M image-token ratio is a third-party figure), so images are refused rather than billed at an unverified price. Text billing uses meta.billed_units.input_tokens.",
 	},
 
 	// north models.

@@ -19,6 +19,7 @@ import (
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
+	"github.com/Laisky/one-api/relay/adaptor/doubao"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/adaptor/openrouter"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -158,7 +159,11 @@ func (a *Adaptor) DoResponse(c *gin.Context,
 				err, usage = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 			}
 		case relaymode.Embeddings:
-			err, usage = EmbeddingHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
+			if RequiresNativeEmbeddingBody(meta) {
+				err, usage = doubao.MultimodalEmbeddingHandler(c, resp, meta)
+			} else {
+				err, usage = EmbeddingHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
+			}
 		default:
 			err, usage = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 		}

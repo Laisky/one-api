@@ -3,124 +3,18 @@ package controller
 import (
 	"math"
 
+	"github.com/Laisky/errors/v2"
+
 	"github.com/Laisky/one-api/relay/adaptor"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/pricing"
 )
 
-// gptImageTokenBucketPricing stores USD per 1M token prices for GPT Image models.
-type gptImageTokenBucketPricing struct {
-	inputTextUSD        float64
-	cachedInputTextUSD  float64
-	inputImageUSD       float64
-	cachedInputImageUSD float64
-	outputImageUSD      float64
-}
-
-var gptImageTokenBucketPrices = map[string]gptImageTokenBucketPricing{
-	// GPT Image 2.6 token rates verified 2026-11-16; no dated snapshots are published.
-	// https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst
-	// https://developers.openai.com/api/docs/models/gpt-image-2.6-flare
-	"gpt-image-2.6-sunburst": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-	"gpt-image-2.6-flare": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-	// https://platform.openai.com/docs/models/gpt-image-1
-	"gpt-image-1": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       10.0,
-		cachedInputImageUSD: 2.5,
-		outputImageUSD:      40.0,
-	},
-	// https://platform.openai.com/docs/models/gpt-image-1-mini
-	"gpt-image-1-mini": {
-		inputTextUSD:        2.0,
-		cachedInputTextUSD:  0.20,
-		inputImageUSD:       2.5,
-		cachedInputImageUSD: 0.25,
-		outputImageUSD:      8.0,
-	},
-	// https://platform.openai.com/docs/models/chatgpt-image-latest
-	"chatgpt-image-latest": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      32.0,
-	},
-	// https://platform.openai.com/docs/models/gpt-image-1.5
-	"gpt-image-1.5": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      32.0,
-	},
-	"gpt-image-1.5-2025-12-16": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      32.0,
-	},
-	// https://platform.openai.com/docs/models/gpt-image-2
-	"gpt-image-2": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-	"gpt-image-2-2026-04-21": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-	// GPT Image 2.5 token rates verified 2026-09-09 (not per-image estimates).
-	// https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst
-	// https://developers.openai.com/api/docs/models/gpt-image-2.5-flare
-	"gpt-image-2.5-sunburst": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-	"gpt-image-2.5-sunburst-2026-09-08": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-	"gpt-image-2.5-flare": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-	"gpt-image-2.5-flare-2026-09-08": {
-		inputTextUSD:        5.0,
-		cachedInputTextUSD:  1.25,
-		inputImageUSD:       8.0,
-		cachedInputImageUSD: 2.0,
-		outputImageUSD:      30.0,
-	},
-}
+// gptImageTokenBucketPricing stores USD per 1M token prices for GPT Image
+// models; the table lives in relay/pricing so the models display quotes the
+// same bucket prices settlement charges.
+type gptImageTokenBucketPricing = pricing.GPTImageTokenBucketPricing
 
 // computeGptImageTokenQuota calculates quota for GPT image family models using five billing buckets:
 // input text, cached input text, input image, cached input image, and output image tokens.
@@ -129,12 +23,12 @@ func computeGptImageTokenQuota(modelName string, usage *relaymodel.Usage, groupR
 	if usage == nil {
 		return 0
 	}
-	pricing, ok := gptImageTokenBucketPrices[modelName]
+	prices, ok := pricing.GPTImageTokenBucketPrices(modelName)
 	if !ok {
 		return 0
 	}
 	if usesStrictGPTImageTokenBilling(modelName) {
-		return computeStrictGPTImageTokenQuote(usage, pricing, groupRatio).quota
+		return computeStrictGPTImageTokenQuote(usage, prices, groupRatio).quota
 	}
 
 	var textIn, imageIn, cachedIn int
@@ -167,11 +61,11 @@ func computeGptImageTokenQuota(modelName string, usage *relaymodel.Usage, groupR
 	outTokens := max(usage.CompletionTokens, 0)
 
 	quota := 0.0
-	quota += float64(normalText) * pricing.inputTextUSD * billingratio.MilliTokensUsd
-	quota += float64(cachedText) * pricing.cachedInputTextUSD * billingratio.MilliTokensUsd
-	quota += float64(normalImage) * pricing.inputImageUSD * billingratio.MilliTokensUsd
-	quota += float64(cachedImage) * pricing.cachedInputImageUSD * billingratio.MilliTokensUsd
-	quota += float64(outTokens) * pricing.outputImageUSD * billingratio.MilliTokensUsd
+	quota += float64(normalText) * prices.InputTextUSD * billingratio.MilliTokensUsd
+	quota += float64(cachedText) * prices.CachedInputTextUSD * billingratio.MilliTokensUsd
+	quota += float64(normalImage) * prices.InputImageUSD * billingratio.MilliTokensUsd
+	quota += float64(cachedImage) * prices.CachedInputImageUSD * billingratio.MilliTokensUsd
+	quota += float64(outTokens) * prices.OutputImageUSD * billingratio.MilliTokensUsd
 
 	if groupRatio > 0 {
 		quota *= groupRatio
@@ -184,7 +78,7 @@ func computeGptImageTokenQuota(modelName string, usage *relaymodel.Usage, groupR
 // usage is the provider receipt, and groupRatio scales quota. Returns: the
 // strict quote, or a zero quote for unknown models or missing usage.
 func strictGPTImageCatalogQuote(modelName string, usage *relaymodel.Usage, groupRatio float64) strictGPTImageQuote {
-	prices, ok := gptImageTokenBucketPrices[modelName]
+	prices, ok := pricing.GPTImageTokenBucketPrices(modelName)
 	if !ok || usage == nil {
 		return strictGPTImageQuote{}
 	}
@@ -217,28 +111,53 @@ type imageQuotaSummary struct {
 	EstimateReason string
 }
 
-// calculateImageBaseQuota derives the upfront quota reservation for an image request.
-// When per-image billing is enabled, the quota scales with the billed image count and tier multiplier.
-// For token-only models, the base quota falls back to the model ratio estimation.
-func calculateImageBaseQuota(imagePriceUsd, ratio, imageCostRatio, groupRatio float64, count int) int64 {
+// errImageQuotaOutOfRange reports an image charge that int64 quota cannot
+// represent, so it can only be refused, never reserved or charged.
+var errImageQuotaOutOfRange = errors.New("image charge exceeds the supported quota range; request fewer images")
+
+// calculateImageBaseQuota derives the quota of count images at one per-image
+// price. A positive imagePriceUsd is a USD render price scaled by the size or
+// quality tier and the group ratio; otherwise the model ratio, already scaled
+// by the group ratio, is charged per image. The per-image quota is rounded up
+// once and multiplied by count with overflow checking, because count can be a
+// client-controlled n that an unchecked product would wrap to a small, zero,
+// or negative hold. Parameters: imagePriceUsd is the per-image USD price,
+// ratio the group-scaled model ratio, imageCostRatio the tier multiplier,
+// groupRatio the group multiplier, and count the billed image count.
+// Returns: the quota (zero for a free or non-positive charge, or no images),
+// or errImageQuotaOutOfRange when the per-image quota is not finite or the
+// product does not fit in int64.
+func calculateImageBaseQuota(imagePriceUsd, ratio, imageCostRatio, groupRatio float64, count int) (int64, error) {
 	if count <= 0 {
-		return 0
+		return 0, nil
 	}
-	if imagePriceUsd > 0 {
-		perImageQuota := math.Ceil(imagePriceUsd * billingratio.QuotaPerUsd * imageCostRatio * groupRatio)
-		if perImageQuota <= 0 {
-			return 0
-		}
-		return int64(perImageQuota) * int64(count)
+	perImageQuota := 0.0
+	switch {
+	case imagePriceUsd > 0:
+		perImageQuota = math.Ceil(imagePriceUsd * billingratio.QuotaPerUsd * imageCostRatio * groupRatio)
+	case ratio > 0:
+		perImageQuota = math.Ceil(ratio * imageCostRatio)
 	}
-	if ratio <= 0 {
-		return 0
+	return checkedImageQuotaProduct(perImageQuota, count)
+}
+
+// checkedImageQuotaProduct multiplies a rounded per-image quota by an image
+// count without wrapping. Parameters: perImageQuota is the per-image quota,
+// already rounded up, and count the image count. Returns: the product, zero
+// when either factor is not positive, or errImageQuotaOutOfRange when
+// perImageQuota is NaN or infinite or the product exceeds math.MaxInt64.
+func checkedImageQuotaProduct(perImageQuota float64, count int) (int64, error) {
+	if math.IsNaN(perImageQuota) || math.IsInf(perImageQuota, 0) {
+		return 0, errors.WithStack(errImageQuotaOutOfRange)
 	}
-	perImageQuota := math.Ceil(ratio * imageCostRatio)
-	if perImageQuota <= 0 {
-		return 0
+	if perImageQuota <= 0 || count <= 0 {
+		return 0, nil
 	}
-	return int64(perImageQuota) * int64(count)
+	// float64(math.MaxInt64) rounds up to 2^63, the first value int64 cannot hold.
+	if perImageQuota >= float64(math.MaxInt64) || int64(perImageQuota) > math.MaxInt64/int64(count) {
+		return 0, errors.WithStack(errImageQuotaOutOfRange)
+	}
+	return int64(perImageQuota) * int64(count), nil
 }
 
 // finalizeImageQuota merges token usage data with the reserved base quota to produce the final billed amount.

@@ -171,11 +171,19 @@ func estimatePromptUsage(c *gin.Context, meta *meta.Meta, textRequest *relaymode
 // estimateEmbeddingPromptUsage computes preflight embedding usage, preferring Google countTokens for Gemini-backed channels.
 // Parameters: c is the current request context, meta contains routing information, and textRequest is the validated embeddings payload.
 // Returns: the prompt usage snapshot or an API error when a safe estimate cannot be produced.
+// Non-text inputs the provider does not count before dispatch reserve a bounded
+// per-item allowance (quotautil.EmbeddingAdmissionUsage) priced by the same
+// modality rule as settlement; the items are also recorded for settlement.
 func estimateEmbeddingPromptUsage(c *gin.Context, meta *meta.Meta, textRequest *relaymodel.GeneralOpenAIRequest) (*relaymodel.Usage, *relaymodel.ErrorWithStatusCode) {
 	var (
 		usage  *relaymodel.Usage
 		bizErr *relaymodel.ErrorWithStatusCode
 	)
+	measured := meta.APIType == apitype.Gemini || meta.APIType == apitype.VertexAI
+	summary, err := summarizeEmbeddingInput(textRequest.Input, textRequest.Model, !measured)
+	if err != nil {
+		return nil, openai.ErrorWrapper(err, "invalid_embedding_input", http.StatusBadRequest)
+	}
 
 	switch meta.APIType {
 	case apitype.Gemini:
@@ -184,17 +192,20 @@ func estimateEmbeddingPromptUsage(c *gin.Context, meta *meta.Meta, textRequest *
 		usage, _, bizErr = vertexaiadaptor.EstimateGeminiEmbeddingPromptUsage(c, meta, textRequest)
 	default:
 		promptTokens := getPromptTokens(gmw.Ctx(c), textRequest, meta.Mode)
-		usage = &relaymodel.Usage{
-			PromptTokens: promptTokens,
-			TotalTokens:  promptTokens,
-		}
+		usage = quotautil.EmbeddingAdmissionUsage(promptTokens+summary.textTokens, &summary.media)
 	}
 	if bizErr != nil {
 		return nil, bizErr
 	}
-	if usage != nil && usage.PromptTokensDetails != nil {
+	if measured && usage != nil && usage.PromptTokensDetails != nil {
 		c.Set(ctxkey.EmbeddingPromptTokensDetails, usage.PromptTokensDetails)
 	}
+	if usage != nil && usage.EmbeddingMedia == nil && !summary.media.Empty() {
+		media := summary.media
+		media.Measured = measured
+		usage.EmbeddingMedia = &media
+	}
+	storeEmbeddingInputMedia(c, &summary.media)
 	return usage, nil
 }
 
@@ -256,7 +267,7 @@ func estimatePreConsumedQuotaWithCachePolicy(
 	}
 
 	if meta != nil && meta.Mode == relaymode.Embeddings && promptUsage != nil {
-		computeResult := quotautil.Compute(quotautil.ComputeInput{
+		return quotautil.EstimateEmbeddingAdmission(quotautil.ComputeInput{
 			Usage:                  promptUsage,
 			ModelName:              textRequest.Model,
 			ModelRatio:             modelRatio,
@@ -266,9 +277,7 @@ func estimatePreConsumedQuotaWithCachePolicy(
 			ChannelCompletionRatio: channelCompletionRatio,
 			PricingAdaptor:         resolvePricingAdaptor(meta),
 			RequestTime:            meta.StartTime,
-		})
-		bufferQuota := int64(float64(config.PreConsumedQuota) * modelRatio * groupRatio)
-		return computeResult.TotalQuota + bufferQuota, promptCacheAdmission{}, nil
+		}, config.PreConsumedQuota), promptCacheAdmission{}, nil
 	}
 
 	normalInputRate := modelRatio * groupRatio
@@ -415,9 +424,11 @@ func postConsumeQuota(ctx context.Context,
 		RequestTime:            meta.StartTime,
 	})
 	retainUnpricedUsage(ctx, usage, computeResult)
+	usage.BillingUpperBoundReason = computeResult.UpperBoundReason
 
 	quota = exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, preConsumedQuota+incrementallyCharged,
-		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, groupRatio)
+		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, groupRatio,
+		resolveJinaEmbeddingBlock(meta, textRequest.Model, channelModelConfigs))
 	if !hasBillableUsage(usage) {
 		quota = 0
 	}
@@ -442,7 +453,7 @@ func postConsumeQuota(ctx context.Context,
 	traceId := billingID.traceID
 	if meta.TokenId > 0 && meta.UserId > 0 && meta.ChannelId > 0 {
 		toolSummary := billingID.toolSummary
-		metadata := reportedCostFloorMetadata(billingEstimateMetadata(model.AppendCacheWriteTokensMetadata(nil, usage.CacheWrite5mTokens, usage.CacheWrite1hTokens), usage.BillingEstimateReason), usage, computeResult)
+		metadata := upperBoundMetadata(reportedCostFloorMetadata(billingEstimateMetadata(model.AppendCacheWriteTokensMetadata(nil, usage.CacheWrite5mTokens, usage.CacheWrite1hTokens), usage.BillingEstimateReason), usage, computeResult), usage.BillingUpperBoundReason)
 
 		billing.PostConsumeQuotaDetailed(billing.QuotaConsumeDetail{
 			Ctx:                ctx,

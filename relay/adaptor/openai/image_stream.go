@@ -22,10 +22,12 @@ import (
 )
 
 // imageStreamEventLimit bounds the bytes of one Images API stream event the
-// gateway keeps in memory to read its type and usage. A final image is one
-// base64 event, so the bound is generous; a larger event is still forwarded in
-// full, but its receipt is treated as unreadable.
-var imageStreamEventLimit = 64 << 20
+// gateway keeps in memory to read its type, usage and error. String values
+// longer than imageStreamStringLimit (the base64 images) are elided while the
+// event is read, so the limit bounds the event's structure only; an event
+// whose structure is larger is still forwarded in full, but its receipt is
+// treated as unreadable.
+var imageStreamEventLimit = 1 << 20
 
 // imageStreamEvent is the part of an Images API stream event billing reads:
 // the event type, the usage of a final-image event, and any error object.
@@ -48,15 +50,17 @@ func isImageEventStream(resp *http.Response) bool {
 }
 
 // imageStreamRelay forwards one Images API event stream line by line and
-// accumulates its billing receipt. data holds the current event's data lines,
-// at most imageStreamEventLimit bytes, and overflow records that they did not
-// fit.
+// accumulates its billing receipt. data holds the current event's data lines
+// with long JSON string values elided, at most imageStreamEventLimit bytes;
+// overflow records that they did not fit, and str tracks the JSON string being
+// read (see appendData).
 type imageStreamRelay struct {
 	writer   io.Writer
 	flusher  http.Flusher
 	data     bytes.Buffer
 	overflow bool
 	pending  bool
+	str      imageStreamStringState
 	usage    *model.Usage
 	receipt  adaptor.ImageStreamReceipt
 }
@@ -181,20 +185,6 @@ func (r *imageStreamRelay) startData() {
 	r.pending = true
 }
 
-// appendData keeps p for the current event within imageStreamEventLimit.
-// Parameters: p is data-line payload. Returns: none.
-func (r *imageStreamRelay) appendData(p []byte) {
-	if r.overflow {
-		return
-	}
-	if r.data.Len()+len(p) > imageStreamEventLimit {
-		r.overflow = true
-		r.data.Reset()
-		return
-	}
-	r.data.Write(p)
-}
-
 // dispatch reads the billing facts of the event that just ended and resets
 // the event buffer. Final-image events add their usage; an unreadable event,
 // or a final-image event without usage, marks the receipt interrupted, since
@@ -203,10 +193,7 @@ func (r *imageStreamRelay) dispatch(lg glog.Logger) {
 	if !r.pending {
 		return
 	}
-	defer func() {
-		r.data.Reset()
-		r.overflow, r.pending = false, false
-	}()
+	defer r.resetEvent()
 	payload := bytes.TrimSpace(r.data.Bytes())
 	if r.overflow {
 		r.receipt.Interrupted = true
@@ -222,6 +209,14 @@ func (r *imageStreamRelay) dispatch(lg glog.Logger) {
 		r.receipt.Interrupted = true
 		lg.Warn("image stream event is not readable JSON; its receipt is unknown",
 			zap.Int("event_bytes", len(payload)), zap.Error(err))
+		return
+	}
+	if event.Type == "" && r.str.elided > 0 {
+		// An elided string may have been the event type, so the event cannot
+		// be classified and its cost is unknown.
+		r.receipt.Interrupted = true
+		lg.Warn("image stream event type is unreadable; its receipt is unknown",
+			zap.Int("elided_strings", r.str.elided))
 		return
 	}
 	switch {
@@ -268,11 +263,15 @@ func (s imageStreamSink) Write(p []byte) (int, error) {
 }
 
 // addImageStreamUsage sums two image usages field by field, including the
-// input modality and cache buckets. A cached-modality split survives only when
-// both usages state one; otherwise the sum has none, so billing treats its
-// cache reads as unsplit. Parameters: total is the running sum (nil for none)
-// and next the usage to add. Returns: the new sum.
+// input modality and cache buckets. Each receipt is first raised to the
+// counters it proves on its own (provenImageReceiptCounters): receipts that
+// omit different counters cannot be repaired after summing, since the sum of
+// totals no longer bounds the sum of inputs. A cached-modality split survives
+// only when both usages state one; otherwise the sum has none, so billing
+// treats its cache reads as unsplit. Parameters: total is the running sum
+// (nil for none) and next the usage to add. Returns: the new sum.
 func addImageStreamUsage(total, next *model.Usage) *model.Usage {
+	provenImageReceiptCounters(next)
 	if total == nil {
 		return next
 	}
@@ -302,4 +301,25 @@ func addImageStreamUsage(total, next *model.Usage) *model.Usage {
 		sum.CachedTokensDetails.ImageTokens += add.CachedTokensDetails.ImageTokens
 	}
 	return total
+}
+
+// provenImageReceiptCounters raises one final-image receipt's input and total
+// counters to what the receipt itself proves, mirroring how strict GPT Image
+// settlement reads a single receipt: input is at least total_tokens minus
+// output_tokens, and the total is at least input plus output. Counters are
+// only raised, never lowered or clamped, so a negative or contradictory value
+// still reaches settlement, which treats it as unusable. Modality buckets are
+// left alone: input that no bucket classifies is priced at the larger
+// modality rate. Parameters: u is the receipt's usage, modified in place.
+// Returns: none.
+func provenImageReceiptCounters(u *model.Usage) {
+	if u.CompletionTokens < 0 {
+		return
+	}
+	if u.TotalTokens > u.CompletionTokens {
+		u.PromptTokens = max(u.PromptTokens, u.TotalTokens-u.CompletionTokens)
+	}
+	if u.PromptTokens >= 0 {
+		u.TotalTokens = max(u.TotalTokens, u.PromptTokens+u.CompletionTokens)
+	}
 }

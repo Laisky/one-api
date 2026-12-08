@@ -394,7 +394,7 @@ func TestResponseAPIMixedMediaPromptAndOutputBilling(t *testing.T) {
 	applyOutputAudioCharges(c, &usage, meta)
 	applyOutputVideoCharges(c, &usage, meta)
 
-	imageQuota := calculateImageBaseQuota(0.02, 0, 1.0, 1.0, 2)
+	imageQuota := mustImageBaseQuota(t, 0.02, 0, 1.0, 1.0, 2)
 	audioQuota := int64(math.Ceil(0.005 * 3.5 * ratio.QuotaPerUsd))
 	videoQuota := int64(math.Ceil(0.1 * 2.0 * 4.0 * ratio.QuotaPerUsd))
 	expected := imageQuota + audioQuota + videoQuota

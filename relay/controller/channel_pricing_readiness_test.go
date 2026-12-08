@@ -134,9 +134,17 @@ func TestEvaluateChannelPricingReadinessCases(t *testing.T) {
 		{name: "vertex_live_unpriced", channelType: channeltype.VertextAI,
 			models: []string{"gemini-live-2.5-flash-native-audio"},
 			want:   []string{"gemini-live-2.5-flash-native-audio>gemini-live-2.5-flash-native-audio:" + PricingRequirementLiveTariff}},
+		// A free Live tariff states ratio 0 with the Live blocks.
 		{name: "vertex_live_explicitly_free", channelType: channeltype.VertextAI,
+			models: []string{"gemini-live-2.5-flash-native-audio"},
+			configs: map[string]model.ModelConfigLocal{"gemini-live-2.5-flash-native-audio": {Ratio: 0,
+				Audio: &model.AudioPricingLocal{}, Image: &model.ImagePricingLocal{}}}},
+		// An entry that omits ratio and the Live blocks is metadata, not a free
+		// tariff, and admission refuses it, so the editor must warn.
+		{name: "vertex_live_metadata_only", channelType: channeltype.VertextAI,
 			models:  []string{"gemini-live-2.5-flash-native-audio"},
-			configs: map[string]model.ModelConfigLocal{"gemini-live-2.5-flash-native-audio": {Ratio: 0}}},
+			configs: map[string]model.ModelConfigLocal{"gemini-live-2.5-flash-native-audio": {MaxTokens: 4096}},
+			want:    []string{"gemini-live-2.5-flash-native-audio>gemini-live-2.5-flash-native-audio:" + PricingRequirementLiveTariff}},
 		{name: "xai_legacy_slug_unpriced", channelType: channeltype.XAI,
 			models: []string{"grok-beta", "grok-4"},
 			want:   []string{"grok-beta>grok-beta:" + PricingRequirementTokenTariff}},

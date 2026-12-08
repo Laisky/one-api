@@ -370,6 +370,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 	}
 	applyNativeGoogleUsageEvidence(c, usage)
+	applyEmbeddingInputEvidence(c, meta, usage)
 	if upstreamCapture != nil {
 		logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "chat_completions")
 	} else {
@@ -521,7 +522,10 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 		meta.ForcedSystemPrompt == "" &&
 		// A Responses-wire upstream (Azure GPT-5, Responses-format compatible
 		// channels) needs the converted body, never the raw Chat payload.
-		!openai.ShouldForceResponseAPI(meta) {
+		!openai.ShouldForceResponseAPI(meta) &&
+		// Provider-native embedding bodies (Doubao multimodal) are built by
+		// ConvertRequest; the OpenAI bytes would reach the wrong schema.
+		!openai.RequiresNativeEmbeddingBody(meta) {
 		c.Set(ctxkey.ConvertedRequest, textRequest)
 		// Decide on decoded root keys, never on byte substrings: a JSON escape
 		// or case-folded spelling of extra_body (or of any typed field) must

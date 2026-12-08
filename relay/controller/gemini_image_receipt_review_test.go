@@ -122,7 +122,7 @@ func TestGeminiStreamImageQuotaFits(t *testing.T) {
 			require.Nil(t, err, "an affordable image must not be rejected by token-only finalization")
 			require.Contains(t, w.Body.String(), "YQ==")
 			expected := quota.Compute(quota.ComputeInput{
-				Usage:     &model.Usage{PromptTokens: 1, CompletionTokens: 1120, ImageTokensBilledSeparately: 1120, ToolsCost: calculateImageBaseQuota(0.0336, 0, 1, 1, 1)},
+				Usage:     &model.Usage{PromptTokens: 1, CompletionTokens: 1120, ImageTokensBilledSeparately: 1120, ToolsCost: mustImageBaseQuota(t, 0.0336, 0, 1, 1, 1)},
 				ModelName: "gemini-nano-banana-2.1", ModelRatio: 100, GroupRatio: 1,
 				ChannelModelConfigs: map[string]dbmodel.ModelConfigLocal{"gemini-nano-banana-2.1": {Ratio: 100, CompletionRatio: 1}},
 			})

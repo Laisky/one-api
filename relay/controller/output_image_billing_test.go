@@ -38,7 +38,7 @@ func TestApplyOutputImageCharges(t *testing.T) {
 
 	applyOutputImageCharges(c, &usage, meta)
 
-	expected := calculateImageBaseQuota(0.039, 0, 1.0, 1.0, 1)
+	expected := mustImageBaseQuota(t, 0.039, 0, 1.0, 1.0, 1)
 	require.Equal(t, expected, usage.ToolsCost)
 }
 
@@ -67,6 +67,6 @@ func TestApplyOutputImageCharges_ChannelConfigMissingImageFallback(t *testing.T)
 	usage := &relaymodel.Usage{PromptTokens: 4}
 	applyOutputImageCharges(c, &usage, meta)
 
-	expected := calculateImageBaseQuota(0.039, 0, 1.0, 1.0, 1)
+	expected := mustImageBaseQuota(t, 0.039, 0, 1.0, 1.0, 1)
 	require.Equal(t, expected, usage.ToolsCost)
 }

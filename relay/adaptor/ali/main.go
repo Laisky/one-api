@@ -63,15 +63,39 @@ func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
 	return chatRequest
 }
 
-func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) *EmbeddingRequest {
+// ConvertEmbeddingRequest converts an OpenAI embeddings request to the
+// DashScope text-embedding body. The endpoint accepts only text, so any
+// non-string input (media objects, token IDs) is refused instead of being
+// silently dropped, which would embed and bill a different input than the
+// client sent. Parameters: request is the mapped request. It returns the
+// DashScope request or a validation error.
+func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) (*EmbeddingRequest, error) {
+	var texts []string
+	switch input := request.Input.(type) {
+	case string:
+		texts = []string{input}
+	case []string:
+		texts = input
+	case []any:
+		texts = make([]string, 0, len(input))
+		for _, item := range input {
+			text, ok := item.(string)
+			if !ok {
+				return nil, errors.New("ali embedding input validation failed: the DashScope text-embedding endpoint accepts only strings")
+			}
+			texts = append(texts, text)
+		}
+	default:
+		return nil, errors.New("ali embedding input validation failed: input must be a string or an array of strings")
+	}
 	return &EmbeddingRequest{
 		Model: request.Model,
 		Input: struct {
 			Texts []string `json:"texts"`
 		}{
-			Texts: request.ParseInput(),
+			Texts: texts,
 		},
-	}
+	}, nil
 }
 
 func ConvertImageRequest(request model.ImageRequest) *ImageRequest {
@@ -126,7 +150,9 @@ func embeddingResponseAli2OpenAI(response *EmbeddingResponse) *openai.EmbeddingR
 		Object: "list",
 		Data:   make([]openai.EmbeddingResponseItem, 0, len(response.Output.Embeddings)),
 		Model:  "text-embedding-v1",
-		Usage:  model.Usage{TotalTokens: response.Usage.TotalTokens},
+		// DashScope text-embedding reports only total_tokens, which counts the
+		// input; without prompt_tokens settlement saw no billable usage.
+		Usage: model.Usage{PromptTokens: response.Usage.TotalTokens, TotalTokens: response.Usage.TotalTokens},
 	}
 
 	for _, item := range response.Output.Embeddings {

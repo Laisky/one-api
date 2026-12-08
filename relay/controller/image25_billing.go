@@ -9,6 +9,7 @@ import (
 
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/pricing"
 )
 
 const (
@@ -34,14 +35,7 @@ const (
 // and unused reservation is refunded. Parameters: name is the
 // mapped provider model. Returns: whether the strict policy applies.
 func usesStrictGPTImageTokenBilling(name string) bool {
-	switch name {
-	case "gpt-image-2.5-sunburst", "gpt-image-2.5-sunburst-2026-09-08",
-		"gpt-image-2.5-flare", "gpt-image-2.5-flare-2026-09-08",
-		"gpt-image-2.6-sunburst", "gpt-image-2.6-flare":
-		return true
-	default:
-		return false
-	}
+	return pricing.UsesStrictGPTImageTokenBilling(name)
 }
 
 // isGPTImage26Model identifies the exact published GPT Image 2.6 IDs, the only
@@ -117,13 +111,13 @@ func computeStrictGPTImageTokenQuote(usage *relaymodel.Usage, prices gptImageTok
 		unclassified = input - classified
 	}
 	buckets := [3]strictGPTImageInputBucket{
-		{tokens: textIn, uncachedUSD: prices.inputTextUSD, cachedUSD: prices.cachedInputTextUSD},
-		{tokens: imageIn, uncachedUSD: prices.inputImageUSD, cachedUSD: prices.cachedInputImageUSD},
+		{tokens: textIn, uncachedUSD: prices.InputTextUSD, cachedUSD: prices.CachedInputTextUSD},
+		{tokens: imageIn, uncachedUSD: prices.InputImageUSD, cachedUSD: prices.CachedInputImageUSD},
 		// An unclassified token is either text or image: each of its rates is
 		// bounded by the larger of the two modality rates.
 		{tokens: unclassified,
-			uncachedUSD: max(prices.inputTextUSD, prices.inputImageUSD),
-			cachedUSD:   max(prices.cachedInputTextUSD, prices.cachedInputImageUSD)},
+			uncachedUSD: max(prices.InputTextUSD, prices.InputImageUSD),
+			cachedUSD:   max(prices.CachedInputTextUSD, prices.CachedInputImageUSD)},
 	}
 	if cached > textIn+imageIn+unclassified {
 		return strictGPTImageQuote{}
@@ -144,7 +138,7 @@ func computeStrictGPTImageTokenQuote(usage *relaymodel.Usage, prices gptImageTok
 	case cached > 0:
 		upperBound = assignStrictGPTImageCacheReads(&buckets, cached) || upperBound
 	}
-	total := float64(usage.CompletionTokens) * prices.outputImageUSD
+	total := float64(usage.CompletionTokens) * prices.OutputImageUSD
 	for _, bucket := range buckets {
 		total += float64(bucket.tokens-bucket.cachedTokens)*bucket.uncachedUSD + float64(bucket.cachedTokens)*bucket.cachedUSD
 	}
@@ -222,8 +216,8 @@ func strictGPTImageReceiptCeiling(usage *relaymodel.Usage, prices gptImageTokenB
 	if d := usage.PromptTokensDetails; d != nil {
 		input = max(input, max(d.TextTokens, 0)+max(d.ImageTokens, 0), max(d.CachedTokens, 0))
 	}
-	inputRate := max(prices.inputTextUSD, prices.inputImageUSD, prices.cachedInputTextUSD, prices.cachedInputImageUSD, 0)
-	ceiling := (float64(input)*inputRate + float64(max(usage.CompletionTokens, 0))*max(prices.outputImageUSD, 0)) *
+	inputRate := max(prices.InputTextUSD, prices.InputImageUSD, prices.CachedInputTextUSD, prices.CachedInputImageUSD, 0)
+	ceiling := (float64(input)*inputRate + float64(max(usage.CompletionTokens, 0))*max(prices.OutputImageUSD, 0)) *
 		billingratio.MilliTokensUsd * group
 	if math.IsNaN(ceiling) || math.IsInf(ceiling, 0) || ceiling < 0 || ceiling >= float64(uint64(1)<<62) {
 		return 0
@@ -253,7 +247,9 @@ func validateStrictGPTImageBilling(name string, fallbackUSD, tier, group float64
 		return nil
 	}
 	perImage := math.Ceil(fallbackUSD * billingratio.QuotaPerUsd * tier * group)
-	if math.IsNaN(perImage) || math.IsInf(perImage, 0) || perImage <= 0 || perImage >= float64(uint64(1)<<63)/float64(count) {
+	// The per-image quota must be representable; whether count copies of it
+	// are is the client's request, checked by calculateImageBaseQuota.
+	if math.IsNaN(perImage) || math.IsInf(perImage, 0) || perImage <= 0 || perImage >= float64(math.MaxInt64) {
 		return errors.New("GPT Image 2.5/2.6 reservation/fallback tariff must produce finite, representable quota")
 	}
 	return nil

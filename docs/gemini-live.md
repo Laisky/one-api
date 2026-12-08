@@ -216,8 +216,13 @@ Use the existing pricing editor/API representation and verify the resulting
 rates. All input/output modality rates are required before a paid native
 session starts, because later frames may contain more than the initial modality.
 An explicitly configured model with input `ratio: 0` retains the existing
-free-model policy; an absent pricing entry is not interpreted as free. Group
-ratio zero also remains free. Cache or new usage schemas not supported by the
+free-model policy; an absent pricing entry is not interpreted as free. Because
+an omitted `ratio` and `ratio: 0` read the same, a free entry must also carry
+the `audio` and `image` blocks (their values do not change a zero charge); an
+entry without them, such as `{"max_tokens": 4096}`, is metadata, not a free
+tariff, and is refused like an absent entry, so it never admits a session that
+settlement would price from inferred upstream rates (a zero catalog ratio used
+to serve such sessions unbilled). Group ratio zero also remains free. Cache or new usage schemas not supported by the
 receipt decoder remain explicit metering limitations, not fabricated prices.
 
 ### Bundled Gemini Developer API 3.8 defaults

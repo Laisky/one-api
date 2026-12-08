@@ -3,6 +3,7 @@ package quota
 import (
 	"math"
 
+	modelcfg "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -42,6 +43,9 @@ func resolveTokenPricing(input ComputeInput, resolvedModelCfg adaptor.ModelConfi
 
 	tierPromptTokens := promptTokensForTier(input.ModelName, input.Usage)
 	eff := pricing.ResolveEffectivePricingForUsageFromConfig(tierPromptTokens, input.Usage.CompletionTokens, resolvedModelCfg)
+	if hasResolvedModelCfg && hasChannelModelRatioOverride {
+		eff = floorOmittedWritesAtFlatRatio(eff, baseRatio, input.ModelName, input.ChannelModelConfigs)
+	}
 
 	usedModelRatio := baseRatio
 	usedCompletionRatio := completionRatioResolved
@@ -87,4 +91,28 @@ func resolveTokenPricing(input ComputeInput, resolvedModelCfg adaptor.ModelConfi
 	}
 
 	return tokenPricing{effective: eff, input: usedModelRatio, completion: usedCompletionRatio}
+}
+
+// floorOmittedWritesAtFlatRatio keeps a legacy flat ratio override from
+// billing a cache write the channel entry omits below the override's input
+// price. The pricing layer prices omitted writes against the entry's (or the
+// provider's) input price, which a differing flat override replaces.
+// Parameters: eff is the selected tariff, flatRatio the override input
+// ratio, and modelName and configs locate the channel entry. Returns: eff
+// with each omitted, priced write ratio raised to at least flatRatio; stated
+// write prices and models without a channel entry are unchanged.
+func floorOmittedWritesAtFlatRatio(eff pricing.EffectivePricing, flatRatio float64, modelName string, configs map[string]modelcfg.ModelConfigLocal) pricing.EffectivePricing {
+	below := func(write float64) bool { return write > 0 && write < flatRatio }
+	local, ok := configs[modelName]
+	if !ok || (!below(eff.CacheWrite5mRatio) && !below(eff.CacheWrite1hRatio)) {
+		return eff
+	}
+	states5m, states1h := pricing.EntryStatesCacheWrites(local)
+	if !states5m && eff.CacheWrite5mRatio > 0 {
+		eff.CacheWrite5mRatio = max(eff.CacheWrite5mRatio, flatRatio)
+	}
+	if !states1h && eff.CacheWrite1hRatio > 0 {
+		eff.CacheWrite1hRatio = max(eff.CacheWrite1hRatio, flatRatio)
+	}
+	return eff
 }

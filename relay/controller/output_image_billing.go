@@ -185,7 +185,18 @@ func applyOutputImageCharges(c *gin.Context, usagePtr **relaymodel.Usage, meta *
 	}
 
 	groupRatio := billingCtx.GroupRatio
-	imageQuota := calculateImageBaseQuota(imagePricing.PricePerImageUsd, 0, imageCostRatio, groupRatio, imageCount)
+	imageQuota, err := calculateImageBaseQuota(imagePricing.PricePerImageUsd, 0, imageCostRatio, groupRatio, imageCount)
+	if err != nil {
+		// The provider's own image count cannot reach this range in a real
+		// response; a charge that cannot be represented is not posted.
+		if billingCtx.Logger != nil {
+			billingCtx.Logger.Warn("output image billing skipped: charge is not representable",
+				zap.String("model", billingCtx.ModelName),
+				zap.Int("image_count", imageCount),
+				zap.Error(err))
+		}
+		return
+	}
 	if imageQuota <= 0 {
 		if billingCtx.Logger != nil {
 			billingCtx.Logger.Debug("output image billing skipped due to zero quota",

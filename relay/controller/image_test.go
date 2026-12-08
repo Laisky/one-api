@@ -10,12 +10,14 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
+// TestCalculateImageBaseQuotaPerImage verifies that the base image quota scales with the tier and image count.
 func TestCalculateImageBaseQuotaPerImage(t *testing.T) {
 	t.Parallel()
-	baseQuota := calculateImageBaseQuota(0.005, 0, 7.2, 1.0, 2)
+	baseQuota := mustImageBaseQuota(t, 0.005, 0, 7.2, 1.0, 2)
 	require.Equal(t, int64(36000), baseQuota)
 }
 
+// TestFinalizeImageQuotaAddsTokens verifies that reported token usage is added on top of the base image quota.
 func TestFinalizeImageQuotaAddsTokens(t *testing.T) {
 	t.Parallel()
 	usage := &relaymodel.Usage{
@@ -27,7 +29,7 @@ func TestFinalizeImageQuotaAddsTokens(t *testing.T) {
 		},
 	}
 
-	baseQuota := calculateImageBaseQuota(0.005, 0, 7.2, 1.0, 1)
+	baseQuota := mustImageBaseQuota(t, 0.005, 0, 7.2, 1.0, 1)
 	summary := finalizeImageQuota(baseQuota, true, "gpt-image-1-mini", "gpt-image-1-mini", usage, 1.0)
 
 	expectedTokensFloat := computeImageUsageQuota("gpt-image-1-mini", usage, 1.0)
@@ -39,15 +41,17 @@ func TestFinalizeImageQuotaAddsTokens(t *testing.T) {
 	require.InDelta(t, expectedTokensFloat, summary.TokenQuotaFloat, 1e-6)
 }
 
+// TestFinalizeImageQuotaNoUsageKeepsBase verifies that a missing usage receipt bills only the base image quota.
 func TestFinalizeImageQuotaNoUsageKeepsBase(t *testing.T) {
 	t.Parallel()
-	baseQuota := calculateImageBaseQuota(0.005, 0, 7.2, 1.0, 1)
+	baseQuota := mustImageBaseQuota(t, 0.005, 0, 7.2, 1.0, 1)
 	summary := finalizeImageQuota(baseQuota, true, "gpt-image-1-mini", "gpt-image-1-mini", nil, 1.0)
 
 	require.Equal(t, baseQuota, summary.TotalQuota)
 	require.Equal(t, int64(0), summary.TokenQuota)
 }
 
+// TestComputeImageUsageQuotaGptImage2Buckets verifies the gpt-image-2 text, image, cached, and output token buckets.
 func TestComputeImageUsageQuotaGptImage2Buckets(t *testing.T) {
 	t.Parallel()
 	usage := &relaymodel.Usage{
@@ -67,6 +71,7 @@ func TestComputeImageUsageQuotaGptImage2Buckets(t *testing.T) {
 	require.InDelta(t, want, computeImageUsageQuota("gpt-image-2-2026-04-21", usage, 1.0), 1e-9)
 }
 
+// TestFormatImageBillingLogIncludesDetails verifies that the image billing log line carries the pricing details.
 func TestFormatImageBillingLogIncludesDetails(t *testing.T) {
 	t.Parallel()
 	params := imageBillingLogParams{

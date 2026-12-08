@@ -51,6 +51,14 @@ func ValidateRealtimeModelPricing(name string, configs map[string]model.ModelCon
 	if !finite(local.Ratio) {
 		return errors.Wrap(ErrRealtimePriceUnavailable, "invalid configured Live input price")
 	}
+	// An omitted input ratio and an explicit zero decode alike, so a zero
+	// ratio is the free-model tariff only when the entry also states the Live
+	// tariff blocks. A metadata-only entry states no Live tariff: treating it
+	// as free let settlement infer the upstream price it must not, including a
+	// zero catalog ratio that served Live sessions unbilled.
+	if local.Ratio == 0 && !statesLiveTariff(local) {
+		return errors.Wrap(ErrRealtimePriceUnavailable, "configure this Live model's channel pricing (a free model states ratio 0 with the audio and image blocks); no upstream price is inferred")
+	}
 	// Paid base pricing must be explicit, not filled from a different backend's
 	// defaults. Zero input ratio is the existing deliberate free-model policy.
 	if local.Ratio > 0 && (!finite(local.CompletionRatio) || local.CompletionRatio <= 0 ||
@@ -73,4 +81,12 @@ func ValidateRealtimeModelPricing(name string, configs map[string]model.ModelCon
 		return errors.Wrap(ErrRealtimePriceUnavailable, "incomplete effective Live token prices")
 	}
 	return nil
+}
+
+// statesLiveTariff reports whether a channel entry states a Live tariff of its
+// own, as opposed to metadata such as max_tokens: the audio and image blocks
+// that carry the Live audio and image/video input prices. Parameters: local
+// is the persisted channel entry. Returns: true when both blocks are present.
+func statesLiveTariff(local model.ModelConfigLocal) bool {
+	return local.Audio != nil && local.Image != nil
 }

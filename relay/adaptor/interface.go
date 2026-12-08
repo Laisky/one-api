@@ -114,6 +114,9 @@ func (cfg ModelConfig) Clone() ModelConfig {
 	}
 	if len(cfg.Tiers) > 0 {
 		clone.Tiers = append([]ModelRatioTier(nil), cfg.Tiers...)
+		for i := range clone.Tiers {
+			clone.Tiers[i].Embedding = clone.Tiers[i].Embedding.Clone()
+		}
 	}
 	if cfg.Video != nil {
 		clone.Video = cfg.Video.Clone()
@@ -416,6 +419,13 @@ type ModelRatioTier struct {
 
 	// The minimum output-token count at which this tier becomes applicable
 	OutputTokenThreshold int `json:"output_token_threshold,omitempty"`
+
+	// Embedding is a sparse embedding (modality) price overlay that applies
+	// with this tier, merged onto the config's embedding block the way a time
+	// window's embedding overlay is (optional). The pricing layer sets it on a
+	// channel entry's own tiers over an inherited block, so an inherited
+	// modality price never bills below the input price the tier states.
+	Embedding *EmbeddingPricingConfig `json:"embedding,omitempty"`
 }
 
 // ToolPricingConfig describes the per-invocation pricing for a provider built-in tool.

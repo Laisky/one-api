@@ -76,11 +76,13 @@ type liveBudgetServe func(conn *websocket.Conn) error
 // liveBudgetOptions seeds one ledger. UserQuota and TokenQuota are balances,
 // Unlimited marks the token unlimited, Group is the channel group ratio and
 // Vertex selects the Vertex AI OAuth backend with explicit channel prices.
+// Entry, when set, replaces the channel's model_configs entry for Model.
 type liveBudgetOptions struct {
 	UserQuota, TokenQuota int64
 	Unlimited, Vertex     bool
 	Group                 float64
 	Model                 string
+	Entry                 *model.ModelConfigLocal
 }
 
 // newLiveBudgetEnv provisions the user/token/channel ledger and both sockets.
@@ -130,7 +132,10 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 	channel := &model.Channel{Id: env.channelID, UUID: channelUUID, Type: channelType, Name: "live-budget-channel",
 		Status: model.ChannelStatusEnabled, Group: "default", Models: modelName}
 	channelConfig := model.ChannelConfig{}
-	if opts.Vertex || modelName != liveBudgetModel {
+	switch {
+	case opts.Entry != nil:
+		require.NoError(t, channel.SetModelPriceConfigs(map[string]model.ModelConfigLocal{modelName: *opts.Entry}))
+	case opts.Vertex || modelName != liveBudgetModel:
 		// Vertex and operator-configured models require explicit channel prices.
 		require.NoError(t, channel.SetModelPriceConfigs(map[string]model.ModelConfigLocal{modelName: vertexLivePrices()}))
 	}

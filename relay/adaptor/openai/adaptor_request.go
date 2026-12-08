@@ -60,6 +60,17 @@ func ShouldForceResponseAPI(metaInfo *meta.Meta) bool {
 	return shouldForceResponseAPI(metaInfo)
 }
 
+// RequiresNativeEmbeddingBody reports whether an embeddings request must be
+// converted to a provider-native body instead of forwarding the OpenAI
+// payload, so callers that bypass ConvertRequest (raw passthrough) keep the
+// wire format in sync. Parameters: metaInfo is the attempt metadata (nil
+// allowed). It returns true for Doubao vision embedding models, which Ark
+// serves only on /api/v3/embeddings/multimodal with its own body and answer.
+func RequiresNativeEmbeddingBody(metaInfo *meta.Meta) bool {
+	return metaInfo != nil && metaInfo.Mode == relaymode.Embeddings &&
+		metaInfo.ChannelType == channeltype.Doubao && doubao.IsMultimodalEmbeddingModel(metaInfo.ActualModelName)
+}
+
 // shouldForceResponseAPI reports whether the upstream request must use the Response API surface.
 func shouldForceResponseAPI(metaInfo *meta.Meta) bool {
 	if metaInfo == nil {
@@ -225,6 +236,13 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	}
 
 	metaInfo := meta.GetByContext(c)
+	if relayMode == relaymode.Embeddings && RequiresNativeEmbeddingBody(metaInfo) {
+		converted, err := doubao.ConvertMultimodalEmbeddingRequest(c, request)
+		if err != nil {
+			return nil, errors.Wrap(err, "convert doubao multimodal embedding request")
+		}
+		return converted, nil
+	}
 	lg := gmw.GetLogger(c)
 	// Scope before any Chat-to-Responses conversion copies the key.
 	ScopePromptCacheKey(lg, metaInfo, &request.PromptCacheKey, "chat_completions")
@@ -278,6 +296,22 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	return request, nil
 }
 
+// generatesTokens reports whether a relay mode asks the provider to generate
+// tokens, so its request carries a completion limit (the client's, renamed to
+// max_completion_tokens, or DEFAULT_MAX_TOKEN). Embeddings, moderation and
+// rerank requests generate none and are forwarded without one, since
+// providers that validate those endpoints strictly reject an unknown limit.
+// Parameters: mode is the relaymode of the request. Returns: false only for
+// the non-generating modes.
+func generatesTokens(mode int) bool {
+	switch mode {
+	case relaymode.Embeddings, relaymode.Moderations, relaymode.Rerank:
+		return false
+	default:
+		return true
+	}
+}
+
 // applyRequestTransformations applies the existing request transformations.
 func (a *Adaptor) applyRequestTransformations(meta *meta.Meta, request *model.GeneralOpenAIRequest) error {
 	if meta != nil {
@@ -306,15 +340,17 @@ func (a *Adaptor) applyRequestTransformations(meta *meta.Meta, request *model.Ge
 		request.StreamOptions.IncludeUsage = true
 	}
 
-	if request.MaxTokens != 0 {
-		tmpMaxTokens := request.MaxTokens
-		request.MaxCompletionTokens = &tmpMaxTokens
-		request.MaxTokens = 0
-	}
+	if generatesTokens(meta.Mode) {
+		if request.MaxTokens != 0 {
+			tmpMaxTokens := request.MaxTokens
+			request.MaxCompletionTokens = &tmpMaxTokens
+			request.MaxTokens = 0
+		}
 
-	if request.MaxCompletionTokens == nil || *request.MaxCompletionTokens <= 0 {
-		defaultMaxCompletionTokens := request.FallbackMaxTokens()
-		request.MaxCompletionTokens = &defaultMaxCompletionTokens
+		if request.MaxCompletionTokens == nil || *request.MaxCompletionTokens <= 0 {
+			defaultMaxCompletionTokens := request.FallbackMaxTokens()
+			request.MaxCompletionTokens = &defaultMaxCompletionTokens
+		}
 	}
 
 	actualModel := meta.ActualModelName

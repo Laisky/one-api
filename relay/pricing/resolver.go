@@ -21,18 +21,27 @@ const (
 // channel overrides first, then adaptor defaults, then global fallbacks.
 // A model the provider declares operator-tariff-only resolves from channel
 // overrides alone. A channel entry that inherits the provider's base ratio
-// also inherits its tiers and time windows (InheritProviderSchedule). The
-// returned configuration is a clone callers can mutate.
+// also inherits its tiers, time windows and embedding block
+// (InheritProviderSchedule). The returned configuration is a clone callers
+// can mutate.
 func ResolveModelConfig(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (adaptor.ModelConfig, bool) {
+	return resolveModelConfig(modelName, channelConfigs, provider, at, ApplyTimeWindow)
+}
+
+// resolveModelConfig implements ResolveModelConfig. Parameters: modelName,
+// channelConfigs, provider and at select the configuration, and apply is the
+// time-window step (ApplyTimeWindow, or withoutTimeWindow for the unwindowed
+// schedule). Returns: the configuration and whether any layer knows the model.
+func resolveModelConfig(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
 	if channelConfigs != nil {
 		if local, ok := channelConfigs[modelName]; ok {
-			return resolveChannelEntry(convertLocalModelConfig(local), modelName, provider, at, ApplyTimeWindow), true
+			return resolveChannelEntry(convertLocalModelConfig(local), modelName, provider, at, apply), true
 		}
 	}
 	if !providerTariffEligible(provider, modelName) {
 		return adaptor.ModelConfig{}, false
 	}
-	return resolveProviderModelConfig(modelName, provider, at)
+	return resolveProviderModelConfig(modelName, provider, at, apply)
 }
 
 // ResolveModelMetadata returns the provider-default, then global, configuration
@@ -43,23 +52,24 @@ func ResolveModelConfig(modelName string, channelConfigs map[string]model.ModelC
 // pricing adaptor (nil allowed) and at the request time. Returns: a clone and
 // whether any layer knows the model. Callers must never price from the result.
 func ResolveModelMetadata(modelName string, provider adaptor.Adaptor, at time.Time) (adaptor.ModelConfig, bool) {
-	return resolveProviderModelConfig(modelName, provider, at)
+	return resolveProviderModelConfig(modelName, provider, at, ApplyTimeWindow)
 }
 
 // resolveProviderModelConfig applies the provider-default and global layers.
-// Parameters: modelName, provider and at select the configuration. Returns: a
-// time-window-applied clone and whether either layer knows the model.
-func resolveProviderModelConfig(modelName string, provider adaptor.Adaptor, at time.Time) (adaptor.ModelConfig, bool) {
+// Parameters: modelName, provider and at select the configuration, and apply
+// is the time-window step. Returns: a clone with apply's window step taken and
+// whether either layer knows the model.
+func resolveProviderModelConfig(modelName string, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
 	if provider != nil {
 		if defaults := provider.GetDefaultModelPricing(); defaults != nil {
 			if cfg, ok := defaults[modelName]; ok {
-				return ApplyTimeWindow(cloneModelConfig(cfg), at), true
+				return apply(cloneModelConfig(cfg), at), true
 			}
 		}
 	}
 
 	if cfg, ok := GetGlobalModelConfig(modelName); ok {
-		return ApplyTimeWindow(cfg, at), true
+		return apply(cfg, at), true
 	}
 
 	return adaptor.ModelConfig{}, false
@@ -78,9 +88,16 @@ func providerTariffEligible(provider adaptor.Adaptor, modelName string) bool {
 // channel overrides (when they include audio pricing), provider defaults, then global pricing.
 // It returns nil when no audio metadata is defined in any layer.
 func ResolveAudioPricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (*adaptor.AudioPricingConfig, bool) {
+	return resolveAudioPricing(modelName, channelConfigs, provider, at, ApplyTimeWindow)
+}
+
+// resolveAudioPricing implements ResolveAudioPricing. Parameters: modelName,
+// channelConfigs, provider and at select the tariff, and apply is the
+// time-window step. Returns: a block the caller owns and whether one exists.
+func resolveAudioPricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (*adaptor.AudioPricingConfig, bool) {
 	if channelConfigs != nil {
 		if local, ok := channelConfigs[modelName]; ok {
-			cfg := ApplyTimeWindow(convertLocalModelConfig(local), at)
+			cfg := apply(convertLocalModelConfig(local), at)
 			if cfg.Audio != nil && cfg.Audio.HasData() {
 				return cfg.Audio.Clone(), true
 			}
@@ -93,7 +110,7 @@ func ResolveAudioPricing(modelName string, channelConfigs map[string]model.Model
 	if provider != nil {
 		if defaults := provider.GetDefaultModelPricing(); defaults != nil {
 			if cfg, ok := defaults[modelName]; ok {
-				cfg = ApplyTimeWindow(cloneModelConfig(cfg), at)
+				cfg = apply(cloneModelConfig(cfg), at)
 				if cfg.Audio != nil && cfg.Audio.HasData() {
 					return cfg.Audio.Clone(), true
 				}
@@ -102,7 +119,7 @@ func ResolveAudioPricing(modelName string, channelConfigs map[string]model.Model
 	}
 
 	if cfg, ok := GetGlobalModelConfig(modelName); ok {
-		cfg = ApplyTimeWindow(cfg, at)
+		cfg = apply(cfg, at)
 		if cfg.Audio != nil && cfg.Audio.HasData() {
 			return cfg.Audio.Clone(), true
 		}
@@ -289,14 +306,30 @@ func convertLocalTimeWindows(local []model.TimeWindowLocal) []adaptor.TimeWindow
 
 // ResolveModelConfigRatioOnly returns a shallow configuration by applying
 // channel overrides first, then adaptor defaults, then global fallbacks.
-// It omits media metadata to optimize for token-only billing paths, and, like
-// ResolveModelConfig, resolves operator-tariff-only models from overrides alone
-// and lets an entry that inherits the provider's base ratio inherit its tiers
-// and time windows.
+// It omits media metadata other than embedding prices to optimize for
+// token-only billing paths, and, like ResolveModelConfig, resolves
+// operator-tariff-only models from overrides alone and lets an entry that
+// inherits the provider's base ratio inherit its tiers, time windows and
+// embedding block.
 func ResolveModelConfigRatioOnly(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (adaptor.ModelConfig, bool) {
+	return resolveModelConfigRatioOnly(modelName, channelConfigs, provider, at, ApplyTimeWindowRatioOnly)
+}
+
+// withoutTimeWindow is the window step of an unwindowed resolution.
+// Parameters: cfg is the resolved schedule and the time is ignored. Returns:
+// cfg unchanged, its time windows still attached.
+func withoutTimeWindow(cfg adaptor.ModelConfig, _ time.Time) adaptor.ModelConfig {
+	return cfg
+}
+
+// resolveModelConfigRatioOnly implements ResolveModelConfigRatioOnly.
+// Parameters: modelName, channelConfigs, provider and at select the
+// configuration, and apply merges the active time window. Returns: the
+// token-billing configuration and whether any layer knows the model.
+func resolveModelConfigRatioOnly(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
 	if channelConfigs != nil {
 		if local, ok := channelConfigs[modelName]; ok {
-			return resolveChannelEntry(convertLocalModelConfigRatioOnly(local), modelName, provider, at, ApplyTimeWindowRatioOnly), true
+			return resolveChannelEntry(convertLocalModelConfigRatioOnly(local), modelName, provider, at, apply), true
 		}
 	}
 	if !providerTariffEligible(provider, modelName) {
@@ -316,13 +349,13 @@ func ResolveModelConfigRatioOnly(modelName string, channelConfigs map[string]mod
 				if cfg.Embedding != nil {
 					clone.Embedding = cfg.Embedding.Clone()
 				}
-				return ApplyTimeWindowRatioOnly(clone, at), true
+				return apply(clone, at), true
 			}
 		}
 	}
 
 	if cfg, ok := GetGlobalModelConfigRatioOnly(modelName); ok {
-		return ApplyTimeWindowRatioOnly(cfg, at), true
+		return apply(cfg, at), true
 	}
 
 	return adaptor.ModelConfig{}, false

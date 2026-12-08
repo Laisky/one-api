@@ -22,50 +22,57 @@ import (
 const embedContractKey = "cohere_embed_contract"
 
 // embedContract records the validated output shape without changing the input DTO.
+// Images counts the image parts sent, so a receipt without image tokens is
+// recognized as incomplete.
 type embedContract struct {
 	Count      int
 	Dimensions int
 	Encoding   string
+	Images     int
 }
 
-// embedRequest is the v2 Embed text contract, not the unrelated chat payload.
+// embedRequest is the v2 Embed contract, not the unrelated chat payload. Text-only
+// input uses texts; input carrying images uses inputs (one embedding per item).
 type embedRequest struct {
-	Model           string   `json:"model"`
-	Texts           []string `json:"texts"`
-	InputType       string   `json:"input_type"`
-	EmbeddingTypes  []string `json:"embedding_types"`
-	OutputDimension int      `json:"output_dimension,omitempty"`
-	Truncate        string   `json:"truncate,omitempty"`
-	Priority        *int     `json:"priority,omitempty"`
+	Model           string       `json:"model"`
+	Texts           []string     `json:"texts,omitempty"`
+	Inputs          []embedInput `json:"inputs,omitempty"`
+	InputType       string       `json:"input_type"`
+	EmbeddingTypes  []string     `json:"embedding_types"`
+	OutputDimension int          `json:"output_dimension,omitempty"`
+	Truncate        string       `json:"truncate,omitempty"`
+	Priority        *int         `json:"priority,omitempty"`
 }
 
-// convertEmbedRequest maps standard text embedding input to Cohere v2. Input-type
-// and truncation extensions are recovered from the body, while mapped routing
-// fields remain authoritative. Unsupported token-ID or multimodal input fails
-// before any provider request rather than silently embedding its JSON string.
+// convertEmbedRequest maps embedding input to Cohere v2 and labels every
+// refusal as a validation failure, so the client receives HTTP 400 before any
+// provider request. Parameters: c is the request context (nil allowed) and
+// request the mapped request. It returns the body or a validation error.
 func convertEmbedRequest(c *gin.Context, request *model.GeneralOpenAIRequest) (*embedRequest, error) {
+	out, err := buildEmbedRequest(c, request)
+	if err != nil {
+		return nil, errors.Wrap(err, "cohere embedding input validation failed")
+	}
+	return out, nil
+}
+
+// buildEmbedRequest maps embedding input to Cohere v2. Plain strings keep the
+// historical texts body; for image-capable models, input carrying image parts
+// becomes inputs. Input-type and truncation extensions are recovered from the
+// body, while mapped routing fields remain authoritative. Token IDs and media
+// for text-only models fail before any provider request rather than silently
+// embedding their JSON string. It returns the body or an error.
+func buildEmbedRequest(c *gin.Context, request *model.GeneralOpenAIRequest) (*embedRequest, error) {
 	if request.Stream {
 		return nil, errors.New("Cohere embeddings do not support streaming")
 	}
-	texts := []string{}
-	switch input := request.Input.(type) {
-	case string:
-		texts = append(texts, input)
-	case []string:
-		texts = append(texts, input...)
-	case []any:
-		for _, item := range input {
-			text, ok := item.(string)
-			if !ok {
-				return nil, errors.New("Cohere standard embeddings require text strings, not token IDs or media")
-			}
-			texts = append(texts, text)
-		}
-	default:
-		return nil, errors.New("Cohere standard embeddings require a string or string array")
+	texts, inputs, images, err := embedInputs(request.Model, request.Input)
+	if err != nil {
+		return nil, errors.Wrap(err, "convert embedding input")
 	}
-	if len(texts) == 0 || len(texts) > 96 {
-		return nil, errors.New("Cohere embeddings require between 1 and 96 texts")
+	count := len(texts) + len(inputs)
+	if count == 0 || count > 96 {
+		return nil, errors.New("Cohere embeddings require between 1 and 96 inputs")
 	}
 	for _, text := range texts {
 		if strings.TrimSpace(text) == "" {
@@ -92,7 +99,7 @@ func convertEmbedRequest(c *gin.Context, request *model.GeneralOpenAIRequest) (*
 			return nil, errors.New("dimensions is not supported by the selected Cohere embedding model")
 		}
 	}
-	out := &embedRequest{Model: request.Model, Texts: texts, InputType: "search_document", EmbeddingTypes: []string{"float"}, OutputDimension: dimensions}
+	out := &embedRequest{Model: request.Model, Texts: texts, Inputs: inputs, InputType: "search_document", EmbeddingTypes: []string{"float"}, OutputDimension: dimensions}
 	raw := map[string]json.RawMessage{}
 	if request.ExtraBody != nil {
 		for _, key := range []string{"input_type", "truncate", "priority"} {
@@ -147,7 +154,7 @@ func convertEmbedRequest(c *gin.Context, request *model.GeneralOpenAIRequest) (*
 		return nil, errors.New("priority must be between 0 and 999")
 	}
 	if c != nil {
-		c.Set(embedContractKey, embedContract{len(texts), dimensions, encoding})
+		c.Set(embedContractKey, embedContract{Count: count, Dimensions: dimensions, Encoding: encoding, Images: images})
 	}
 	return out, nil
 }
@@ -172,10 +179,7 @@ func embedResponse(c *gin.Context, resp *http.Response, m *meta.Meta) (*model.Us
 			Float [][]float64 `json:"float"`
 		} `json:"embeddings"`
 		Meta struct {
-			BilledUnits *struct {
-				InputTokens int `json:"input_tokens"`
-				ImageTokens int `json:"image_tokens"`
-			} `json:"billed_units"`
+			BilledUnits *embedBilledUnits `json:"billed_units"`
 		} `json:"meta"`
 		Message string `json:"message"`
 	}
@@ -185,22 +189,13 @@ func embedResponse(c *gin.Context, resp *http.Response, m *meta.Meta) (*model.Us
 	if payload.Message != "" {
 		return nil, buildRerankError(body, http.StatusBadGateway)
 	}
-	usage := &model.Usage{}
-	units := payload.Meta.BilledUnits
-	if units == nil {
-		usage.PromptTokens = m.PromptTokens
-		usage.BillingEstimateReason = "cohere_embedding_billed_units_missing"
-	} else {
-		if units.InputTokens < 0 || units.ImageTokens < 0 || units.InputTokens > math.MaxInt-units.ImageTokens {
-			return nil, openai.ErrorWrapper(errors.New("invalid billed token counts"), "invalid_embedding_usage", http.StatusBadGateway)
-		}
-		usage.PromptTokens = units.InputTokens + units.ImageTokens
-		usage.PromptTokensDetails = &model.UsagePromptTokensDetails{TextTokens: units.InputTokens, ImageTokens: units.ImageTokens}
-	}
-	usage.TotalTokens = usage.PromptTokens
 	contract := embedContract{}
 	if raw, ok := c.Get(embedContractKey); ok {
 		contract, _ = raw.(embedContract)
+	}
+	usage, err := embedUsage(payload.Meta.BilledUnits, contract, m)
+	if err != nil {
+		return nil, openai.ErrorWrapper(errors.Wrap(err, "cohere embedding receipt"), "invalid_embedding_usage", http.StatusBadGateway)
 	}
 	if len(payload.Embeddings.Float) == 0 || (contract.Count > 0 && len(payload.Embeddings.Float) != contract.Count) {
 		return usage, openai.ErrorWrapper(errors.New("upstream embedding count differs from input count"), "invalid_embedding_response", http.StatusBadGateway)
@@ -242,6 +237,52 @@ func embedResponse(c *gin.Context, resp *http.Response, m *meta.Meta) (*model.Us
 	c.Status(http.StatusOK)
 	if _, err := c.Writer.Write(encoded); err != nil {
 		return usage, openai.ErrorWrapper(errors.WithStack(err), "write_embedding_response", http.StatusInternalServerError)
+	}
+	return usage, nil
+}
+
+// embedBilledUnits is the Cohere meta.billed_units object. Cohere documents
+// every field as an optional number; images counts billed images.
+type embedBilledUnits struct {
+	InputTokens float64 `json:"input_tokens"`
+	ImageTokens float64 `json:"image_tokens"`
+	TextTokens  float64 `json:"text_tokens"`
+	Images      float64 `json:"images"`
+}
+
+// embedUsage maps billed units to billing usage. Text is text_tokens when
+// reported, else input_tokens; the prompt is text plus image tokens, never
+// less than input_tokens. A request that sent images whose receipt carries no
+// image tokens (Cohere's documented image example reports only {"images":1})
+// cannot be priced from the receipt, so it is labelled an estimate and the
+// reservation, which holds a per-image allowance, is retained. Missing billed
+// units are labelled the same way. Parameters: units is the receipt (nil
+// allowed), contract the converted request's shape and m the relay meta. It
+// returns the usage, or an error for negative, out-of-range or NaN counts.
+// Fractional counts round up.
+func embedUsage(units *embedBilledUnits, contract embedContract, m *meta.Meta) (*model.Usage, error) {
+	if units == nil {
+		return &model.Usage{PromptTokens: m.PromptTokens, TotalTokens: m.PromptTokens,
+			BillingEstimateReason: "cohere_embedding_billed_units_missing"}, nil
+	}
+	counts := make([]int, 4)
+	for i, value := range []float64{units.InputTokens, units.ImageTokens, units.TextTokens, units.Images} {
+		if math.IsNaN(value) || value < 0 || value > math.MaxInt32 {
+			return nil, errors.New("invalid billed token counts")
+		}
+		counts[i] = int(math.Ceil(value))
+	}
+	input, imageTokens, textTokens, images := counts[0], counts[1], counts[2], counts[3]
+	text := input
+	if textTokens > 0 {
+		text = textTokens
+	}
+	prompt := max(text+imageTokens, input)
+	details := &model.UsagePromptTokensDetails{TextTokens: text, ImageTokens: imageTokens}
+	usage := &model.Usage{PromptTokens: prompt, TotalTokens: prompt, PromptTokensDetails: details}
+	if imageTokens == 0 && (images > 0 || contract.Images > 0) {
+		details.ImageCount = max(images, contract.Images)
+		usage.BillingEstimateReason = "cohere_embedding_image_tokens_missing"
 	}
 	return usage, nil
 }

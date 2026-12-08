@@ -74,7 +74,7 @@ func TestGPTImage25UsageReconciliation(t *testing.T) {
 		require.NotNil(t, cfg.Image)
 		perImage := cfg.Image.PricePerImageUsd > 0
 		require.False(t, perImage)
-		base := calculateImageBaseQuota(cfg.Image.PricePerImageUsd, cfg.Ratio, 1, 1, 1)
+		base := mustImageBaseQuota(t, cfg.Image.PricePerImageUsd, cfg.Ratio, 1, 1, 1)
 		require.Positive(t, base)
 		summary := finalizeImageQuota(base, perImage, name, name, usage, 1)
 		want := int64(math.Ceil(0.0091 * billingratio.QuotaPerUsd))
