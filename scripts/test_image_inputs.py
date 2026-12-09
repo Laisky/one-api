@@ -17,7 +17,7 @@ HISTORICAL = {
     "GO_IMAGE": "golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5",
 }
 
-CURRENT = {**HISTORICAL, "GO_IMAGE": "golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea"}
+CURRENT = {**HISTORICAL, "GO_IMAGE": "golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"}
 
 
 class ImageInputTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class ImageInputTests(unittest.TestCase):
 
     def test_defaults_match_current_pins_and_preserve_historical_migration(self):
         """test_defaults_match_current_pins_and_preserve_historical_migration keeps current compiler pins distinct from historical qualification."""
-        self.assertEqual(inputs.read_image_inputs((ROOT/"Dockerfile").read_text(), "1.27.4"), CURRENT)
+        self.assertEqual(inputs.read_image_inputs((ROOT/"Dockerfile").read_text(), "1.27.5"), CURRENT)
         self.assertEqual(inputs.REVIEWED_PIN_MIGRATION, HISTORICAL)
 
     def test_parser_rejects_unpinned_ambiguous_or_untracked_inputs(self):
@@ -33,28 +33,28 @@ class ImageInputTests(unittest.TestCase):
         source = (ROOT/"Dockerfile").read_text()
         for key, value in CURRENT.items():
             for change in (value.split("@")[0], value[:-1], value[:-64]+"A"*64,
-                           "other/"+value, value.replace("1.27.4", "1.27.2") if key == "GO_IMAGE" else ""):
+                           "other/"+value, value.replace("1.27.5", "1.27.2") if key == "GO_IMAGE" else ""):
                 with self.subTest(key=key, value=change), self.assertRaises(ValueError):
-                    inputs.read_image_inputs(source.replace(value, change), "1.27.4")
+                    inputs.read_image_inputs(source.replace(value, change), "1.27.5")
         for change in (source.replace("ARG GO_IMAGE=", "ARG OTHER_IMAGE="),
                        source.replace("ARG NODE_IMAGE=", "ARG NODE_IMAGE\nARG NODE_IMAGE="),
                        source+"\nARG GO_IMAGE="+CURRENT["GO_IMAGE"]+"\n",
                        source.replace("FROM ${RUNTIME_IMAGE} AS final", "FROM ubuntu:26.04 AS final")):
             with self.subTest(source=change[-100:]), self.assertRaises(ValueError):
-                inputs.read_image_inputs(change, "1.27.4")
+                inputs.read_image_inputs(change, "1.27.5")
 
     def test_docker_keyword_case_and_whitespace_cannot_hide_overrides(self):
         """test_docker_keyword_case_and_whitespace_cannot_hide_overrides checks Docker-valid spellings."""
         source = (ROOT/"Dockerfile").read_text()
         equivalent = source.replace("ARG ", "arg\t").replace("FROM ", "from  ")
-        self.assertEqual(inputs.read_image_inputs(equivalent, "1.27.4"), CURRENT)
+        self.assertEqual(inputs.read_image_inputs(equivalent, "1.27.5"), CURRENT)
         for declaration in ("arg\tGO_IMAGE=", "ARG  GO_IMAGE=", "ARG GO_IMAGE ="):
             changed = source.replace("FROM ", declaration+CURRENT["GO_IMAGE"]+"\nFROM ", 1)
             with self.subTest(declaration=declaration), self.assertRaises(ValueError):
-                inputs.read_image_inputs(changed, "1.27.4")
+                inputs.read_image_inputs(changed, "1.27.5")
         for stage in ("FROM\tubuntu:26.04", "from ubuntu:26.04", "FROM"):
             with self.subTest(stage=stage), self.assertRaises(ValueError):
-                inputs.read_image_inputs(source+"\n"+stage+"\n", "1.27.4")
+                inputs.read_image_inputs(source+"\n"+stage+"\n", "1.27.5")
 
     def test_indices_require_unique_native_children(self):
         """test_indices_require_unique_native_children rejects foreign, missing, duplicate and malformed descriptors."""
