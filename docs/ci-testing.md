@@ -1,7 +1,7 @@
 # Automatic checks and manual qualification
 
-The automatic pre-merge test budget is formatting plus the fastest essential unit
-tests. Full integration, race/coverage, database migration, performance, stress,
+The automatic pre-merge test budget is formatting, the fastest essential unit
+tests, and a bounded loopback billing smoke check. Full integration, race/coverage, database migration, performance, stress,
 fuzz, browser, and environment qualification runs manually on local development
 or staging. This policy replaces the previous unconditional full-test and
 frontend-build policy under the repository owner's instruction on 2026-10-08.
@@ -11,6 +11,8 @@ Existing behavior assertions remain intact.
 merge-group events run:
 
 - Go formatting and the explicit essential test selection (`make test-quick`).
+- A bounded [billing smoke check](billing-acceptance.md) on the existing Go
+  guardrail runner (loopback and SQLite only, no external service).
 - Fast workflow/orchestration integrity tests and affected-frontend detection.
 - Existing Go vet, entity-response, request-context, sentinel-error, and workflow
   guardrails, plus the Go dependency vulnerability scan.

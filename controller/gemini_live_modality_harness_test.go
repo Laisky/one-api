@@ -149,6 +149,7 @@ func liveFrameKind(data []byte) string {
 // quota already debited from the user and token when it arrived.
 type liveProviderFrame struct {
 	Kind                  string
+	JSON                  string
 	UserDebit, TokenDebit int64
 }
 
@@ -182,7 +183,7 @@ func (r *liveRecorder) serve(conn *websocket.Conn) error {
 		if err != nil {
 			return nil
 		}
-		frame := liveProviderFrame{Kind: liveFrameKind(data)}
+		frame := liveProviderFrame{Kind: liveFrameKind(data), JSON: string(data)}
 		var user model.User
 		var token model.Token
 		userErr := model.DB.Select("quota").First(&user, 9601).Error

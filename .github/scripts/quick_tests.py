@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the essential unit gate and retain fail-closed discovery/execution evidence."""
+"""Run a bounded test gate and retain fail-closed discovery/execution evidence."""
 
 import argparse
 import collections
@@ -32,6 +32,15 @@ SELECTIONS = {
         "TestNormalizeMatchesSDKDeduplication",
         "TestNormalizeLeavesUniqueInputUntouched",
         "TestNormalizeStillRejectsWhatCannotBeEncoded",
+    ),
+}
+
+
+BILLING_SMOKE = {
+    "controller": (
+        "TestGeminiLiveTextTierSettlement",
+        "TestGeminiLiveTextTierTopUp",
+        "TestGeminiLiveModalityTransitionsFundBeforeDispatch",
     ),
 }
 
@@ -150,6 +159,7 @@ def run_go(go, arguments, output, label, deadline):
 def main():
     """main runs discovered essential tests and writes an honest pass or failure summary."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=("quick", "billing-smoke"), default="quick")
     parser.add_argument("--go", default="go")
     parser.add_argument("--output", default="quick-test-results")
     parser.add_argument("--wall-timeout", type=int, default=240)
@@ -157,14 +167,16 @@ def main():
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    summary = {"status": "failed", "scope": "essential unit tests", "receipts": []}
+    selections = SELECTIONS if args.suite == "quick" else BILLING_SMOKE
+    scope = "essential unit tests" if args.suite == "quick" else "billing smoke tests"
+    summary = {"status": "failed", "scope": scope, "receipts": []}
     try:
         deadline = started + args.wall_timeout
-        packages = [f"./{package}" for package in SELECTIONS]
+        packages = [f"./{package}" for package in selections]
         events, receipt = run_go(args.go, ["-json", "-list", "^Test", *packages],
                                  output, "discovery", deadline)
         summary["receipts"].append(receipt)
-        selected, inventory = discover(events)
+        selected, inventory = discover(events, selections)
         summary["discovered_counts"] = {package: len(names)
                                          for package, names in inventory.items()}
         summary["selected"] = selected

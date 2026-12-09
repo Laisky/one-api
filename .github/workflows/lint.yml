@@ -397,6 +397,19 @@ jobs:
         run: go run ./tools/analyzers/noentityresponse/cmd/noentityresponse ./...
       - name: Check realtime sentinel error convention
         run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --no-config --enable-only err113 --timeout=5m ./relay/realtime
+      - name: Run bounded billing smoke tests
+        timeout-minutes: 5
+        env:
+          BILLING_TEST_OUTPUT: ${{ runner.temp }}/billing-smoke
+        run: make test-billing
+      - name: Archive billing smoke evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: billing-smoke
+          path: ${{ runner.temp }}/billing-smoke
+          if-no-files-found: warn
+          retention-days: 14
 
   vulnerability_scan:
     name: Dependency vulnerability scan

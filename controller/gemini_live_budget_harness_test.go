@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,7 +41,7 @@ const liveBudgetModel = "gemini-3.8-live"
 const liveBudgetTextQuotaPerToken = 0.375
 
 // liveBudgetEnv is one end-to-end Live billing fixture: the production
-// RelayRealtime handler, a loopback Google upstream and an in-memory SQLite
+// RelayRealtime handler, a loopback Google upstream and an isolated SQLite
 // quota ledger. Fields are read by the owning test goroutine only after the
 // sessions finished; counters shared with server goroutines are atomic.
 type liveBudgetEnv struct {
@@ -88,10 +89,12 @@ type liveBudgetServe func(conn *websocket.Conn) error
 type liveBudgetOptions struct {
 	UserQuota, TokenQuota int64
 	Unlimited, Vertex     bool
-	Group                 float64
-	Model                 string
-	Entry                 *model.ModelConfigLocal
-	EntryJSON             string
+	// FileBacked stores the ledger in a fresh SQLite file for the test.
+	FileBacked bool
+	Group      float64
+	Model      string
+	Entry      *model.ModelConfigLocal
+	EntryJSON  string
 	// NoEntry leaves the channel without any model_configs entry.
 	NoEntry bool
 }
@@ -108,7 +111,11 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 		modelName = liveBudgetModel
 	}
 	gin.SetMode(gin.TestMode)
-	setupTokenAuthListModelsEnv(t)
+	if opts.FileBacked {
+		setupTokenAuthSQLite(t, filepath.Join(t.TempDir(), "billing.sqlite"))
+	} else {
+		setupTokenAuthListModelsEnv(t)
+	}
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err)
 	// In-memory SQLite gives each connection a separate database.
