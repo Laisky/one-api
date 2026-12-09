@@ -2,9 +2,12 @@ package controller
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
@@ -137,4 +140,47 @@ func TestGeminiLiveTextTierTopUp(t *testing.T) {
 	require.True(t, ok)
 	require.GreaterOrEqual(t, int64(reserved), frames[2].UserDebit)
 	require.Positive(t, int64(reserved)-wantCharge)
+}
+
+// TestGeminiLiveTextTierAdmissionRefusesShortBalance ensures that a balance
+// falling one quota unit short of the initial hold does not reach Vertex.
+func TestGeminiLiveTextTierAdmissionRefusesShortBalance(t *testing.T) {
+	const tariff = `{"ratio":1,"audio":{"prompt_ratio":2,"completion_ratio":2},"tiers":[{"input_token_threshold":50,"ratio":1,"completion_ratio":10}]}`
+	// A 3,000-token allowance each way and rates 2 in and 10 out need 36,000.
+	for _, tc := range []struct {
+		name, errorType string
+		user, token     int64
+	}{
+		{name: "user", errorType: "insufficient_quota", user: 35_999, token: 36_000},
+		{name: "finite_token", errorType: "pre_consume_failed", user: 36_000, token: 35_999},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := newLiveRecorder(tc.user, tc.token, nil)
+			env := newLiveBudgetEnv(t, liveBudgetOptions{
+				UserQuota: tc.user, TokenQuota: tc.token, Group: 1, Model: liveOperatorModel,
+				Vertex: true, EntryJSON: tariff, FileBacked: true,
+			}, recorder.serve)
+			conn, response, err := websocket.DefaultDialer.Dial(env.gateway, http.Header{"Authorization": []string{"Bearer caller-fixture"}})
+			if conn != nil {
+				require.NoError(t, conn.Close())
+			}
+			if response != nil && response.Body != nil {
+				defer func() { require.NoError(t, response.Body.Close()) }()
+			}
+			require.Error(t, err, "reservation failed before the session opened")
+			require.NotNil(t, response)
+			require.Equal(t, http.StatusForbidden, response.StatusCode)
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			require.Contains(t, string(body), tc.errorType)
+			env.finish()
+			require.Zero(t, env.dials.Load(), "no provider connection for an unfunded session")
+			user, token := env.balances()
+			require.Equal(t, tc.user, user, "no partial user debit")
+			require.Equal(t, tc.token, token, "no partial token debit")
+			for _, rows := range env.consumeLogs() {
+				require.Empty(t, rows, "rejected sessions are not billed")
+			}
+		})
+	}
 }

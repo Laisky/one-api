@@ -55,6 +55,9 @@ attributes any estimated price. A public catalog test verifies that the known
 Live-only Vertex model shows USD 8 per million text output tokens at the base
 rate and USD 20 per million for the authored tier. The successive-tier case additionally
 observes a larger durable hold before the video input reaches the provider.
+A balance one unit short of the initial hold is refused before an upstream
+connection, both for a short user balance and a short finite-token balance;
+neither rejection leaves a partial debit or a consume log.
 
 For future billing changes, add the smallest case that reproduces a real
 mismatch, show it fails on unchanged code, and retain a control that should

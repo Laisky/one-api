@@ -38,6 +38,7 @@ SELECTIONS = {
 
 BILLING_SMOKE = {
     "controller": (
+        "TestGeminiLiveTextTierAdmissionRefusesShortBalance",
         "TestGeminiLiveTextTierSettlement",
         "TestGeminiLiveTextTierTopUp",
         "TestGetModelsDisplayVertexLiveTierPrices",
