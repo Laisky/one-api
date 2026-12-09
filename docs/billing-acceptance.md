@@ -30,7 +30,7 @@ repository-wide qualification; use the manual qualification in
 | Embeddings, media, per-call tariffs | `TestModelsDisplayEmbeddingMatchesRelayCharge`, `TestModelsDisplayMediaTariffsMatchRelayCharge`, `TestModelsDisplayRerankTariffsMatchRelayCharge`, `TestEstimateEmbeddingAdmissionUsesEffectiveWindowTariff` | Representative provider and override paths, not every model/endpoint combination. |
 | Forwarding, funding, closing and reconciliation | `TestGeminiLiveTextTierSettlement`, `TestGeminiLiveTextTierTopUp`, `TestGeminiLiveModalityTransitionsFundBeforeDispatch`, `TestGeminiLiveNewModalityRefusedBeforeDispatch`, `TestGeminiLiveIncompleteTariffSettlement`, `TestGeminiLiveBudgetDelayedDuplicateReceiptSettlesOnce` | Real loopback WebSockets and SQLite, with middleware outputs seeded by the harness; not an external provider or production ingress test. The tier tests use file-backed SQLite. Other HTTP/streaming behavior is covered by the relay suite, not by this smoke. |
 | Free groups, finite/unlimited tokens and concurrency | `TestTierAdmissionFreeGroupNeedsNoOutputBound`, `TestGeminiLiveBudgetPreservesFreeGroups`, `TestGeminiLiveBudgetUnlimitedTokenUsesUserBalance`, `TestGeminiLiveBoundedImageConcurrentSessionsCannotOversubscribe` | Selected quota boundaries; database backends and full race qualification remain separate. |
-| Customer-visible prices | `TestGetModelsDisplayWindowTiersMatchBilling`, `TestModelsDisplayAliasPricingMatchesRelayCharge`, and the display/relay tests above | Parity for those fixtures, not a claim about every quote or operator readiness surface. |
+| Customer-visible prices | `TestGetModelsDisplayVertexLiveTierPrices`, `TestGetModelsDisplayWindowTiersMatchBilling`, `TestModelsDisplayAliasPricingMatchesRelayCharge`, and the display/relay tests above | Parity for those fixtures, not a claim about every quote or operator readiness surface. |
 
 ### Vertex Live text-output regression
 
@@ -51,7 +51,9 @@ configured tier applies, inclusive.
 The fixture checks the forwarded request, the quota already held when it
 arrives upstream, equal final deductions for the user and finite token,
 refund of the unused hold, one consume log, and whether that log correctly
-attributes any estimated price. The successive-tier case additionally
+attributes any estimated price. A public catalog test verifies that the known
+Live-only Vertex model shows USD 8 per million text output tokens at the base
+rate and USD 20 per million for the authored tier. The successive-tier case additionally
 observes a larger durable hold before the video input reaches the provider.
 
 For future billing changes, add the smallest case that reproduces a real

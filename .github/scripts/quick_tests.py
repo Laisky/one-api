@@ -40,6 +40,7 @@ BILLING_SMOKE = {
     "controller": (
         "TestGeminiLiveTextTierSettlement",
         "TestGeminiLiveTextTierTopUp",
+        "TestGetModelsDisplayVertexLiveTierPrices",
         "TestGeminiLiveModalityTransitionsFundBeforeDispatch",
     ),
 }

@@ -43,6 +43,11 @@ func TestGeminiLiveTextTierSettlement(t *testing.T) {
 				Vertex: true, EntryJSON: entry, FileBacked: true,
 			}, recorder.serve)
 			conn := env.connectSetup(liveTextSetupJSON)
+			// Initial funding covers 3,000 input and output tokens. The small
+			// request below needs no extension. Audio input is 2 and the
+			// maximum applicable output rate is max(audio 4, tier rate).
+			wantAdmission := int64(3000) * (2 + max(4, tc.tierOutput))
+			holdUser, holdToken := env.balances()
 			request := liveTextInput("Price this text turn")
 			liveExchange(t, conn, request)
 			awaitClose(conn, 5*time.Second)
@@ -57,6 +62,8 @@ func TestGeminiLiveTextTierSettlement(t *testing.T) {
 			user, token := env.balances()
 			require.Equal(t, wantCharge, balance-user, "settle using the selected text tariff")
 			require.Equal(t, wantCharge, balance-token, "settle the finite token at exactly the same price")
+			require.Equal(t, wantAdmission, balance-holdUser, "persist admission before sending a turn")
+			require.Equal(t, wantAdmission, balance-holdToken)
 			require.GreaterOrEqual(t, frames[0].UserDebit, wantCharge, "reserve enough before forwarding")
 			require.Equal(t, frames[0].UserDebit, frames[0].TokenDebit)
 			metadata := requireOneLiveConsumeLog(t, env, wantCharge)
