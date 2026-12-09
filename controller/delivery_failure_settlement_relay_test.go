@@ -170,8 +170,8 @@ func TestRelayDeliveryFailureSettlesOnce(t *testing.T) {
 
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			gmw.SetLogger(c, lg)
 			c.Request = httptest.NewRequest(http.MethodPost, surface.path, strings.NewReader(surface.request))
+			gmw.SetLogger(c, lg)
 			c.Request.Header.Set("Content-Type", "application/json")
 			cause := stderrors.New("synthetic downstream delivery failure")
 			var writes atomic.Int32

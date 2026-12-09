@@ -87,10 +87,10 @@ func TestRelayCooldownUsesRoutedModelWhenAdaptorRewritesRequestModel(t *testing.
 
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			gmw.SetLogger(c, logger.Logger)
 			body, err := json.Marshal(map[string]any{"model": retryOrderModel, "messages": []map[string]string{{"role": "user", "content": "hi"}}})
 			require.NoError(t, err)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+			gmw.SetLogger(c, logger.Logger)
 			c.Request.Header.Set("Content-Type", "application/json")
 			c.Set(ctxkey.Id, 1)
 			c.Set(ctxkey.TokenId, 2)
@@ -161,7 +161,6 @@ func TestRelayCooldownIgnoresReadOnlyOutcomes(t *testing.T) {
 
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			gmw.SetLogger(c, logger.Logger)
 			path, body := "/v1/videos/video_fixture", []byte(nil)
 			if tc.method == http.MethodPost {
 				path = "/v1/chat/completions"
@@ -169,6 +168,7 @@ func TestRelayCooldownIgnoresReadOnlyOutcomes(t *testing.T) {
 				require.NoError(t, err)
 			}
 			c.Request = httptest.NewRequest(tc.method, path, bytes.NewReader(body))
+			gmw.SetLogger(c, logger.Logger)
 			c.Set(ctxkey.Id, 1)
 			c.Set(ctxkey.TokenId, 2)
 			c.Set(ctxkey.Group, retryOrderGroup)
@@ -239,10 +239,10 @@ func TestRelayCooldownIgnoresStaleUpstreamSnapshot(t *testing.T) {
 			t.Cleanup(func() { relayHelperForTest = nil })
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			gmw.SetLogger(c, logger.Logger)
 			body, err := json.Marshal(map[string]any{"model": retryOrderModel, "messages": []map[string]string{{"role": "user", "content": "hi"}}})
 			require.NoError(t, err)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+			gmw.SetLogger(c, logger.Logger)
 			c.Set(ctxkey.Id, 1)
 			c.Set(ctxkey.TokenId, 2)
 			c.Set(ctxkey.Group, retryOrderGroup)

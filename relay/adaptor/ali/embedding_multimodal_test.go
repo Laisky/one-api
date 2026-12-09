@@ -23,8 +23,8 @@ func aliMultimodalTestContext(t *testing.T) (*gin.Context, *httptest.ResponseRec
 	t.Helper()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	gmw.SetLogger(c, logger.Logger)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", nil)
+	gmw.SetLogger(c, logger.Logger)
 	return c, w
 }
 

@@ -84,8 +84,8 @@ func TestRelayNativeResponseMissingReceiptAnswersError(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	gmw.SetLogger(c, lg)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"deepseek-v4-pro","input":"hello","tools":[{"type":"web_search"}],"tool_choice":"auto"}`))
+	gmw.SetLogger(c, lg)
 	c.Request.Header.Set("Content-Type", "application/json")
 	const requestID = "native-settled-deepseek-missing-receipt"
 	for key, value := range map[string]any{ctxkey.Id: 92001, ctxkey.TokenId: 92002, ctxkey.TokenName: "incident-fixture-token", ctxkey.Group: "default", ctxkey.RequestModel: modelName, ctxkey.RequestId: requestID, ctxkey.TokenQuota: incidentBodyResetBalance, ctxkey.TokenQuotaUnlimited: false, ctxkey.UserObj: &dbmodel.User{Id: 92001, Quota: incidentBodyResetBalance}, ctxkey.Username: "incident-fixture-owner"} {

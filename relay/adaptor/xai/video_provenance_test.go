@@ -39,8 +39,8 @@ func runXAIVideoProvenance(t *testing.T, method string, status int, body io.Read
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	gmw.SetLogger(c, logger.Logger)
 	c.Request = httptest.NewRequest(method, "/v1/videos/job-123", nil)
+	gmw.SetLogger(c, logger.Logger)
 	resp := &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: body}
 	usage, apiErr := (&Adaptor{}).DoResponse(c, resp, &meta.Meta{Mode: relaymode.Videos})
 	require.Nil(t, usage)

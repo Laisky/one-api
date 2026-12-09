@@ -206,8 +206,8 @@ func TestRelayRetryDecisionRedactsProviderIdentifiers(t *testing.T) {
 	requestLogger, err := glog.New(glog.WithName("relay-identifier-redaction"), glog.WithLevel(glog.LevelDebug),
 		glog.WithZapOptions(zap.WrapCore(func(zapcore.Core) zapcore.Core { return core })))
 	require.NoError(t, errors.Wrap(err, "create observer logger"))
-	gmw.SetLogger(c, requestLogger)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", http.NoBody)
+	gmw.SetLogger(c, requestLogger)
 	c.Set(ctxkey.Id, 1)
 	c.Set(ctxkey.TokenId, 73)
 	c.Set(ctxkey.ChannelId, 5)

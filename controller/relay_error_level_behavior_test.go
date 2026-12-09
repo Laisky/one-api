@@ -270,9 +270,9 @@ func TestRelay_UpstreamParameterRejectionEndToEnd(t *testing.T) {
 		glog.WithZapOptions(zap.WrapCore(func(zapcore.Core) zapcore.Core { return core })),
 	)
 	require.NoError(t, errors.Wrap(err, "create observer logger"))
-	gmw.SetLogger(c, requestLogger)
 
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/transcriptions", http.NoBody)
+	gmw.SetLogger(c, requestLogger)
 	c.Request.Header.Set("Content-Type", "multipart/form-data; boundary=test")
 	c.Set(ctxkey.Id, 1)
 	c.Set(ctxkey.TokenId, 73)

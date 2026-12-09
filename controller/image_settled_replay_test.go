@@ -184,8 +184,8 @@ func imageSettledReplayRun(t *testing.T, scenario string, first *dbmodel.Channel
 	})}
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	gmw.SetLogger(c, lg)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"dall-e-3","prompt":"synthetic image fixture","n":1,"size":"1024x1024"}`))
+	gmw.SetLogger(c, lg)
 	c.Request.Header.Set("Content-Type", "application/json")
 	requestID := "image-settled-replay-" + scenario
 	for key, value := range map[string]any{ctxkey.Id: 92001, ctxkey.TokenId: 92002, ctxkey.TokenName: "incident-fixture-token", ctxkey.Group: "default", ctxkey.RequestModel: imageSettledReplayModel, ctxkey.RequestId: requestID, ctxkey.TokenQuota: incidentBodyResetBalance, ctxkey.TokenQuotaUnlimited: false, ctxkey.UserObj: &dbmodel.User{Id: 92001, Quota: incidentBodyResetBalance}, ctxkey.Username: "incident-fixture-owner"} {

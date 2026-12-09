@@ -125,8 +125,8 @@ func billingTransportAuditFixture(t *testing.T, backend string, first *model.Cha
 	require.NoError(t, err)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	gmw.SetLogger(c, lg)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"deepseek-flash","stream":false,"max_tokens":1000,"messages":[{"role":"user","content":"synthetic billing transport fixture"}]}`))
+	gmw.SetLogger(c, lg)
 	c.Request.Header.Set("Content-Type", "application/json")
 	for key, value := range map[string]any{ctxkey.Id: billingTransportAuditUser, ctxkey.TokenId: billingTransportAuditToken, ctxkey.TokenName: "billing-transport-token", ctxkey.Group: "default", ctxkey.RequestModel: billingTransportAuditModel, ctxkey.RequestId: billingTransportAuditRequest, ctxkey.TokenQuota: billingTransportAuditBalance, ctxkey.TokenQuotaUnlimited: false, ctxkey.UserObj: &model.User{Id: billingTransportAuditUser, Quota: billingTransportAuditBalance}, ctxkey.Username: "billing-transport-owner"} {
 		c.Set(key, value)

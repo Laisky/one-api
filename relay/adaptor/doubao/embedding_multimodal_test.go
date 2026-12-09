@@ -23,8 +23,8 @@ func multimodalTestContext(t *testing.T, body string) (*gin.Context, *httptest.R
 	t.Helper()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	gmw.SetLogger(c, logger.Logger)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", strings.NewReader(body))
+	gmw.SetLogger(c, logger.Logger)
 	return c, w
 }
 

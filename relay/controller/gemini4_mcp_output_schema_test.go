@@ -119,8 +119,8 @@ func TestGemini4MCPOutputSchemaSurvivesToolRound(t *testing.T) {
 	request.Tools = []relaymodel.Tool{{Type: "function", Function: &relaymodel.Function{Name: "probe", Parameters: map[string]any{"type": "object", "properties": map[string]any{}}}}}
 	channel := &model.Channel{Type: channeltype.GeminiOpenAICompatible}
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	gmw.SetLogger(c, logger.Logger)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	gmw.SetLogger(c, logger.Logger)
 	c.Set(ctxkey.ChannelModel, channel)
 	// A zero group multiplier isolates request conversion from paid quota reservation.
 	c.Set(ctxkey.ChannelRatio, float64(0))

@@ -146,8 +146,8 @@ func runDisplayParityRelay(t *testing.T, tc displayParityCase) displayParityResu
 	c, _ := gin.CreateTestContext(recorder)
 	lg, err := glog.New(glog.WithName("display-relay-parity"), glog.WithLevel(glog.LevelInfo))
 	require.NoError(t, err)
-	gmw.SetLogger(c, lg)
 	c.Request = httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+	gmw.SetLogger(c, lg)
 	contentType := tc.contentType
 	if contentType == "" {
 		contentType = "application/json"
