@@ -10,6 +10,7 @@ import (
 	adaptorpkg "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	relaypricing "github.com/Laisky/one-api/relay/pricing"
+	"github.com/Laisky/one-api/relay/quota"
 )
 
 // displayWindowSource identifies which price schedule a model display's time
@@ -90,13 +91,24 @@ func lookupDisplayOverride(overrides map[string]model.ModelConfigLocal, actual s
 func (dc modelDisplayContext) buildModelDisplay(actual string, override *model.ModelConfigLocal) ModelDisplayInfo {
 	base := dc.renderModel(actual, override, modelDisplayView{})
 	info := base.info
+	liveOnly := quota.HasLiveOnlyDisplayTariff(actual, dc.adaptor)
 	if base.source == displayWindowsNone || len(base.windows) != len(info.TimeWindows) {
+		if liveOnly {
+			dc.applyLiveDisplayPrices(actual, override, &dc.now, modelDisplayView{}, &info.ModelDisplayTariff)
+		}
 		return info
+	}
+	if liveOnly {
+		dc.applyLiveDisplayPrices(actual, override, nil, modelDisplayView{}, &info.ModelDisplayTariff)
 	}
 	active := -1
 	for i := range base.windows {
 		overlay := base.windows[i].Overlay
-		tariff := dc.renderModel(actual, override, modelDisplayView{source: base.source, overlay: &overlay}).info.ModelDisplayTariff
+		view := modelDisplayView{source: base.source, overlay: &overlay}
+		tariff := dc.renderModel(actual, override, view).info.ModelDisplayTariff
+		if liveOnly {
+			dc.applyLiveDisplayPrices(actual, override, nil, view, &tariff)
+		}
 		info.TimeWindows[i].EffectivePricing = &tariff
 		if active < 0 && relaypricing.MatchTimeWindow(base.windows[i], dc.now) {
 			active = i
@@ -115,6 +127,12 @@ func (dc modelDisplayContext) buildModelDisplay(actual string, override *model.M
 					zap.Bool("channel_schedule", base.source == displayWindowsChannel),
 				})...)
 		}
+	}
+	if liveOnly && active >= 0 {
+		// A real request can apply verified catalog media pricing in a
+		// time window independent of the channel overlay preview.
+		dc.applyLiveDisplayPrices(actual, override, &dc.now, modelDisplayView{}, &info.ModelDisplayTariff)
+		*info.TimeWindows[active].EffectivePricing = info.ModelDisplayTariff
 	}
 	return info
 }

@@ -3,6 +3,7 @@ package pricing
 import (
 	"time"
 
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 )
 
@@ -27,4 +28,12 @@ func ResolveProviderLayerConfig(modelName string, provider adaptor.Adaptor) (ada
 		return adaptor.ModelConfig{}, false
 	}
 	return resolveProviderModelConfig(modelName, provider, time.Time{}, withoutTimeWindow)
+}
+
+// ResolveUnwindowedModelConfig returns the configuration before active-window
+// selection, with the same precedence and inheritance as ResolveModelConfig.
+// Parameters: name, configs and provider select the tariff. Returns: the
+// unwindowed configuration and whether the model is known.
+func ResolveUnwindowedModelConfig(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (adaptor.ModelConfig, bool) {
+	return resolveModelConfig(name, configs, provider, time.Time{}, withoutTimeWindow)
 }

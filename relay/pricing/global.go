@@ -532,6 +532,7 @@ type EffectivePricing struct {
 	// Per-token prices (per 1 token)
 	InputRatio       float64
 	OutputRatio      float64 // equals InputRatio * CompletionRatio
+	CompletionRatio  float64 // selected multiplier; zero when absent from the schedule
 	CachedInputRatio float64 // negative means free
 	// Cache-write prices (per 1 token)
 	CacheWrite5mRatio          float64 // zero => use InputRatio; negative => free
@@ -568,6 +569,7 @@ func ResolveEffectivePricingForUsage(modelName string, inputTokens, outputTokens
 		return EffectivePricing{
 			InputRatio:           baseIn,
 			OutputRatio:          baseIn * baseComp,
+			CompletionRatio:      baseComp,
 			CachedInputRatio:     0,
 			CacheWrite5mRatio:    0,
 			CacheWrite1hRatio:    0,
@@ -586,6 +588,7 @@ func ResolveEffectivePricingForUsage(modelName string, inputTokens, outputTokens
 	return EffectivePricing{
 		InputRatio:           baseRatio,
 		OutputRatio:          baseRatio * baseComp,
+		CompletionRatio:      baseComp,
 		CachedInputRatio:     0,
 		CacheWrite5mRatio:    0,
 		CacheWrite1hRatio:    0,
@@ -643,6 +646,7 @@ func ResolveEffectivePricingForUsageFromConfig(inputTokens, outputTokens int, ba
 	return EffectivePricing{
 		InputRatio:                 in,
 		OutputRatio:                in * comp,
+		CompletionRatio:            comp,
 		CachedInputRatio:           cachedIn,
 		CacheWrite5mRatio:          cw5,
 		CacheWrite1hRatio:          cw1,

@@ -23,22 +23,19 @@ var errLiveModalityUnpriced = errors.Wrap(ErrRealtimePriceUnavailable, "Gemini L
 // usage. Text input is the shared token resolver's tier- and window-resolved
 // rate; it is never zero, so missing pricing can never settle as free.
 func resolveGeminiLiveRecordRates(input ComputeInput, record realtime.Record, modelName string) (realtime.Rates, ComputeResult, error) {
-	tariff, err := ResolveLiveTariff(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
+	tariff, cfg, err := resolveLiveSchedule(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
 	if err != nil {
 		return realtime.Rates{}, ComputeResult{}, errors.Wrapf(err, "model %q", modelName)
 	}
 	if record.Duration {
 		return realtime.Rates{}, ComputeResult{}, errors.Wrapf(ErrRealtimePriceUnavailable, "duration receipt for Live model %q", modelName)
 	}
-	resolved := Compute(realtimeRecordProbe(input, record, modelName))
-	text := resolved.UsedModelRatio
+	text, completion, textBound := liveTextRates(cfg, tariff.TextOutput, int(record.Tokens.Input), int(record.Tokens.Output))
 	if !validLivePrice(text) || text <= 0 {
-		return realtime.Rates{}, resolved, errors.Wrapf(errLiveModalityUnpriced, "text input for model %q", modelName)
+		return realtime.Rates{}, ComputeResult{}, errors.Wrapf(errLiveModalityUnpriced, "text input for model %q", modelName)
 	}
-	rates := realtime.Rates{Text: text, OutputText: text * resolved.UsedCompletionRatio}
-	if tariff.TextOutput.Source == LiveRateUpperBound {
-		rates.OutputText = text * tariff.TextOutput.Multiplier
-	}
+	rates := realtime.Rates{Text: text, OutputText: text * completion}
+	resolved := ComputeResult{UsedModelRatio: text, UsedCompletionRatio: completion}
 	if tariff.AudioInput.Priced() {
 		rates.Audio = text * tariff.AudioInput.Multiplier
 	}
@@ -63,8 +60,8 @@ func resolveGeminiLiveRecordRates(input ComputeInput, record realtime.Record, mo
 	if t.Image+t.Video > 0 && rates.Image == 0 {
 		missing = append(missing, "image/video input")
 	}
-	if t.OutputText > 0 && tariff.TextOutput.Source == LiveRateUpperBound {
-		bounded = append(bounded, LiveModalityTextOutput+"<"+tariff.TextOutput.Basis)
+	if t.OutputText > 0 && textBound != "" {
+		bounded = append(bounded, LiveModalityTextOutput+"<"+textBound)
 	}
 	if t.Image+t.Video > 0 && tariff.VisualInput.Source == LiveRateUpperBound {
 		bounded = append(bounded, LiveModalityVisualInput+"<"+tariff.VisualInput.Basis)

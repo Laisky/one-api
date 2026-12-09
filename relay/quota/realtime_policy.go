@@ -7,7 +7,6 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/realtime"
 )
 
 // nativeRealtimePricingPolicy separates a provider's receipt protocol from its
@@ -47,20 +46,20 @@ func ValidateRealtimeModelPricing(name string, configs map[string]model.ModelCon
 	if !usesGeminiRealtimePricing(provider) {
 		return nil
 	}
-	_, err := AdmitLiveTariff(name, configs, provider, at)
-	return err
+	_, err := NewLiveFunding(name, configs, provider, at)
+	if err != nil {
+		return errors.Wrap(err, "validate native Live pricing")
+	}
+	return nil
 }
 
 // AdmitLiveTariff resolves the tariff a native Live session is admitted and
 // funded with. Parameters: as ValidateRealtimeModelPricing. Returns: the tariff
 // or ValidateRealtimeModelPricing's refusal.
 func AdmitLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, error) {
-	tariff, err := ResolveLiveTariff(name, configs, provider, at)
+	funding, err := NewLiveFunding(name, configs, provider, at)
 	if err != nil {
-		return LiveTariff{}, err
+		return LiveTariff{}, errors.Wrap(err, "admit native Live tariff")
 	}
-	if realtime.RequiresAudioResponse(name) && !tariff.AudioOutput.Priced() {
-		return LiveTariff{}, errors.Wrap(ErrRealtimePriceUnavailable, "this Live model answers only in audio; configure audio prompt_ratio and completion_ratio")
-	}
-	return tariff, nil
+	return funding.tariff, nil
 }

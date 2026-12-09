@@ -46,6 +46,10 @@ type ModelDisplayTariff struct {
 	EmbeddingPricing  *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`    // Embedding pricing by modality
 	PerCallPricing    *PerCallDisplayPricing   `json:"per_call_pricing,omitempty"`     // Flat per-invocation pricing (mutually exclusive with token pricing)
 	PerPagePricing    *PerPageDisplayPricing   `json:"per_page_pricing,omitempty"`     // Flat per-processed-page pricing (mutually exclusive with token and per-call pricing)
+	// Live pricing may derive a text-output price only from a same-model bound.
+	TextOutputUpperBoundBasis string `json:"text_output_upper_bound_basis,omitempty"`
+	// An inactive Live window may not support an otherwise-listed model.
+	LivePricingUnavailable bool `json:"live_pricing_unavailable,omitempty"`
 }
 
 // ModelDisplayInfo represents display information for a single model.
@@ -126,7 +130,8 @@ type ModelDisplayTier struct {
 	// billing applies from this tier's entry point: the model's block with
 	// every applicable tier's embedding overlay merged in. It is set whenever
 	// the model has an embedding block, so each row is self-contained.
-	EmbeddingPricing *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`
+	EmbeddingPricing          *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`
+	TextOutputUpperBoundBasis string                   `json:"text_output_upper_bound_basis,omitempty"`
 }
 
 // VideoDisplayPricing represents video generation pricing for display

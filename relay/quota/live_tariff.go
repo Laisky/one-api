@@ -59,9 +59,8 @@ func (r LiveRate) Priced() bool { return r.Source != LiveRateMissing }
 
 // LiveTariff is the per-modality price set one native Gemini Live session is
 // admitted, funded and settled with. Text input is the base: it always comes
-// from the shared token resolver (quota.Compute) and must be positive.
-// TextOutput.Multiplier is used only for an upper bound; otherwise Compute's
-// completion ratio (tiers and windows included) prices text output.
+// from the shared token tier resolver and must be positive. TextOutput is the
+// price at the lowest usage tier; measured usage can select a different price.
 // VisualInput covers image and video input, which Google prices identically.
 type LiveTariff struct {
 	// Operator reports that the provider requires an operator-owned tariff:
@@ -97,93 +96,127 @@ func (t LiveTariff) UpperBoundReasons() []string {
 // thoughts and transcripts). Missing optional modalities are not errors: their
 // work is refused before forwarding instead of blocking the whole session.
 func ResolveLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, error) {
-	var tariff LiveTariff
-	var err error
-	if requiresExplicitRealtimePricing(provider, name) {
-		tariff, err = resolveOperatorLiveTariff(name, configs, at)
-	} else {
-		tariff, err = resolveProviderLiveTariff(name, configs, provider, at)
-	}
+	tariff, _, err := resolveLiveSchedule(name, configs, provider, at)
 	if err != nil {
-		return LiveTariff{}, err
-	}
-	completeLiveUpperBounds(&tariff)
-	if !tariff.TextOutput.Priced() {
-		return LiveTariff{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure the Live completion_ratio (text output, including thinking and transcripts) or an audio output price that bounds it")
+		return LiveTariff{}, errors.Wrap(err, "resolve Live tariff")
 	}
 	return tariff, nil
 }
 
+// resolveLiveSchedule resolves the pinned base and authored tier prices together.
+// Parameters: name, configs, provider and at select the channel tariff. Returns:
+// the modality prices at minimum usage, the authored token schedule (without
+// synthetic completion defaults), or an error when minimum usage is unpriceable.
+func resolveLiveSchedule(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, adaptor.ModelConfig, error) {
+	tariff, cfg, err := resolveLiveScheduleWith(name, configs, provider, func(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (adaptor.ModelConfig, bool) {
+		return pricing.ResolveModelConfig(name, configs, provider, at)
+	})
+	if err != nil {
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(err, "resolve request-time Live pricing")
+	}
+	return tariff, cfg, nil
+}
+
+// liveConfigResolver resolves a tariff layer. Parameters: name, configs and
+// provider identify the permitted sources. Returns: the configuration and
+// whether it exists, with the caller's selected time overlay applied.
+type liveConfigResolver func(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (adaptor.ModelConfig, bool)
+
+// resolveLiveScheduleWith applies the same modality rules to request-time and
+// display tariff views. Parameters: name, configs and provider identify the
+// model tariff, and resolve selects each configuration layer's time overlay.
+// Returns: modality prices, authored token schedule and any refusal.
+func resolveLiveScheduleWith(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, resolve liveConfigResolver) (LiveTariff, adaptor.ModelConfig, error) {
+	var tariff LiveTariff
+	var cfg adaptor.ModelConfig
+	var err error
+	if requiresExplicitRealtimePricing(provider, name) {
+		tariff, cfg, err = resolveOperatorLiveTariff(name, configs, resolve)
+	} else {
+		tariff, cfg, err = resolveProviderLiveTariff(name, configs, provider, resolve)
+	}
+	if err != nil {
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(err, "resolve the Live price schedule")
+	}
+	completeLiveUpperBounds(&tariff)
+	if !tariff.TextOutput.Priced() {
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure the Live completion_ratio (text output, including thinking and transcripts) or an audio output price that bounds it")
+	}
+	return tariff, cfg, nil
+}
+
 // resolveOperatorLiveTariff reads an operator-owned tariff from the channel
 // entry alone, with its active time window applied. Parameters: name, configs
-// and at select the entry. Returns: the stated modality prices, or an error for
+// and resolve select the entry. Returns: the stated modality prices, or an error for
 // an absent entry, an invalid value, or a missing base price. An omitted or zero
 // ratio decodes identically, so it is missing pricing and never a free tariff;
 // a zero group ratio is the explicit way to serve a model free.
-func resolveOperatorLiveTariff(name string, configs map[string]model.ModelConfigLocal, at time.Time) (LiveTariff, error) {
+func resolveOperatorLiveTariff(name string, configs map[string]model.ModelConfigLocal, resolve liveConfigResolver) (LiveTariff, adaptor.ModelConfig, error) {
 	local, exists := configs[name]
 	if !exists {
-		return LiveTariff{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure this Live model's channel pricing; no upstream price is inferred")
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure this Live model's channel pricing; no upstream price is inferred")
 	}
 	if err := validateLiveEntry(local); err != nil {
-		return LiveTariff{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, err
 	}
 	if local.Ratio <= 0 {
-		return LiveTariff{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure a positive Live input ratio; an omitted or zero ratio is missing pricing, not a free tariff (a zero group ratio serves free)")
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure a positive Live input ratio; an omitted or zero ratio is missing pricing, not a free tariff (a zero group ratio serves free)")
 	}
 	// A nil provider keeps the resolution channel-only: no provider schedule,
 	// catalog block or global price is inherited into an operator tariff.
-	cfg, _ := pricing.ResolveModelConfig(name, configs, nil, at)
+	cfg, _ := resolve(name, configs, nil)
 	if err := validateLiveConfig(cfg); err != nil {
-		return LiveTariff{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, err
 	}
 	if cfg.Ratio <= 0 {
-		return LiveTariff{}, errors.Wrap(ErrRealtimePriceUnavailable, "the active Live price window has no positive input ratio")
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "the active Live price window has no positive input ratio")
 	}
 	tariff := LiveTariff{Operator: true}
-	if cfg.CompletionRatio > 0 {
-		tariff.TextOutput = LiveRate{Multiplier: cfg.CompletionRatio, Source: LiveRateChannel}
-	}
+	tariff.TextOutput = liveMinimumTextOutput(cfg, LiveRateChannel)
 	tariff.AudioInput, tariff.AudioOutput = liveAudioRates(cfg.Audio, nil, LiveRateChannel)
 	if cfg.Image != nil && cfg.Image.PromptRatio > 0 {
 		tariff.VisualInput = LiveRate{Multiplier: cfg.Image.PromptRatio, Source: LiveRateChannel}
 	}
-	return tariff, nil
+	return tariff, cfg, nil
 }
 
 // resolveProviderLiveTariff resolves a model whose provider publishes a
 // verified Live catalog for this host. Each modality comes from the channel
 // entry when it states the price, otherwise from that catalog. Parameters:
-// name, configs, provider and at select the tariff. Returns: the tariff, or an
+// name, configs, provider and resolve select the tariff. Returns: the tariff, or an
 // error for an invalid value or a non-positive effective base price.
-func resolveProviderLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, error) {
-	cfg, _ := pricing.ResolveModelConfig(name, configs, provider, at)
+func resolveProviderLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, resolve liveConfigResolver) (LiveTariff, adaptor.ModelConfig, error) {
+	cfg, _ := resolve(name, configs, provider)
 	if err := validateLiveConfig(cfg); err != nil {
-		return LiveTariff{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, err
 	}
 	var channel adaptor.ModelConfig
 	if local, ok := configs[name]; ok {
 		if err := validateLiveEntry(local); err != nil {
-			return LiveTariff{}, err
+			return LiveTariff{}, adaptor.ModelConfig{}, err
 		}
-		channel, _ = pricing.ResolveModelConfig(name, configs, nil, at)
+		channel, _ = resolve(name, configs, nil)
 	}
-	catalog := providerLiveCatalog(name, provider, at)
+	catalog := providerLiveCatalog(name, provider, resolve)
 	if err := validateLiveConfig(catalog); err != nil {
-		return LiveTariff{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, err
 	}
 	// An entry that omits its ratio bills the verified catalog base (the token
 	// resolver falls back to the provider's ratio); it is never free.
-	if cfg.Ratio <= 0 && catalog.Ratio <= 0 {
-		return LiveTariff{}, errors.Wrap(ErrRealtimePriceUnavailable, "no positive Live input price; an omitted or zero ratio is never a free tariff")
+	if cfg.Ratio <= 0 {
+		cfg.Ratio = catalog.Ratio
 	}
-	var tariff LiveTariff
-	switch {
-	case channel.CompletionRatio > 0:
-		tariff.TextOutput = LiveRate{Multiplier: channel.CompletionRatio, Source: LiveRateChannel}
-	case catalog.CompletionRatio > 0:
-		tariff.TextOutput = LiveRate{Multiplier: catalog.CompletionRatio, Source: LiveRateProvider}
+	if cfg.Ratio <= 0 {
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "no positive Live input price; an omitted or zero ratio is never a free tariff")
 	}
+	if cfg.CompletionRatio == 0 {
+		cfg.CompletionRatio = catalog.CompletionRatio
+	}
+	source := LiveRateProvider
+	if liveMinimumTextOutput(channel, LiveRateChannel).Priced() {
+		source = LiveRateChannel
+	}
+	tariff := LiveTariff{TextOutput: liveMinimumTextOutput(cfg, source)}
 	tariff.AudioInput, tariff.AudioOutput = liveAudioRates(channel.Audio, catalog.Audio, LiveRateChannel)
 	switch {
 	case channel.Image != nil && channel.Image.PromptRatio > 0:
@@ -193,21 +226,46 @@ func resolveProviderLiveTariff(name string, configs map[string]model.ModelConfig
 	case realtime.IsGeminiLiveModel(name):
 		tariff.VisualInput = LiveRate{Multiplier: geminiLiveDocumentedVisualMultiplier, Source: LiveRateProvider}
 	}
-	return tariff, nil
+	return tariff, cfg, nil
+}
+
+// liveMinimumTextOutput reports the authored completion price at minimum
+// usage. Parameters: cfg is the pinned token schedule and source its text
+// provenance. Returns: the base or zero-threshold tier price, or a missing
+// rate when positive thresholds would leave initial work without a price.
+func liveMinimumTextOutput(cfg adaptor.ModelConfig, source LiveRateSource) LiveRate {
+	minimum := pricing.ResolveEffectivePricingForUsageFromConfig(0, 0, cfg)
+	if minimum.CompletionRatio <= 0 {
+		return LiveRate{}
+	}
+	return LiveRate{Multiplier: minimum.CompletionRatio, Source: source}
+}
+
+// liveTextRates selects the author's applicable text prices, with a Live
+// bound only when the receipt has no authored completion ratio. Parameters:
+// cfg is the pinned schedule, textOutput its minimum-usage price, and input
+// and output are the receipt token counts. Returns: effective input rate,
+// completion multiplier and the upper-bound basis if it supplied the price.
+func liveTextRates(cfg adaptor.ModelConfig, textOutput LiveRate, input, output int) (float64, float64, string) {
+	effective := pricing.ResolveEffectivePricingForUsageFromConfig(input, output, cfg)
+	if effective.CompletionRatio > 0 {
+		return effective.InputRatio, effective.CompletionRatio, ""
+	}
+	return effective.InputRatio, textOutput.Multiplier, textOutput.Basis
 }
 
 // providerLiveCatalog returns the provider's own catalog entry for name with
 // its active time window applied. The global catalog is deliberately not
 // consulted: it may hold another host's tariff. Parameters: name, provider and
-// at select the entry. Returns: the entry, or a zero configuration.
-func providerLiveCatalog(name string, provider adaptor.Adaptor, at time.Time) adaptor.ModelConfig {
+// resolve select the entry. Returns: the entry, or a zero configuration.
+func providerLiveCatalog(name string, provider adaptor.Adaptor, resolve liveConfigResolver) adaptor.ModelConfig {
 	if provider == nil {
 		return adaptor.ModelConfig{}
 	}
 	if _, ok := provider.GetDefaultModelPricing()[name]; !ok {
 		return adaptor.ModelConfig{}
 	}
-	cfg, _ := pricing.ResolveModelConfig(name, nil, provider, at)
+	cfg, _ := resolve(name, nil, provider)
 	return cfg
 }
 
