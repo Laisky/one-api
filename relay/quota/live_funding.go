@@ -18,6 +18,10 @@ import (
 type LiveFunding struct {
 	tariff   LiveTariff
 	schedule adaptor.ModelConfig
+	minInput float64
+	// A field written by an unconditional tier is no longer observable
+	// from any earlier tier. The bounds scan can skip those overwritten values.
+	unconditionalInput, unconditionalCompletion int
 }
 
 // NewLiveFunding prepares a session funding quote. Parameters: name, configs,
@@ -31,7 +35,23 @@ func NewLiveFunding(name string, configs map[string]model.ModelConfigLocal, prov
 	if err := validateLiveSessionModality(name, tariff); err != nil {
 		return LiveFunding{}, errors.Wrap(err, "validate the Live session output")
 	}
-	return LiveFunding{tariff: tariff, schedule: cfg}, nil
+	funding := LiveFunding{
+		tariff: tariff, schedule: cfg,
+		minInput:           pricing.ResolveEffectivePricingForUsageFromConfig(0, 0, cfg).InputRatio,
+		unconditionalInput: -1, unconditionalCompletion: -1,
+	}
+	for i, tier := range cfg.Tiers {
+		if !pricing.TierApplies(0, 0, tier) {
+			continue
+		}
+		if tier.Ratio > 0 {
+			funding.unconditionalInput = i
+		}
+		if tier.CompletionRatio > 0 {
+			funding.unconditionalCompletion = i
+		}
+	}
+	return funding, nil
 }
 
 // validateLiveSessionModality checks whether the tariff can price mandatory
@@ -88,32 +108,58 @@ func (f LiveFunding) Estimate(e realtime.Estimate, group float64) (int64, error)
 		return 0, errors.Wrap(realtime.ErrUnpriceableInput, "Gemini Live estimate uses an unpriced modality")
 	}
 
-	// Counts may fall short of the estimate in either direction. Using the
-	// tier at the maximum counts alone under-reserves if a lower tier costs
-	// more. Each nonzero scalar the exact resolver can select either comes
-	// from minimum usage or from a reachable tier. Bounding these scalars
-	// independently avoids an input-by-output threshold grid on every frame.
 	inputTokens, outputTokens := e.InputTokens(), e.OutputTokens()
 	if inputTokens > math.MaxInt || outputTokens > math.MaxInt {
 		return 0, errors.Wrap(realtime.ErrQuotaOverflow, "Gemini Live estimate exceeds token count range")
 	}
-	minimum := pricing.ResolveEffectivePricingForUsageFromConfig(0, 0, f.schedule)
-	input, completion := minimum.InputRatio, t.TextOutput.Multiplier
-	for _, tier := range f.schedule.Tiers {
-		if pricing.TierApplies(0, 0, tier) || !pricing.TierApplies(int(inputTokens), int(outputTokens), tier) {
-			continue
-		}
-		input = max(input, tier.Ratio)
-		completion = max(completion, tier.CompletionRatio)
-	}
+	input, textOutput := f.rateBounds(int(inputTokens), int(outputTokens))
 	inputWeight := float64(e.Text) + float64(e.Audio)*t.AudioInput.Multiplier +
 		float64(e.Image+e.Video)*t.VisualInput.Multiplier +
 		float64(e.Context)*max(1, t.AudioInput.Multiplier, t.VisualInput.Multiplier)
-	outputWeight := float64(e.OutputText)*completion + float64(e.OutputAudio)*t.AudioOutput.Multiplier +
-		float64(e.Output)*max(completion, t.AudioOutput.Multiplier)
-	hold, err := realtime.RoundQuota(input*(inputWeight+outputWeight), group, 0)
+	audioOutput := input * t.AudioOutput.Multiplier
+	outputCost := float64(e.OutputText)*textOutput + float64(e.OutputAudio)*audioOutput +
+		float64(e.Output)*max(textOutput, audioOutput)
+	hold, err := realtime.RoundQuota(input*inputWeight+outputCost, group, 0)
 	if err != nil {
 		return 0, errors.Wrap(err, "round Live estimate")
 	}
 	return hold, nil
+}
+
+// rateBounds returns bounds across any receipt no larger than the estimate in
+// either direction. Parameters: inputTokens and outputTokens are the upper
+// counts. Returns: highest possible text input and absolute output rate bounds.
+func (f LiveFunding) rateBounds(inputTokens, outputTokens int) (float64, float64) {
+	input, completion := f.minInput, f.tariff.TextOutput.Multiplier
+	output := input * completion
+	for i, tier := range f.schedule.Tiers {
+		if pricing.TierApplies(0, 0, tier) || !pricing.TierApplies(inputTokens, outputTokens, tier) {
+			continue
+		}
+		rate, multiplier := tier.Ratio, tier.CompletionRatio
+		if i <= f.unconditionalInput {
+			rate = 0
+		}
+		if i <= f.unconditionalCompletion {
+			multiplier = 0
+		}
+		if rate == 0 && multiplier == 0 {
+			continue
+		}
+		// Consider the last applicable tier that changes either field. If
+		// this tier writes both, it's their pair, not a product of unrelated
+		// maxima. For a sparse tier, bound its inherited field from the
+		// previously reachable values. This stays linear even with overlapping
+		// input/output thresholds and decreasing prices.
+		maxRate, maxMultiplier := rate, multiplier
+		if maxRate == 0 {
+			maxRate = input
+		}
+		if maxMultiplier == 0 {
+			maxMultiplier = completion
+		}
+		output = max(output, maxRate*maxMultiplier)
+		input, completion = max(input, rate), max(completion, multiplier)
+	}
+	return input, output
 }

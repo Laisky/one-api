@@ -187,3 +187,77 @@ func TestGeminiLiveTierPrecedence(t *testing.T) {
 	}
 	require.ErrorIs(t, quota.ValidateRealtimeModelPricing(operator, nil, provider, liveTariffAt), quota.ErrRealtimePriceUnavailable)
 }
+
+// TestGeminiLiveFundingKeepsAuthoredRatePairs protects admission from forming
+// an impossible output tariff by multiplying rates from two unrelated tiers.
+// Parameters: t owns the fixture. Returns: none.
+func TestGeminiLiveFundingKeepsAuthoredRatePairs(t *testing.T) {
+	const name = "operator-configured-live-id"
+	const n = 3000
+	configs := map[string]dbmodel.ModelConfigLocal{name: {Ratio: 1, CompletionRatio: 1, Tiers: []dbmodel.ModelRatioTierLocal{
+		{InputTokenThreshold: 50, Ratio: 1e9, CompletionRatio: 1e-9},
+		{InputTokenThreshold: 100, Ratio: 1e-9, CompletionRatio: 1e9},
+	}}}
+	funding, err := quota.NewLiveFunding(name, configs, &vertexai.Adaptor{}, liveTariffAt)
+	require.NoError(t, err)
+	hold, err := funding.Initial(n, 1)
+	require.NoError(t, err, "the impossible 1e18 output price must not overflow admission")
+	require.EqualValues(t, n*(1e9+1), hold)
+}
+
+// TestGeminiLiveFundingBoundsEverySmallReceipt enumerates both count axes for
+// nonmonotone, overlapping and sparse tiers with inherited prices and fallback.
+// Parameters: t owns the fixtures. Returns: none.
+func TestGeminiLiveFundingBoundsEverySmallReceipt(t *testing.T) {
+	const name = "operator-configured-live-id"
+	const limit = 8
+	for _, tc := range []struct {
+		name  string
+		entry dbmodel.ModelConfigLocal
+	}{
+		{name: "fallback_and_sparse_overlaps", entry: dbmodel.ModelConfigLocal{Ratio: 2, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 2, CompletionRatio: 2},
+			Tiers: []dbmodel.ModelRatioTierLocal{
+				{InputTokenThreshold: 2, OutputTokenThreshold: 5, Ratio: 5, CompletionRatio: 2},
+				{InputTokenThreshold: 4, OutputTokenThreshold: 2, CompletionRatio: 7},
+				{InputTokenThreshold: 4, OutputTokenThreshold: 4, Ratio: 1},
+				{InputTokenThreshold: 5, OutputTokenThreshold: 2, CompletionRatio: 2},
+			}}},
+		{name: "zero_threshold_with_inversely_paired_rates", entry: dbmodel.ModelConfigLocal{Ratio: 20, CompletionRatio: 20,
+			Tiers: []dbmodel.ModelRatioTierLocal{
+				{Ratio: 2, CompletionRatio: 2},
+				{InputTokenThreshold: 1, OutputTokenThreshold: 6, Ratio: 8, CompletionRatio: 1},
+				{InputTokenThreshold: 2, OutputTokenThreshold: 5, Ratio: 1, CompletionRatio: 8},
+				{InputTokenThreshold: 3, OutputTokenThreshold: 1, Ratio: 3},
+			}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &vertexai.Adaptor{}
+			configs := map[string]dbmodel.ModelConfigLocal{name: tc.entry}
+			funding, err := quota.NewLiveFunding(name, configs, provider, liveTariffAt)
+			require.NoError(t, err)
+			var exact [limit + 1][limit + 1]int64
+			for i := range exact {
+				for o := range exact[i] {
+					ledger := realtime.NewLedger()
+					ledger.InputTokens, ledger.OutputTokens = int64(i), int64(o)
+					ledger.Records = []realtime.Record{{Tokens: realtime.Tokens{Input: int64(i), Text: int64(i), Output: int64(o), OutputText: int64(o)}}}
+					result := quota.Compute(quota.ComputeInput{Usage: &model.Usage{Realtime: ledger}, ModelName: name, ModelRatio: 1,
+						GroupRatio: 1, RequestTime: liveTariffAt, PricingAdaptor: provider, ChannelModelConfigs: configs})
+					require.False(t, result.UnpricedUsage)
+					exact[i][o] = result.TotalQuota
+				}
+			}
+			for maxIn := range exact {
+				for maxOut := range exact[maxIn] {
+					hold, err := funding.Estimate(realtime.Estimate{Text: int64(maxIn), OutputText: int64(maxOut)}, 1)
+					require.NoError(t, err)
+					for i := 0; i <= maxIn; i++ {
+						for o := 0; o <= maxOut; o++ {
+							require.GreaterOrEqual(t, hold, exact[i][o], "estimated %d/%d; receipt %d/%d", maxIn, maxOut, i, o)
+						}
+					}
+				}
+			}
+		})
+	}
+}
