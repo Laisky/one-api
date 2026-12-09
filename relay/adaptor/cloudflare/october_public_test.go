@@ -2,6 +2,7 @@ package cloudflare_test
 
 import (
 	"encoding/json"
+	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/relay/adaptor/cloudflare"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/model"
@@ -46,7 +47,11 @@ func TestOctoberCloudflareControls(t *testing.T) {
 			require.InDelta(t, tc.cached, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-12)
 			for _, effort := range tc.efforts {
 				req := &model.GeneralOpenAIRequest{Model: tc.id, Messages: []model.Message{{Role: "user", Content: "Test"}}, ReasoningEffort: &effort}
-				before, err := json.Marshal(req)
+				// The only addition is the omitted-limit default; an unresolved
+				// request falls back to DEFAULT_MAX_TOKEN.
+				want := *req
+				want.MaxTokens = config.DefaultMaxToken
+				before, err := json.Marshal(&want)
 				require.NoError(t, err)
 				converted, err := a.ConvertRequest(nil, relaymode.ChatCompletions, req)
 				require.NoError(t, err)

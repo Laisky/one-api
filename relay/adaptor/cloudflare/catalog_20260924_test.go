@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/relay/adaptor/cloudflare"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/model"
@@ -51,7 +52,11 @@ func TestSeptemberCatalog(t *testing.T) {
 			if !tc.vision {
 				req.Messages = []model.Message{{Role: "user", Content: "Describe it"}}
 			}
-			want, err := json.Marshal(req)
+			// Conversion only adds the omitted-limit default; an unresolved
+			// request falls back to DEFAULT_MAX_TOKEN.
+			expected := req
+			expected.MaxTokens = config.DefaultMaxToken
+			want, err := json.Marshal(expected)
 			require.NoError(t, err)
 			converted, err := a.ConvertRequest(nil, relaymode.ChatCompletions, &req)
 			require.NoError(t, err)

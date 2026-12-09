@@ -61,16 +61,22 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, metaInfo
 }
 
 // ConvertRequest converts supported OpenAI request modes to the schema accepted
-// by the selected Cloudflare OpenAI-compatible endpoint.
+// by the selected Cloudflare OpenAI-compatible endpoint. Chat and legacy
+// Completions requests that set no output limit carry the gateway-resolved
+// default as max_tokens.
 func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("cloudflare request is nil")
 	}
 
 	switch relayMode {
-	case relaymode.ChatCompletions, relaymode.Embeddings, relaymode.ResponseAPI:
+	case relaymode.ChatCompletions:
+		applyDefaultOutputLimit(request)
+		return request, nil
+	case relaymode.Embeddings, relaymode.ResponseAPI:
 		return request, nil
 	case relaymode.Completions:
+		applyDefaultOutputLimit(request)
 		return convertCompletionToChatRequest(request)
 	default:
 		return nil, errors.Errorf("cloudflare relay mode %d is not supported", relayMode)
@@ -255,6 +261,21 @@ func hasPathSuffix(segments []string, pattern ...string) bool {
 		}
 	}
 	return true
+}
+
+// applyDefaultOutputLimit fills max_tokens with the gateway-resolved output
+// limit, min(model maximum output, DEFAULT_MAX_TOKEN), when the client set
+// neither max_tokens nor a positive max_completion_tokens. A non-positive
+// max_completion_tokens carries no limit and is dropped so the upstream sees a
+// single ceiling. It mutates request in place, like the OpenAI adaptor, so the
+// admission quota view reserves for the same ceiling the upstream receives.
+// Parameters: request is the canonical, non-nil Chat or Completions request.
+func applyDefaultOutputLimit(request *model.GeneralOpenAIRequest) {
+	if request.MaxTokens > 0 || (request.MaxCompletionTokens != nil && *request.MaxCompletionTokens > 0) {
+		return
+	}
+	request.MaxTokens = request.FallbackMaxTokens()
+	request.MaxCompletionTokens = nil
 }
 
 // convertCompletionToChatRequest converts a legacy text completion prompt to a

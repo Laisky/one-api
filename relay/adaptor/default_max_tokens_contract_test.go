@@ -67,8 +67,11 @@ var defaultMaxTokensConverters = map[string]func(t *testing.T, req relaymodel.Ge
 	"cohere": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
 		return cohere.ConvertRequest(req).MaxTokens
 	},
+	"cloudflare_chat": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
+		return cloudflareConvertedMaxTokens(t, relaymode.ChatCompletions, req)
+	},
 	"cloudflare_completions": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return cloudflare.ConvertCompletionsRequest(req).MaxTokens
+		return cloudflareConvertedMaxTokens(t, relaymode.Completions, req)
 	},
 	"ali": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
 		return ali.ConvertRequest(req).Parameters.MaxTokens
@@ -100,6 +103,19 @@ var defaultMaxTokensConverters = map[string]func(t *testing.T, req relaymodel.Ge
 	"aws_writer": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
 		return awswriter.ConvertRequest(req).MaxTokens
 	},
+}
+
+// cloudflareConvertedMaxTokens converts req through the production Cloudflare
+// dispatch, Adaptor.ConvertRequest, for relayMode and returns the max_tokens
+// the upstream Chat Completions payload carries. Parameters: t fails the test
+// on conversion errors, relayMode selects Chat or legacy Completions and req is
+// the canonical request. Returns the serialized output limit.
+func cloudflareConvertedMaxTokens(t *testing.T, relayMode int, req relaymodel.GeneralOpenAIRequest) int {
+	converted, err := (&cloudflare.Adaptor{}).ConvertRequest(defaultMaxTokensContext(), relayMode, &req)
+	require.NoError(t, err)
+	chatRequest, ok := converted.(*relaymodel.GeneralOpenAIRequest)
+	require.True(t, ok, "unexpected converted type %T", converted)
+	return chatRequest.MaxTokens
 }
 
 // defaultMaxTokensContext returns a minimal gin context for converters that

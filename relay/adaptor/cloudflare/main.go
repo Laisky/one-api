@@ -20,19 +20,6 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-func ConvertCompletionsRequest(textRequest model.GeneralOpenAIRequest) *Request {
-	request := &Request{
-		Prompt:      textRequest.Prompt,
-		MaxTokens:   textRequest.MaxTokens,
-		Stream:      textRequest.Stream,
-		Temperature: textRequest.Temperature,
-	}
-	if request.MaxTokens == 0 {
-		request.MaxTokens = textRequest.FallbackMaxTokens()
-	}
-	return request
-}
-
 func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	lg := gmw.GetLogger(c)
 	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
