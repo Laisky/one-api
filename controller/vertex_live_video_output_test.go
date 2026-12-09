@@ -30,30 +30,34 @@ import (
 // (https://cloud.google.com/vertex-ai/generative-ai/pricing, fetched
 // 2026-11-18): text $0.75 in / $4.50 out, audio $3.00 in / $12.00 out,
 // video/image $1.00 in and "Output: video (avatar)" $1.00 per 1M tokens. The
-// %s verb receives the optional video block.
-const vertexLive38ChannelJSON = `{"gemini-3.8-live": {"ratio": 0.375, "completion_ratio": 6,
+// %q verb receives the model and the %s verb the optional video block.
+const vertexLive38ChannelJSON = `{%q: {"ratio": 0.375, "completion_ratio": 6,
 	"audio": {"prompt_ratio": 4, "completion_ratio": 4}, "image": {"prompt_ratio": 1.3333333333333333}%s}}`
 
 // TestVertexLiveVideoOutputDurableSettlement settles an avatar receipt (100
 // text-in, 400 text-out and 1,000 VIDEO-out tokens) through the production
 // collector, reservation and detached settlement against a SQLite ledger, with
 // channel pricing persisted from operator JSON. With video.output_token_ratio
-// the session settles exactly and completely; without it the charge and the
-// incomplete-billing flag are unchanged. It accepts t and returns no values.
+// the session settles exactly and completely; without it gemini-3.8-live
+// inherits Vertex's published avatar price, while an operator-priced model
+// keeps the legacy charge and incomplete-billing flag. It accepts t and
+// returns no values.
 func TestVertexLiveVideoOutputDurableSettlement(t *testing.T) {
 	const receipt = `{"serverContent":{"modelTurn":{},"turnComplete":true},"usageMetadata":{` +
 		`"promptTokenCount":100,"responseTokenCount":1400,"totalTokenCount":1500,` +
 		`"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}],` +
 		`"responseTokensDetails":[{"modality":"TEXT","tokenCount":400},{"modality":"VIDEO","tokenCount":1000}]}}`
 	for _, tc := range []struct {
-		name, video string
-		complete    bool
-		want        int64
+		name, model, video string
+		complete           bool
+		want               int64
 	}{
 		// 100 x $0.75 + 400 x $4.50 + 1000 x $1.00 = $0.002875 = 1437.5 quota.
-		{"priced", `, "video": {"output_token_ratio": 1.3333333333333333}`, true, 1438},
+		{"priced", "gemini-3.8-live", `, "video": {"output_token_ratio": 1.3333333333333333}`, true, 1438},
+		// The entry omits the field; Vertex's bundled avatar price applies.
+		{"inherited", "gemini-3.8-live", "", true, 1438},
 		// Legacy: the 1000 avatar tokens at the $4.50 text-output rate = 3187.5.
-		{"legacy", "", false, 3188},
+		{"legacy", "operator-configured-live-id", "", false, 3188},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupTokenAuthListModelsEnv(t)
@@ -80,15 +84,15 @@ func TestVertexLiveVideoOutputDurableSettlement(t *testing.T) {
 			require.NoError(t, model.DB.Create(&model.User{Id: 951, UUID: userUUID, Username: "vertex-avatar-user", Password: "hash", Status: model.UserStatusEnabled, Group: "default", Quota: balance}).Error)
 			require.NoError(t, model.DB.Create(&model.Token{Id: 952, UUID: tokenUUID, UserId: 951, UserUUID: &userUUID, Key: "vertex-avatar-fixture", Name: "vertex-avatar-token", Status: model.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: balance}).Error)
 			var authored map[string]model.ModelConfigLocal
-			require.NoError(t, json.Unmarshal([]byte(fmt.Sprintf(vertexLive38ChannelJSON, tc.video)), &authored))
-			channel := &model.Channel{Id: 953, UUID: channelUUID, Type: channeltype.VertextAI, Name: "vertex-avatar-channel", Status: model.ChannelStatusEnabled, Group: "default", Models: "gemini-3.8-live"}
+			require.NoError(t, json.Unmarshal([]byte(fmt.Sprintf(vertexLive38ChannelJSON, tc.model, tc.video)), &authored))
+			channel := &model.Channel{Id: 953, UUID: channelUUID, Type: channeltype.VertextAI, Name: "vertex-avatar-channel", Status: model.ChannelStatusEnabled, Group: "default", Models: tc.model}
 			require.NoError(t, channel.SetModelPriceConfigs(authored))
 			require.NoError(t, model.DB.Create(channel).Error)
 			var persisted model.Channel
 			require.NoError(t, model.DB.First(&persisted, channel.Id).Error)
 			prices := persisted.GetModelPriceConfigsWithContext(context.Background())
 
-			m := vertexLiveFixtureMeta("gemini-3.8-live")
+			m := vertexLiveFixtureMeta(tc.model)
 			m.UserId, m.UserUUID, m.TokenId, m.TokenUUID = 951, userUUID, 952, tokenUUID
 			m.TokenName, m.ChannelId, m.ChannelUUID, m.StartTime = "vertex-avatar-token", 953, channelUUID, time.Now()
 			provider := resolveRealtimePricingAdaptor(m)

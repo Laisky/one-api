@@ -38,15 +38,15 @@ func TestResolveLiveTariffSources(t *testing.T) {
 		entry    *dbmodel.ModelConfigLocal
 		want     quota.LiveTariff
 	}{
-		{name: "vertex_complete", provider: &vertexai.Adaptor{}, model: "gemini-3.8-live",
+		{name: "vertex_complete", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: audio, Image: &dbmodel.ImagePricingLocal{PromptRatio: 6}},
 			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
 				AudioOutput: liveRate(20, quota.LiveRateChannel, ""), VisualInput: liveRate(6, quota.LiveRateChannel, "")}},
-		{name: "vertex_visual_bounded_by_audio_input", provider: &vertexai.Adaptor{}, model: "gemini-3.8-live",
+		{name: "vertex_visual_bounded_by_audio_input", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: audio},
 			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
 				AudioOutput: liveRate(20, quota.LiveRateChannel, ""), VisualInput: liveRate(4, quota.LiveRateUpperBound, quota.LiveModalityAudioInput)}},
-		{name: "vertex_text_output_bounded_by_audio_output", provider: &vertexai.Adaptor{}, model: "gemini-3.8-live",
+		{name: "vertex_text_output_bounded_by_audio_output", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, Audio: audio},
 			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(20, quota.LiveRateUpperBound, quota.LiveModalityAudioOutput),
 				AudioInput: liveRate(4, quota.LiveRateChannel, ""), AudioOutput: liveRate(20, quota.LiveRateChannel, ""),
@@ -58,6 +58,23 @@ func TestResolveLiveTariffSources(t *testing.T) {
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4}},
 			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
 				VisualInput: liveRate(4, quota.LiveRateUpperBound, quota.LiveModalityAudioInput)}},
+		// Vertex's published Live tariffs ($0.75/$4.50 text, $3/$12 audio, $1
+		// visual; 2.5 native audio $0.50/$2, $3/$12, $3 visual; Transcribe
+		// Live $3.50 audio in, $21 text out) relative to text input.
+		{name: "vertex_catalog_without_entry", provider: &vertexai.Adaptor{}, model: "gemini-3.8-live",
+			want: quota.LiveTariff{TextOutput: liveRate(6, quota.LiveRateProvider, ""), AudioInput: liveRate(4, quota.LiveRateProvider, ""),
+				AudioOutput: liveRate(16, quota.LiveRateProvider, ""), VisualInput: liveRate(1/0.75, quota.LiveRateProvider, "")}},
+		{name: "vertex_catalog_25_native_audio", provider: &vertexai.Adaptor{}, model: "gemini-live-2.5-flash-native-audio",
+			entry: &dbmodel.ModelConfigLocal{MaxTokens: 4096},
+			want: quota.LiveTariff{TextOutput: liveRate(4, quota.LiveRateProvider, ""), AudioInput: liveRate(6, quota.LiveRateProvider, ""),
+				AudioOutput: liveRate(24, quota.LiveRateProvider, ""), VisualInput: liveRate(6, quota.LiveRateProvider, "")}},
+		{name: "vertex_catalog_transcribe_text_only", provider: &vertexai.Adaptor{}, model: "gemini-3.5-transcribe-live",
+			want: quota.LiveTariff{TextOutput: liveRate(6, quota.LiveRateProvider, ""), AudioInput: liveRate(1, quota.LiveRateProvider, ""),
+				VisualInput: liveRate(1, quota.LiveRateUpperBound, quota.LiveModalityAudioInput)}},
+		{name: "vertex_catalog_field_by_field", provider: &vertexai.Adaptor{}, model: "gemini-3.8-live",
+			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 5}},
+			want: quota.LiveTariff{TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(5, quota.LiveRateChannel, ""),
+				AudioOutput: liveRate(20, quota.LiveRateProvider, ""), VisualInput: liveRate(1/0.75, quota.LiveRateProvider, "")}},
 		{name: "developer_catalog_without_entry", provider: &gemini.Adaptor{}, model: "gemini-3.8-live",
 			want: quota.LiveTariff{TextOutput: liveRate(6, quota.LiveRateProvider, ""), AudioInput: liveRate(4, quota.LiveRateProvider, ""),
 				AudioOutput: liveRate(16, quota.LiveRateProvider, ""), VisualInput: liveRate(1/0.75, quota.LiveRateProvider, "")}},
@@ -89,10 +106,10 @@ func TestResolveLiveTariffSources(t *testing.T) {
 	}
 }
 
-// TestResolveLiveTariffRefusals verifies the configurations that can never
-// fund a Live session: no positive base (omitted and explicit zero alike),
-// invalid stored values, duration-priced audio, and an audio-only model
-// without an audio output price.
+// TestResolveLiveTariffRefusals verifies the operator-priced Vertex
+// configurations that can never fund a Live session: no positive base
+// (omitted and explicit zero alike), invalid stored values, duration-priced
+// audio, and an audio-only model without an audio output price.
 func TestResolveLiveTariffRefusals(t *testing.T) {
 	audio := &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}
 	image := &dbmodel.ImagePricingLocal{PromptRatio: 6}
@@ -101,20 +118,20 @@ func TestResolveLiveTariffRefusals(t *testing.T) {
 		model string
 		entry *dbmodel.ModelConfigLocal
 	}{
-		{name: "no_entry", model: "gemini-3.8-live"},
-		{name: "metadata_only", model: "gemini-3.8-live", entry: &dbmodel.ModelConfigLocal{MaxTokens: 4096}},
-		{name: "zero_base_with_media_blocks", model: "gemini-3.8-live", entry: &dbmodel.ModelConfigLocal{Audio: audio, Image: image}},
-		{name: "zero_base_with_empty_media_blocks", model: "gemini-3.8-live",
+		{name: "no_entry", model: "operator-configured-live-id"},
+		{name: "metadata_only", model: "operator-configured-live-id", entry: &dbmodel.ModelConfigLocal{MaxTokens: 4096}},
+		{name: "zero_base_with_media_blocks", model: "operator-configured-live-id", entry: &dbmodel.ModelConfigLocal{Audio: audio, Image: image}},
+		{name: "zero_base_with_empty_media_blocks", model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Audio: &dbmodel.AudioPricingLocal{}, Image: &dbmodel.ImagePricingLocal{}}},
 		{name: "no_text_output_price_or_bound", model: "operator-configured-live-id", entry: &dbmodel.ModelConfigLocal{Ratio: 1}},
-		{name: "audio_model_without_audio_output", model: "gemini-3.8-live", entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Image: image}},
-		{name: "negative_ratio", model: "gemini-3.8-live", entry: &dbmodel.ModelConfigLocal{Ratio: -1, CompletionRatio: 3, Audio: audio}},
-		{name: "nan_completion", model: "gemini-3.8-live", entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: math.NaN(), Audio: audio}},
-		{name: "infinite_audio", model: "gemini-3.8-live",
+		{name: "audio_model_without_audio_output", model: "gemini-3.8-live-extended-thinking", entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Image: image}},
+		{name: "negative_ratio", model: "operator-configured-live-id", entry: &dbmodel.ModelConfigLocal{Ratio: -1, CompletionRatio: 3, Audio: audio}},
+		{name: "nan_completion", model: "operator-configured-live-id", entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: math.NaN(), Audio: audio}},
+		{name: "infinite_audio", model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: math.Inf(1), CompletionRatio: 5}}},
-		{name: "negative_image", model: "gemini-3.8-live",
+		{name: "negative_image", model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: audio, Image: &dbmodel.ImagePricingLocal{PromptRatio: -6}}},
-		{name: "duration_audio", model: "gemini-3.8-live",
+		{name: "duration_audio", model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5, UsdPerSecond: 0.01}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -135,12 +152,12 @@ func TestResolveLiveTariffTimeWindow(t *testing.T) {
 	entry := dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5},
 		TimeWindows: []dbmodel.TimeWindowLocal{{Name: "peak", TimeZone: "UTC", Ranges: []dbmodel.ClockRangeLocal{{Start: "09:00", End: "11:00"}},
 			Overlay: dbmodel.ModelConfigLocal{Ratio: 2, Image: &dbmodel.ImagePricingLocal{PromptRatio: 3}}}}}
-	configs := map[string]dbmodel.ModelConfigLocal{"gemini-3.8-live": entry}
-	inside, err := quota.ResolveLiveTariff("gemini-3.8-live", configs, &vertexai.Adaptor{}, liveTariffAt)
+	configs := map[string]dbmodel.ModelConfigLocal{"operator-configured-live-id": entry}
+	inside, err := quota.ResolveLiveTariff("operator-configured-live-id", configs, &vertexai.Adaptor{}, liveTariffAt)
 	require.NoError(t, err)
 	require.Equal(t, quota.LiveRateChannel, inside.VisualInput.Source)
 	require.InDelta(t, 3, inside.VisualInput.Multiplier, 1e-9)
-	outside, err := quota.ResolveLiveTariff("gemini-3.8-live", configs, &vertexai.Adaptor{}, liveTariffAt.Add(3*time.Hour))
+	outside, err := quota.ResolveLiveTariff("operator-configured-live-id", configs, &vertexai.Adaptor{}, liveTariffAt.Add(3*time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, quota.LiveRateUpperBound, outside.VisualInput.Source)
 
@@ -151,7 +168,7 @@ func TestResolveLiveTariffTimeWindow(t *testing.T) {
 		ledger := realtime.NewLedger()
 		ledger.Records = []realtime.Record{{Tokens: realtime.Tokens{Input: 100, Image: 100}}}
 		ledger.InputTokens = 100
-		return quota.Compute(quota.ComputeInput{Usage: &model.Usage{Realtime: ledger}, ModelName: "gemini-3.8-live", ModelRatio: 1,
+		return quota.Compute(quota.ComputeInput{Usage: &model.Usage{Realtime: ledger}, ModelName: "operator-configured-live-id", ModelRatio: 1,
 			GroupRatio: 1, ChannelModelConfigs: configs, PricingAdaptor: &vertexai.Adaptor{}, RequestTime: at}).TotalQuota
 	}
 	require.EqualValues(t, 600, price(liveTariffAt))

@@ -46,9 +46,11 @@ func vertexLegacyLiveModelIDs() []string {
 func TestVertexLiveQualifiedModelSuggestions(t *testing.T) {
 	t.Parallel()
 	models := (&vertexai.Adaptor{}).GetModelList()
-	for _, name := range []string{"gemini-3.8-live", "gemini-live-2.5-flash-native-audio", "gemini-3.8-flash"} {
+	for _, name := range []string{"gemini-3.8-live", "gemini-3.8-flash"} {
 		require.Contains(t, models, name)
 	}
+	// Retiring on 2026-12-13: routable and priced, no longer suggested.
+	require.NotContains(t, models, "gemini-live-2.5-flash-native-audio")
 	for _, name := range vertexLegacyLiveModelIDs() {
 		require.NotContains(t, models, name)
 	}

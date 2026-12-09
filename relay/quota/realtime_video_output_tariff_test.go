@@ -49,6 +49,18 @@ func persistedVertexLiveTariff(t *testing.T, videoBlock string) map[string]model
 // handle, the configs, and the receipt and returns the decoded record and result.
 func settleLiveReceiptWithTariff(t *testing.T, configs map[string]modelcfg.ModelConfigLocal, raw string) (realtime.Record, quota.ComputeResult) {
 	t.Helper()
+	return settleLiveReceiptForModel(t, "gemini-3.8-live", configs, raw)
+}
+
+// vertexOperatorLiveModel is a Vertex Live ID without a bundled Vertex tariff,
+// so only its channel entry prices it.
+const vertexOperatorLiveModel = "operator-configured-live-id"
+
+// settleLiveReceiptForModel settles one raw receipt for modelName under the
+// Vertex adaptor. It accepts the test handle, the billed model, the configs
+// and the receipt and returns the decoded record and result.
+func settleLiveReceiptForModel(t *testing.T, modelName string, configs map[string]modelcfg.ModelConfigLocal, raw string) (realtime.Record, quota.ComputeResult) {
+	t.Helper()
 	record, err := realtime.DecodeGeminiUsage(json.RawMessage(raw))
 	require.NoError(t, err)
 	ledger := realtime.NewLedger()
@@ -56,7 +68,7 @@ func settleLiveReceiptWithTariff(t *testing.T, configs map[string]modelcfg.Model
 	ledger.InputTokens, ledger.OutputTokens = record.Tokens.Input, record.Tokens.Output
 	return record, quota.Compute(quota.ComputeInput{
 		Usage:               &model.Usage{Realtime: ledger},
-		ModelName:           "gemini-3.8-live",
+		ModelName:           modelName,
 		ModelRatio:          0.75 * ratio.MilliTokensUsd,
 		GroupRatio:          1,
 		ChannelModelConfigs: configs,
@@ -67,9 +79,10 @@ func settleLiveReceiptWithTariff(t *testing.T, configs map[string]modelcfg.Model
 
 // TestVertexLiveVideoOutputTariffSettlesExactly verifies the operator video
 // output price end to end through relay/quota: a receipt with VIDEO (avatar)
-// output settles exactly at the configured rate and is not flagged, while the
-// same receipt under a tariff without the field keeps today's behaviour. It
-// accepts t and returns no values.
+// output settles exactly at the configured rate and is not flagged. A
+// gemini-3.8-live entry without the field inherits Vertex's published avatar
+// price, while an operator-priced model without it keeps the legacy charge,
+// flagged as unpriced. It accepts t and returns no values.
 func TestVertexLiveVideoOutputTariffSettlesExactly(t *testing.T) {
 	t.Parallel()
 	require.EqualValues(t, 500000, ratio.QuotaPerUsd, "quota scale assumption")
@@ -105,7 +118,12 @@ func TestVertexLiveVideoOutputTariffSettlesExactly(t *testing.T) {
 			require.Empty(t, got.BillingIssues)
 			require.Equal(t, tc.exact, got.TotalQuota)
 
-			_, legacy := settleLiveReceiptWithTariff(t, unpriced, tc.raw)
+			_, inherited := settleLiveReceiptWithTariff(t, unpriced, tc.raw)
+			require.False(t, inherited.UnpricedUsage, "gemini-3.8-live inherits the Vertex avatar price: %v", inherited.BillingIssues)
+			require.Equal(t, tc.exact, inherited.TotalQuota)
+
+			operator := map[string]modelcfg.ModelConfigLocal{vertexOperatorLiveModel: unpriced["gemini-3.8-live"]}
+			_, legacy := settleLiveReceiptForModel(t, vertexOperatorLiveModel, operator, tc.raw)
 			require.True(t, legacy.UnpricedUsage, "without the field the receipt stays flagged")
 			require.Contains(t, strings.Join(legacy.BillingIssues, "; "), "video output")
 			require.Equal(t, tc.legacy, legacy.TotalQuota, "without the field the charge is unchanged")

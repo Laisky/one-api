@@ -67,7 +67,7 @@ func TestGeminiLiveModalityTransitionsFundBeforeDispatch(t *testing.T) {
 	}
 	recorder := newLiveRecorder(balance, balance, liveReceipts(receipts...))
 	recorder.final = len(receipts)
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: balance, TokenQuota: balance, Group: 1, Model: "gemini-3.8-live",
+	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: balance, TokenQuota: balance, Group: 1, Model: liveOperatorModel,
 		Vertex: true, EntryJSON: liveEntryTextAudio}, recorder.serve)
 	conn := env.connect()
 	for _, frame := range []string{liveTextInput("Hello"), liveAudioInput(1), liveImageChunkInput(64, 64),
@@ -112,7 +112,7 @@ func TestGeminiLiveNewModalityRefusedBeforeDispatch(t *testing.T) {
 		unpriced                                    bool
 	}{
 		// The video frame needs ~165,000 quota; the caller holds 102,000.
-		{label: "insufficient_quota", model: "gemini-3.8-live", entry: liveEntryTextAudio, balance: liveTextAudioReservation + 30_000,
+		{label: "insufficient_quota", model: liveOperatorModel, entry: liveEntryTextAudio, balance: liveTextAudioReservation + 30_000,
 			refused: liveVideoFrameInput(7680, 7680), reason: liveQuotaCloseReason,
 			first: [2]liveModalities{{Text: 50}, {Audio: 100}}, rates: boundedVertexTestRates},
 		// A text-only tariff has neither an image nor an audio price to bound it.
@@ -171,13 +171,13 @@ func TestGeminiLiveIncompleteTariffSettlement(t *testing.T) {
 			input:    liveTextInput("Hello"),
 			provider: [][]byte{liveModalityReceipt(liveModalities{Text: 100, Audio: 100}, liveModalities{Text: 100})},
 			charge:   liveTextOnlyReservation, estimated: true},
-		{label: "missing_receipt_after_bounded_image", model: "gemini-3.8-live", entry: liveEntryTextAudio,
+		{label: "missing_receipt_after_bounded_image", model: liveOperatorModel, entry: liveEntryTextAudio,
 			input: liveImageChunkInput(64, 64), provider: [][]byte{liveAudioOutputFrame(1)},
 			charge: liveTextAudioReservation, estimated: true},
-		{label: "malformed_receipt", model: "gemini-3.8-live", entry: liveEntryTextAudio, input: liveTextInput("Hello"),
+		{label: "malformed_receipt", model: liveOperatorModel, entry: liveEntryTextAudio, input: liveTextInput("Hello"),
 			provider: [][]byte{[]byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":5,"totalTokenCount":99}}`)},
 			charge:   liveTextAudioReservation, estimated: true},
-		{label: "cumulative_snapshot_then_receipt", model: "gemini-3.8-live", entry: liveEntryTextAudio, input: liveTextInput("Hello"),
+		{label: "cumulative_snapshot_then_receipt", model: liveOperatorModel, entry: liveEntryTextAudio, input: liveTextInput("Hello"),
 			provider: [][]byte{usageOnly, cumulative},
 			charge:   boundedVertexTestRates.charge(1, [2]liveModalities{{Text: 50}, {Audio: 100}})},
 	} {
@@ -220,7 +220,7 @@ func TestGeminiLiveBoundedImageConcurrentSessionsCannotOversubscribe(t *testing.
 	const tokenBalance, userBalance = 200_000, 10_000_000
 	recorder := newLiveRecorder(userBalance, tokenBalance, nil)
 	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: userBalance, TokenQuota: tokenBalance, Group: 1,
-		Model: "gemini-3.8-live", Vertex: true, EntryJSON: liveEntryTextAudio}, recorder.serve)
+		Model: liveOperatorModel, Vertex: true, EntryJSON: liveEntryTextAudio}, recorder.serve)
 	first, second := env.connect(), env.connect()
 	var wg sync.WaitGroup
 	reasons := make([]string, 2)

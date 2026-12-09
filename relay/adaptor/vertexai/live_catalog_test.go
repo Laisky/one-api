@@ -8,22 +8,24 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 )
 
-// TestVertexAdvertisesLiveModelsWithoutAssumingPrices verifies corroborated
-// Live suggestions without importing Developer API realtime prices.
+// TestVertexAdvertisesLiveModelsWithVertexPrices verifies corroborated Live
+// suggestions carry Vertex's own Live tariff (VertexLiveModelConfigs), never
+// the Developer API catalog entry, while specialized modes stay unsuggested.
 // Parameters: t owns the test assertions. Returns: none.
-func TestVertexAdvertisesLiveModelsWithoutAssumingPrices(t *testing.T) {
+func TestVertexAdvertisesLiveModelsWithVertexPrices(t *testing.T) {
 	t.Parallel()
 	a := &Adaptor{}
 	models := a.GetModelList()
 	require.NotEmpty(t, models)
-	for _, name := range []string{
-		"gemini-3.8-live",
-	} {
+	live := VertexLiveModelConfigs()
+	for _, name := range []string{"gemini-3.8-live", "gemini-live-2.5-flash-native-audio"} {
 		require.True(t, adaptor.IsLiveOnlyGoogleModel(name))
-		require.Contains(t, models, name)
-		require.NotContains(t, a.GetDefaultModelPricing(), name, "Developer API prices are not verified Vertex defaults")
+		require.Contains(t, a.GetDefaultModelPricing(), name)
+		require.Equal(t, live[name], a.GetDefaultModelPricing()[name], "the Vertex Live tariff, not a Developer API price")
 	}
-	require.Contains(t, models, "gemini-live-2.5-flash-native-audio")
+	require.Contains(t, models, "gemini-3.8-live")
+	// Retiring on 2026-12-13: still priced for existing channels, no longer suggested.
+	require.NotContains(t, models, "gemini-live-2.5-flash-native-audio")
 	for _, id := range []string{
 		"gemini-3.8-live-extended-thinking", "gemini-3.1-flash-live-preview",
 		"gemini-3.5-live-translate-preview", "gemini-3.5-transcribe-live",

@@ -95,9 +95,10 @@ resource are accepted. A client cannot select a different project, location, or
 model through `setup` after authentication and mapping.
 
 **The catalog is not an entitlement allowlist.** Vertex model suggestions include
-`gemini-3.8-live`, its Extended Thinking variant, other bundled Live IDs, and
-Vertex-native IDs such as `gemini-live-2.5-flash-native-audio`. Administrator-
-configured IDs outside the catalog are accepted when their syntax is safe.
+`gemini-3.8-live`; Vertex-native IDs such as `gemini-live-2.5-flash-native-audio`
+(retiring on 2026-12-13, so no longer suggested) and other Live IDs remain
+routable. Administrator-configured IDs outside the catalog are accepted when
+their syntax is safe.
 Release stage, project allowlisting, and regional permissions are not checked
 by one-api. This does not claim that every listed ID is invocable by every
 Google account. Actual upstream HTTP handshake errors, including 401, 403, 404,
@@ -220,11 +221,12 @@ video_input_rate  = ratio * image.prompt_ratio
 `image.prompt_ratio` is the shared image/video **input** multiplier: Google
 prices image and video input identically on every Live model.
 
-### Vertex and unlisted native models (operator tariffs)
+### Operator tariffs (models without a verified Live price)
 
-Vertex Live and Developer API models without a verified Live catalog entry use
-**only** the channel entry: no provider, global or REST catalog price is
-inferred, because a model's REST price is not its Live price. The entry must
+Live models without a verified Live catalog entry on their host (for example
+`gemini-3.8-live-extended-thinking` on Vertex, or any unlisted ID) use **only**
+the channel entry: no provider, global or REST catalog price is inferred,
+because a model's REST price is not its Live price. The entry must
 state a positive finite `ratio` (text input). Everything else is optional:
 
 - **Text output** (`completion_ratio`) is required because every session
@@ -256,17 +258,35 @@ entries now show a Live tariff warning in the channel editor and are refused
 until a price is set (no migration rewrites them, because an ambiguous zero is
 never assumed to be free).
 
-### Verified Developer API Live catalog
+### Verified provider Live catalogs
 
-On a Gemini Developer API channel, a Live-only model that the bundled catalog
-prices (the 3.8 Live family, `gemini-3.1-flash-live-preview`,
-`gemini-3.5-live-translate-preview`, `gemini-3.5-transcribe-live`) is billed at
-its published Developer API Live price. A channel entry overrides it field by
-field: an entry that omits `ratio` (including `{"max_tokens": 4096}`) bills
-the catalog base, never zero, and an entry's own audio or image multipliers
-still apply. The documented 3.8 visual price ($1.00 against $0.75 text) is the
-catalog visual rate; catalog entries without a visual price bill image/video at
-their audio input rate (the upper bound).
+A Live-only model that its host's bundled catalog prices is billed at that
+host's published Live price; a channel entry overrides it field by field. An
+entry that omits `ratio` (including `{"max_tokens": 4096}`) bills the catalog
+base, never zero, and an entry's own audio or image multipliers still apply.
+
+- **Gemini Developer API:** the 3.8 Live family, `gemini-3.1-flash-live-preview`,
+  `gemini-3.5-live-translate-preview` and `gemini-3.5-transcribe-live`. The
+  documented 3.8 visual price ($1.00 against $0.75 text) is the catalog visual
+  rate; entries without a visual price bill image/video at their audio input
+  rate (the upper bound).
+- **Vertex AI** (`vertexai.VertexLiveModelConfigs`, from the Vertex pricing
+  page read 2026-12-09; the per-token prices equal the Developer API's):
+
+  | Model | Text in | Audio in | Image/video in | Text out | Audio out | Avatar video out |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | `gemini-3.8-live` (regional: us, eu, us-central1, asia-south1) | 0.75 | 3.00 | 1.00 | 4.50 | 12.00 | 1.00 |
+  | `gemini-live-2.5-flash-native-audio` (retires 2026-12-13) | 0.50 | 3.00 | 3.00 | 2.00 | 12.00 | — |
+  | `gemini-3.5-live-translate-preview` (global) | — | 3.50 | — | 21.00 | 21.00 | — |
+  | `gemini-3.5-transcribe-live` (global, us, eu) | — | 3.50 | — | 21.00 | — | — |
+
+  USD per million tokens. Translate and Transcribe publish no text input
+  price; their text (setup instructions) bills at the audio input price, the
+  highest input rate. The avatar row is `video.output_token_ratio`, so avatar
+  output is priced exactly instead of as unattributed output. Other Live IDs
+  on Vertex, including `gemini-3.8-live-extended-thinking`,
+  `gemini-3.1-flash-live-preview` and `gemini-3.5-transcribe-live-preview`,
+  have no Vertex price and keep operator tariffs.
 
 ### Conservative upper bounds
 
@@ -382,7 +402,7 @@ Using the bundled Developer rates, 100K text, 200K audio, 300K image and 400K
 video input tokens, plus 200K text and 300K audio output tokens, cost **$5.875**.
 A 100K thinking subset inside that text output does not add another $0.45.
 Group ratio 2 yields $11.75; group ratio 0 remains free. Session rounding occurs once,
-not once per streamed chunk. Vertex uses its configured rates instead.
+not once per streamed chunk. Vertex bills the same prices from its own catalog.
 
 ### Receipt lifecycle and uncertainty
 
@@ -491,8 +511,8 @@ funded.
   are distinct surfaces. A price entry is not a promise of every transport.
   Vertex Live suggestions no longer disappear because of implementation or
   assumed entitlement restrictions. Existing operator configuration is not
-  silently rewritten, and unverified Vertex Live prices are not imported from
-  the Developer API.
+  silently rewritten. Vertex Live models bill at Vertex's own published Live
+  tariffs, never at prices imported from the Developer API.
 - Client-executed `functionDeclarations` and matching `toolResponse` messages are
   supported, including non-blocking calls. For Extended Thinking, omitted
   function `behavior` defaults to `NON_BLOCKING`; explicit `BLOCKING` is rejected

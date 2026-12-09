@@ -38,8 +38,14 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 			m.StartTime = time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC)
 			provider := resolveRealtimePricingAdaptor(m)
 			require.IsType(t, &vertexai.Adaptor{}, provider)
-			_, err := estimateRealtimeSessionReservation(m, 1, 1, nil, provider)
-			require.ErrorContains(t, err, "channel pricing")
+			published, err := estimateRealtimeSessionReservation(m, 1, 1, nil, provider)
+			if name == "gemini-3.8-live" {
+				// Vertex's own Live tariff: 3000 audio tokens at $3 in and $12 out.
+				require.NoError(t, err)
+				require.EqualValues(t, 3000*1.5+3000*6, published)
+			} else {
+				require.ErrorContains(t, err, "channel pricing")
+			}
 			cfg := map[string]dbmodel.ModelConfigLocal{name: vertexLivePrices()}
 			reserved, err := estimateRealtimeSessionReservation(m, 1, 1, cfg, provider)
 			require.NoError(t, err)
@@ -80,7 +86,9 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 // while a zero group ratio still serves the session free.
 func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 	t.Parallel()
-	m := vertexLiveFixtureMeta("gemini-3.8-live")
+	// An audio-only Live ID Vertex publishes no price for: only the channel
+	// entry prices it.
+	m := vertexLiveFixtureMeta("gemini-3.8-live-extended-thinking")
 	provider := resolveRealtimePricingAdaptor(m)
 	for _, tc := range []struct {
 		name string
@@ -123,4 +131,11 @@ func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 	freeGroup, err := estimateRealtimeSessionReservation(m, 1, 0, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: vertexLivePrices()}, provider)
 	require.NoError(t, err)
 	require.Zero(t, freeGroup, "a zero group ratio serves the session free")
+	// gemini-3.8-live has a published Vertex tariff: an entry without audio
+	// prices inherits Vertex's instead of being refused.
+	published := vertexLiveFixtureMeta("gemini-3.8-live")
+	withoutAudio := vertexLivePrices()
+	withoutAudio.Audio = nil
+	_, err = estimateRealtimeSessionReservation(published, 1, 1, map[string]dbmodel.ModelConfigLocal{published.ActualModelName: withoutAudio}, provider)
+	require.NoError(t, err)
 }

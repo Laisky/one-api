@@ -45,7 +45,7 @@ of pricing-map keys. The following table describes that catalog's qualification.
 | gemini-3.8-flash; gemini-3.7-flash; gemini-3.6-flash; gemini-3.5-flash; gemini-3.5-flash-lite; gemini-3.1-flash-lite | Native Gemini | Documented served IDs. 3.6 retirement November 19, 2026; 3.7 retirement January 28, 2027. Developer lifecycle descriptions are not authoritative for Vertex. |
 | gemini-3.1-pro-preview; gemini-3-flash-preview; gemini-robotics-er-2-preview | Native Gemini | Preview. Robotics requires applicable global endpoint and documented model limits; this does not implement a separate streaming Robotics protocol. |
 | gemini-nano-banana-2.1; gemini-3.1-flash-lite-image; gemini-3-pro-image; gemini-3.1-flash-image; gemini-2.5-flash-image | Native Gemini image generation | Documented image IDs. Model-specific resolution, modality and regional restrictions still apply. |
-| gemini-3.8-live; gemini-live-2.5-flash-native-audio | Native Vertex Live WebSocket | Explicit operator Vertex realtime pricing required; Developer Live tariffs are never imported. |
+| gemini-3.8-live | Native Vertex Live WebSocket | Bills at Vertex's published Live tariff (`VertexLiveModelConfigs`, pricing page read 2026-12-09); Developer Live tariffs are never imported. gemini-live-2.5-flash-native-audio keeps its Vertex tariff for existing channels but is no longer suggested: it retires on 2026-12-13 (replacement gemini-3.8-live). |
 | claude-fable-5; claude-fable-5-1; claude-fable-5-2 | Anthropic rawPredict / streamRawPredict | Documented Vertex IDs; pricing qualification remains separate. |
 | claude-opus-4-5@20251101; claude-opus-4-6; claude-opus-4-7; claude-opus-4-8; claude-opus-5; claude-opus-5-5 | Anthropic native | Current documented IDs; regional premiums require channel configuration. |
 | claude-sonnet-4-5@20250929; claude-sonnet-4-6; claude-sonnet-5; claude-sonnet-5-5 | Anthropic native | [Sonnet 4.5 existing-customer access retires November 30, 2026](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/deprecations/partner-models); no invented fast alias. |
@@ -111,8 +111,11 @@ Catalog regressions exercise public GetModelList suggestions, exact current-ID
 dispatch, sorted unique output, caller isolation and preserved legacy dispatch.
 A positive current-model control accompanies retired-ID exclusion assertions.
 The retired-suggestion regression failed against the previous implementation.
-The Live regression verifies supported suggestions and absence of imported
-Developer realtime prices; specialized modes remain explicitly unqualified.
+The Live regression verifies supported suggestions and that Vertex Live
+models resolve Vertex's own published tariffs, never imported Developer
+realtime prices; specialized modes remain unsuggested, although Live Translate
+and Transcribe Live carry their published Vertex prices for operators who add
+them.
 
 An actual-controller alias fixture also exercises the final MaaS HTTP request, including controlled extra_body flattening and preservation of schemas, history and completion limits. Native Gemini typed payloads remain outside that OpenAI-envelope merge policy. The common response handlers retain their established canonical reasoning representation; this addition does not promise verbatim provider reasoning field names.
 

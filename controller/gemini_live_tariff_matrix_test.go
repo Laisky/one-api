@@ -27,7 +27,10 @@ const (
 	liveEntryMetadata    = `{"max_tokens":4096}`
 	liveTextSetupJSON    = `{"setup":{"generationConfig":{"responseModalities":["TEXT"]}}}`
 	liveOperatorModel    = "operator-configured-live-id"
-	liveAdmissionRefusal = "admission"
+	// liveVertexOperatorAudioModel answers only in audio and has no published
+	// Vertex Live tariff, so on Vertex only its channel entry prices it.
+	liveVertexOperatorAudioModel = "gemini-3.8-live-extended-thinking"
+	liveAdmissionRefusal         = "admission"
 )
 
 // liveTariffCase is one row of the Live configuration matrix.
@@ -83,10 +86,10 @@ func TestGeminiLiveTariffMatrix(t *testing.T) {
 			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: 2800},
 		{label: "developer_operator_text_audio_without_image", model: liveOperatorModel, entry: liveEntryTextAudio,
 			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: 2800},
-		{label: "vertex_image_at_audio_upper_bound_group_2", model: "gemini-3.8-live", vertex: true, entry: liveEntryTextAudio, group: 2,
+		{label: "vertex_image_at_audio_upper_bound_group_2", model: liveOperatorModel, vertex: true, entry: liveEntryTextAudio, group: 2,
 			frames: []string{textFrame, image}, prompt: textImage[0], response: textImage[1], forwarded: []string{"text", "image"},
 			charge: boundedVertex.charge(2, textImage), upperBound: "visual_input<audio_input"},
-		{label: "vertex_text_output_at_audio_upper_bound", model: "gemini-3.8-live", vertex: true, entry: liveEntryAudioOnly,
+		{label: "vertex_text_output_at_audio_upper_bound", model: liveOperatorModel, vertex: true, entry: liveEntryAudioOnly,
 			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"},
 			charge: boundedOutput.charge(1, text), upperBound: "text_output<audio_output"},
 		{label: "vertex_text_image_text_session", model: liveOperatorModel, vertex: true, entry: liveEntryTextImage, setup: liveTextSetupJSON,
@@ -100,7 +103,7 @@ func TestGeminiLiveTariffMatrix(t *testing.T) {
 			frames: []string{textFrame}, prompt: textOnly[0], response: textOnly[1], forwarded: []string{"text"}, charge: 400},
 		{label: "vertex_text_only_image_refused", model: liveOperatorModel, vertex: true, entry: liveEntryTextOnly, setup: liveTextSetupJSON,
 			frames: []string{image}, refusal: liveCloseUnpriceable, refusedUnpriced: true},
-		{label: "vertex_text_only_audio_model_refused", model: "gemini-3.8-live", vertex: true, entry: liveEntryTextOnly, refusal: liveAdmissionRefusal},
+		{label: "vertex_text_only_audio_model_refused", model: liveVertexOperatorAudioModel, vertex: true, entry: liveEntryTextOnly, refusal: liveAdmissionRefusal},
 		{label: "developer_catalog_metadata_entry_inherits", model: "gemini-3.8-live", entry: liveEntryMetadata,
 			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
 			charge: developerLive38TestRates.charge(1, inherited)},
@@ -116,8 +119,8 @@ func TestGeminiLiveTariffMatrix(t *testing.T) {
 		{label: "developer_catalog_zero_base_inherits", model: "gemini-3.8-live", entry: liveEntryZeroBase,
 			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
 			charge: inheritedMultipliers.charge(1, inherited)},
-		{label: "vertex_omitted_base_refused", model: "gemini-3.8-live", vertex: true, entry: liveEntryOmittedBase, refusal: liveAdmissionRefusal},
-		{label: "vertex_zero_base_refused", model: "gemini-3.8-live", vertex: true, entry: liveEntryZeroBase, refusal: liveAdmissionRefusal},
+		{label: "vertex_omitted_base_refused", model: liveVertexOperatorAudioModel, vertex: true, entry: liveEntryOmittedBase, refusal: liveAdmissionRefusal},
+		{label: "vertex_zero_base_refused", model: liveVertexOperatorAudioModel, vertex: true, entry: liveEntryZeroBase, refusal: liveAdmissionRefusal},
 		{label: "vertex_zero_catalog_model_zero_base_refused", model: "imagen-4.0-generate-001", vertex: true, entry: liveEntryZeroBase, refusal: liveAdmissionRefusal},
 		{label: "developer_operator_zero_base_refused", model: liveOperatorModel, entry: liveEntryZeroBase, refusal: liveAdmissionRefusal},
 		{label: "vertex_negative_audio_refused", model: "gemini-3.8-live", vertex: true,
@@ -126,11 +129,22 @@ func TestGeminiLiveTariffMatrix(t *testing.T) {
 			entry: `{"ratio":-1,"completion_ratio":3,"audio":{"prompt_ratio":4,"completion_ratio":5}}`, refusal: liveAdmissionRefusal},
 		{label: "vertex_duration_audio_refused", model: "gemini-3.8-live", vertex: true,
 			entry: `{"ratio":1,"completion_ratio":3,"audio":{"prompt_ratio":4,"completion_ratio":5,"usd_per_second":0.01}}`, refusal: liveAdmissionRefusal},
-		{label: "vertex_metadata_entry_refused", model: "gemini-3.8-live", vertex: true, entry: liveEntryMetadata, refusal: liveAdmissionRefusal},
+		{label: "vertex_metadata_entry_refused", model: liveVertexOperatorAudioModel, vertex: true, entry: liveEntryMetadata, refusal: liveAdmissionRefusal},
 		// A REST model's catalog price is not its Live price on either host.
 		{label: "developer_rest_model_metadata_entry_refused", model: "gemini-2.5-flash", entry: liveEntryMetadata, refusal: liveAdmissionRefusal},
 		{label: "vertex_rest_model_metadata_entry_refused", model: "gemini-2.5-flash", vertex: true, entry: liveEntryMetadata, refusal: liveAdmissionRefusal},
-		{label: "vertex_without_entry_refused", model: "gemini-3.8-live", vertex: true, noEntry: true, refusal: liveAdmissionRefusal},
+		{label: "vertex_without_entry_refused", model: liveVertexOperatorAudioModel, vertex: true, noEntry: true, refusal: liveAdmissionRefusal},
+		// Vertex publishes these Live tariffs: no entry, a metadata entry and
+		// an entry without a base price all bill at them, never free.
+		{label: "vertex_catalog_without_entry_inherits", model: "gemini-3.8-live", vertex: true, noEntry: true,
+			frames: []string{textFrame, image}, prompt: inheritedImage[0], response: inheritedImage[1], forwarded: []string{"text", "image"},
+			charge: developerLive38TestRates.charge(1, inheritedImage)},
+		{label: "vertex_catalog_metadata_entry_inherits", model: "gemini-live-2.5-flash-native-audio", vertex: true, entry: liveEntryMetadata,
+			frames: []string{textFrame, image}, prompt: inheritedImage[0], response: inheritedImage[1], forwarded: []string{"text", "image"},
+			charge: vertexLive25TestRates.charge(1, inheritedImage)},
+		{label: "vertex_catalog_zero_base_inherits", model: "gemini-3.8-live", vertex: true, entry: liveEntryZeroBase,
+			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
+			charge: inheritedMultipliers.charge(1, inherited)},
 		{label: "developer_operator_without_entry_refused", model: liveOperatorModel, noEntry: true, refusal: liveAdmissionRefusal},
 		{label: "vertex_complete_free_group", model: "gemini-3.8-live", vertex: true, entry: liveEntryComplete, group: -1,
 			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: 0},

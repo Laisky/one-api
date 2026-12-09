@@ -76,7 +76,6 @@ func TestDefaultChannelModelsNeedNoOperatorPricing(t *testing.T) {
 		{channeltype.Ali, "qwen-audio-turbo"},
 		{channeltype.Groq, "minimaxai/minimax-m2.7"},
 		{channeltype.VertextAI, "claude-fable-5-2"},
-		{channeltype.VertextAI, "gemini-3.8-live"},
 	} {
 		require.Contains(t, channelId2Models[item.channelType], item.name, "%s must remain in the full catalog", item.name)
 		require.NotContains(t, channelId2DefaultModels[item.channelType], item.name, "%s must not be a default model", item.name)
@@ -86,6 +85,8 @@ func TestDefaultChannelModelsNeedNoOperatorPricing(t *testing.T) {
 	for _, name := range []string{"gemini-3.8-live", "gemini-3.1-flash-live-preview", "gemini-3.5-transcribe-live"} {
 		require.Contains(t, channelId2DefaultModels[channeltype.Gemini], name, "%s is zero-config servable on the Developer API", name)
 	}
+	// Vertex publishes its own Live tariffs for its suggested Live models.
+	require.Contains(t, channelId2DefaultModels[channeltype.VertextAI], "gemini-3.8-live", "zero-config servable on Vertex")
 }
 
 // TestDashboardModelCatalogEndpoints drives both admin handlers: /api/models

@@ -50,10 +50,16 @@ type liveTestRates struct{ Text, OutputText, Audio, OutputAudio, Visual float64 
 // is 1 quota/token, completion 3, audio 4x and audio output 5x audio, image 6x.
 var vertexLiveTestRates = liveTestRates{Text: 1, OutputText: 3, Audio: 4, OutputAudio: 20, Visual: 6}
 
-// developerLive38TestRates are the published Developer API gemini-3.8-live and
-// gemini-3.1-flash-live-preview prices ($0.75, $4.50, $3, $12 and $1 per
-// million) in quota per token at 500,000 quota per USD.
+// developerLive38TestRates are the published gemini-3.8-live prices, equal on
+// the Developer API and Vertex, also used by gemini-3.1-flash-live-preview
+// ($0.75, $4.50, $3, $12 and $1 per million) in quota per token at 500,000
+// quota per USD.
 var developerLive38TestRates = liveTestRates{Text: 0.375, OutputText: 2.25, Audio: 1.5, OutputAudio: 6, Visual: 0.5}
+
+// vertexLive25TestRates are the published Vertex gemini-live-2.5-flash-native-audio
+// prices ($0.50 text, $2.00 text out, $3.00 audio, $12.00 audio out and $3.00
+// image/video per million) in quota per token.
+var vertexLive25TestRates = liveTestRates{Text: 0.25, OutputText: 1, Audio: 1.5, OutputAudio: 6, Visual: 1.5}
 
 // charge prices receipts independently of production code. Parameters:
 // receipts alternate prompt and response directions; group is the group ratio.

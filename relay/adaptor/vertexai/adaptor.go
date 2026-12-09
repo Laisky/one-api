@@ -213,8 +213,8 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 	maps.Copy(pricing, imagen.ModelRatios)
 
 	// Ordinary Gemini models retain their shared defaults. Developer Live
-	// prices are not Vertex prices; those IDs remain selectable above and use
-	// administrator-owned channel rates rather than fabricated defaults.
+	// prices are not Vertex prices: Live-only IDs take Vertex's own tariffs
+	// (VertexLiveModelConfigs) or administrator-owned channel rates.
 	// Vertex-owned Gemini 4 tariffs (including Carbon's gross Standard price)
 	// come from VertexGoogleModelConfigs below, which replaces these entries.
 	for name, cfg := range geminiOpenaiCompatible.ModelRatios {
@@ -229,6 +229,9 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 	}
 
 	maps.Copy(pricing, VertexGoogleModelConfigs())
+	// Live-only models bill at Vertex's own published Live tariffs, never at
+	// the Developer API catalog skipped above.
+	maps.Copy(pricing, VertexLiveModelConfigs())
 	maps.Copy(pricing, maas.ModelRatios)
 
 	// Import Veo models from veo subadaptor

@@ -123,6 +123,7 @@ The original author stopped maintaining the project, leaving critical PRs and ne
       - [Support GCP Vertex gloabl region and gemini-2.5-pro-preview-06-05](#support-gcp-vertex-gloabl-region-and-gemini-25-pro-preview-06-05)
       - [Support gemini-2.5-flash-image-preview \& imagen-4 series](#support-gemini-25-flash-image-preview--imagen-4-series)
       - [Support gemini-3 family](#support-gemini-3-family)
+      - [Support Gemini Live (native WebSocket)](#support-gemini-live-native-websocket)
       - [Deprecated Models](#deprecated-models-1)
     - [OpenCode Support](#opencode-support)
     - [AWS Features](#aws-features)
@@ -1326,6 +1327,13 @@ To use it:
 #### Support gemini-3 family
 
 Support gemini-3.1-pro-preview / gemini-3.1-pro-preview-customtools / ~~gemini-3-pro-preview~~ (retired 2026-03-09) / ~~gemini-3-pro-image-preview~~ (retired 2026-06-25) / gemini-3-flash-preview / ~~gemini-3.1-flash-image-preview~~ (retired 2026-06-25) / ~~gemini-3.1-flash-lite-preview~~ (retired 2026-05-25)
+
+#### Support Gemini Live (native WebSocket)
+
+Native Live sessions on `/v1/realtime`, billed per modality from provider receipts ([docs/gemini-live.md](docs/gemini-live.md)):
+
+- Gemini Developer API: gemini-3.8-live / gemini-3.8-live-extended-thinking / gemini-3.1-flash-live-preview / gemini-3.5-live-translate-preview / gemini-3.5-transcribe-live
+- Vertex AI: gemini-3.8-live / gemini-live-2.5-flash-native-audio (retires 2026-12-13) / gemini-3.5-live-translate-preview / gemini-3.5-transcribe-live
 
 #### Deprecated Models
 
