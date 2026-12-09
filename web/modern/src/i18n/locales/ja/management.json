@@ -412,7 +412,7 @@
         "pricing_hint": "不足している価格を今すぐ追加するか、このまま保存して、これらのモデルにトラフィックを送る前に価格を設定してください。",
         "pricing_requirement": {
           "image_price_per_image_usd": "このモデルの画像出力トークンの価格（ratio と completion_ratio）を設定して画像 1 枚あたりのデフォルト予約額を導出できるようにするか、正の image.price_per_image_usd を設定してください。",
-          "live_tariff": "Live の価格を設定してください：ratio、completion_ratio、音声の prompt と completion の倍率、画像の prompt_ratio。",
+          "live_tariff": "Live の価格を設定してください：正の ratio と completion_ratio、音声で応答するモデルでは音声の prompt と completion の倍率も必要です。画像の prompt_ratio は任意で、未設定の場合は画像を音声入力の価格で課金します。",
           "tariff_supplement": "このプロバイダーが必要とするキャッシュ価格を設定してください：cached_input_ratio、および必要に応じて cache_write_5m_ratio と cache_write_1h_ratio。",
           "token_tariff": "正の ratio と completion_ratio を、すべての段階を含めて設定してください。"
         },

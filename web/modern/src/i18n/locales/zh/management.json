@@ -412,7 +412,7 @@
         "pricing_hint": "请现在补充缺失的价格，或选择“仍然保存”，并在向这些模型发送流量前完成定价。",
         "pricing_requirement": {
           "image_price_per_image_usd": "为该模型的图片输出 token 定价（ratio 和 completion_ratio），以便推导默认的单张图片预留价格；或设置正数的 image.price_per_image_usd。",
-          "live_tariff": "设置 Live 价格：ratio、completion_ratio、音频 prompt 与 completion 倍率，以及图像 prompt_ratio。",
+          "live_tariff": "设置 Live 价格：正数的 ratio 与 completion_ratio；以音频回复的模型还需音频 prompt 与 completion 倍率。图像 prompt_ratio 可选，未设置时图像按音频输入价格计费。",
           "tariff_supplement": "设置该服务商要求的缓存价格：cached_input_ratio，并在需要时设置 cache_write_5m_ratio 和 cache_write_1h_ratio。",
           "token_tariff": "设置正数的 ratio 与 completion_ratio（包括每个分档）。"
         },

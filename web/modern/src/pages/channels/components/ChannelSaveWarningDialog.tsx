@@ -21,7 +21,8 @@ const PRICING_REQUIREMENT_DEFAULTS: Record<string, string> = {
   token_tariff: 'Set a positive ratio and completion_ratio, including every tier.',
   tariff_supplement:
     'Set the cache prices this provider requires: cached_input_ratio, plus cache_write_5m_ratio and cache_write_1h_ratio where required.',
-  live_tariff: 'Set the Live prices: ratio, completion_ratio, audio prompt and completion ratios, and image prompt_ratio.',
+  live_tariff:
+    'Set the Live prices: a positive ratio and completion_ratio, plus audio prompt and completion ratios for models that answer in audio. Image prompt_ratio is optional; without it, images bill at the audio input rate.',
 };
 
 /**

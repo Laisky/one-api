@@ -412,7 +412,7 @@
         "pricing_hint": "Añade ahora los precios que faltan, o guarda de todos modos y asigna precio a estos modelos antes de enviarles tráfico.",
         "pricing_requirement": {
           "image_price_per_image_usd": "Asigna un precio a los tokens de salida de imagen de este modelo (ratio y completion_ratio) para que se derive la reserva por imagen predeterminada, o define un image.price_per_image_usd positivo.",
-          "live_tariff": "Define los precios de Live: ratio, completion_ratio, las ratios de prompt y completion de audio, y prompt_ratio de imagen.",
+          "live_tariff": "Define los precios de Live: ratio y completion_ratio positivos, y las ratios de prompt y completion de audio para los modelos que responden en audio. El prompt_ratio de imagen es opcional; sin él, las imágenes se facturan a la tarifa de entrada de audio.",
           "tariff_supplement": "Define los precios de caché que exige este proveedor: cached_input_ratio y, cuando se requieran, cache_write_5m_ratio y cache_write_1h_ratio.",
           "token_tariff": "Define ratio y completion_ratio positivos, incluidos todos los tramos."
         },
