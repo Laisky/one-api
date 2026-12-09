@@ -26,9 +26,11 @@ func TestGetModelsDisplayVertexLiveTierPrices(t *testing.T) {
 	// 500,000 quota per USD: 1 quota/token is USD 2 per million.
 	require.Equal(t, 2.0, display.InputPrice)
 	require.Equal(t, 8.0, display.OutputPrice, "below the tier, text output uses a 2×2 audio rate")
+	require.Equal(t, "audio_output", display.TextOutputUpperBoundBasis)
 	require.Len(t, display.Tiers, 1)
 	tier := display.Tiers[0]
 	require.Equal(t, 50, tier.InputTokenThreshold)
 	require.Equal(t, 2.0, tier.InputPrice)
 	require.Equal(t, 20.0, tier.OutputPrice, "the tier quotes the authored text rate, not the audio bound")
+	require.Empty(t, tier.TextOutputUpperBoundBasis, "an authored tariff is not an estimate")
 }
