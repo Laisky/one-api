@@ -301,11 +301,16 @@ settlement coverage through the three supported client formats.
   Responses and every MCP round. Two edge rules apply:
   - An invalid value (unknown mode, 12-hour TTL, non-object) is refused with
     HTTP 400 before any reservation, as native Responses already did.
-  - When a conversion cannot carry the client's content-part
+    For converted requests carrying root options, validation also rejects
+    invalid client breakpoints before conversion can drop them.
+  - When a conversion cannot carry the client's valid content-part
     `prompt_cache_breakpoint` markers (native Chat-to-Responses), the options
     are not forwarded. Explicit mode without those breakpoints would disable
     the caching the client asked for, so the request keeps its historical
-    implicit caching, which admission funds.
+    implicit caching, which admission funds. A Chat checkpoint continuation
+    preserves the admitted options, including intentional absence. If the
+    checkpoint would remove a breakpoint from the admitted provider payload
+    while keeping those options, it replays the full payload instead.
   Other hosts and models keep their historical wire, and invalid values sent
   to them are not newly refused.
 - **Channel tier ratios with a base ratio:** a channel `model_configs` entry
@@ -323,7 +328,7 @@ settlement coverage through the three supported client formats.
 | Area | Change | Action |
 | --- | --- | --- |
 | OpenRouter GPT-5.6/GPT-6 and native GPT-5.6+ under flat `model_configs` overrides | Holds now include the 30-minute cache write, so low-balance requests that were admitted before can be refused. | None. This is the intended funding. Settlement still follows receipts. |
-| Prompt-cache controls on metered hosts | 12-hour or malformed `prompt_cache_options`, and 12-hour breakpoints, are refused with HTTP 400 on every client format. Valid controls are forwarded. | Clients use the 30-minute lifetime. |
+| Prompt-cache controls on metered hosts | Invalid options are refused with HTTP 400. Converted requests with root options also refuse invalid breakpoints. Valid controls are forwarded when their breakpoints survive conversion. | Clients use the 30-minute lifetime. |
 | Azure GPT-6.2 | Chat and Claude Messages ingress use the Responses API and keep the leading system message as `instructions`. | None. |
 | Vertex Gemini 4 Neon and Argon Cyber | Output is capped at 32,768 tokens. | Clients that need longer output must continue with a follow-up request. |
 | Vertex Argon Cyber pricing | The bundled default is the global Standard price (USD 4 / 0.20 / 20). | Regional channels must keep a complete channel override (USD 4.40 / 0.22 / 22). |

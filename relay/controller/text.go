@@ -292,18 +292,11 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return execErr
 	}
 
-	// Reuse the exact request bytes prepared before admission. Do not repeat
-	// provider transformations after quoting, which can inject unpriced work.
-
-	// for debug
-	requestBodyBytes, _ := io.ReadAll(requestBody)
-	requestBody = bytes.NewBuffer(requestBodyBytes)
-
-	// ST-022: when this Chat request is served by a Responses upstream and an exact
-	// transcript checkpoint exists, continue from the bound upstream handle and send
-	// only the delta. Fails open to the full body on any miss (pure optimization).
+	// Dispatch the admitted provider payload. The checkpoint optimization may
+	// replace just the input with a delta tied to the prior upstream response.
+	// When that cannot preserve the admitted cache policy, replay the full body.
 	if newBody, matched := matchChatCheckpoint(c, meta, textRequest); matched {
-		requestBody = bytes.NewBuffer(newBody)
+		requestBody = bytes.NewReader(newBody)
 	}
 
 	// do request

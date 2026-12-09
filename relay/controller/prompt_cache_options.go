@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/relaymode"
@@ -31,9 +32,9 @@ type clientPromptCacheControls struct {
 	variant bool
 	// breakpoints counts the client's explicit prompt_cache_breakpoint markers.
 	breakpoints int
-	// breakpointsKnown is false when a marker could not be validated; such a
-	// request keeps its historical wire because survival cannot be proven.
-	breakpointsKnown bool
+	// invalidBreakpoints distinguishes an invalid client marker from a valid one
+	// that the provider's request format cannot represent.
+	invalidBreakpoints bool
 }
 
 // loadClientPromptCacheControls decodes the original client body's root
@@ -63,9 +64,9 @@ func loadClientPromptCacheControls(c *gin.Context) (clientPromptCacheControls, e
 				controls.variant = true
 			}
 		}
-		if controls.present || controls.variant {
+		if controls.present {
 			count, countErr := promptCacheBreakpointCount(root)
-			controls.breakpoints, controls.breakpointsKnown = count, countErr == nil
+			controls.breakpoints, controls.invalidBreakpoints = count, countErr != nil
 		}
 	}
 	c.Set(clientPromptCacheOptionsCtxKey, controls)
@@ -86,13 +87,13 @@ func promptCacheBreakpointCount(root map[string]json.RawMessage) (int, error) {
 	}
 	intent, err := openai.InspectPromptCacheWriteIntentRoot(probe)
 	if err != nil {
-		return 0, err
+		return 0, errors.Wrap(err, "inspect Responses cache breakpoints")
 	}
 	count := intent.Breakpoints
 	if messages, ok := root["messages"]; ok {
 		chat, err := openai.InspectPromptCacheWriteIntentRoot(map[string]json.RawMessage{"input": messages})
 		if err != nil {
-			return 0, err
+			return 0, errors.Wrap(err, "inspect Chat cache breakpoints")
 		}
 		count += chat.Breakpoints
 	}
@@ -155,21 +156,20 @@ func applyClientPromptCacheOptions(c *gin.Context, meta *metalib.Meta, body []by
 		return body, nil
 	}
 	client, applies, err := clientPromptCacheControlsFor(c, meta)
-	if err != nil || !applies {
-		return body, err
+	if err != nil {
+		return nil, errors.Wrap(err, "resolve client prompt-cache controls")
+	}
+	if !applies {
+		return body, nil
 	}
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(body, &root); err != nil || root == nil {
 		return nil, errors.New("prompt-cache controls require a JSON object provider body")
 	}
 	forward := client.present
-	if forward {
-		lost := !client.breakpointsKnown
-		if !lost && client.breakpoints > 0 {
-			sent, countErr := promptCacheBreakpointCount(root)
-			lost = countErr != nil || sent < client.breakpoints
-		}
-		if lost {
+	if forward && client.breakpoints > 0 {
+		sent, countErr := promptCacheBreakpointCount(root)
+		if countErr != nil || sent < client.breakpoints {
 			forward = false
 			gmw.GetLogger(c).Debug("kept implicit prompt caching: client breakpoints do not survive this route",
 				zap.String("model", meta.ActualModelName),
@@ -179,7 +179,7 @@ func applyClientPromptCacheOptions(c *gin.Context, meta *metalib.Meta, body []by
 	}
 	changed, err := scopePromptCacheOptionsRoot(root, client.raw, forward)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "scope provider prompt-cache controls")
 	}
 	if !changed {
 		return body, nil
@@ -213,7 +213,7 @@ func clientPromptCacheControlsFor(c *gin.Context, meta *metalib.Meta) (clientPro
 	}
 	client, err := loadClientPromptCacheControls(c)
 	if err != nil {
-		return clientPromptCacheControls{}, false, err
+		return clientPromptCacheControls{}, false, errors.Wrap(err, "load client prompt-cache controls")
 	}
 	if !client.present && !client.variant {
 		return client, false, nil
@@ -223,6 +223,12 @@ func clientPromptCacheControlsFor(c *gin.Context, meta *metalib.Meta) (clientPro
 		// Responses refuses it, before survival of breakpoints is considered.
 		if _, _, err := openai.SanitizePromptCacheOptions(client.raw); err != nil {
 			return clientPromptCacheControls{}, false, errors.Wrap(err, "validate client prompt_cache_options")
+		}
+		if client.invalidBreakpoints {
+			// The scanner can include the client's raw TTL in its error. Use
+			// a stable refusal instead of echoing arbitrary request data.
+			return clientPromptCacheControls{}, false, adaptor.UnbillableRequestControl(
+				errors.New("invalid prompt_cache_breakpoint; use an object with the default 30m TTL"))
 		}
 	}
 	return client, true, nil

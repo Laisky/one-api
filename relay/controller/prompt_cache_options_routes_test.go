@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/client"
+	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
 )
@@ -76,7 +77,7 @@ func relayOpenRouterCacheRequest(t *testing.T, modelName, protocol, path, body s
 	clearNativeSettledLedger(t, requestID)
 	apiErr := relayLyriaProtocol(c, protocol)
 	drainCriticalTasks(t)
-	result := &relayCyberCacheResult{failed: apiErr != nil, charged: balance - reloadUserQuota(t)}
+	result := &relayCyberCacheResult{failed: apiErr != nil, charged: balance - reloadUserQuota(t), reservation: c.GetInt64(ctxkey.PreConsumedQuotaAmount)}
 	var token model.Token
 	require.NoError(t, model.DB.First(&token, fallbackTokenID).Error)
 	result.tokenCharged = balance - token.RemainQuota
@@ -281,6 +282,106 @@ func TestPromptCacheOptionsOtherHostsUnchanged(t *testing.T) {
 			require.False(t, got.failed, got.message)
 			require.EqualValues(t, 1, got.calls)
 			require.NotContains(t, got.body, "prompt_cache_options")
+		})
+	}
+}
+
+// TestChatCheckpointPreservesAdmittedPromptCacheOptions verifies that a genuine
+// Chat-to-Responses checkpoint continuation keeps the admitted cache policy, and
+// that ordinary replay keeps the same wire and charge when the checkpoint cannot
+// apply. The fake provider meters cache writes from the wire policy it receives.
+func TestChatCheckpointPreservesAdmittedPromptCacheOptions(t *testing.T) {
+	const modelName = "gpt-6.2-astra"
+	const balance int64 = 100_000_000
+	const path = "/v1/chat/completions"
+	const optOut = `"prompt_cache_options":{"mode":" Explicit ","comparison_response_id":"discard"},`
+	const marker = `,"prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}`
+	for _, tc := range []struct {
+		name, options, breakpoint          string
+		stateEnabled, miss, hit, forwarded bool
+		wantCharge                         int64
+	}{
+		{name: "hit_opt_out", options: optOut, stateEnabled: true, hit: true, forwarded: true, wantCharge: cacheRouteNoWrite},
+		{name: "hit_automatic", stateEnabled: true, hit: true, wantCharge: cacheRouteWrite},
+		{name: "hit_earlier_marker_lost_in_conversion", options: optOut, breakpoint: marker, stateEnabled: true, hit: true, wantCharge: cacheRouteWrite},
+		{name: "miss_opt_out", options: optOut, stateEnabled: true, miss: true, forwarded: true, wantCharge: cacheRouteNoWrite},
+		{name: "state_disabled_opt_out", options: optOut, forwarded: true, wantCharge: cacheRouteNoWrite},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			xaiVideoSetup(t, balance, false)
+			if tc.stateEnabled {
+				enableStateForTest(t)
+			}
+			var calls atomic.Int32
+			upstream, observations := implicitCacheUpstream(t, modelName, cacheRouteInput, cacheRouteOutput, &calls)
+			first := chatCacheBody("alias", tc.options, tc.breakpoint)
+			one := relayNativeCacheRequest(t, modelName, "chat", path, first, upstream, balance, nil)
+			require.False(t, one.failed, one.message)
+			requireExactSettlement(t, one, tc.wantCharge)
+			initial := <-observations
+			require.NoError(t, initial.err)
+			require.NotContains(t, initial.body, "previous_response_id")
+
+			next := strings.TrimSuffix(first, "]}")
+			if tc.miss {
+				next = strings.Replace(next, " hello", " changed", 1)
+			}
+			nextText := strings.Repeat(" next", cacheRouteInput)
+			next += `,{"role":"assistant","content":"ack"},{"role":"user","content":"` + nextText + `"}]}`
+			before := reloadUserQuota(t)
+			two := relayNativeCacheRequest(t, modelName, "chat", path, next, upstream, before, nil)
+			require.False(t, two.failed, two.message)
+			require.EqualValues(t, 2, calls.Load())
+			continuation := <-observations
+			require.NoError(t, continuation.err)
+			if tc.hit {
+				require.Equal(t, "resp_implicit_cache", continuation.body["previous_response_id"])
+				input, err := json.Marshal(continuation.body["input"])
+				require.NoError(t, err)
+				require.Len(t, continuation.body["input"], 1, "only the new message must be sent")
+				require.Contains(t, string(input), nextText)
+				require.NotContains(t, string(input), " hello")
+			} else {
+				require.NotContains(t, continuation.body, "previous_response_id")
+				require.Len(t, continuation.body["input"], 3, "a miss or disabled state must replay the full transcript")
+			}
+			held := before - continuation.userQuota
+			require.GreaterOrEqual(t, held, tc.wantCharge)
+			if tc.forwarded {
+				require.Equal(t, map[string]any{"mode": "explicit"}, continuation.body["prompt_cache_options"])
+				require.Less(t, held, int64(two.promptTokens)*5, "the admitted opt-out must not include the automatic write rate")
+			} else {
+				require.NotContains(t, continuation.body, "prompt_cache_options")
+			}
+			requireExactSettlement(t, two, tc.wantCharge)
+		})
+	}
+}
+
+// TestPromptCacheInvalidBreakpointRefusedBeforeDispatch verifies that a malformed
+// client breakpoint is rejected before an eligible request can be admitted and
+// dispatched, even when the provider conversion would remove that marker.
+func TestPromptCacheInvalidBreakpointRefusedBeforeDispatch(t *testing.T) {
+	const options = `"prompt_cache_options":{"mode":"explicit"},`
+	const invalidPart = `,"prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}`
+	for _, tc := range []cacheRouteCase{
+		{name: "native_chat", host: "native", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", options, invalidPart)},
+		{name: "openrouter_chat", host: "openrouter", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", options, invalidPart)},
+		{name: "native_fallback", host: "native", protocol: "responses_fallback", path: "/v1/responses", body: responsesCacheBody("alias", options)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.protocol == "responses_fallback" {
+				tc.body = `{"model":"alias","max_output_tokens":16,` + options +
+					`"input":[{"role":"user","content":[{"type":"input_text","text":"private fixture"` + invalidPart + `}]}]}`
+			}
+			got := relayCacheRoute(t, tc)
+			require.Equal(t, http.StatusBadRequest, got.status, "invalid breakpoint response: %s; provider calls: %d", got.message, got.calls)
+			require.True(t, got.failed)
+			require.Zero(t, got.calls)
+			require.Zero(t, got.reservation, "the invalid request must never reserve quota")
+			require.Zero(t, got.charged)
+			require.Zero(t, got.tokenCharged)
+			require.NotContains(t, got.message, "private fixture")
 		})
 	}
 }
