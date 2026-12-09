@@ -210,8 +210,9 @@ func ExtraFields(c *gin.Context, err error) []zap.Field {
 func apply(c *gin.Context, base glog.Logger, merged Set) {
 	c.Set(ctxkey.Identity, merged)
 
-	// gmw.SetLogger writes the gin key AND returns a std context derived from
-	// c.Request.Context(); it does not assign c.Request itself, so we do.
+	// gmw.SetLogger attaches the logger to c.Request's context (when there is
+	// a request) and returns that context; the identity set must ride on the
+	// same context, so c.Request is reassigned with it below.
 	stdCtx := gmw.SetLogger(c, base.With(merged.Zap()...))
 	stdCtx = NewContext(stdCtx, merged)
 	if c.Request != nil {
