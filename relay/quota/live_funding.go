@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"math"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -92,10 +93,14 @@ func (f LiveFunding) Estimate(e realtime.Estimate, group float64) (int64, error)
 	// more. Each nonzero scalar the exact resolver can select either comes
 	// from minimum usage or from a reachable tier. Bounding these scalars
 	// independently avoids an input-by-output threshold grid on every frame.
+	inputTokens, outputTokens := e.InputTokens(), e.OutputTokens()
+	if inputTokens > math.MaxInt || outputTokens > math.MaxInt {
+		return 0, errors.Wrap(realtime.ErrQuotaOverflow, "Gemini Live estimate exceeds token count range")
+	}
 	minimum := pricing.ResolveEffectivePricingForUsageFromConfig(0, 0, f.schedule)
 	input, completion := minimum.InputRatio, t.TextOutput.Multiplier
 	for _, tier := range f.schedule.Tiers {
-		if pricing.TierApplies(0, 0, tier) || !pricing.TierApplies(int(e.InputTokens()), int(e.OutputTokens()), tier) {
+		if pricing.TierApplies(0, 0, tier) || !pricing.TierApplies(int(inputTokens), int(outputTokens), tier) {
 			continue
 		}
 		input = max(input, tier.Ratio)

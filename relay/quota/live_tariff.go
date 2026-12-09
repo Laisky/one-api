@@ -157,7 +157,7 @@ func resolveOperatorLiveTariff(name string, configs map[string]model.ModelConfig
 		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure this Live model's channel pricing; no upstream price is inferred")
 	}
 	if err := validateLiveEntry(local); err != nil {
-		return LiveTariff{}, adaptor.ModelConfig{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(err, "validate the stored Live channel tariff")
 	}
 	if local.Ratio <= 0 {
 		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "configure a positive Live input ratio; an omitted or zero ratio is missing pricing, not a free tariff (a zero group ratio serves free)")
@@ -166,7 +166,7 @@ func resolveOperatorLiveTariff(name string, configs map[string]model.ModelConfig
 	// catalog block or global price is inherited into an operator tariff.
 	cfg, _ := resolve(name, configs, nil)
 	if err := validateLiveConfig(cfg); err != nil {
-		return LiveTariff{}, adaptor.ModelConfig{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(err, "validate the active Live channel tariff")
 	}
 	if cfg.Ratio <= 0 {
 		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "the active Live price window has no positive input ratio")
@@ -188,18 +188,18 @@ func resolveOperatorLiveTariff(name string, configs map[string]model.ModelConfig
 func resolveProviderLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, resolve liveConfigResolver) (LiveTariff, adaptor.ModelConfig, error) {
 	cfg, _ := resolve(name, configs, provider)
 	if err := validateLiveConfig(cfg); err != nil {
-		return LiveTariff{}, adaptor.ModelConfig{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(err, "validate the resolved Live token schedule")
 	}
 	var channel adaptor.ModelConfig
 	if local, ok := configs[name]; ok {
 		if err := validateLiveEntry(local); err != nil {
-			return LiveTariff{}, adaptor.ModelConfig{}, err
+			return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(err, "validate the stored Live override")
 		}
 		channel, _ = resolve(name, configs, nil)
 	}
 	catalog := providerLiveCatalog(name, provider, resolve)
 	if err := validateLiveConfig(catalog); err != nil {
-		return LiveTariff{}, adaptor.ModelConfig{}, err
+		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(err, "validate the provider Live catalog")
 	}
 	// An entry that omits its ratio bills the verified catalog base (the token
 	// resolver falls back to the provider's ratio); it is never free.

@@ -32,9 +32,6 @@ func computeRealtime(input ComputeInput) ComputeResult {
 		if record.Model == "" {
 			result.UsedModelRatio, result.UsedCompletionRatio = ratios.UsedModelRatio, ratios.UsedCompletionRatio
 		}
-		if ratios.UpperBoundReason != "" && !strings.Contains(result.UpperBoundReason, ratios.UpperBoundReason) {
-			result.UpperBoundReason = strings.TrimPrefix(result.UpperBoundReason+";"+ratios.UpperBoundReason, ";")
-		}
 		if rateErr != nil {
 			result.UnpricedUsage = true
 			result.UnpricedModality = result.UnpricedModality || errors.Is(rateErr, errLiveModalityUnpriced)
@@ -52,6 +49,9 @@ func computeRealtime(input ComputeInput) ComputeResult {
 			result.UnpricedUsage = true
 			appendRealtimeBillingIssue(&result, err.Error())
 			continue
+		}
+		if cost > 0 && input.GroupRatio > 0 && ratios.UpperBoundReason != "" && !strings.Contains(result.UpperBoundReason, ratios.UpperBoundReason) {
+			result.UpperBoundReason = strings.TrimPrefix(result.UpperBoundReason+";"+ratios.UpperBoundReason, ";")
 		}
 		// Compensated summation avoids per-turn floating-point accumulation drift.
 		y := cost - correction
