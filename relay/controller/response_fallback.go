@@ -198,6 +198,9 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 	ratio := modelRatio * groupRatio
 
+	// Native Google estimation caches its converted body for dispatch. Resolve
+	// the omitted output limit before that conversion so it matches admission.
+	stampDefaultMaxTokens(meta, chatRequest, channelModelConfigs, pricingAdaptor)
 	promptUsage, bizErr := estimatePromptUsage(c, meta, chatRequest)
 	if bizErr != nil {
 		// The returned error is logged once by the relay outcome at its
@@ -209,7 +212,6 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	}
 	promptTokens := promptUsage.PromptTokens
 	meta.PromptTokens = promptTokens
-	stampDefaultMaxTokens(meta, chatRequest, channelModelConfigs, pricingAdaptor)
 	// Before the reservation, so the hold covers the output ceiling a
 	// Claude-lowered request sends when the client set none.
 	applyResponseFallbackClaudeMaxOutput(c, meta, responseAPIRequest, chatRequest, channelModelConfigs, pricingAdaptor, promptTokens)

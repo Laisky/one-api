@@ -167,9 +167,10 @@ func TestMCPChatRoundQuoteCountsToolDefinitions(t *testing.T) {
 // Parameter t owns the ledger, MCP server and fake provider.
 func TestMCPChatRoundsForwardPromptCacheOptions(t *testing.T) {
 	const balance = int64(100_000_000)
-	var automatic []mcpToolTokenRound
+	// The opt-out subtest also needs this baseline when selected on its own.
+	automatic := runMCPToolTokenRounds(t, `{"model":"openai/gpt-6.2-astra","messages":[{"role":"user","content":"hi"}]}`, balance)
+	drainCriticalTasks(t)
 	t.Run("automatic", func(t *testing.T) {
-		automatic = runMCPToolTokenRounds(t, `{"model":"openai/gpt-6.2-astra","messages":[{"role":"user","content":"hi"}]}`, balance)
 		for _, got := range automatic {
 			require.NotContains(t, got.body, "prompt_cache_options")
 		}
@@ -236,7 +237,7 @@ func runMCPToolTokenRounds(t *testing.T, clientBody string, balance int64) []mcp
 		}
 	}))
 	t.Cleanup(toolServer.Close)
-	stored := &model.MCPServer{Name: "tool-token-probe", Status: model.MCPServerStatusEnabled, BaseURL: toolServer.URL}
+	stored := &model.MCPServer{Name: "tool-token-probe-" + strings.ReplaceAll(t.Name(), "/", "-"), Status: model.MCPServerStatusEnabled, BaseURL: toolServer.URL}
 	require.NoError(t, model.DB.Create(stored).Error)
 	t.Cleanup(func() { require.NoError(t, model.DB.Delete(stored).Error) })
 	tool := &model.MCPTool{ServerId: stored.Id, Name: "probe", InputSchema: `{"type":"object","properties":{}}`}

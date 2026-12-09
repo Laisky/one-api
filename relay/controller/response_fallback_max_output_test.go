@@ -29,7 +29,7 @@ func TestResponseFallbackClaudeMaxOutputDefault(t *testing.T) {
 	claude := &metalib.Meta{APIType: apitype.Anthropic, ChannelType: channeltype.Anthropic, ActualModelName: "claude-opus-5-5"}
 	provider := &anthropic.Adaptor{}
 	limit := 64
-	below := config.DefaultMaxToken / 2
+	const smallChannelLimit = 32
 	cases := []struct {
 		name    string
 		meta    *metalib.Meta
@@ -39,15 +39,15 @@ func TestResponseFallbackClaudeMaxOutputDefault(t *testing.T) {
 		prompt  int
 		want    int
 	}{
-		{name: "catalog_maximum_capped", meta: claude, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{}, prompt: 1000, want: config.DefaultMaxToken},
+		{name: "catalog_maximum_capped", meta: claude, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{}, prompt: 1000, want: min(128000, config.DefaultMaxToken)},
 		{name: "client_limit_kept", meta: claude, request: &openai.ResponseAPIRequest{MaxOutputTokens: &limit}, chat: &relaymodel.GeneralOpenAIRequest{MaxTokens: 64}, prompt: 1000, want: 0},
 		{name: "chat_limit_kept", meta: claude, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{MaxTokens: 512}, prompt: 1000, want: 0},
 		{name: "channel_config_below_default", meta: claude, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{},
-			configs: map[string]model.ModelConfigLocal{"claude-opus-5-5": {Ratio: 1, MaxTokens: int32(below)}}, prompt: 1000, want: below},
+			configs: map[string]model.ModelConfigLocal{"claude-opus-5-5": {Ratio: 1, MaxTokens: smallChannelLimit}}, prompt: 1000, want: min(smallChannelLimit, config.DefaultMaxToken)},
 		{name: "channel_config_above_default", meta: claude, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{},
-			configs: map[string]model.ModelConfigLocal{"claude-opus-5-5": {Ratio: 1, ContextLength: 200000, MaxTokens: 64000}}, prompt: 1000, want: config.DefaultMaxToken},
+			configs: map[string]model.ModelConfigLocal{"claude-opus-5-5": {Ratio: 1, ContextLength: 200000, MaxTokens: 64000}}, prompt: 1000, want: min(64000, config.DefaultMaxToken)},
 		{name: "context_window_cap", meta: claude, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{},
-			configs: map[string]model.ModelConfigLocal{"claude-opus-5-5": {Ratio: 1, ContextLength: 200000, MaxTokens: 64000}}, prompt: 200000 - 100, want: 100},
+			configs: map[string]model.ModelConfigLocal{"claude-opus-5-5": {Ratio: 1, ContextLength: 200000, MaxTokens: 64000}}, prompt: 200000 - 100, want: min(100, config.DefaultMaxToken)},
 		{name: "context_window_full", meta: claude, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{},
 			configs: map[string]model.ModelConfigLocal{"claude-opus-5-5": {Ratio: 1, ContextLength: 200000, MaxTokens: 64000}}, prompt: 200000, want: 0},
 		{name: "unknown_model_gets_default", meta: &metalib.Meta{APIType: apitype.Anthropic, ActualModelName: "claude-unlisted"}, request: &openai.ResponseAPIRequest{}, chat: &relaymodel.GeneralOpenAIRequest{}, prompt: 10, want: config.DefaultMaxToken},
@@ -89,7 +89,7 @@ func TestResponseFallbackClaudeMaxOutputHTTP(t *testing.T) {
 				MaxTokens int `json:"max_tokens"`
 			}
 			require.NoError(t, json.Unmarshal(got.Body, &upstream))
-			require.Equal(t, config.DefaultMaxToken, upstream.MaxTokens,
+			require.Equal(t, min(128000, config.DefaultMaxToken), upstream.MaxTokens,
 				"an omitted max_output_tokens sends min(model maximum, DEFAULT_MAX_TOKEN) to Claude")
 			held := c.GetInt64(ctxkey.PreConsumedQuotaAmount)
 			require.GreaterOrEqual(t, held, int64(upstream.MaxTokens)*completionRatio,
