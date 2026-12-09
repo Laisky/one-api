@@ -32,8 +32,12 @@ func computeRealtime(input ComputeInput) ComputeResult {
 		if record.Model == "" {
 			result.UsedModelRatio, result.UsedCompletionRatio = ratios.UsedModelRatio, ratios.UsedCompletionRatio
 		}
+		if ratios.UpperBoundReason != "" && !strings.Contains(result.UpperBoundReason, ratios.UpperBoundReason) {
+			result.UpperBoundReason = strings.TrimPrefix(result.UpperBoundReason+";"+ratios.UpperBoundReason, ";")
+		}
 		if rateErr != nil {
 			result.UnpricedUsage = true
+			result.UnpricedModality = result.UnpricedModality || errors.Is(rateErr, errLiveModalityUnpriced)
 			appendRealtimeBillingIssue(&result, rateErr.Error())
 		}
 		t := record.Tokens
@@ -86,20 +90,16 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 	if record.Model != "" {
 		modelName = record.Model
 	}
-	if err := ValidateRealtimeModelPricing(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime); err != nil {
-		return realtime.Rates{}, ComputeResult{}, err
+	// Native Live receipts are priced by the one tariff admission and the
+	// session budget use; see resolveGeminiLiveRecordRates.
+	if usesGeminiRealtimePricing(input.PricingAdaptor) || realtime.IsGeminiLiveModel(modelName) {
+		return resolveGeminiLiveRecordRates(input, record, modelName)
 	}
 	cfg, known := pricing.ResolveModelConfigRatioOnly(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
 	if !known {
 		return realtime.Rates{}, ComputeResult{}, errors.Wrapf(ErrRealtimePriceUnavailable, "model %q", modelName)
 	}
-	probe := input
-	probe.ModelName = modelName
-	probe.GroupRatio = 1
-	probe.Usage = &relaymodel.Usage{PromptTokens: int(record.Tokens.Input), CompletionTokens: int(record.Tokens.Output)}
-	if record.Model != "" {
-		probe.ModelRatio = pricing.ResolveModelRatioAt(modelName, input.ChannelModelConfigs, input.ChannelModelRatio, input.PricingAdaptor, input.RequestTime)
-	}
+	probe := realtimeRecordProbe(input, record, modelName)
 	resolved := Compute(probe)
 	rates := realtime.Rates{Text: resolved.UsedModelRatio, OutputText: resolved.UsedModelRatio * resolved.UsedCompletionRatio}
 	effective := pricing.ResolveEffectivePricingForUsageFromConfig(probe.Usage.PromptTokens, probe.Usage.CompletionTokens, cfg)
@@ -150,9 +150,6 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 			missing = append(missing, "video output")
 		}
 	}
-	if usesGeminiRealtimePricing(input.PricingAdaptor) || realtime.IsGeminiLiveModel(modelName) {
-		return resolveGeminiLiveVisualRates(input, record, modelName, rates, resolved, missing)
-	}
 	cachedAudioDiscount, imageMultiplier, hasSupplement := realtimeSupplement(modelName)
 	if hasSupplement {
 		rates.CachedAudio = rates.Audio * cachedAudioDiscount
@@ -183,6 +180,21 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 		return rates, resolved, errors.Wrapf(ErrRealtimePriceUnavailable, "%s for model %q", strings.Join(missing, ", "), modelName)
 	}
 	return rates, resolved, nil
+}
+
+// realtimeRecordProbe builds the token-only Compute input that resolves one
+// receipt's text rates at unit group ratio. Parameters: input is the session
+// pricing, record the receipt and modelName its billed model. Returns: the
+// probe; a receipt of another model resolves that model's own input ratio.
+func realtimeRecordProbe(input ComputeInput, record realtime.Record, modelName string) ComputeInput {
+	probe := input
+	probe.ModelName = modelName
+	probe.GroupRatio = 1
+	probe.Usage = &relaymodel.Usage{PromptTokens: int(record.Tokens.Input), CompletionTokens: int(record.Tokens.Output)}
+	if record.Model != "" {
+		probe.ModelRatio = pricing.ResolveModelRatioAt(modelName, input.ChannelModelConfigs, input.ChannelModelRatio, input.PricingAdaptor, input.RequestTime)
+	}
+	return probe
 }
 
 // realtimeSupplement returns audio-cache/input and image/text input multipliers

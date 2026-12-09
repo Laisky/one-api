@@ -33,6 +33,9 @@ type ComputeResult struct {
 	// UnpricedUsage distinguishes a partial price from an authoritative zero.
 	// Realtime and generation contracts set it when their tariff is unresolved.
 	UnpricedUsage bool
+	// UnpricedModality reports a native Live receipt with usage in a modality
+	// its tariff cannot price; settlement keeps the funded estimate for it.
+	UnpricedModality bool
 	// BillingIssues marks unresolved Realtime receipts; never silently treat them as fully settled.
 	BillingIssues []string
 	// UpperBoundReason labels a charge that priced receipt tokens the provider

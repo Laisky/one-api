@@ -134,11 +134,29 @@ func TestEvaluateChannelPricingReadinessCases(t *testing.T) {
 		{name: "vertex_live_unpriced", channelType: channeltype.VertextAI,
 			models: []string{"gemini-live-2.5-flash-native-audio"},
 			want:   []string{"gemini-live-2.5-flash-native-audio>gemini-live-2.5-flash-native-audio:" + PricingRequirementLiveTariff}},
-		// A free Live tariff states ratio 0 with the Live blocks.
-		{name: "vertex_live_explicitly_free", channelType: channeltype.VertextAI,
+		// An omitted and a zero ratio decode alike, so neither is a free
+		// tariff, whatever media blocks the entry states; admission refuses
+		// it (a zero group ratio is the explicit way to serve free).
+		{name: "vertex_live_zero_ratio_with_media_blocks", channelType: channeltype.VertextAI,
 			models: []string{"gemini-live-2.5-flash-native-audio"},
 			configs: map[string]model.ModelConfigLocal{"gemini-live-2.5-flash-native-audio": {Ratio: 0,
-				Audio: &model.AudioPricingLocal{}, Image: &model.ImagePricingLocal{}}}},
+				Audio: &model.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}, Image: &model.ImagePricingLocal{PromptRatio: 6}}},
+			want: []string{"gemini-live-2.5-flash-native-audio>gemini-live-2.5-flash-native-audio:" + PricingRequirementLiveTariff}},
+		// Image pricing is optional: image input is then priced at the audio
+		// input rate (an upper bound) or refused per frame, never per session.
+		{name: "vertex_live_text_audio_without_image", channelType: channeltype.VertextAI,
+			models: []string{"gemini-live-2.5-flash-native-audio"},
+			configs: map[string]model.ModelConfigLocal{"gemini-live-2.5-flash-native-audio": {Ratio: 1, CompletionRatio: 3,
+				Audio: &model.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}}}},
+		// An audio-only model cannot answer without an audio output price.
+		{name: "vertex_live_audio_model_text_only_tariff", channelType: channeltype.VertextAI,
+			models:  []string{"gemini-live-2.5-flash-native-audio"},
+			configs: map[string]model.ModelConfigLocal{"gemini-live-2.5-flash-native-audio": {Ratio: 1, CompletionRatio: 3}},
+			want:    []string{"gemini-live-2.5-flash-native-audio>gemini-live-2.5-flash-native-audio:" + PricingRequirementLiveTariff}},
+		// A text-answering Live model is ready with text prices alone.
+		{name: "vertex_live_text_model_text_only_tariff", channelType: channeltype.VertextAI,
+			models:  []string{"gemini-3.5-transcribe-live"},
+			configs: map[string]model.ModelConfigLocal{"gemini-3.5-transcribe-live": {Ratio: 1, CompletionRatio: 3}}},
 		// An entry that omits ratio and the Live blocks is metadata, not a free
 		// tariff, and admission refuses it, so the editor must warn.
 		{name: "vertex_live_metadata_only", channelType: channeltype.VertextAI,

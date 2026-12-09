@@ -165,7 +165,7 @@ func prepareLiveSetupForResource(data []byte, actual, original, resource string)
 		if err := json.Unmarshal(raw, &modalities); err != nil || len(modalities) != 1 || (modalities[0] != "AUDIO" && modalities[0] != "TEXT") {
 			return nil, errors.Wrap(ErrLiveProtocol, "Live requires one AUDIO or TEXT response modality")
 		}
-		if realtime.IsGeminiLiveModel(actual) && modalities[0] != "AUDIO" {
+		if realtime.RequiresAudioResponse(actual) && modalities[0] != "AUDIO" {
 			return nil, errors.Wrap(ErrLiveProtocol, "Live requires AUDIO response modality; enable outputAudioTranscription for text")
 		}
 	} else {

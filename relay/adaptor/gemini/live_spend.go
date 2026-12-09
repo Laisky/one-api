@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"encoding/json"
 	"sync"
 
 	"github.com/Laisky/errors/v2"
@@ -66,13 +67,43 @@ type liveSpend struct {
 // the session budget, setup the validated, model-pinned setup frame and lg the
 // request logger value (it never retains the gin context). Returns: a tracker
 // whose first turn re-bills the setup context, or an error wrapping
-// realtime.ErrUnpriceableInput for setup content that cannot be bounded.
+// realtime.ErrUnpriceableInput for setup content that cannot be bounded or
+// priced. The setup's media becomes modality-less context and its response
+// modality is produced by every turn, so both must have a price before the
+// setup is forwarded; later client operations are priced one by one.
 func newLiveSpend(gate realtime.SpendGate, setup []byte, lg glog.Logger) (*liveSpend, error) {
 	estimate, err := estimateLiveContent(setup)
 	if err != nil {
 		return nil, err
 	}
+	modalities := estimate
+	if liveSetupAnswersInAudio(setup) {
+		modalities.OutputAudio = max(modalities.OutputAudio, 1)
+	} else {
+		modalities.OutputText = max(modalities.OutputText, 1)
+	}
+	if err := gate.Priceable(modalities); err != nil {
+		return nil, errors.Wrap(err, "price Live setup modalities")
+	}
 	return &liveSpend{lg: lg, gate: gate, allowance: liveTurnOutputAllowance(setup), carried: estimate.InputTokens()}, nil
+}
+
+// liveSetupAnswersInAudio reports the response modality of a validated setup.
+// Parameters: setup is the frame prepareLiveSetupForResource produced, which
+// always names exactly one modality. Returns: true for AUDIO, and also when the
+// frame cannot be read, so an unknown modality is priced as the costlier audio.
+func liveSetupAnswersInAudio(setup []byte) bool {
+	var frame struct {
+		Setup struct {
+			Generation struct {
+				Modalities []string `json:"responseModalities"`
+			} `json:"generationConfig"`
+		} `json:"setup"`
+	}
+	if json.Unmarshal(setup, &frame) != nil || len(frame.Setup.Generation.Modalities) != 1 {
+		return true
+	}
+	return frame.Setup.Generation.Modalities[0] != "TEXT"
 }
 
 // refuse records why a client operation was not forwarded. Parameters: err is

@@ -55,6 +55,9 @@ type liveBudgetEnv struct {
 	requests  atomic.Int64
 	requestMu sync.Mutex
 	requestID []string
+	// dials counts provider WebSocket upgrades and setups the setup frames the
+	// provider read; scripted sessions count their own later frames.
+	dials, setups atomic.Int64
 }
 
 // unmeteredLiveGate funds all work for transport tests that bypass admission.
@@ -69,6 +72,9 @@ func (unmeteredLiveGate) Ensure(realtime.Estimate) error { return nil }
 // Finish ignores evidence. Parameters: evidence is unused. Returns: none.
 func (unmeteredLiveGate) Finish(realtime.Estimate) {}
 
+// Priceable prices everything. Parameters: e is unused. Returns: nil.
+func (unmeteredLiveGate) Priceable(realtime.Estimate) error { return nil }
+
 // liveBudgetServe scripts one provider session after setupComplete. Parameters:
 // conn is the provider-side socket. Returns: an error for fixture violations.
 type liveBudgetServe func(conn *websocket.Conn) error
@@ -76,13 +82,18 @@ type liveBudgetServe func(conn *websocket.Conn) error
 // liveBudgetOptions seeds one ledger. UserQuota and TokenQuota are balances,
 // Unlimited marks the token unlimited, Group is the channel group ratio and
 // Vertex selects the Vertex AI OAuth backend with explicit channel prices.
-// Entry, when set, replaces the channel's model_configs entry for Model.
+// Entry, when set, replaces the channel's model_configs entry for Model;
+// EntryJSON instead stores that entry as raw persisted JSON, so a test can
+// tell an omitted price from an explicit zero.
 type liveBudgetOptions struct {
 	UserQuota, TokenQuota int64
 	Unlimited, Vertex     bool
 	Group                 float64
 	Model                 string
 	Entry                 *model.ModelConfigLocal
+	EntryJSON             string
+	// NoEntry leaves the channel without any model_configs entry.
+	NoEntry bool
 }
 
 // newLiveBudgetEnv provisions the user/token/channel ledger and both sockets.
@@ -133,6 +144,10 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 		Status: model.ChannelStatusEnabled, Group: "default", Models: modelName}
 	channelConfig := model.ChannelConfig{}
 	switch {
+	case opts.NoEntry:
+	case opts.EntryJSON != "":
+		raw := fmt.Sprintf(`{%q:%s}`, modelName, opts.EntryJSON)
+		channel.ModelConfigs = &raw
 	case opts.Entry != nil:
 		require.NoError(t, channel.SetModelPriceConfigs(map[string]model.ModelConfigLocal{modelName: *opts.Entry}))
 	case opts.Vertex || modelName != liveBudgetModel:
@@ -166,14 +181,16 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 			return
 		}
 		defer conn.Close()
+		env.dials.Add(1)
 		if err := conn.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
 			t.Error(err)
 			return
 		}
 		if _, _, err := conn.ReadMessage(); err != nil {
-			t.Error(errors.Wrap(err, "read provider setup"))
+			// The gateway may refuse a setup it cannot price before forwarding it.
 			return
 		}
+		env.setups.Add(1)
 		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"setupComplete":{}}`)); err != nil {
 			t.Error(errors.Wrap(err, "acknowledge provider setup"))
 			return

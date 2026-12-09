@@ -132,38 +132,46 @@ func TestModelsDisplayOperatorTariffMatchesRelayCharge(t *testing.T) {
 }
 
 // TestModelsDisplayOmitsLiveModelsWithoutRealtimeTariff verifies the same
-// rule for a Live-only Google model: its Live session is refused before any
-// provider work unless the channel tariff passes
-// quota.ValidateRealtimeModelPricing, so the display lists it exactly when
-// that admission check accepts the channel's configuration.
+// rule for Live-only Google models: a Live session is refused before any
+// provider work unless quota.ValidateRealtimeModelPricing accepts the channel's
+// configuration, so the display lists such a model exactly when admission
+// accepts it. On a Gemini Developer channel a Live-only model the catalog
+// prices is admitted at its published price; a Live-only ID the catalog does
+// not price needs an operator tariff, in which image pricing is optional but a
+// positive input ratio and, for an audio-only model, audio output are not.
 func TestModelsDisplayOmitsLiveModelsWithoutRealtimeTariff(t *testing.T) {
 	setupModelsDisplayTestEnv(t)
-	const live, sibling = "gemini-3.1-flash-live-preview", "gemini-2.5-flash"
+	const catalogued, operator, sibling = "gemini-3.1-flash-live-preview", "gemini-live-2.5-flash-native-audio", "gemini-2.5-flash"
 	m := ratio.MilliTokensUsd
 	group := fmt.Sprintf("live-display-%d", time.Now().UnixNano())
+	textAudio := dbmodel.ModelConfigLocal{Ratio: 0.5 * m, CompletionRatio: 4, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 6, CompletionRatio: 4}}
 	for _, tc := range []struct {
 		name    string
+		live    string
 		configs map[string]dbmodel.ModelConfigLocal
-		// admitted pins the admission verdict where the policy is explicit;
-		// nil leaves it to the validator (the display must follow either way).
-		admitted *bool
+		// admitted pins the admission verdict the display must follow.
+		admitted bool
 	}{
-		{name: "without_entry", admitted: new(false)},
-		{name: "incomplete_live_tariff", admitted: new(false),
-			configs: map[string]dbmodel.ModelConfigLocal{live: {Ratio: 0.75 * m, CompletionRatio: 6}}},
-		{name: "metadata_entry", configs: map[string]dbmodel.ModelConfigLocal{live: {MaxTokens: 4096}}},
-		{name: "complete_live_tariff", admitted: new(true), configs: map[string]dbmodel.ModelConfigLocal{live: {Ratio: 0.75 * m, CompletionRatio: 6,
-			Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 4}, Image: &dbmodel.ImagePricingLocal{PromptRatio: 1}}}},
+		{name: "catalogued_without_entry", live: catalogued, admitted: true},
+		{name: "catalogued_metadata_entry", live: catalogued, admitted: true,
+			configs: map[string]dbmodel.ModelConfigLocal{catalogued: {MaxTokens: 4096}}},
+		{name: "operator_without_entry", live: operator},
+		{name: "operator_metadata_entry", live: operator,
+			configs: map[string]dbmodel.ModelConfigLocal{operator: {MaxTokens: 4096}}},
+		{name: "operator_zero_ratio_with_media_blocks", live: operator,
+			configs: map[string]dbmodel.ModelConfigLocal{operator: {Audio: textAudio.Audio, Image: &dbmodel.ImagePricingLocal{PromptRatio: 6}}}},
+		{name: "operator_text_only_tariff_for_audio_model", live: operator,
+			configs: map[string]dbmodel.ModelConfigLocal{operator: {Ratio: 0.5 * m, CompletionRatio: 4}}},
+		{name: "operator_text_audio_tariff_without_image", live: operator, admitted: true,
+			configs: map[string]dbmodel.ModelConfigLocal{operator: textAudio}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ch := createDisplayChannel(t, "live-"+tc.name, channeltype.Gemini, live+","+sibling, group, tc.configs)
-			admitted := quota.ValidateRealtimeModelPricing(live, tc.configs, displayProvider(t, ch), time.Now().UTC()) == nil
-			if tc.admitted != nil {
-				require.Equal(t, *tc.admitted, admitted, "Live admission verdict")
-			}
+			ch := createDisplayChannel(t, "live-"+tc.name, channeltype.Gemini, tc.live+","+sibling, group, tc.configs)
+			admitted := quota.ValidateRealtimeModelPricing(tc.live, tc.configs, displayProvider(t, ch), time.Now().UTC()) == nil
+			require.Equal(t, tc.admitted, admitted, "Live admission verdict")
 			listing := fetchModelsDisplay(t, 0, "").Data[channeltype.IdToName(ch.Type)+":"+ch.Name].Models
 			require.Contains(t, listing, sibling, "a REST model on the same channel stays listed")
-			_, listed := listing[live]
+			_, listed := listing[tc.live]
 			require.Equal(t, admitted, listed, "the display lists a Live model exactly when its session is admitted")
 		})
 	}

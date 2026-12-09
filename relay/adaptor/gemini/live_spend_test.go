@@ -24,6 +24,9 @@ type testLiveGate struct {
 	ensured   []realtime.Estimate
 	refused   int
 	evidence  []realtime.Estimate
+	// unpriced lists modalities Priceable refuses; probed records its calls.
+	unpriced struct{ Audio, OutputAudio, Image bool }
+	probed   []realtime.Estimate
 }
 
 // newTestLiveGate returns a gate with limit units. Parameters: limit is the
@@ -46,6 +49,18 @@ func (g *testLiveGate) Ensure(pending realtime.Estimate) error {
 	if g.limit >= 0 && g.committed+pending.TotalTokens() > g.limit {
 		g.refused++
 		return errors.WithStack(realtime.ErrBudgetExhausted)
+	}
+	return nil
+}
+
+// Priceable refuses the modalities listed in unpriced. Parameters: e names
+// modalities. Returns: an unpriceable-input error for a refused bucket.
+func (g *testLiveGate) Priceable(e realtime.Estimate) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.probed = append(g.probed, e)
+	if (g.unpriced.Audio && e.Audio > 0) || (g.unpriced.OutputAudio && e.OutputAudio > 0) || (g.unpriced.Image && e.Image > 0) {
+		return errors.WithStack(realtime.ErrUnpriceableInput)
 	}
 	return nil
 }
@@ -321,4 +336,45 @@ func TestLiveSpendStopsUnfundedProviderOutput(t *testing.T) {
 	_, _, evidence := gate.snapshot()
 	require.Len(t, evidence, 1)
 	require.EqualValues(t, 4*perChunk, evidence[0].OutputAudio, "evidence keeps all output the provider streamed")
+}
+
+// TestLiveSpendSetupRequiresPricedModalities verifies that a setup is refused
+// before forwarding when its response modality or its own media has no price,
+// and accepted otherwise. Parameters: t owns assertions. Returns: none.
+func TestLiveSpendSetupRequiresPricedModalities(t *testing.T) {
+	prepare := func(raw string) []byte {
+		setup, err := prepareLiveSetup([]byte(raw), "operator-configured-live-id", "alias")
+		require.NoError(t, err)
+		return setup
+	}
+	audioSetup := prepare(`{"setup":{}}`)
+	textSetup := prepare(`{"setup":{"generationConfig":{"responseModalities":["TEXT"]}}}`)
+	// A GIF header declaring 64x64 pixels is all the image estimator reads.
+	gif := base64.StdEncoding.EncodeToString([]byte("GIF89a\x40\x00\x40\x00\x00\x00\x00\x3b"))
+	imageSetup := prepare(`{"setup":{"generationConfig":{"responseModalities":["TEXT"]},"systemInstruction":{"parts":[{"inlineData":{"mimeType":"image/gif","data":"` + gif + `"}}]}}}`)
+
+	noAudio := newTestLiveGate(-1)
+	noAudio.unpriced.OutputAudio = true
+	_, err := newLiveSpend(noAudio, audioSetup, nil)
+	require.ErrorIs(t, err, realtime.ErrUnpriceableInput, "an AUDIO session needs an audio output price")
+	require.Equal(t, liveCloseUnpriceableWork, liveSpendCloseReason(err))
+	_, err = newLiveSpend(noAudio, textSetup, nil)
+	require.NoError(t, err, "a TEXT session never produces audio output")
+	probed := noAudio.probed
+	require.Len(t, probed, 2)
+	require.Positive(t, probed[0].OutputAudio)
+	require.Zero(t, probed[1].OutputAudio)
+	require.Positive(t, probed[1].OutputText)
+
+	// Control: the same setup is accepted when images have a price, so the
+	// refusal below is about pricing, not about an unreadable image.
+	_, err = newLiveSpend(newTestLiveGate(-1), imageSetup, nil)
+	require.NoError(t, err)
+	noImage := newTestLiveGate(-1)
+	noImage.unpriced.Image = true
+	_, err = newLiveSpend(noImage, imageSetup, nil)
+	require.ErrorIs(t, err, realtime.ErrUnpriceableInput, "setup media becomes context and must be priced")
+	_, err = newLiveSpend(noImage, textSetup, nil)
+	require.NoError(t, err)
+	require.Empty(t, noImage.ensured, "a priceability check funds nothing")
 }

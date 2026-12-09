@@ -189,17 +189,24 @@ be prohibited. A Google-host-only restriction would break supported gateways.
 
 ## Pricing: keep the backend and modality contracts separate
 
-### Vertex and unlisted native models
+### One tariff for admission, funding and settlement
 
-Vertex Live and unlisted Developer API models require explicit per-model channel
-pricing. The Vertex catalog does not copy Developer Live prices as verified
-Vertex defaults. Missing prices produce `invalid_realtime_pricing` **before**
-provider work; this is a configuration requirement, not an entitlement gate.
+Every native Live session is priced by one resolver,
+`quota.ResolveLiveTariff`. Admission (`quota.AdmitLiveTariff`, also behind the
+channel editor's readiness check and the `/api/models/display` listing), the
+per-operation session budget and receipt settlement all consume its result, so
+no stage can admit work at one price and settle it at another. It resolves each
+modality on its own and records where the price came from:
 
-For a paid model, configure positive finite `ratio`, `completion_ratio`,
-`audio.prompt_ratio`, `audio.completion_ratio`, and `image.prompt_ratio` in its
-`model_configs` entry. `image.prompt_ratio` is the shared image/video **input**
-multiplier for native receipts. The relationships are:
+| Source | Meaning |
+| --- | --- |
+| `channel` | Stated by the channel's `model_configs` entry (after its active time window). |
+| `provider` | Inherited from the provider's verified Live catalog for the same model on the same host. |
+| `upper_bound` | A conservative price taken from another priced modality of the same tariff (below). |
+| missing | No safe price. Work of that modality is refused before it reaches Google; it is never free. |
+
+The relationships, all relative to the effective (tier- and window-resolved)
+text input rate, are:
 
 ```text
 text_input_rate   = ratio
@@ -210,20 +217,85 @@ image_input_rate  = ratio * image.prompt_ratio
 video_input_rate  = ratio * image.prompt_ratio
 ```
 
-The channel pricing UI converts currency prices into the repository's ratio
-units. Do not paste a USD-per-million price directly into the raw `ratio` field.
-Use the existing pricing editor/API representation and verify the resulting
-rates. All input/output modality rates are required before a paid native
-session starts, because later frames may contain more than the initial modality.
-An explicitly configured model with input `ratio: 0` retains the existing
-free-model policy; an absent pricing entry is not interpreted as free. Because
-an omitted `ratio` and `ratio: 0` read the same, a free entry must also carry
-the `audio` and `image` blocks (their values do not change a zero charge); an
-entry without them, such as `{"max_tokens": 4096}`, is metadata, not a free
-tariff, and is refused like an absent entry, so it never admits a session that
-settlement would price from inferred upstream rates (a zero catalog ratio used
-to serve such sessions unbilled). Group ratio zero also remains free. Cache or new usage schemas not supported by the
-receipt decoder remain explicit metering limitations, not fabricated prices.
+`image.prompt_ratio` is the shared image/video **input** multiplier: Google
+prices image and video input identically on every Live model.
+
+### Vertex and unlisted native models (operator tariffs)
+
+Vertex Live and Developer API models without a verified Live catalog entry use
+**only** the channel entry: no provider, global or REST catalog price is
+inferred, because a model's REST price is not its Live price. The entry must
+state a positive finite `ratio` (text input). Everything else is optional:
+
+- **Text output** (`completion_ratio`) is required because every session
+  produces text (thinking, transcripts). Without it, the audio output price is
+  used as an upper bound when configured; otherwise the session is refused.
+- **Audio** (`audio.prompt_ratio`, `audio.completion_ratio`) prices audio
+  input and output. A model that answers only in audio
+  (`realtime.RequiresAudioResponse`: the 3.8 Live family,
+  `gemini-3.1-flash-live-preview`, `gemini-3.5-live-translate-preview`,
+  `gemini-live-2.5-flash-native-audio`) is refused at admission without an
+  audio output price. For other models a tariff without audio output still
+  serves `responseModalities: ["TEXT"]` sessions; an AUDIO setup is closed with
+  `gemini_live_unpriceable_input` before it is forwarded, and so is client
+  audio without an audio input price.
+- **Image/video input** (`image.prompt_ratio`). Without it, image and video
+  input bill at the audio input rate as an upper bound; without that either,
+  an image or video frame closes the session with
+  `gemini_live_unpriceable_input` before it is forwarded. Receipts of work
+  already done still settle exactly.
+
+Invalid stored prices (negative, NaN, infinite) and duration-priced audio
+(`audio.usd_per_second`) refuse the session with `invalid_realtime_pricing`
+before provider work. So does an absent entry or one without a positive
+`ratio`: an omitted `ratio` and `"ratio": 0` decode identically, so neither is a
+free tariff, whatever media blocks the entry carries. To serve a Live model for
+free, set the **group ratio** to 0; that explicit subsidy policy is unchanged.
+Earlier releases treated a zero model ratio on these models as free; such
+entries now show a Live tariff warning in the channel editor and are refused
+until a price is set (no migration rewrites them, because an ambiguous zero is
+never assumed to be free).
+
+### Verified Developer API Live catalog
+
+On a Gemini Developer API channel, a Live-only model that the bundled catalog
+prices (the 3.8 Live family, `gemini-3.1-flash-live-preview`,
+`gemini-3.5-live-translate-preview`, `gemini-3.5-transcribe-live`) is billed at
+its published Developer API Live price. A channel entry overrides it field by
+field: an entry that omits `ratio` (including `{"max_tokens": 4096}`) bills
+the catalog base, never zero, and an entry's own audio or image multipliers
+still apply. The documented 3.8 visual price ($1.00 against $0.75 text) is the
+catalog visual rate; catalog entries without a visual price bill image/video at
+their audio input rate (the upper bound).
+
+### Conservative upper bounds
+
+An upper bound is used only where Google's published Live prices make it one,
+within the same model. On every Live model listed at
+https://ai.google.dev/gemini-api/docs/pricing and
+https://cloud.google.com/vertex-ai/generative-ai/pricing (read 2026-12-09):
+
+- image/video input never costs more than audio input (3.x Live: $1.00 vs
+  $3.00; 2.5 and 2.0 Live: $3.00 vs $3.00);
+- text output never costs more than audio output ($4.50 vs $12.00; $2.00 vs
+  $12.00).
+
+No other bound is assumed: audio has no bound from text or image prices, and a
+missing base price has none at all. A charge that used a bound is labelled in
+the consume log like other upper-bound charges: `billing_estimated` and
+`estimated_charge` are true, `billing_source` is `provider_tokens_upper_bound`
+and `billing_estimate_reason` names each bound, for example
+`gemini_live_modality_upper_bound:visual_input<audio_input`.
+
+### Settlement of incomplete evidence
+
+Cache or new usage schemas not supported by the receipt decoder remain explicit
+metering limitations, not fabricated prices. A receipt that reports usage in a
+modality the tariff cannot price (work the budget never forwarded, so only the
+provider can introduce it) is not settled as a lower bound: like a missing
+receipt it keeps the funded estimate and is labelled `estimated_charge`, with
+`realtime_billing_complete: false`. A session the budget stopped for an
+unpriced modality records `realtime_budget_refused_unpriced_modality: true`.
 
 ### Bundled Gemini Developer API 3.8 defaults
 
@@ -246,8 +318,9 @@ not by repeating the metadata's mistaken multiplier convention. Its image-input
 case also exposed an unresolved input price, while text and audio-input controls
 passed. Red CI: **35364947351**, packages artifact **10556415885**.
 
-Visual input prices use a dedicated realtime supplement. The image-generation
-and video-output configuration fields are not repurposed to invent output fees.
+Visual input prices use the documented $1.00/M rate (4/3 of text input). The
+image-generation and video-output configuration fields are not repurposed to
+invent output fees.
 Channel input-price markups and group multipliers remain effective; a positive
 image-input prompt-ratio override applies to the shared image/video input rate.
 No GPT cache discount is inferred for Gemini Live.
@@ -308,7 +381,7 @@ inclusive aggregate.
 Using the bundled Developer rates, 100K text, 200K audio, 300K image and 400K
 video input tokens, plus 200K text and 300K audio output tokens, cost **$5.875**.
 A 100K thinking subset inside that text output does not add another $0.45.
-Group ratio 2 yields $11.75; ratio 0 remains free. Session rounding occurs once,
+Group ratio 2 yields $11.75; group ratio 0 remains free. Session rounding occurs once,
 not once per streamed chunk. Vertex uses its configured rates instead.
 
 ### Receipt lifecycle and uncertainty
@@ -364,7 +437,8 @@ A corrected snapshot within the same still-unfinished turn can repair that
 collector state; a different turn cannot. Neither path adds transcript charges.
 
 Gemini reservations use a 120-second allowance at 25 audio tokens/second in both
-directions, priced by the actual resolver. This is not a minimum session fee.
+directions (as text when the tariff has no audio price), priced by the actual
+resolver. This is not a minimum session fee.
 Unlike the historical trusted-user optimization, Live retains this reservation
 so missing evidence does not become a fabricated free session. Invalid or
 unpriceable reservation configurations are rejected before provider work.
@@ -377,15 +451,22 @@ gateway bounds its tokens from the wire (text at one token per UTF-8 byte, PCM
 audio at 32 tokens per second of its declared sample rate, images per 768-pixel
 tile with a 2,240-token floor) and requires the reservation to cover all
 receipted spend, the in-flight turn and the next turn. Each turn is assumed to
-re-bill the whole context at the most expensive input rate, plus a per-turn
-output allowance (`generationConfig.maxOutputTokens` when set, otherwise 3,000
-tokens) at the most expensive output rate. Streamed output and per-turn receipts
+re-bill the whole context at the most expensive **priced** input rate, plus a
+per-turn output allowance (`generationConfig.maxOutputTokens` when set,
+otherwise 3,000 tokens) at the most expensive priced output rate. Context only
+ever holds modalities the budget funded, so a modality without a price never
+lowers that bound. The setup's response modality and any media in its system
+instruction must have a price before the setup is forwarded; each later
+operation is priced in its own modality when it arrives, so a session that adds
+an image, audio or video mid-conversation extends its reservation (atomically,
+for the user and the finite token) before that frame is forwarded. A tariff
+without audio prices reserves its admission allowance as text. Streamed output and per-turn receipts
 update the same budget. When it falls short, the user and finite-token balances
 are debited atomically for the increment; if that fails, the operation is not
 forwarded, the session closes with `gemini_live_quota_exhausted`, and any
-unfunded provider generation is stopped. File references, compressed audio and
-other media that cannot be bounded locally close with
-`gemini_live_unpriceable_input`. Free groups are never reserved or refused.
+unfunded provider generation is stopped. File references, compressed audio,
+other media that cannot be bounded locally, and work in a modality the tariff
+cannot price close with `gemini_live_unpriceable_input`. Free groups are never reserved or refused.
 Hidden thinking beyond the allowance in one turn is the only work a receipt can
 report above the reservation; it is charged as measured, and no further turn is
 funded.
@@ -440,6 +521,17 @@ JSON; late usage after disconnect; forged client receipts and repeated setup;
 price vectors through the production resolver; history/compression/duplicates;
 zero omissions and invalid counters; thinking/tool conservation; partial/idle
 settlement; group/override/rounding behavior; and bounded ledger/tool state.
+
+The modality-pricing regressions (PR #638 review) drive the production
+`RelayRealtime` handler, a loopback Developer or Vertex provider and the SQLite
+ledger: `TestGeminiLiveTariffMatrix` (complete, partial, inherited, bounded,
+omitted/zero-base, invalid and unpriced tariffs from raw persisted JSON),
+`TestGeminiLiveModalityTransitionsFundBeforeDispatch` (text, audio, image,
+video and a mixed turn in one session, with a top-up observed before the large
+frame reaches the provider), `TestGeminiLiveNewModalityRefusedBeforeDispatch`,
+`TestGeminiLiveIncompleteTariffSettlement` and
+`TestGeminiLiveBoundedImageConcurrentSessionsCannotOversubscribe`. Expected
+charges are computed from hand-written rates, not from the resolver.
 
 These automated tests use existing Go/CI dependencies and local fixtures. The
 captured production receipts above are retained evidence, not fresh provider

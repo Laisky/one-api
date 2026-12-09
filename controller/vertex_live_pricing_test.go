@@ -74,9 +74,10 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 }
 
 // TestVertexLiveIncompletePricingCannotStartWork verifies that published catalog
-// entries cannot silently borrow another backend's rates. Parameters: t owns
-// the test. Returns: none; zero input pricing remains explicitly configurable
-// as ratio 0 with the Live blocks.
+// entries cannot silently borrow another backend's rates, that invalid prices
+// refuse the session, and that a missing optional modality does not. Parameters:
+// t owns the test. Returns: none; a zero or omitted model ratio is never free,
+// while a zero group ratio still serves the session free.
 func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 	t.Parallel()
 	m := vertexLiveFixtureMeta("gemini-3.8-live")
@@ -85,11 +86,13 @@ func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 		name string
 		edit func(*dbmodel.ModelConfigLocal)
 	}{
+		// gemini-3.8-live answers only in audio, so audio output is required.
 		{"missing audio", func(c *dbmodel.ModelConfigLocal) { c.Audio = nil }},
 		{"zero audio output", func(c *dbmodel.ModelConfigLocal) { c.Audio.CompletionRatio = 0 }},
-		{"missing visual rate", func(c *dbmodel.ModelConfigLocal) { c.Image = nil }},
 		{"negative visual rate", func(c *dbmodel.ModelConfigLocal) { c.Image.PromptRatio = -1 }},
 		{"NaN output rate", func(c *dbmodel.ModelConfigLocal) { c.CompletionRatio = math.NaN() }},
+		{"infinite audio rate", func(c *dbmodel.ModelConfigLocal) { c.Audio.PromptRatio = math.Inf(1) }},
+		{"duration-priced audio", func(c *dbmodel.ModelConfigLocal) { c.Audio.UsdPerSecond = 0.01 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := vertexLivePrices()
@@ -98,14 +101,26 @@ func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
-	// A free tariff states ratio 0 with the Live blocks; an entry without
-	// them (metadata only) is not a tariff and never counts as free.
-	free, err := estimateRealtimeSessionReservation(m, 0, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: {
-		Audio: &dbmodel.AudioPricingLocal{}, Image: &dbmodel.ImagePricingLocal{}}}, provider)
+	// A missing image price no longer refuses the session: image input is
+	// funded at the audio input rate (an upper bound) when it arrives, so the
+	// reservation of the text-and-audio allowance is unchanged.
+	full, err := estimateRealtimeSessionReservation(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: vertexLivePrices()}, provider)
 	require.NoError(t, err)
-	require.Zero(t, free)
-	for _, metadata := range []dbmodel.ModelConfigLocal{{}, {MaxTokens: 4096}, {Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}}} {
+	withoutImage := vertexLivePrices()
+	withoutImage.Image = nil
+	reserved, err := estimateRealtimeSessionReservation(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: withoutImage}, provider)
+	require.NoError(t, err)
+	require.Equal(t, full, reserved)
+	// An omitted and an explicit zero ratio decode alike, so neither is a free
+	// tariff, whatever media blocks the entry states; a zero group ratio is the
+	// explicit free policy.
+	for _, metadata := range []dbmodel.ModelConfigLocal{{}, {MaxTokens: 4096}, {Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}},
+		{Audio: &dbmodel.AudioPricingLocal{}, Image: &dbmodel.ImagePricingLocal{}},
+		{Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}, Image: &dbmodel.ImagePricingLocal{PromptRatio: 6}}} {
 		_, err = estimateRealtimeSessionReservation(m, 0, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: metadata}, provider)
 		require.ErrorIs(t, err, quota.ErrRealtimePriceUnavailable)
 	}
+	freeGroup, err := estimateRealtimeSessionReservation(m, 1, 0, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: vertexLivePrices()}, provider)
+	require.NoError(t, err)
+	require.Zero(t, freeGroup, "a zero group ratio serves the session free")
 }

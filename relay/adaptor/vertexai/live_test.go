@@ -34,6 +34,9 @@ func (unmeteredLiveGate) Ensure(realtime.Estimate) error { return nil }
 // Finish ignores evidence. Parameters: evidence is unused. Returns: none.
 func (unmeteredLiveGate) Finish(realtime.Estimate) {}
 
+// Priceable prices everything. Parameters: e is unused. Returns: nil.
+func (unmeteredLiveGate) Priceable(realtime.Estimate) error { return nil }
+
 // vertexLiveTestMeta builds syntactically valid operator settings. Parameters:
 // none. Returns: metadata without performing credential or entitlement discovery.
 func vertexLiveTestMeta() *meta.Meta {

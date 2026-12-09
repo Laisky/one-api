@@ -120,12 +120,14 @@ func TestDashboardListDefaultModels(t *testing.T) {
 	for channelType, name := range map[int]string{
 		channeltype.Ali:       "qwen-audio-turbo",
 		channeltype.Groq:      "minimaxai/minimax-m2.7",
-		channeltype.Gemini:    "gemini-3.1-flash-live-preview",
 		channeltype.VertextAI: "gemini-live-2.5-flash-native-audio",
 	} {
 		require.Contains(t, catalog[channelType], name, "/api/models is the full catalog")
 		require.NotContains(t, defaults[channelType], name, "/api/models/defaults omits operator-priced models")
 	}
+	// The Developer API catalog's verified Live price makes this Live-only
+	// model zero-config servable there, while Vertex still needs a tariff.
+	require.Contains(t, defaults[channeltype.Gemini], "gemini-3.1-flash-live-preview")
 }
 
 func TestListAllModels(t *testing.T) {
