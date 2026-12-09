@@ -182,8 +182,8 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	} else if relayMode != relaymode.AudioSpeech {
 		return openai.ErrorWrapper(errors.New("unexpected audio relay mode"), "unexpected_relay_mode", http.StatusBadRequest)
 	}
-	local, hasLocal := channelModelConfigs[pricingModel]
-	ratioOverride := hasLocal && local.Ratio != 0 && local.Audio == nil
+	// The same rule pricing.ResolveTariff reports as AudioRatioOverride.
+	ratioOverride := pricing.AudioRatioOverride(pricingModel, channelModelConfigs)
 	quota, unit, err := quoteAudioInput(relayMode, ttsRequest.Input, seconds, tokensPerSecond, modelRatio, groupRatio, audioPricingCfg, ratioOverride)
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_audio_pricing", http.StatusBadRequest)

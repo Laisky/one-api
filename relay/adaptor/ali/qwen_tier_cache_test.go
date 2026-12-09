@@ -16,12 +16,15 @@ import (
 )
 
 // qwenTieredCacheModels lists, per DashScope host catalog, the tiered Qwen
-// models whose base entry publishes an implicit cache-hit price.
+// models whose base entry publishes an implicit cache-hit price. Both hosts
+// bill the same Beijing tariff; qwen3-coder-next is absent because it was
+// never tagged 上下文缓存 nor listed for implicit cache
+// (https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache).
 var qwenTieredCacheModels = map[string][]string{
 	"ali": {"qwen-flash", "qwen3-max", "qwen3-max-preview", "qwen3.5-flash", "qwen3.5-plus", "qwen3.6-flash",
 		"qwen3.6-max-preview", "qwen3.6-plus", "qwen3.7-plus", "qwen3-coder-flash", "qwen3-coder-plus", "qwen3-vl-flash", "qwen3-vl-plus"},
-	"alibailian": {"qwen-flash", "qwen3-max", "qwen3.5-flash", "qwen3.5-plus", "qwen3.6-flash", "qwen3.6-max-preview",
-		"qwen3.6-plus", "qwen3.7-plus", "qwen3-coder-flash", "qwen3-coder-next", "qwen3-coder-plus", "qwen3-vl-flash", "qwen3-vl-plus"},
+	"alibailian": {"qwen-flash", "qwen3-max", "qwen3-max-preview", "qwen3.5-flash", "qwen3.5-plus", "qwen3.6-flash",
+		"qwen3.6-max-preview", "qwen3.6-plus", "qwen3.7-plus", "qwen3-coder-flash", "qwen3-coder-plus", "qwen3-vl-flash", "qwen3-vl-plus"},
 }
 
 // qwenCacheFraction returns the documented cache-hit share of the stated input

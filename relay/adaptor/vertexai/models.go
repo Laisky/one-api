@@ -33,9 +33,10 @@ var vertexSuggestedModels = []string{
 	"gemini-3-pro-image",
 	"gemini-3.1-flash-image",
 	"gemini-2.5-flash-image",
-	// Native Live WebSocket routes require explicit Vertex realtime pricing.
+	// Native Live WebSocket routes bill at their published Vertex Live tariffs.
+	// gemini-live-2.5-flash-native-audio retires on 2026-12-13 (replacement:
+	// gemini-3.8-live); it stays routable and priced, but is no longer suggested.
 	"gemini-3.8-live",
-	"gemini-live-2.5-flash-native-audio",
 	// Claude rawPredict routes: older retired Claude generations stay routable only.
 	"claude-fable-5",
 	"claude-fable-5-1",

@@ -27,8 +27,8 @@ func embeddingTestContext(t *testing.T, body string) (*gin.Context, *httptest.Re
 	t.Helper()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	gmw.SetLogger(c, logger.Logger)
 	c.Request = httptest.NewRequest("POST", "/v1/embeddings", strings.NewReader(body))
+	gmw.SetLogger(c, logger.Logger)
 	c.Request.Header.Set("Content-Type", "application/json")
 	return c, w
 }

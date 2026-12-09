@@ -126,3 +126,24 @@ func reportedCostFloorMetadata(metadata model.LogMetadata, usage *relaymodel.Usa
 	out["upstream_cost_usd"] = usage.UpstreamCostUSD
 	return out
 }
+
+// UpperBoundMetadata labels a measured charge that priced receipt tokens at a
+// conservative upper bound, such as tokens the provider did not attribute to a
+// modality at the highest applicable modality price. It marks the charge as estimated without mutating metadata, keeps an
+// existing estimate reason and billing source, and returns metadata unchanged
+// for an empty reason.
+func UpperBoundMetadata(metadata model.LogMetadata, reason string) model.LogMetadata {
+	if reason == "" {
+		return metadata
+	}
+	out := cloneLogMetadata(metadata)
+	out["billing_estimated"] = true
+	out[model.LogMetadataKeyEstimatedCharge] = true
+	if existing, _ := out["billing_estimate_reason"].(string); existing == "" {
+		out["billing_estimate_reason"] = reason
+	}
+	if _, sourced := out["billing_source"]; !sourced {
+		out["billing_source"] = "provider_tokens_upper_bound"
+	}
+	return out
+}

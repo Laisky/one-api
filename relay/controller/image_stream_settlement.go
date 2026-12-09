@@ -31,11 +31,14 @@ const (
 // because the receipt does not say whether its output tokens include them.
 // The usage is then marked incomplete unless every requested image delivered
 // a final-image receipt in a clean stream, and marked summed when several
-// receipts were added. A non-stream response has no stream receipt and is
+// receipts were added. A stream without any final-image receipt still settles
+// its partial images as an incomplete, output-only receipt, so known paid
+// output is never dropped. A non-stream response has no stream receipt and is
 // returned unchanged. Parameters: c carries the receipt the image handler
 // stored, usage is the handler's summed usage (possibly nil), expected the
 // rendered image count, and partialImages the requested partial images per
-// image. Returns: the usage to settle, a copy when annotated.
+// image. Returns: the usage to settle, a copy when annotated, or nil when the
+// stream carried neither a receipt nor a partial image.
 func annotateImageStreamUsage(c *gin.Context, usage *relaymodel.Usage, expected, partialImages int) *relaymodel.Usage {
 	raw, ok := c.Get(relayadaptor.ImageStreamReceiptKey)
 	if !ok {
@@ -60,9 +63,16 @@ func annotateImageStreamUsage(c *gin.Context, usage *relaymodel.Usage, expected,
 		zap.Int("partial_image_tokens", partialTokens),
 		zap.String("estimate_reason", reason))
 	if usage == nil {
-		// Without any final-image receipt the hold settles; it already
-		// covers the requested partial images.
-		return nil
+		if partialTokens == 0 {
+			// Without any receipt or partial image the hold settles.
+			return nil
+		}
+		// No final-image receipt arrived, but the partial images are paid
+		// output whatever happened next: settle them as an incomplete receipt,
+		// which never charges less than the hold. A calculator-derived hold
+		// already prices them; a configured per-image fallback may not.
+		// No receipt is fewer receipts than images, so reason is incomplete.
+		usage = &relaymodel.Usage{}
 	}
 	annotated := *usage
 	annotated.CompletionTokens += partialTokens

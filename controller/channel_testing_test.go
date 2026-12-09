@@ -132,7 +132,7 @@ func TestBuildChannelListResponseFiltersNonChatModels(t *testing.T) {
 		},
 	}
 
-	rows := buildChannelListResponse(channels)
+	rows := buildChannelListResponse(nil, channels)
 	require.Len(t, rows, 1)
 	require.Equal(t, []string{"gpt-4o-mini"}, rows[0].TestModels)
 }
@@ -153,7 +153,7 @@ func TestBuildChannelListResponseFiltersCloudflareTasks(t *testing.T) {
 		},
 	}
 
-	rows := buildChannelListResponse(channels)
+	rows := buildChannelListResponse(nil, channels)
 	require.Len(t, rows, 1)
 	require.Equal(t, []string{"@cf/qwen/qwen3-30b-a3b-fp8"}, rows[0].TestModels)
 }
@@ -169,7 +169,7 @@ func TestBuildChannelListResponseFiltersCompatibleChannels(t *testing.T) {
 		},
 	}
 
-	rows := buildChannelListResponse(channels)
+	rows := buildChannelListResponse(nil, channels)
 	require.Len(t, rows, 1)
 	require.Equal(t, []string{"gpt-4o-mini"}, rows[0].TestModels)
 }
@@ -185,7 +185,7 @@ func TestBuildChannelListResponseSerializesEmptyTestModels(t *testing.T) {
 		},
 	}
 
-	rows := buildChannelListResponse(channels)
+	rows := buildChannelListResponse(nil, channels)
 	require.Len(t, rows, 1)
 	require.Empty(t, rows[0].TestModels)
 
@@ -206,7 +206,7 @@ func TestBuildChannelListResponseRequiresChatEndpoint(t *testing.T) {
 		},
 	}
 
-	rows := buildChannelListResponse(channels)
+	rows := buildChannelListResponse(nil, channels)
 	require.Len(t, rows, 1)
 	require.Empty(t, rows[0].TestModels)
 }

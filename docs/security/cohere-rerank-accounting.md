@@ -1,9 +1,13 @@
 # Cohere rerank search-unit accounting
 
-This contract applies only to Cohere channels whose selected model pricing has
-`PerCall` metadata. The tariff remains the operator/provider-selected per-search
-ratio, multiplied by the selected group rate. Other providers and token-priced
-Cohere contracts do not acquire a search-unit multiplier.
+This contract applies only to Cohere channels whose model is billed per call
+(`pricing.ResolvePerCallQuota`, the video relay's per-call rule the models
+display renders): a channel `per_call` block, a channel scalar `ratio` on a
+provider per-call model, or the provider's per-call tariff. The per-search
+price is the selected per-call tariff (`usd_per_thousand_calls` converted to
+quota, or the scalar ratio as quota per search), multiplied by the selected
+group rate. Other providers bill one call per request, and token-priced Cohere
+contracts do not acquire a search-unit multiplier.
 
 ## Admission is an allowance, not a measured invoice
 
@@ -110,8 +114,7 @@ an override cannot shrink the published bound for a known Cohere model. The
 operator must verify the same query-truncation contract before configuring a
 custom context. An absent contract still rejects before a provider call.
 
-An explicit free-search contract (`ratio: 0` together with
-`per_call.usd_per_thousand_calls: 0`) remains free at group ratio one, including
-zero-balance owners and finite tokens. The Cohere path recognizes this resolved
-contract without falling back through the legacy nonzero-ratio resolver to a
+An explicit free-search contract (`per_call.usd_per_thousand_calls: 0`)
+remains free at group ratio one, including zero-balance owners and finite
+tokens: the channel `per_call` block is the tariff, so it never falls back to a
 paid provider default. Other provider and generic token pricing are unchanged.

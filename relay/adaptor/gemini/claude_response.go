@@ -115,7 +115,7 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 					Type:         "tool_use",
 					ID:           claudeGeminiToolID(),
 					Name:         part.FunctionCall.FunctionName,
-					Input:        openai_compatible.ClaudeToolInputFromArguments(part.FunctionCall.Arguments),
+					Input:        openai_compatible.ClaudeToolInput(c, part.FunctionCall.FunctionName, part.FunctionCall.Arguments),
 					ExtraContent: model.GooglePartMetadata(part.ThoughtSignature, part.Thought),
 				})
 			}
@@ -192,8 +192,11 @@ func geminiClaudeUsageReceipt(prompt, completion, cached int) *model.Usage {
 
 // claudeGeminiToolUse is one Gemini function call awaiting rendering.
 type claudeGeminiToolUse struct {
-	name         string
+	name string
+	// input is the normalized tool_use input; args is the upstream argument
+	// JSON, which the output-token estimate counts.
 	input        string
+	args         string
 	extraContent *model.ToolExtraContent
 }
 
@@ -338,7 +341,10 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 						argStr = string(bytesValue)
 					}
 				}
-				toolUses = append(toolUses, claudeGeminiToolUse{name: part.FunctionCall.FunctionName, input: argStr, extraContent: model.GooglePartMetadata(part.ThoughtSignature, part.Thought)})
+				// The streamed block carries the input the buffered conversion
+				// renders, so both paths treat odd args identically.
+				input := openai_compatible.ClaudeToolInput(c, part.FunctionCall.FunctionName, part.FunctionCall.Arguments)
+				toolUses = append(toolUses, claudeGeminiToolUse{name: part.FunctionCall.FunctionName, input: string(input), args: argStr, extraContent: model.GooglePartMetadata(part.ThoughtSignature, part.Thought)})
 			}
 		}
 	}
@@ -348,7 +354,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 	}
 	var toolArgsText strings.Builder
 	for _, tool := range toolUses {
-		toolArgsText.WriteString(tool.input)
+		toolArgsText.WriteString(tool.args)
 	}
 
 	textOutput := textBuilder.String()

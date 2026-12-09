@@ -47,7 +47,7 @@ func ConvertRequest(textRequest relaymodel.GeneralOpenAIRequest) *Request {
 
 	// Handle inference parameters
 	if textRequest.MaxTokens == 0 {
-		cohereReq.MaxTokens = config.DefaultMaxToken
+		cohereReq.MaxTokens = textRequest.FallbackMaxTokens()
 	} else {
 		cohereReq.MaxTokens = textRequest.MaxTokens
 	}

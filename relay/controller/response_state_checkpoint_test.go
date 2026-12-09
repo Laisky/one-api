@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
@@ -84,6 +85,9 @@ func TestChatCheckpointRecordThenMatch(t *testing.T) {
 		Input: openai.ResponseAPIInput{"hello", "hi there", "tell me more"},
 	}
 	c2.Set(ctxkey.ConvertedRequest, convReq)
+	admitted, err := json.Marshal(convReq)
+	require.NoError(t, err)
+	c2.Set(tierAdmissionProviderBodyKey, admitted)
 
 	turn2 := &relaymodel.GeneralOpenAIRequest{
 		Model: "gpt-5",
@@ -96,11 +100,13 @@ func TestChatCheckpointRecordThenMatch(t *testing.T) {
 
 	body, matched := matchChatCheckpoint(c2, meta, turn2)
 	require.True(t, matched, "an exact prefix must match and shortcut to the upstream handle")
-	require.NotNil(t, body)
-	require.NotNil(t, convReq.PreviousResponseId)
-	require.Equal(t, "resp_upstream_turn1", *convReq.PreviousResponseId, "must continue from the bound upstream handle")
-	require.NotEmpty(t, convReq.Input, "the delta (only the new user turn) must be sent")
-	require.Less(t, len(convReq.Input), 3, "the matched prefix must be trimmed from the outgoing input")
+	var continued openai.ResponseAPIRequest
+	require.NoError(t, json.Unmarshal(body, &continued))
+	require.NotNil(t, continued.PreviousResponseId)
+	require.Equal(t, "resp_upstream_turn1", *continued.PreviousResponseId)
+	require.Len(t, continued.Input, 1, "the matched prefix must be trimmed from the outgoing input")
+	require.Nil(t, convReq.PreviousResponseId, "a match must not mutate the converted request")
+	require.Len(t, convReq.Input, 3, "the admitted transcript stays available for later processing")
 }
 
 // TestChatCheckpointNoMatchIsFailOpen proves a one-byte change or a disabled
@@ -197,4 +203,49 @@ func TestClaudeChatCheckpointsAreIsolated(t *testing.T) {
 		},
 	})
 	require.False(t, matched, "a Chat checkpoint must never satisfy a Claude request (CP06)")
+}
+
+// TestRewriteAdmittedChatCheckpoint preserves exact admitted controls and
+// refuses the shortcut when earlier input carried a breakpoint that would be
+// removed or when the admitted payload already names a prior response.
+func TestRewriteAdmittedChatCheckpoint(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	delta := openai.ResponseAPIInput{"new message"}
+	for _, tc := range []struct {
+		name, admitted, want string
+	}{
+		{
+			name:     "preserves_sanitized_fields_and_exact_integer",
+			admitted: `{"model":"gpt-5","input":["old message","new message"],"prompt_cache_options":{"mode":"explicit","prewarm":false},"extra":9007199254740993}`,
+			want:     `{"model":"gpt-5","input":"new message","previous_response_id":"resp_bound","prompt_cache_options":{"mode":"explicit","prewarm":false},"extra":9007199254740993}`,
+		},
+		{
+			name:     "earlier_input_breakpoint_requires_full_replay",
+			admitted: `{"input":[{"role":"user","content":[{"type":"input_text","text":"earlier","prompt_cache_breakpoint":{"ttl":"30m"}}]},"new message"],"prompt_cache_options":{"mode":"explicit"}}`,
+		},
+		{
+			name:     "an_existing_handle_is_not_replaced",
+			admitted: `{"input":["old message","new message"],"previous_response_id":"resp_selected"}`,
+		},
+		{
+			name:     "no_options_stays_no_options",
+			admitted: `{"input":["old message","new message"]}`,
+			want:     `{"input":"new message","previous_response_id":"resp_bound"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			admitted := json.RawMessage(tc.admitted)
+			got, ok := rewriteAdmittedChatCheckpoint(c, admitted, delta, "resp_bound")
+			require.Equal(t, tc.want != "", ok)
+			require.Equal(t, tc.admitted, string(admitted))
+			if ok {
+				require.JSONEq(t, tc.want, string(got))
+				if tc.name == "preserves_sanitized_fields_and_exact_integer" {
+					require.Contains(t, string(got), "9007199254740993")
+				}
+			} else {
+				require.Nil(t, got)
+			}
+		})
+	}
 }

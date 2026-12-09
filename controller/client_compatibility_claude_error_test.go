@@ -122,8 +122,8 @@ func clientCompatibilityRunFinalClaudeError(t *testing.T, attempts []clientCompa
 	t.Cleanup(func() { relayHelperForTest = oldHelper })
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	gmw.SetLogger(c, logger.Logger)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"`+clientCompatibilityErrorModel+`","max_tokens":64,"messages":[{"role":"user","content":"hello"}]}`))
+	gmw.SetLogger(c, logger.Logger)
 	c.Request.Header.Set("Content-Type", "application/json")
 	c.Request.Header.Set("x-api-key", "synthetic-gateway-key")
 	for key, value := range map[string]any{ctxkey.Id: 1, ctxkey.TokenId: 2, ctxkey.TokenName: "fixture", ctxkey.Group: "default", ctxkey.RequestId: "req_native_final_compatibility", ctxkey.TokenQuota: int64(100000), ctxkey.TokenQuotaUnlimited: false, ctxkey.UserObj: &dbmodel.User{Id: 1, Quota: 100000}, ctxkey.Username: "compatibility", ctxkey.RequestModel: clientCompatibilityErrorModel} {

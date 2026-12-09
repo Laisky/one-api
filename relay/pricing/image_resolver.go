@@ -14,11 +14,19 @@ import (
 // retain channel/provider/global precedence; request-only overrides do not erase
 // a tariff, and price-only overrides do not erase the provider's request defaults.
 func ResolveImagePricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (*adaptor.ImagePricingConfig, bool) {
+	return resolveImagePricing(modelName, channelConfigs, provider, at, ApplyTimeWindow)
+}
+
+// resolveImagePricing implements ResolveImagePricing. Parameters: modelName,
+// channelConfigs, provider and at select the tariff, and apply is the
+// time-window step. Returns: a private configuration and whether any image
+// data exists.
+func resolveImagePricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (*adaptor.ImagePricingConfig, bool) {
 	var lower *adaptor.ImagePricingConfig
 	eligible := providerTariffEligible(provider, modelName)
 	if eligible && provider != nil {
 		if cfg, ok := provider.GetDefaultModelPricing()[modelName]; ok {
-			cfg = ApplyTimeWindow(cloneModelConfig(cfg), at)
+			cfg = apply(cloneModelConfig(cfg), at)
 			if hasImageConfiguration(cfg.Image) {
 				lower = cfg.Image.Clone()
 			}
@@ -26,7 +34,7 @@ func ResolveImagePricing(modelName string, channelConfigs map[string]model.Model
 	}
 	if eligible && lower == nil {
 		if cfg, ok := GetGlobalModelConfig(modelName); ok {
-			cfg = ApplyTimeWindow(cfg, at)
+			cfg = apply(cfg, at)
 			if hasImageConfiguration(cfg.Image) {
 				lower = cfg.Image.Clone()
 			}
@@ -37,7 +45,7 @@ func ResolveImagePricing(modelName string, channelConfigs map[string]model.Model
 	if !exists {
 		return lower, lower != nil
 	}
-	local := ApplyTimeWindow(convertLocalModelConfig(localModel), at).Image
+	local := apply(convertLocalModelConfig(localModel), at).Image
 	if !hasImageConfiguration(local) {
 		return lower, lower != nil
 	}

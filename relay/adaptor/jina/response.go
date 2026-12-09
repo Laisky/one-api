@@ -32,6 +32,9 @@ func normalizeSearchResponse(body []byte, mode int) ([]byte, *model.Usage, error
 		return nil, nil, errors.Wrap(err, "decode jina search total tokens")
 	}
 	usage := &model.Usage{PromptTokens: total, TotalTokens: total}
+	if mode == relaymode.Embeddings {
+		usage.PromptTokensDetails = embeddingModalityBreakdown(fields)
+	}
 	resultKey := "data"
 	if mode == relaymode.Rerank {
 		resultKey = "results"
@@ -88,4 +91,39 @@ func handleSearchResponse(c *gin.Context, resp *http.Response, mode int) (usage 
 	}
 	c.Data(resp.StatusCode, "application/json", encoded)
 	return usage, nil
+}
+
+// embeddingModalityBreakdown returns the per-modality split of a Jina embedding
+// receipt, which multimodal v5-omni responses publish as total_tokens =
+// prompt_tokens (text) + image_tokens + audio_tokens + video_tokens. A receipt
+// without a non-null modality count has no breakdown (its prompt_tokens equals
+// total_tokens even for image input), so it returns nil. A malformed modality
+// count also returns nil: untrusted attribution must never lower a charge, and
+// unattributed tokens are priced at the highest applicable modality price. An
+// invalid prompt_tokens leaves text unattributed for the same reason.
+func embeddingModalityBreakdown(fields map[string]json.RawMessage) *model.UsagePromptTokensDetails {
+	details := &model.UsagePromptTokensDetails{}
+	found := false
+	for _, bucket := range []struct {
+		key    string
+		target *int
+	}{{"image_tokens", &details.ImageTokens}, {"audio_tokens", &details.AudioTokens}, {"video_tokens", &details.VideoTokens}} {
+		raw, ok := fields[bucket.key]
+		if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			continue
+		}
+		count, err := tokenCount(fields, bucket.key)
+		if err != nil {
+			return nil
+		}
+		*bucket.target = count
+		found = true
+	}
+	if !found {
+		return nil
+	}
+	if text, err := tokenCount(fields, "prompt_tokens"); err == nil {
+		details.TextTokens = text
+	}
+	return details
 }

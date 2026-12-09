@@ -3,9 +3,12 @@ package openai_compatible
 import (
 	"encoding/json"
 	"io"
+	"strings"
+	"time"
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/common/render"
 	commonsse "github.com/Laisky/one-api/common/sse"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -21,6 +24,9 @@ const (
 type claudeEmitterBlock struct {
 	blockType string
 	open      bool
+	// input buffers a tool_use block's argument fragments until the block
+	// stops, when the whole text is normalized into one input object.
+	input strings.Builder
 }
 
 // ClaudeStreamEmitter renders one Anthropic Messages streaming response as a
@@ -35,21 +41,33 @@ type claudeEmitterBlock struct {
 // a closed or unknown block are dropped and counted, and Finish closes every
 // still-open block in ascending index order. It is request-local and not
 // goroutine-safe.
+//
+// Tool input is validated before the client sees it, as the Messages API does
+// for tools without eager input streaming: a tool_use block's argument
+// fragments are buffered and, when the block stops, rendered as a single
+// input_json_delta normalized by relaymodel.NormalizeClaudeToolInput, the same
+// policy the buffered converters apply. Clients therefore never accumulate
+// unparseable input, and a malformed call reaches them as
+// {"INVALID_JSON": "<text>"} on both paths. While input is buffered, ping
+// events keep the connection active.
 type ClaudeStreamEmitter struct {
-	out      io.Writer
-	flush    func()
-	started  bool
-	finished bool
-	failed   bool
-	blocks   []*claudeEmitterBlock
-	dropped  int
-	err      error
+	out       io.Writer
+	flush     func()
+	started   bool
+	finished  bool
+	failed    bool
+	blocks    []*claudeEmitterBlock
+	dropped   int
+	malformed int
+	err       error
+	lastWrite time.Time
+	keepAlive time.Duration
 }
 
 // NewClaudeStreamEmitter returns an emitter writing SSE events to out. flush,
 // when non-nil, is invoked after each event so the client sees it immediately.
 func NewClaudeStreamEmitter(out io.Writer, flush func()) *ClaudeStreamEmitter {
-	return &ClaudeStreamEmitter{out: out, flush: flush}
+	return &ClaudeStreamEmitter{out: out, flush: flush, keepAlive: render.DefaultHeartbeatInterval}
 }
 
 // writeEvent marshals payload and writes it as one SSE event whose event name
@@ -73,9 +91,20 @@ func (e *ClaudeStreamEmitter) writeEvent(eventType string, payload any) {
 		e.err = errors.Wrapf(err, "write Claude %s event", eventType)
 		return
 	}
+	e.lastWrite = time.Now()
 	if e.flush != nil {
 		e.flush()
 	}
+}
+
+// pingIfIdle emits a ping event when nothing was written for the keep-alive
+// interval, so a client and the proxies in front of it keep a stream open
+// while tool input is buffered although the upstream is still sending.
+func (e *ClaudeStreamEmitter) pingIfIdle() {
+	if !e.started || e.finished || e.failed || e.keepAlive <= 0 || time.Since(e.lastWrite) < e.keepAlive {
+		return
+	}
+	e.writeEvent("ping", map[string]any{"type": "ping"})
 }
 
 // Start emits message_start once. id falls back to a generated Claude-style
@@ -188,26 +217,41 @@ func (e *ClaudeStreamEmitter) SignatureDelta(index int, signature string) {
 	})
 }
 
-// InputJSONDelta appends a tool input JSON fragment to the open tool_use block.
+// InputJSONDelta appends a tool input JSON fragment to the open tool_use
+// block. The fragment is buffered; StopBlock renders the whole input.
 func (e *ClaudeStreamEmitter) InputJSONDelta(index int, partial string) {
 	block := e.openBlock(index, claudeBlockToolUse)
 	if block == nil || partial == "" {
 		return
 	}
-	e.writeEvent("content_block_delta", map[string]any{
-		"type": "content_block_delta", "index": index,
-		"delta": map[string]any{"type": "input_json_delta", "partial_json": partial},
-	})
+	block.input.WriteString(partial)
+	e.pingIfIdle()
 }
 
 // StopBlock emits content_block_stop for the open block at index; stopping an
-// unknown or already-stopped block is a counted no-op.
+// unknown or already-stopped block is a counted no-op. A tool_use block first
+// emits its buffered input as one input_json_delta; an argument-less call
+// emits none, so clients keep the {} of content_block_start.
 func (e *ClaudeStreamEmitter) StopBlock(index int) {
 	if !e.IsOpen(index) {
 		e.dropped++
 		return
 	}
-	e.blocks[index].open = false
+	block := e.blocks[index]
+	block.open = false
+	if block.blockType == claudeBlockToolUse && block.input.Len() > 0 {
+		input, malformed := relaymodel.NormalizeClaudeToolInput([]byte(block.input.String()))
+		block.input.Reset()
+		if malformed {
+			e.malformed++
+		}
+		if string(input) != "{}" {
+			e.writeEvent("content_block_delta", map[string]any{
+				"type": "content_block_delta", "index": index,
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": string(input)},
+			})
+		}
+	}
 	e.writeEvent("content_block_stop", map[string]any{"type": "content_block_stop", "index": index})
 }
 
@@ -270,6 +314,10 @@ func (e *ClaudeStreamEmitter) Failed() bool { return e.failed }
 
 // Dropped returns how many out-of-order deltas or stops were suppressed.
 func (e *ClaudeStreamEmitter) Dropped() int { return e.dropped }
+
+// MalformedToolInputs returns how many tool_use blocks carried nonempty
+// arguments that were not a JSON object and were rendered as INVALID_JSON.
+func (e *ClaudeStreamEmitter) MalformedToolInputs() int { return e.malformed }
 
 // Err returns the first marshal or write error, if any.
 func (e *ClaudeStreamEmitter) Err() error { return e.err }

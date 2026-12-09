@@ -24,11 +24,18 @@ import (
 // simulated by hand-setting context keys.
 func setupTokenAuthListModelsEnv(t *testing.T) {
 	t.Helper()
+	setupTokenAuthSQLite(t, ":memory:")
+}
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+// setupTokenAuthSQLite installs an isolated SQLite ledger at the supplied DSN.
+func setupTokenAuthSQLite(t *testing.T, dsn string) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}, &model.ChannelGroup{}, &model.Ability{}))
 
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
 	originalDB := model.DB
 	originalSQLite := common.UsingSQLite.Load()
 	originalRedis := common.IsRedisEnabled()
@@ -40,6 +47,7 @@ func setupTokenAuthListModelsEnv(t *testing.T) {
 		model.DB = originalDB
 		common.UsingSQLite.Store(originalSQLite)
 		common.SetRedisEnabled(originalRedis)
+		require.NoError(t, sqlDB.Close())
 	})
 }
 

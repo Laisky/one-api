@@ -353,6 +353,9 @@
         "clear_all": "全部清除",
         "copy_title": "点击复制模型名称",
         "custom_placeholder": "添加自定义模型...",
+        "defaults_retry": "重试",
+        "defaults_unavailable": "无法加载默认模型建议，因此填充不会添加任何模型。请重试加载。",
+        "defaults_unavailable_title": "默认模型不可用",
         "fill_all": "填充所有支持的模型 ({{count}})",
         "fill_related": "填充相关模型 ({{count}})",
         "help": "此渠道可用的模型。留空以允许所有提供商模型。使用按钮填充相关/所有模型；重复项将被删除。",
@@ -409,7 +412,7 @@
         "pricing_hint": "请现在补充缺失的价格，或选择“仍然保存”，并在向这些模型发送流量前完成定价。",
         "pricing_requirement": {
           "image_price_per_image_usd": "为该模型的图片输出 token 定价（ratio 和 completion_ratio），以便推导默认的单张图片预留价格；或设置正数的 image.price_per_image_usd。",
-          "live_tariff": "设置 Live 价格：ratio、completion_ratio、音频 prompt 与 completion 倍率，以及图像 prompt_ratio。",
+          "live_tariff": "设置 Live 价格：正数的 ratio 与 completion_ratio；以音频回复的模型还需音频 prompt 与 completion 倍率。图像 prompt_ratio 可选，未设置时图像按音频输入价格计费。",
           "tariff_supplement": "设置该服务商要求的缓存价格：cached_input_ratio，并在需要时设置 cache_write_5m_ratio 和 cache_write_1h_ratio。",
           "token_tariff": "设置正数的 ratio 与 completion_ratio（包括每个分档）。"
         },

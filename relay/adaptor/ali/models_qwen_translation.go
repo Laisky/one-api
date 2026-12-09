@@ -48,9 +48,11 @@ func qwenTranslationModels() map[string]adaptor.ModelConfig {
 			CachedInputRatio:            0,
 			Quantization:                "",
 		},
+		// Beijing CNY 0.7 / 1.95 per million input/output tokens with no cache tag
+		// (https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing).
 		"qwen-mt-turbo": {
-			Ratio:                       nativeRate(0.72),
-			CompletionRatio:             2.79,
+			Ratio:                       nativeRate(0.7),
+			CompletionRatio:             1.95 / 0.7,
 			ContextLength:               4096,
 			MaxOutputTokens:             2048,
 			InputModalities:             []string{"text"},

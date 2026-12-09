@@ -14,12 +14,12 @@ import (
 )
 
 // TestVertexLiveDashboardModelCatalog exercises the actual administrative
-// dashboard handlers, not merely the adaptor method. Vertex Live models require
-// operator realtime prices, so the full catalog (/api/models) lists them for
-// operators to add and price, while the zero-config defaults
-// (/api/models/defaults) omit them: a channel filled from the defaults must be
-// servable without operator pricing. Parameters: t owns the test. Returns:
-// none. Router AdminAuth remains unchanged; no IAM probe occurs.
+// dashboard handlers, not merely the adaptor method. The suggested Vertex Live
+// models bill at Vertex's published Live tariffs, so both the full catalog
+// (/api/models) and the zero-config defaults (/api/models/defaults) list them:
+// a channel filled from the defaults is servable without operator pricing.
+// Parameters: t owns the test. Returns: none. Router AdminAuth remains
+// unchanged; no IAM probe occurs.
 func TestVertexLiveDashboardModelCatalog(t *testing.T) {
 	t.Parallel()
 	// vertexModels runs handler and returns the Vertex AI list it serves.
@@ -40,11 +40,11 @@ func TestVertexLiveDashboardModelCatalog(t *testing.T) {
 	}
 	catalog := vertexModels(DashboardListModels)
 	defaults := vertexModels(DashboardListDefaultModels)
-	for _, name := range []string{"gemini-3.8-live", "gemini-live-2.5-flash-native-audio"} {
+	for _, name := range []string{"gemini-3.8-live"} {
 		require.Contains(t, catalog, name, "%s stays addable from the full catalog", name)
-		require.NotContains(t, defaults, name, "%s needs operator realtime prices, so it is not a default suggestion", name)
+		require.Contains(t, defaults, name, "%s bills at Vertex's published Live tariff, so it is a default", name)
 	}
-	for _, name := range vertexLegacyLiveModelIDs() {
+	for _, name := range append(vertexLegacyLiveModelIDs(), "gemini-live-2.5-flash-native-audio") {
 		require.NotContains(t, catalog, name, "dashboard suggestions do not determine operator-configured eligibility")
 		require.NotContains(t, defaults, name, "dashboard suggestions do not determine operator-configured eligibility")
 	}
@@ -53,8 +53,10 @@ func TestVertexLiveDashboardModelCatalog(t *testing.T) {
 }
 
 // TestVertexLiveDefaultPricingDoesNotBorrowDeveloperRates exercises the actual
-// admin default-pricing handler. Parameters: t owns the test. Returns: none;
-// model suggestions remain available without manufacturing backend prices.
+// admin default-pricing handler. "Load Default" offers Vertex's own Live tariff
+// for gemini-3.8-live (including the Vertex-only avatar video output price the
+// Developer API catalog lacks) and nothing for Live IDs Vertex does not price.
+// Parameters: t owns the test. Returns: none.
 func TestVertexLiveDefaultPricingDoesNotBorrowDeveloperRates(t *testing.T) {
 	t.Parallel()
 	w := httptest.NewRecorder()
@@ -70,7 +72,16 @@ func TestVertexLiveDefaultPricingDoesNotBorrowDeveloperRates(t *testing.T) {
 	require.True(t, body.Success)
 	var prices map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(body.Data["model_configs"]), &prices))
-	require.NotContains(t, prices, "gemini-3.8-live")
+	require.Contains(t, prices, "gemini-3.8-live")
+	var live struct {
+		Ratio float64 `json:"ratio"`
+		Video struct {
+			OutputTokenRatio float64 `json:"output_token_ratio"`
+		} `json:"video"`
+	}
+	require.NoError(t, json.Unmarshal(prices["gemini-3.8-live"], &live))
+	require.InDelta(t, 0.375, live.Ratio, 1e-12, "$0.75/1M text input")
+	require.InDelta(t, 1/0.75, live.Video.OutputTokenRatio, 1e-12, "$1.00/1M avatar video output, a Vertex-only row")
 	require.NotContains(t, prices, "gemini-3.8-live-extended-thinking")
 	require.Contains(t, prices, "gemini-3.8-flash")
 }

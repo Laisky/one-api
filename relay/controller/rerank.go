@@ -60,14 +60,10 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	channelModelRatio, _ := getChannelRatios(c)
 	channelModelConfigs := getChannelModelConfigs(c)
 	pricingAdaptor := resolvePricingAdaptor(meta)
-	modelRatio := pricing.ResolveModelRatioAt(rerankRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	modelConfig, hasModelConfig := pricing.ResolveModelConfig(rerankRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	perCallBilling := hasModelConfig && modelConfig.PerCall != nil && modelConfig.PerCall.HasData()
-	// A present operator free-search contract must not fall through the legacy
-	// nonzero-ratio resolver to the provider's paid catalog default.
-	if perCallBilling && meta.ChannelType == channeltype.Cohere && modelConfig.Ratio == 0 && modelConfig.PerCall.UsdPerThousandCalls == 0 {
-		modelRatio = 0
-	}
+	// The per-call unit and price follow the display's per-call rule; an
+	// operator free-search contract (per_call {}) prices each call at zero.
+	modelRatio, perCallBilling := resolveRerankUnitRate(rerankRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
+	modelConfig, _ := pricing.ResolveModelConfig(rerankRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 
 	promptTokens := countRerankPromptTokens(ctx, rerankRequest)
@@ -381,7 +377,7 @@ func postConsumeRerankQuota(ctx context.Context,
 		quota = reconcileCohereSearchUnits(usage, quota, modelRatio, groupRatio)
 	}
 	if usage != nil {
-		quota = exactJinaUsageQuota(ctx, meta, usage, quota, preConsumedQuota, modelRatio, 0, groupRatio)
+		quota = exactJinaUsageQuota(ctx, meta, usage, quota, preConsumedQuota, modelRatio, 0, groupRatio, nil)
 	}
 	if usage != nil && usage.BillingEstimateReason != "" {
 		quota = max(quota, preConsumedQuota)

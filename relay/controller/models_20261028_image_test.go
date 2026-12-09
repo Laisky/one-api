@@ -30,7 +30,7 @@ func TestGeminiOctober28NanoBananaOutputBilling(t *testing.T) {
 		usage := &model.Usage{PromptTokens: 8}
 		applyOutputImageCharges(c, &usage, requestMeta)
 		require.Equal(t,
-			calculateImageBaseQuota(0.0336, 0, 1, 1, count),
+			mustImageBaseQuota(t, 0.0336, 0, 1, 1, count),
 			usage.ToolsCost,
 			"unexpected image charge for %d outputs", count)
 	}

@@ -85,7 +85,7 @@ func convertRequest(ctx context.Context, textRequest model.GeneralOpenAIRequest,
 		geminiRequest.GenerationConfig.MaxOutputTokens = *textRequest.MaxCompletionTokens
 	}
 	if geminiRequest.GenerationConfig.MaxOutputTokens == 0 {
-		geminiRequest.GenerationConfig.MaxOutputTokens = config.DefaultMaxToken
+		geminiRequest.GenerationConfig.MaxOutputTokens = textRequest.FallbackMaxTokens()
 	}
 	if err := configureNativeGeneration(&geminiRequest, textRequest); err != nil {
 		return nil, errors.Wrap(err, "validation failed: reasoning effort")

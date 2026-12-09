@@ -51,8 +51,8 @@ func TestXAIVideoPreparation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := `{"model":"grok-imagine-video-1.5","prompt":"A paper boat.","custom_option":{"keep":true},` + tc.fields + `}`
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			gmw.SetLogger(c, logger.Logger)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(body))
+			gmw.SetLogger(c, logger.Logger)
 			c.Request.Header.Set("Content-Type", "application/json; charset=utf-8")
 			var request model.VideoRequest
 			require.NoError(t, json.Unmarshal([]byte(body), &request))

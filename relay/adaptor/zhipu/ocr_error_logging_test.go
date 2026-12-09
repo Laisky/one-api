@@ -51,6 +51,7 @@ func TestOCRReadFailureIsReturnedOnce(t *testing.T) {
 			logger := base.WithOptions(zap.WrapCore(func(zapcore.Core) zapcore.Core { return core }))
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/paas/v4/layout_parsing", nil)
 			gmw.SetLogger(c, logger)
 			fault := stderrors.New("private transport error")
 			body := &trackedOCRFaultBody{Reader: strings.NewReader(tc.body), fault: fault}

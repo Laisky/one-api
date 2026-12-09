@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
 	commonsse "github.com/Laisky/one-api/common/sse"
@@ -74,7 +73,7 @@ func ConvertRequest(textRequest model.GeneralOpenAIRequest) *Request {
 		Seed:             int(textRequest.Seed),
 	}
 	if cohereRequest.MaxTokens == 0 {
-		cohereRequest.MaxTokens = config.DefaultMaxToken
+		cohereRequest.MaxTokens = textRequest.FallbackMaxTokens()
 	}
 	if cohereRequest.Model == "" {
 		cohereRequest.Model = "command-r"

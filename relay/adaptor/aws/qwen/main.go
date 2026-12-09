@@ -83,7 +83,7 @@ func ConvertRequest(textRequest relaymodel.GeneralOpenAIRequest) *Request {
 	}
 
 	if textRequest.MaxTokens == 0 {
-		qwenReq.MaxTokens = config.DefaultMaxToken
+		qwenReq.MaxTokens = textRequest.FallbackMaxTokens()
 	} else {
 		qwenReq.MaxTokens = textRequest.MaxTokens
 	}

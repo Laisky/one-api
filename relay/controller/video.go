@@ -132,36 +132,26 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 
 	pricingAdaptor := resolvePricingAdaptor(meta)
-	resolvedCfg, ok := pricing.ResolveModelConfig(meta.ActualModelName, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	if !ok {
-		resolvedCfg, ok = pricing.ResolveModelConfig(meta.ActualModelName, nil, pricingAdaptor, meta.StartTime)
-	}
+	// pricing.ResolveTariff, the tariff oracle the display parity tests quote
+	// against, selects the unit with the same resolver.
+	tariff := pricing.ResolveVideoTariff(meta.ActualModelName, channelModelConfigs, pricingAdaptor, meta.StartTime)
 
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 
 	// Per-call video models (e.g. Zhipu Vidu) are billed as a flat price per
 	// invocation. The upstream fixes the clip duration, so the client is not
 	// required to send `seconds` for these models.
-	providerCfg, providerHasConfig := pricing.ResolveModelConfig(meta.ActualModelName, nil, pricingAdaptor, meta.StartTime)
 	var perCallQuota *int64
-	if ok && resolvedCfg.PerCall != nil {
-		value, err := decimalQuotaRate(1000, resolvedCfg.PerCall.UsdPerThousandCalls, billingratio.QuotaPerUsd, groupRatio)
+	switch {
+	case tariff.PerCall != nil:
+		value, err := decimalQuotaRate(1000, tariff.PerCall.UsdPerThousandCalls, billingratio.QuotaPerUsd, groupRatio)
 		if err != nil {
 			return openai.ErrorWrapper(err, "invalid_video_pricing", http.StatusBadRequest)
 		}
 		perCallQuota = &value
-	} else if providerHasConfig && providerCfg.PerCall != nil && resolvedCfg.Video == nil {
-		// A scalar administrator override for a per-call model is quota/call,
-		// not quota/token and not a reason to fall back to per-second pricing.
-		var value int64
-		var err error
-		if resolvedCfg.Ratio != 0 {
-			value, err = decimalQuotaProduct(resolvedCfg.Ratio, groupRatio)
-		} else {
-			// Metadata alone must not turn a paid provider task into a free
-			// invocation. Explicit PerCall={} remains the way to configure free.
-			value, err = decimalQuotaRate(1000, providerCfg.PerCall.UsdPerThousandCalls, billingratio.QuotaPerUsd, groupRatio)
-		}
+	case tariff.QuotaPerCall != 0:
+		// A scalar administrator override for a per-call model is quota/call.
+		value, err := decimalQuotaProduct(tariff.QuotaPerCall, groupRatio)
 		if err != nil {
 			return openai.ErrorWrapper(err, "invalid_video_pricing", http.StatusBadRequest)
 		}
@@ -179,14 +169,7 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if durationSeconds <= 0 {
 			return openai.ErrorWrapper(errors.New("seconds must be positive for video generation"), "invalid_video_duration", http.StatusBadRequest)
 		}
-		if ok && resolvedCfg.Video != nil && resolvedCfg.Video.HasData() {
-			videoPricing = resolvedCfg.Video
-		} else if providerHasConfig && providerCfg.Video != nil && providerCfg.Video.HasData() {
-			// A channel entry without a video block (a scalar ratio, say)
-			// keeps the provider's per-second tariff, as image and
-			// output-video pricing do; a channel video block replaces it.
-			videoPricing = providerCfg.Video
-		}
+		videoPricing = tariff.PerSecond
 		if videoPricing == nil {
 			return openai.ErrorWrapper(errors.Errorf("video pricing missing for model %s", meta.ActualModelName), "video_pricing_missing", http.StatusBadRequest)
 		}

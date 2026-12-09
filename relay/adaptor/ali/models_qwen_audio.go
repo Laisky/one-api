@@ -57,7 +57,7 @@ func qwenAudioModels() map[string]adaptor.ModelConfig {
 		},
 		"qwen3-omni-flash": {
 			Ratio:                       nativeRate(1.8),
-			CompletionRatio:             3.8333,
+			CompletionRatio:             6.9 / 1.8,
 			ContextLength:               262144,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text", "image", "file"},

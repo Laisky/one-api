@@ -149,8 +149,60 @@ func TestRelayPromptHoldCoversToolDefinitions(t *testing.T) {
 // at 5 quota per token; the message and output limit stay tiny. Parameter t
 // owns the SQLite ledger, the local MCP server and the fake provider.
 func TestMCPChatRoundQuoteCountsToolDefinitions(t *testing.T) {
-	const name = "openai/gpt-6.2-astra"
 	const balance = int64(100_000_000)
+	for round, got := range runMCPToolTokenRounds(t, "{}", balance) {
+		require.Greater(t, got.tools, 10_000, "round %d must send the injected schema", round+1)
+		reserved := balance - got.userQuota
+		require.GreaterOrEqual(t, reserved, int64(got.tools)*5,
+			"round %d hold must fund the tool schema it sends as written prompt input", round+1)
+		require.NotContains(t, got.body, "prompt_cache_options")
+	}
+}
+
+// TestMCPChatRoundsForwardPromptCacheOptions proves every MCP round keeps the
+// client's prompt-cache opt-out: each round re-serializes the canonical
+// request, so the sanitized options must be re-applied, and each round quote
+// must price the opt-out at the plain input rate (4) instead of the automatic
+// write rate (5), so every cumulative hold stays below the automatic run's.
+// Parameter t owns the ledger, MCP server and fake provider.
+func TestMCPChatRoundsForwardPromptCacheOptions(t *testing.T) {
+	const balance = int64(100_000_000)
+	// The opt-out subtest also needs this baseline when selected on its own.
+	automatic := runMCPToolTokenRounds(t, `{"model":"openai/gpt-6.2-astra","messages":[{"role":"user","content":"hi"}]}`, balance)
+	drainCriticalTasks(t)
+	t.Run("automatic", func(t *testing.T) {
+		for _, got := range automatic {
+			require.NotContains(t, got.body, "prompt_cache_options")
+		}
+	})
+	t.Run("opt_out", func(t *testing.T) {
+		require.Len(t, automatic, 2)
+		client := `{"model":"openai/gpt-6.2-astra","prompt_cache_options":{"mode":"explicit","comparison_response_id":"resp_x"},"messages":[{"role":"user","content":"hi"}]}`
+		for round, got := range runMCPToolTokenRounds(t, client, balance) {
+			require.Equal(t, map[string]any{"mode": "explicit"}, got.body["prompt_cache_options"], "round %d", round+1)
+			reserved, automaticReserved := balance-got.userQuota, balance-automatic[round].userQuota
+			require.GreaterOrEqual(t, reserved, int64(got.tools)*4, "round %d hold must fund the schema at the input rate", round+1)
+			require.Less(t, reserved, automaticReserved, "round %d must not hold an honored opt-out as a write", round+1)
+		}
+	})
+}
+
+// mcpToolTokenRound is what the fake provider observed for one MCP round.
+type mcpToolTokenRound struct {
+	tools     int
+	body      map[string]any
+	userQuota int64
+}
+
+// runMCPToolTokenRounds drives the production Chat MCP loop for two rounds on
+// an OpenRouter gpt-6.2-astra channel with a flat cache-write override (input
+// 4, write 5, output 20). A local MCP server answers one tool call and the
+// request carries a large tool schema. Parameters: t owns fixtures, clientBody
+// is the original client request body and balance funds the wallet. It
+// returns each round's observation in order.
+func runMCPToolTokenRounds(t *testing.T, clientBody string, balance int64) []mcpToolTokenRound {
+	t.Helper()
+	const name = "openai/gpt-6.2-astra"
 	xaiVideoSetup(t, balance, false)
 	priorRounds := config.MCPMaxToolRounds
 	config.MCPMaxToolRounds = 2
@@ -185,7 +237,7 @@ func TestMCPChatRoundQuoteCountsToolDefinitions(t *testing.T) {
 		}
 	}))
 	t.Cleanup(toolServer.Close)
-	stored := &model.MCPServer{Name: "tool-token-probe", Status: model.MCPServerStatusEnabled, BaseURL: toolServer.URL}
+	stored := &model.MCPServer{Name: "tool-token-probe-" + strings.ReplaceAll(t.Name(), "/", "-"), Status: model.MCPServerStatusEnabled, BaseURL: toolServer.URL}
 	require.NoError(t, model.DB.Create(stored).Error)
 	t.Cleanup(func() { require.NoError(t, model.DB.Delete(stored).Error) })
 	tool := &model.MCPTool{ServerId: stored.Id, Name: "probe", InputSchema: `{"type":"object","properties":{}}`}
@@ -200,9 +252,8 @@ func TestMCPChatRoundQuoteCountsToolDefinitions(t *testing.T) {
 	}
 
 	type roundObservation struct {
-		tools     int
-		userQuota int64
-		err       error
+		mcpToolTokenRound
+		err error
 	}
 	var providerCalls atomic.Int32
 	observed := make(chan roundObservation, 2)
@@ -215,6 +266,9 @@ func TestMCPChatRoundQuoteCountsToolDefinitions(t *testing.T) {
 		}
 		if got.err == nil {
 			got.err = json.Unmarshal(body, &payload)
+		}
+		if got.err == nil {
+			got.err = json.Unmarshal(body, &got.body)
 		}
 		if got.err == nil {
 			got.tools = openai.CountTokenText(string(payload.Tools), name)
@@ -242,7 +296,7 @@ func TestMCPChatRoundQuoteCountsToolDefinitions(t *testing.T) {
 	t.Cleanup(func() { client.HTTPClient = previousClient })
 
 	local := model.ModelConfigLocal{Ratio: 4, CompletionRatio: 5, CacheWrite5mRatio: 5}
-	c, _, _ := protocolContext(t, channeltype.OpenRouter, name, "/v1/chat/completions", "{}", provider.URL, balance, 1, false, &local)
+	c, _, _ := protocolContext(t, channeltype.OpenRouter, name, "/v1/chat/completions", clientBody, provider.URL, balance, 1, false, &local)
 	m := metalib.GetByContext(c)
 	m.OriginModelName, m.ActualModelName = name, name
 	request := &relaymodel.GeneralOpenAIRequest{Model: name, MaxTokens: 1,
@@ -253,12 +307,11 @@ func TestMCPChatRoundQuoteCountsToolDefinitions(t *testing.T) {
 	require.Nil(t, apiErr)
 	require.NotNil(t, usage)
 	require.EqualValues(t, 2, providerCalls.Load(), "the real loop must dispatch the tool continuation")
-	for round := 1; round <= 2; round++ {
+	rounds := make([]mcpToolTokenRound, 0, 2)
+	for range 2 {
 		got := <-observed
 		require.NoError(t, got.err)
-		require.Greater(t, got.tools, 10_000, "round %d must send the injected schema", round)
-		reserved := balance - got.userQuota
-		require.GreaterOrEqual(t, reserved, int64(got.tools)*5,
-			"round %d hold must fund the tool schema it sends as written prompt input", round)
+		rounds = append(rounds, got.mcpToolTokenRound)
 	}
+	return rounds
 }

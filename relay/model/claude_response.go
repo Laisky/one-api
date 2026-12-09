@@ -1,7 +1,6 @@
 package model
 
 import (
-	"bytes"
 	"encoding/json"
 
 	"github.com/Laisky/errors/v2"
@@ -63,15 +62,12 @@ type claudeToolUseBlockWire struct {
 	ExtraContent *ToolExtraContent `json:"extra_content,omitempty"`
 }
 
-// claudeEmptyToolInput is the canonical input of an argument-less tool call.
-var claudeEmptyToolInput = json.RawMessage(`{}`)
-
 // MarshalJSON renders the block with the field set the Messages contract
 // requires for its type: text blocks always carry "text" (even when empty),
 // thinking blocks always carry "thinking" and "signature", and tool_use blocks
-// always carry "id", "name", and an "input" value ({} when absent or not valid
-// JSON). Other block types keep the generic omitempty encoding. It returns the
-// encoded bytes or the marshaling error.
+// always carry "id", "name", and an object "input" normalized by
+// NormalizeClaudeToolInput. Other block types keep the generic omitempty
+// encoding. It returns the encoded bytes or the marshaling error.
 func (c ClaudeContent) MarshalJSON() ([]byte, error) {
 	var (
 		out []byte
@@ -83,7 +79,8 @@ func (c ClaudeContent) MarshalJSON() ([]byte, error) {
 	case "thinking":
 		out, err = json.Marshal(claudeThinkingBlockWire{Type: c.Type, Thinking: c.Thinking, Signature: c.Signature})
 	case "tool_use":
-		out, err = json.Marshal(claudeToolUseBlockWire{Type: c.Type, ID: c.ID, Name: c.Name, Input: ClaudeToolInputOrEmpty(c.Input), ExtraContent: c.ExtraContent})
+		input, _ := NormalizeClaudeToolInput(c.Input)
+		out, err = json.Marshal(claudeToolUseBlockWire{Type: c.Type, ID: c.ID, Name: c.Name, Input: input, ExtraContent: c.ExtraContent})
 	default:
 		type plainClaudeContent ClaudeContent
 		out, err = json.Marshal(plainClaudeContent(c))
@@ -92,17 +89,6 @@ func (c ClaudeContent) MarshalJSON() ([]byte, error) {
 		return nil, errors.Wrapf(err, "marshal Claude %q content block", c.Type)
 	}
 	return out, nil
-}
-
-// ClaudeToolInputOrEmpty returns raw when it is a non-null, syntactically valid
-// JSON value and the canonical empty object {} otherwise, so a tool_use block
-// never omits its input or carries bytes that would break the enclosing JSON.
-func ClaudeToolInputOrEmpty(raw json.RawMessage) json.RawMessage {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || !json.Valid(trimmed) {
-		return claudeEmptyToolInput
-	}
-	return json.RawMessage(trimmed)
 }
 
 // ClaudeUsage is the Messages API usage object. input_tokens and output_tokens
@@ -119,52 +105,6 @@ type ClaudeUsage struct {
 type ClaudeCacheCreation struct {
 	Ephemeral5mInputTokens int `json:"ephemeral_5m_input_tokens,omitempty"`
 	Ephemeral1hInputTokens int `json:"ephemeral_1h_input_tokens,omitempty"`
-}
-
-// PromptIncludesCacheBuckets reports whether u.PromptTokens already counts the
-// cache-read bucket (PromptTokensDetails.CachedTokens) and the cache-write
-// buckets (CacheWrite5mTokens + CacheWrite1hTokens), as OpenAI-family receipts
-// (Chat prompt_tokens, Responses input_tokens, Gemini promptTokenCount) do.
-//
-// It applies the interpretation quota.Compute settles with, so presented and
-// billed prompt totals agree: usage of a Claude model, or usage whose cache
-// buckets exceed PromptTokens, follows Anthropic semantics where PromptTokens
-// excludes the cache buckets. Parameters: modelName is the model the usage is
-// billed under. Returns: true for OpenAI semantics, and true for a nil receipt.
-func (u *Usage) PromptIncludesCacheBuckets(modelName string) bool {
-	if u == nil {
-		return true
-	}
-	cached := 0
-	if u.PromptTokensDetails != nil {
-		cached = max(u.PromptTokensDetails.CachedTokens, 0)
-	}
-	writes := max(u.CacheWrite5mTokens, 0) + max(u.CacheWrite1hTokens, 0)
-	return !containsClaudeASCIIFold(modelName) && cached <= u.PromptTokens && writes <= u.PromptTokens
-}
-
-// containsClaudeASCIIFold reports whether modelName contains "claude" under
-// ASCII case folding, matching the Claude-model test quota.Compute applies.
-// Parameters: modelName is the billed model. Returns: true for Claude models.
-func containsClaudeASCIIFold(modelName string) bool {
-	const token = "claude"
-	for start := 0; start+len(token) <= len(modelName); start++ {
-		matched := true
-		for offset := range len(token) {
-			b := modelName[start+offset]
-			if 'A' <= b && b <= 'Z' {
-				b += 'a' - 'A'
-			}
-			if b != token[offset] {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			return true
-		}
-	}
-	return false
 }
 
 // ClaudeUsageFromUsage presents a canonical usage receipt as the Anthropic
@@ -232,6 +172,7 @@ func ConvertedClaudeBillingUsage(usage *Usage) *Usage {
 		TotalTokens:        usage.PromptTokens + usage.CompletionTokens,
 		CacheWrite5mTokens: max(usage.CacheWrite5mTokens, 0),
 		CacheWrite1hTokens: max(usage.CacheWrite1hTokens, 0),
+		PromptCache:        usage.PromptCache,
 	}
 	if usage.PromptTokensDetails != nil && usage.PromptTokensDetails.CachedTokens > 0 {
 		receipt.PromptTokensDetails = &UsagePromptTokensDetails{CachedTokens: usage.PromptTokensDetails.CachedTokens}

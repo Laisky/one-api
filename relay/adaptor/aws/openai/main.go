@@ -64,7 +64,7 @@ func ConvertRequest(textRequest relaymodel.GeneralOpenAIRequest) *Request {
 
 	// Handle inference parameters
 	if textRequest.MaxTokens == 0 {
-		openaiReq.MaxTokens = config.DefaultMaxToken
+		openaiReq.MaxTokens = textRequest.FallbackMaxTokens()
 	} else {
 		openaiReq.MaxTokens = textRequest.MaxTokens
 	}

@@ -13,7 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/image"
 	"github.com/Laisky/one-api/common/tracing"
@@ -38,7 +37,7 @@ func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
 		Stream: request.Stream,
 	}
 	if ollamaRequest.Options.NumPredict == 0 {
-		ollamaRequest.Options.NumPredict = config.DefaultMaxToken
+		ollamaRequest.Options.NumPredict = request.FallbackMaxTokens()
 	}
 	for _, message := range request.Messages {
 		openaiContent := message.ParseContent()

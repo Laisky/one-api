@@ -44,9 +44,11 @@ func TestResolveModelConfigInheritsProviderTiers(t *testing.T) {
 			want: []adaptor.ModelRatioTier{{InputTokenThreshold: 272_001, Ratio: 60, CompletionRatio: 4.5, CacheWrite5mRatio: 75}}},
 		// An explicit operator ratio keeps its own flat schedule.
 		{name: "explicit_ratio", local: model.ModelConfigLocal{Ratio: 30, CompletionRatio: 6}},
-		// An entry's own tiers replace the provider's.
+		// An entry's own tiers replace the provider's; an omitted write price
+		// bills at the tier's input times the provider's write multiplier
+		// (37.5/30 = 1.25).
 		{name: "own_tiers", local: model.ModelConfigLocal{Tiers: []model.ModelRatioTierLocal{{InputTokenThreshold: 1000, Ratio: 40}}},
-			want: []adaptor.ModelRatioTier{{InputTokenThreshold: 1000, Ratio: 40}}},
+			want: []adaptor.ModelRatioTier{{InputTokenThreshold: 1000, Ratio: 40, CacheWrite5mRatio: 50}}},
 		// Stated prices above the provider tier's are kept.
 		{name: "stated_prices_above_tier", local: model.ModelConfigLocal{CompletionRatio: 8, CachedInputRatio: 7, CacheWrite5mRatio: 80},
 			want: []adaptor.ModelRatioTier{{InputTokenThreshold: 272_001, Ratio: 60, CompletionRatio: 8, CachedInputRatio: 7, CacheWrite5mRatio: 80}}},
@@ -166,12 +168,15 @@ func TestResolveModelConfigInheritsProviderTimeWindows(t *testing.T) {
 			Ratio: 40, CompletionRatio: 6, CachedInputRatio: 5, CacheWrite5mRatio: 50,
 			Tiers: []adaptor.ModelRatioTier{{InputTokenThreshold: 100_000, Ratio: 80, CompletionRatio: 6, CachedInputRatio: 8}},
 		}},
+		// Outside the window the omitted base write price is the provider's.
 		{name: "metadata_only_outside_window", local: model.ModelConfigLocal{MaxTokens: 4096}, at: evening, want: adaptor.ModelConfig{
-			MaxTokens: 4096,
-			Tiers:     []adaptor.ModelRatioTier{{InputTokenThreshold: 272_001, Ratio: 60, CompletionRatio: 4.5, CacheWrite5mRatio: 75}},
+			MaxTokens: 4096, CacheWrite5mRatio: 37.5,
+			Tiers: []adaptor.ModelRatioTier{{InputTokenThreshold: 272_001, Ratio: 60, CompletionRatio: 4.5, CacheWrite5mRatio: 75}},
 		}},
+		// An explicit ratio inherits no window; its omitted write price bills
+		// at its ratio times the provider's write multiplier (30*1.25).
 		{name: "explicit_ratio_in_window", local: model.ModelConfigLocal{Ratio: 30, CompletionRatio: 6}, at: midday, want: adaptor.ModelConfig{
-			Ratio: 30, CompletionRatio: 6,
+			Ratio: 30, CompletionRatio: 6, CacheWrite5mRatio: 37.5,
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

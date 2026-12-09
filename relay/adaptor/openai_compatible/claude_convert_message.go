@@ -11,6 +11,9 @@ import (
 	"strings"
 
 	"github.com/Laisky/errors/v2"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
+	"github.com/Laisky/zap"
+	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/random"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -96,14 +99,17 @@ func ClaudeContentHasToolUse(content []relaymodel.ClaudeContent) bool {
 }
 
 // ClaudeToolInputFromArguments converts upstream tool-call arguments (a JSON
-// string, raw JSON, or an already-decoded value) into a tool_use input object.
-// Empty, null, or non-object arguments become {}; a JSON string that itself
-// encodes an object (double-encoded arguments) is unwrapped once.
-func ClaudeToolInputFromArguments(args any) json.RawMessage {
+// string, raw JSON, or an already-decoded value) into a tool_use input object
+// under relaymodel.NormalizeClaudeToolInput: no arguments become {}, an object
+// is kept, double-encoded objects are unwrapped, and malformed arguments become
+// {"INVALID_JSON": "<text>"}. The streamed renderings apply the same policy to
+// the concatenated argument fragments. It returns the input and whether the
+// arguments were malformed.
+func ClaudeToolInputFromArguments(args any) (json.RawMessage, bool) {
 	var raw []byte
 	switch v := args.(type) {
 	case nil:
-		return json.RawMessage(`{}`)
+		return json.RawMessage(`{}`), false
 	case string:
 		raw = []byte(v)
 	case json.RawMessage:
@@ -113,27 +119,27 @@ func ClaudeToolInputFromArguments(args any) json.RawMessage {
 	default:
 		encoded, err := json.Marshal(v)
 		if err != nil {
-			return json.RawMessage(`{}`)
+			raw = fmt.Appendf(nil, "%v", v)
+			break
 		}
 		raw = encoded
 	}
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || !json.Valid(raw) {
-		return json.RawMessage(`{}`)
+	return relaymodel.NormalizeClaudeToolInput(raw)
+}
+
+// ClaudeToolInput renders the tool_use input of a buffered Claude response
+// from upstream tool-call arguments with ClaudeToolInputFromArguments, and
+// logs malformed arguments (tool name and size only, never their content).
+// Parameters: c is the request context (nil skips logging), name the tool name
+// and args the upstream arguments. Returns the input object.
+func ClaudeToolInput(c *gin.Context, name string, args any) json.RawMessage {
+	input, malformed := ClaudeToolInputFromArguments(args)
+	if malformed && c != nil {
+		lg := gmw.GetLogger(c)
+		lg.Warn("upstream tool call arguments are not a JSON object; rendered as INVALID_JSON input",
+			zap.String("tool", name), zap.Int("input_bytes", len(input)))
 	}
-	switch raw[0] {
-	case '{':
-		return json.RawMessage(raw)
-	case '"':
-		var inner string
-		if json.Unmarshal(raw, &inner) == nil {
-			inner = strings.TrimSpace(inner)
-			if strings.HasPrefix(inner, "{") && json.Valid([]byte(inner)) {
-				return json.RawMessage(inner)
-			}
-		}
-	}
-	return json.RawMessage(`{}`)
+	return input
 }
 
 // ClaudeToolIDAllocator assigns tool_use ids that satisfy the Messages API id

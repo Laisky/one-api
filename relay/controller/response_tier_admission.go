@@ -36,8 +36,9 @@ func prepareResponseTierBody(c *gin.Context, meta *metalib.Meta, request *openai
 	return data, nil
 }
 
-// quoteResponseTierAdmission prices active tier contracts and qualified flat
-// OpenRouter cache-write contracts against the actual prepared native request.
+// quoteResponseTierAdmission prices active tier contracts and metered
+// prompt-cache contracts (see promptCacheContract) against the actual prepared
+// native request.
 // Parameters: c and meta supply effective pricing, request and promptTokens
 // retain standalone helper compatibility, and prepared optionally supplies exact
 // provider bytes. Returns: a complete allowance, whether a qualified contract
@@ -55,8 +56,8 @@ func quoteResponseTierAdmission(c *gin.Context, meta *metalib.Meta, request *ope
 	}
 	provider := resolvePricingAdaptor(meta)
 	cfg, known := pricing.ResolveModelConfigRatioOnly(request.Model, configs, provider, meta.StartTime)
-	includeFlatTariff := includeFlatPromptCacheTariff(meta, request.Model)
-	if !known || (len(cfg.Tiers) == 0 && !includeFlatTariff) {
+	contract := promptCacheContractFor(meta, request.Model)
+	if !known || !contract.completeAdmission(cfg) {
 		return 0, false, nil
 	}
 	quoted := request
@@ -101,7 +102,7 @@ func quoteResponseTierAdmission(c *gin.Context, meta *metalib.Meta, request *ope
 		ModelRatio: modelRatio, ChannelModelRatio: channelRatios, GroupRatio: groupRatio,
 		ChannelModelConfigs: configs, ChannelCompletionRatio: completionRatios,
 		PricingAdaptor: provider, RequestTime: meta.StartTime,
-	}, maxOutput, 0, quotautil.AdmissionOptions{CacheWrite5m: write5m, CacheWrite1h: write1h, IncludeFlatTariff: includeFlatTariff})
+	}, maxOutput, 0, contract.admissionOptions(write5m, write1h, 0))
 	if err != nil {
 		return 0, applies, errors.Wrap(err, "quote complete Responses tier allowance")
 	}

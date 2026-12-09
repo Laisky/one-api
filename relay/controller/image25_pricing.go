@@ -11,30 +11,13 @@ import (
 )
 
 // resolveStrictGPTImageUsageConfig captures effective pricing at request start.
-// Parameters: name selects the model, configs/ratios contain channel overrides,
-// provider supplies defaults, and at anchors time windows. Returns: a private
-// configuration with unspecified fields inherited and explicit overrides retained.
+// The resolution is shared with the models display
+// (pricing.ResolveStrictGPTImageTokenTariff). Parameters: name selects the
+// model, configs/ratios contain channel overrides, provider supplies defaults,
+// and at anchors time windows. Returns: a private configuration with
+// unspecified fields inherited and explicit overrides retained.
 func resolveStrictGPTImageUsageConfig(name string, configs map[string]model.ModelConfigLocal, ratios map[string]float64, provider adaptor.Adaptor, at time.Time) adaptor.ModelConfig {
-	if !usesStrictGPTImageTokenBilling(name) {
-		return adaptor.ModelConfig{}
-	}
-	base, _ := pricing.ResolveModelConfig(name, nil, provider, at)
-	resolved, _ := pricing.ResolveModelConfig(name, configs, provider, at)
-	base.Ratio = pricing.ResolveModelRatioAt(name, configs, ratios, provider, at)
-	base.CompletionRatio = pricing.ResolveCompletionRatioAt(name, configs, nil, provider, at)
-	if resolved.CachedInputRatio != 0 {
-		base.CachedInputRatio = resolved.CachedInputRatio
-	}
-	if len(resolved.Tiers) > 0 {
-		base.Tiers = resolved.Tiers
-	}
-	if resolved.Image != nil && resolved.Image.PromptRatio != 0 {
-		if base.Image == nil {
-			base.Image = &adaptor.ImagePricingConfig{}
-		}
-		base.Image.PromptRatio = resolved.Image.PromptRatio
-	}
-	return base
+	return pricing.ResolveStrictGPTImageTokenTariff(name, configs, ratios, provider, at)
 }
 
 // computeStrictGPTImageConfiguredQuote honors channel prices across all token buckets.
@@ -69,11 +52,11 @@ func strictGPTImageConfiguredPrices(usage *relaymodel.Usage, cfg adaptor.ModelCo
 		cached = 0
 	}
 	return gptImageTokenBucketPricing{
-		inputTextUSD:        effective.InputRatio / billingratio.MilliTokensUsd,
-		cachedInputTextUSD:  cached / billingratio.MilliTokensUsd,
-		inputImageUSD:       effective.InputRatio * imageRatio / billingratio.MilliTokensUsd,
-		cachedInputImageUSD: cached * imageRatio / billingratio.MilliTokensUsd,
-		outputImageUSD:      effective.OutputRatio / billingratio.MilliTokensUsd,
+		InputTextUSD:        effective.InputRatio / billingratio.MilliTokensUsd,
+		CachedInputTextUSD:  cached / billingratio.MilliTokensUsd,
+		InputImageUSD:       effective.InputRatio * imageRatio / billingratio.MilliTokensUsd,
+		CachedInputImageUSD: cached * imageRatio / billingratio.MilliTokensUsd,
+		OutputImageUSD:      effective.OutputRatio / billingratio.MilliTokensUsd,
 	}
 }
 
@@ -86,6 +69,6 @@ func strictGPTImagePrices(name string, usage *relaymodel.Usage, configs []adapto
 	if len(configs) > 0 {
 		return strictGPTImageConfiguredPrices(usage, configs[0]), true
 	}
-	prices, ok := gptImageTokenBucketPrices[name]
+	prices, ok := pricing.GPTImageTokenBucketPrices(name)
 	return prices, ok
 }

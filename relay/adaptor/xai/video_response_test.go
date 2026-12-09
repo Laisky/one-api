@@ -43,8 +43,8 @@ func TestXAIVideoResponseContract(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			gmw.SetLogger(c, logger.Logger)
 			c.Request = httptest.NewRequest(tc.method, "/v1/videos/job-123", nil)
+			gmw.SetLogger(c, logger.Logger)
 			response := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body)), Header: http.Header{"Content-Type": {"application/json"}, "X-Request-Id": {"trace-123"}, "Content-Length": {"999"}, "Connection": {"keep-alive"}}}
 			usage, apiErr := (&Adaptor{}).DoResponse(c, response, &meta.Meta{Mode: relaymode.Videos})
 			require.Nil(t, usage)

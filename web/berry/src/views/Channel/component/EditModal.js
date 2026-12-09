@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { CHANNEL_OPTIONS } from 'constants/ChannelConstants';
 import { useTheme } from '@mui/material/styles';
 import { API } from 'utils/api';
-import { showError, showSuccess, getChannelDefaultModels } from 'utils/common';
+import { showError, showSuccess, getChannelDefaultModels, retryChannelDefaultModels } from 'utils/common';
 import { resolveOtherSave, snapshotOther, storedOtherOverride } from 'utils/channel-other';
 import ChannelDebugPanel from '../../../components/ChannelDebugPanel';
 import {
@@ -310,8 +310,6 @@ const EditModal = ({ open, channelId, onCancel, onOk }) => {
         if (data.model_mapping !== '') {
           data.model_mapping = JSON.stringify(JSON.parse(data.model_mapping), null, 2);
         }
-        // The raw stored text keeps keys that JSON.parse collapses, so the override is read as the relay reads it.
-        const storedConfig = data.config;
         if (data.config !== '') {
           try {
             const parsedConfig = JSON.parse(data.config);
@@ -328,7 +326,7 @@ const EditModal = ({ open, channelId, onCancel, onOk }) => {
           data.config = { ...defaultConfig.input.config };
         }
         // The field shows the value the relay uses: a stored typed override wins over `other`.
-        const { displayed, snapshot } = snapshotOther(data.type, data.other, typeof storedConfig === 'string' ? storedConfig : data.config);
+        const { displayed, snapshot } = snapshotOther(data.type, data.other, data.config);
         otherSnapshot.current = snapshot;
         data.other = displayed;
         // Format pricing fields for display
@@ -389,7 +387,6 @@ const EditModal = ({ open, channelId, onCancel, onOk }) => {
       // Load default pricing for new channels
       loadDefaultPricing(1).catch(reportUIError);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId]);
 
   return (
@@ -672,8 +669,14 @@ const EditModal = ({ open, channelId, onCancel, onOk }) => {
                   <ButtonGroup variant="outlined" aria-label="small outlined primary button group">
                     <Button
                       onClick={() => {
-                        // Related models are the zero-config recommendations for the selected type.
-                        setFieldValue('models', initialModel(getChannelDefaultModels(values.type)));
+                        // Related models are the zero-config recommendations for the selected type; while
+                        // they are unavailable, fill nothing (never the full catalog) and load them again.
+                        const related = getChannelDefaultModels(values.type);
+                        if (related === null) {
+                          retryChannelDefaultModels();
+                          return;
+                        }
+                        setFieldValue('models', initialModel(related));
                       }}
                     >
                       填入相关模型

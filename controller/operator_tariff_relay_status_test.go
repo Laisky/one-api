@@ -76,12 +76,12 @@ func relayOperatorTariffRequest(t *testing.T, protocol string, channels []*dbmod
 
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	gmw.SetLogger(c, logger.Logger)
 	path := "/v1/chat/completions"
 	if protocol == "messages" {
 		path = "/v1/messages"
 	}
 	c.Request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"gpt-6-cyber","messages":[{"role":"user","content":"hello"}],"max_tokens":16}`))
+	gmw.SetLogger(c, logger.Logger)
 	c.Request.Header.Set("Content-Type", "application/json")
 	for key, value := range map[string]any{ctxkey.Id: 92001, ctxkey.TokenId: 92002, ctxkey.TokenName: "incident-fixture-token", ctxkey.Group: "default", ctxkey.RequestModel: "gpt-6-cyber", ctxkey.RequestId: requestID, ctxkey.TokenQuota: incidentBodyResetBalance, ctxkey.TokenQuotaUnlimited: false, ctxkey.UserObj: &dbmodel.User{Id: 92001, Quota: incidentBodyResetBalance}, ctxkey.Username: "incident-fixture-owner"} {
 		c.Set(key, value)

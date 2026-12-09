@@ -67,6 +67,8 @@ interface TierData {
   cache_write_1h_price?: number;
   input_token_threshold: number;
   output_token_threshold?: number;
+  /** Complete embedding block billing applies from this tier's entry point (embedding models only). */
+  embedding_pricing?: EmbeddingPricingData;
 }
 
 interface VideoPricingData {
@@ -95,7 +97,8 @@ interface ImagePricingData {
   quality_size_multipliers?: Record<string, Record<string, number>>;
 }
 
-interface EmbeddingPricingData {
+/** EmbeddingPricingData mirrors the backend EmbeddingDisplayPricing (USD per 1M tokens, or per unit). */
+export interface EmbeddingPricingData {
   text_token_price?: number;
   image_token_price?: number;
   audio_token_price?: number;

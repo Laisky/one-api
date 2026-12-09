@@ -133,7 +133,7 @@ func ConvertRequest(textRequest relaymodel.GeneralOpenAIRequest) *Request {
 	//
 	// Set max tokens for legacy compatibility: handles clients (chatbots, git commit message generators) that don't specify max_tokens
 	if textRequest.MaxTokens == 0 {
-		mistralReq.MaxTokens = config.DefaultMaxToken
+		mistralReq.MaxTokens = textRequest.FallbackMaxTokens()
 	} else {
 		mistralReq.MaxTokens = textRequest.MaxTokens
 	}

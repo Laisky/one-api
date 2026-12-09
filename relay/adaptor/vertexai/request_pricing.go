@@ -28,17 +28,15 @@ func requiresClaude52Pricing(name string) bool {
 }
 
 // RequiresOperatorTariff reports whether modelName lacks a bundled Vertex
-// tariff: Claude 5.2 and the Live-only Google models.
-// Vertex Live rates are operator-owned (RequiresExplicitRealtimePricing), and
-// without this gate the resolver fell through to the global catalog and
-// reported the Gemini Developer API price for gemini-3.8-live, which is another
-// host's tariff and lacks Vertex's separate image/video input rate.
-// Parameters: modelName is the mapped model. Returns: true when only a complete
-// channel tariff may bill it, so pricing never borrows Anthropic's or the
-// global catalog's price instead.
+// tariff: Claude 5.2 and the Live-only Google models without a published
+// Vertex Live price (VertexLiveModelConfigs). Without this gate the resolver
+// fell through to the global catalog and reported the Gemini Developer API
+// price, which is another host's tariff. Parameters: modelName is the mapped
+// model. Returns: true when only a complete channel tariff may bill it, so
+// pricing never borrows Anthropic's or the global catalog's price instead.
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
 	return requiresClaude52Pricing(modelName) ||
-		adaptor.IsLiveOnlyGoogleModel(modelName)
+		(adaptor.IsLiveOnlyGoogleModel(modelName) && !hasVertexLiveTariff(modelName))
 }
 
 // ValidateRequestPricing requires complete channel-owned tariffs for Claude 5.2.

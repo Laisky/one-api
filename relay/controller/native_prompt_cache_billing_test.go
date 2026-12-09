@@ -96,6 +96,7 @@ type relayCyberCacheResult struct {
 	status         int
 	message        string
 	promptTokens   int
+	reservation    int64
 	charged        int64
 	tokenCharged   int64
 	logQuota       int64
@@ -131,6 +132,7 @@ func relayNativeCacheRequest(t *testing.T, modelName, protocol, path, body strin
 	result := &relayCyberCacheResult{
 		failed:       apiErr != nil,
 		promptTokens: metalib.GetByContext(c).PromptTokens,
+		reservation:  c.GetInt64(ctxkey.PreConsumedQuotaAmount),
 		charged:      balance - reloadUserQuota(t),
 	}
 	var token model.Token

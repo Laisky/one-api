@@ -39,7 +39,9 @@ func TestGeminiLiveMixedSessionPricing(t *testing.T) {
 }
 
 // TestGeminiLiveOverridesAndUnknownCache covers price overrides, one final
-// rounding and refusal to borrow GPT cache discounts. Parameters: t is a test.
+// rounding and refusal to borrow GPT cache discounts: no Live model publishes
+// a cache price, so a cached token is billed at its modality's fresh input
+// price (never at zero) and the receipt stays flagged. Parameters: t is a test.
 // Returns: none; neither original records nor provider defaults are mutated.
 func TestGeminiLiveOverridesAndUnknownCache(t *testing.T) {
 	t.Parallel()
@@ -58,6 +60,8 @@ func TestGeminiLiveOverridesAndUnknownCache(t *testing.T) {
 	result := quota.Compute(input)
 	require.True(t, result.UnpricedUsage)
 	require.NotEmpty(t, result.BillingIssues)
-	require.EqualValues(t, 75, result.TotalQuota, "only the uncached, priceable audio is charged")
+	// 100 audio tokens at $3/M = 0.5 quota/token x 3 = 1.5 quota/token: the
+	// 50 cached tokens are not discounted, and not charged at zero either.
+	require.EqualValues(t, 150, result.TotalQuota, "cached audio is never billed below fresh audio input")
 	require.EqualValues(t, 50, l.Records[0].Tokens.CachedAudio)
 }

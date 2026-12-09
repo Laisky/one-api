@@ -122,9 +122,12 @@ type channelListItem struct {
 }
 
 // buildChannelListResponse wraps channel rows with Chat Completions-compatible test model choices.
-// Parameters: channels is the list returned by channel list or search APIs.
+// Each row serves its config in the same canonical form as GET /api/channel/:id
+// (servedChannelResponse), so every admin read of a channel shows one form of it.
+// Parameters: lg is the request-scoped logger for canonicalization failures, and
+// channels is the list returned by channel list or search APIs.
 // Returns: channel response rows with an added test_models field for the admin UI.
-func buildChannelListResponse(channels []*model.Channel) []channelListItem {
+func buildChannelListResponse(lg glog.Logger, channels []*model.Channel) []channelListItem {
 	items := make([]channelListItem, 0, len(channels))
 	for _, channel := range channels {
 		if channel == nil {
@@ -133,7 +136,7 @@ func buildChannelListResponse(channels []*model.Channel) []channelListItem {
 		// channelTextTestModels always returns a non-nil slice, so test_models
 		// serializes as [] (never null) when empty — matching the old splicer.
 		items = append(items, channelListItem{
-			ChannelResponse: channel.ToResponse(),
+			ChannelResponse: servedChannelResponse(lg, channel),
 			TestModels:      channelTextTestModels(channel),
 		})
 	}

@@ -511,6 +511,20 @@ class WorkflowTests(unittest.TestCase):
                              "github.event_name == 'workflow_dispatch' && inputs.qualification")
         self.assertEqual(self.ci["on"]["workflow_dispatch"]["inputs"]["qualification"]["default"], "false")
 
+    def test_billing_smoke_is_bounded_and_required(self) -> None:
+        """Keep loopback billing smoke on the required Go runner, not the quick unit gate."""
+        jobs = self.ci["jobs"]
+        self.assertNotIn("make test-billing", commands(jobs["quick_tests"]))
+        self.assertIn("entity_response_guard", jobs["required"]["needs"])
+        guard = jobs["entity_response_guard"]
+        self.assertNotIn("if", guard)
+        self.assertNotIn("services", guard)
+        steps = [step for step in guard["steps"] if step.get("run") == "make test-billing"]
+        self.assertEqual(len(steps), 1)
+        self.assertNotIn("if", steps[0])
+        self.assertNotIn("continue-on-error", steps[0])
+        self.assertLessEqual(int(steps[0]["timeout-minutes"]), 5)
+
     def test_required_gate_success_failure_cancellation_and_skips(self) -> None:
         """test_required_gate_success_failure_cancellation_and_skips executes both policy modes."""
         gate = self.ci["jobs"]["required"]

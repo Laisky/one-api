@@ -69,15 +69,24 @@ func TestDefaultChannelModelsNeedNoOperatorPricing(t *testing.T) {
 	// Control: the filter is exercised. Known operator-priced models stay in
 	// the full catalog (operators can still add and price them) but are kept
 	// off the default lists.
-	for channelType, name := range map[int]string{
-		channeltype.Ali:       "qwen-audio-turbo",
-		channeltype.Groq:      "minimaxai/minimax-m2.7",
-		channeltype.VertextAI: "claude-fable-5-2",
-		channeltype.Gemini:    "gemini-3.5-transcribe-live",
+	for _, item := range []struct {
+		channelType int
+		name        string
+	}{
+		{channeltype.Ali, "qwen-audio-turbo"},
+		{channeltype.Groq, "minimaxai/minimax-m2.7"},
+		{channeltype.VertextAI, "claude-fable-5-2"},
 	} {
-		require.Contains(t, channelId2Models[channelType], name, "%s must remain in the full catalog", name)
-		require.NotContains(t, channelId2DefaultModels[channelType], name, "%s must not be a default model", name)
+		require.Contains(t, channelId2Models[item.channelType], item.name, "%s must remain in the full catalog", item.name)
+		require.NotContains(t, channelId2DefaultModels[item.channelType], item.name, "%s must not be a default model", item.name)
 	}
+	// Live-only models the Developer API catalog prices are billed at that
+	// verified price with empty model_configs, so they are defaults there.
+	for _, name := range []string{"gemini-3.8-live", "gemini-3.1-flash-live-preview", "gemini-3.5-transcribe-live"} {
+		require.Contains(t, channelId2DefaultModels[channeltype.Gemini], name, "%s is zero-config servable on the Developer API", name)
+	}
+	// Vertex publishes its own Live tariffs for its suggested Live models.
+	require.Contains(t, channelId2DefaultModels[channeltype.VertextAI], "gemini-3.8-live", "zero-config servable on Vertex")
 }
 
 // TestDashboardModelCatalogEndpoints drives both admin handlers: /api/models

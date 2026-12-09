@@ -23,10 +23,11 @@ import (
 // video/image $1.00 in, and "Output: video (avatar)" $1.00 per 1M tokens. It
 // deliberately omits video.output_token_ratio, the field that prices the
 // video-output row, to pin the behaviour of tariffs written before that field
-// existed. It takes no arguments and returns the channel model-config map for
-// gemini-3.8-live.
+// existed. It is keyed by an operator-priced model ID: gemini-3.8-live itself
+// now inherits Vertex's bundled avatar price. It takes no arguments and returns
+// the channel model-config map.
 func vertexLive38OperatorTariff() map[string]modelcfg.ModelConfigLocal {
-	return map[string]modelcfg.ModelConfigLocal{"gemini-3.8-live": {
+	return map[string]modelcfg.ModelConfigLocal{vertexOperatorLiveModel: {
 		Ratio:           0.75 * ratio.MilliTokensUsd,
 		CompletionRatio: 4.50 / 0.75,
 		Audio:           &modelcfg.AudioPricingLocal{PromptRatio: 3.00 / 0.75, CompletionRatio: 12.00 / 3.00},
@@ -47,7 +48,7 @@ func settleVertexLiveReceipt(t *testing.T, raw string) (realtime.Record, quota.C
 	ledger.InputTokens, ledger.OutputTokens = record.Tokens.Input, record.Tokens.Output
 	return record, quota.Compute(quota.ComputeInput{
 		Usage:               &model.Usage{Realtime: ledger},
-		ModelName:           "gemini-3.8-live",
+		ModelName:           vertexOperatorLiveModel,
 		ModelRatio:          0.75 * ratio.MilliTokensUsd,
 		GroupRatio:          1,
 		ChannelModelConfigs: vertexLive38OperatorTariff(),

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,7 +41,7 @@ const liveBudgetModel = "gemini-3.8-live"
 const liveBudgetTextQuotaPerToken = 0.375
 
 // liveBudgetEnv is one end-to-end Live billing fixture: the production
-// RelayRealtime handler, a loopback Google upstream and an in-memory SQLite
+// RelayRealtime handler, a loopback Google upstream and an isolated SQLite
 // quota ledger. Fields are read by the owning test goroutine only after the
 // sessions finished; counters shared with server goroutines are atomic.
 type liveBudgetEnv struct {
@@ -55,6 +56,9 @@ type liveBudgetEnv struct {
 	requests  atomic.Int64
 	requestMu sync.Mutex
 	requestID []string
+	// dials counts provider WebSocket upgrades and setups the setup frames the
+	// provider read; scripted sessions count their own later frames.
+	dials, setups atomic.Int64
 }
 
 // unmeteredLiveGate funds all work for transport tests that bypass admission.
@@ -69,6 +73,9 @@ func (unmeteredLiveGate) Ensure(realtime.Estimate) error { return nil }
 // Finish ignores evidence. Parameters: evidence is unused. Returns: none.
 func (unmeteredLiveGate) Finish(realtime.Estimate) {}
 
+// Priceable prices everything. Parameters: e is unused. Returns: nil.
+func (unmeteredLiveGate) Priceable(realtime.Estimate) error { return nil }
+
 // liveBudgetServe scripts one provider session after setupComplete. Parameters:
 // conn is the provider-side socket. Returns: an error for fixture violations.
 type liveBudgetServe func(conn *websocket.Conn) error
@@ -76,11 +83,20 @@ type liveBudgetServe func(conn *websocket.Conn) error
 // liveBudgetOptions seeds one ledger. UserQuota and TokenQuota are balances,
 // Unlimited marks the token unlimited, Group is the channel group ratio and
 // Vertex selects the Vertex AI OAuth backend with explicit channel prices.
+// Entry, when set, replaces the channel's model_configs entry for Model;
+// EntryJSON instead stores that entry as raw persisted JSON, so a test can
+// tell an omitted price from an explicit zero.
 type liveBudgetOptions struct {
 	UserQuota, TokenQuota int64
 	Unlimited, Vertex     bool
-	Group                 float64
-	Model                 string
+	// FileBacked stores the ledger in a fresh SQLite file for the test.
+	FileBacked bool
+	Group      float64
+	Model      string
+	Entry      *model.ModelConfigLocal
+	EntryJSON  string
+	// NoEntry leaves the channel without any model_configs entry.
+	NoEntry bool
 }
 
 // newLiveBudgetEnv provisions the user/token/channel ledger and both sockets.
@@ -95,7 +111,11 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 		modelName = liveBudgetModel
 	}
 	gin.SetMode(gin.TestMode)
-	setupTokenAuthListModelsEnv(t)
+	if opts.FileBacked {
+		setupTokenAuthSQLite(t, filepath.Join(t.TempDir(), "billing.sqlite"))
+	} else {
+		setupTokenAuthListModelsEnv(t)
+	}
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err)
 	// In-memory SQLite gives each connection a separate database.
@@ -130,7 +150,14 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 	channel := &model.Channel{Id: env.channelID, UUID: channelUUID, Type: channelType, Name: "live-budget-channel",
 		Status: model.ChannelStatusEnabled, Group: "default", Models: modelName}
 	channelConfig := model.ChannelConfig{}
-	if opts.Vertex || modelName != liveBudgetModel {
+	switch {
+	case opts.NoEntry:
+	case opts.EntryJSON != "":
+		raw := fmt.Sprintf(`{%q:%s}`, modelName, opts.EntryJSON)
+		channel.ModelConfigs = &raw
+	case opts.Entry != nil:
+		require.NoError(t, channel.SetModelPriceConfigs(map[string]model.ModelConfigLocal{modelName: *opts.Entry}))
+	case opts.Vertex || modelName != liveBudgetModel:
 		// Vertex and operator-configured models require explicit channel prices.
 		require.NoError(t, channel.SetModelPriceConfigs(map[string]model.ModelConfigLocal{modelName: vertexLivePrices()}))
 	}
@@ -161,14 +188,16 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 			return
 		}
 		defer conn.Close()
+		env.dials.Add(1)
 		if err := conn.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
 			t.Error(err)
 			return
 		}
 		if _, _, err := conn.ReadMessage(); err != nil {
-			t.Error(errors.Wrap(err, "read provider setup"))
+			// The gateway may refuse a setup it cannot price before forwarding it.
 			return
 		}
+		env.setups.Add(1)
 		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"setupComplete":{}}`)); err != nil {
 			t.Error(errors.Wrap(err, "acknowledge provider setup"))
 			return

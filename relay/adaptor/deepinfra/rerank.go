@@ -2,7 +2,6 @@ package deepinfra
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -221,5 +220,6 @@ func detailMessage(raw json.RawMessage) string {
 		return strings.Join(messages, "; ")
 	}
 
-	return strings.TrimSpace(fmt.Sprintf("%s", raw))
+	// Any other detail is unrecognized provider data; never echo its raw JSON.
+	return ""
 }

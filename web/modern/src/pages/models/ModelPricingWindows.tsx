@@ -1,10 +1,12 @@
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { AudioTariffDetails } from './AudioTariffDetails';
-import type { TimeWindowData } from './ModelPricingModal';
+import type { EmbeddingPricingData, TimeWindowData } from './ModelPricingModal';
 import { PerPageWindowCell } from './PerPagePricing';
 import { PriceCell, PriceGrid, PricingSection } from './PricingPrimitives';
 import { formatUsd, type TrFn } from './pricing-format';
+import { mergeEmbeddingPricing, tierEmbeddingPriceItems } from './tier-embedding';
+import { TierEmbeddingPrices } from './TierEmbeddingPrices';
 import { formatTierThreshold } from './tier-threshold';
 import { NO_ACTIVE_TIME_WINDOW, UNRESOLVED_TIME_WINDOWS, type TimeWindowSnapshot } from './time-window';
 
@@ -20,12 +22,14 @@ export function ModelPricingWindows({
   windows,
   snapshot,
   activeWindowName,
+  embeddingPricing,
   tr,
   locale,
 }: {
   windows: TimeWindowData[] | undefined;
   snapshot: TimeWindowSnapshot;
   activeWindowName?: string;
+  embeddingPricing?: EmbeddingPricingData;
   tr: TrFn;
   locale: string;
 }) {
@@ -34,6 +38,12 @@ export function ModelPricingWindows({
   const historical = new Set(historicalIndices);
   const renderWindow = (window: TimeWindowData, index: number) => {
     const label = window.name || `${tr('window_name', 'Window')} ${index + 1}`;
+    // The complete block billing applies while the window matches (effective_pricing); servers without it
+    // are approximated by merging the sparse overlay onto the base block, as billing does. Tier rows reprice it.
+    const windowEmbedding =
+      window.effective_pricing?.embedding_pricing ?? mergeEmbeddingPricing(embeddingPricing, window.overlay.embedding_pricing);
+    const overlayEmbeddingPriced = tierEmbeddingPriceItems(window.overlay.embedding_pricing, undefined, tr).length > 0;
+    const tiersHaveEmbedding = Boolean(window.overlay.tiers?.some((tier) => tier.embedding_pricing));
     // Fall back to the server-rendered name only when the browser cannot
     // evaluate the schedules itself (missing timezone data).
     const isActive =
@@ -154,15 +164,17 @@ export function ModelPricingWindows({
                 raw
               />
             )}
-            {window.overlay.embedding_pricing?.text_token_price !== undefined && window.overlay.embedding_pricing.text_token_price > 0 && (
-              <PriceCell
-                label={tr('text_tokens', 'Text Token Pricing')}
-                sublabel={tr('per_1m', 'per 1M tokens')}
-                value={window.overlay.embedding_pricing.text_token_price}
-                tr={tr}
-              />
-            )}
           </PriceGrid>
+          {overlayEmbeddingPriced && (
+            <div className="mt-3 rounded-lg border bg-muted/30 p-3 text-xs">
+              <div className="mb-1 font-semibold uppercase tracking-widest text-muted-foreground">
+                {tr('embedding_pricing', 'Embedding Pricing')}
+              </div>
+              <div className="font-mono">
+                <TierEmbeddingPrices pricing={windowEmbedding} reference={embeddingPricing} tr={tr} />
+              </div>
+            </div>
+          )}
           {window.overlay.tiers && window.overlay.tiers.length > 0 && (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-xs">
@@ -171,6 +183,7 @@ export function ModelPricingWindows({
                     <th className="py-1.5 pr-3 text-left font-medium">{tr('tier_threshold', 'Threshold')}</th>
                     <th className="px-3 py-1.5 text-left font-medium">{tr('input', 'Input')}</th>
                     <th className="px-3 py-1.5 text-left font-medium">{tr('output', 'Output')}</th>
+                    {tiersHaveEmbedding && <th className="px-3 py-1.5 text-left font-medium">{tr('tier_embedding', 'Embedding')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -183,6 +196,11 @@ export function ModelPricingWindows({
                       </td>
                       <td className="px-3 py-1.5 font-mono">{formatUsd(tier.input_price)}</td>
                       <td className="px-3 py-1.5 font-mono">{formatUsd(tier.output_price)}</td>
+                      {tiersHaveEmbedding && (
+                        <td className="px-3 py-1.5 font-mono">
+                          <TierEmbeddingPrices pricing={tier.embedding_pricing} reference={windowEmbedding} tr={tr} />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

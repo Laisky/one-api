@@ -19,6 +19,7 @@ import (
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
+	"github.com/Laisky/one-api/relay/adaptor/doubao"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/adaptor/openrouter"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -158,7 +159,11 @@ func (a *Adaptor) DoResponse(c *gin.Context,
 				err, usage = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 			}
 		case relaymode.Embeddings:
-			err, usage = EmbeddingHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
+			if RequiresNativeEmbeddingBody(meta) {
+				err, usage = doubao.MultimodalEmbeddingHandler(c, resp, meta)
+			} else {
+				err, usage = EmbeddingHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
+			}
 		default:
 			err, usage = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 		}
@@ -267,7 +272,7 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 					Type:  "tool_use",
 					ID:    ids.Allocate(toolCall.Id),
 					Name:  name,
-					Input: openai_compatible.ClaudeToolInputFromArguments(args),
+					Input: openai_compatible.ClaudeToolInput(c, name, args),
 				})
 			}
 		}
@@ -343,7 +348,7 @@ func (a *Adaptor) ConvertResponseAPIToClaudeResponse(c *gin.Context, resp *http.
 				Type:  "tool_use",
 				ID:    ids.Allocate(id),
 				Name:  toolnamesafe.RestoreToolName(c, name),
-				Input: openai_compatible.ClaudeToolInputFromArguments(outputItem.Arguments),
+				Input: openai_compatible.ClaudeToolInput(c, name, outputItem.Arguments),
 			})
 		}
 	}

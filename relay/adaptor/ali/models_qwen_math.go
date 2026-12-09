@@ -145,9 +145,11 @@ func qwenMathModels() map[string]adaptor.ModelConfig {
 			HuggingFaceID:               "Qwen/QwQ-32B",
 			Description:                 "QwQ 32B: open-weight reasoning model with 128K context.",
 		},
+		// Beijing CNY 2 / 6 per million input/output tokens with no cache tag
+		// (https://web.archive.org/web/20260119052546/https://help.aliyun.com/zh/model-studio/model-pricing).
 		"qwq-32b-preview": {
-			Ratio:                       nativeRate(2.06),
-			CompletionRatio:             2.995,
+			Ratio:                       nativeRate(2),
+			CompletionRatio:             3,
 			ContextLength:               32768,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text"},

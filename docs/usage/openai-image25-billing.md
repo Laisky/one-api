@@ -188,12 +188,19 @@ with zeros.
 The relay answers `503 image_billing_not_configured` before any paid upstream
 request only when no positive, finite, representable reservation exists. That
 happens when there is neither a positive per-image price nor an image-output
-token price to derive the default from, or when the configured or derived amount
-overflows the quota range. The error text is:
+token price to derive the default from, or when the configured or derived
+per-image amount overflows the quota range. The error text is:
 
 > GPT Image 2.5/2.6 requires a positive reservation/fallback: price the model's
 > image output tokens so the default is derived from OpenAI's token calculator,
 > or set a positive image.price_per_image_usd in channel model_configs
+
+For every image model, the per-image amount times the image count the provider
+is asked to render (the client's own `n` for a verbatim body) is multiplied
+with overflow checking. A count whose hold does not fit in the quota range is
+the client's request, so it is refused with `400 image_quota_out_of_range`
+before reservation and before the provider is called, instead of wrapping to a
+small, zero, or negative hold.
 
 On native OpenAI channels, the catalog prices normally provide a default. Azure
 and the AIProxy library declare the two GPT Image 2.6 IDs operator-priced, so
@@ -307,13 +314,16 @@ cookies). It reads the events only for billing (`imageStreamHandler` in
   or the whole request, so the sum, the largest consistent reading, is charged
   and flagged `gpt_image_stream_receipts_summed_upper_bound`
   (`billing_source=provider_tokens_upper_bound`). A single final event is
-  exact.
+  exact. Before summing, each event's own counters are completed from what
+  that event proves (input is at least `total_tokens - output_tokens`, the
+  total at least input plus output), so events that omit different counters
+  never lose input tokens in the sum.
 - Partial images add 100 image output tokens each, counting the larger of the
   partial images streamed and those requested for every image: OpenAI documents
   them as additional output tokens but not whether a receipt includes them.
 - The stream receipt is incomplete when the transport fails, the client
-  connection drops, an `error` event arrives, an event cannot be read (or is
-  larger than 64 MiB), a final event carries no usage, or fewer final events
+  connection drops, an `error` event arrives, an event cannot be read, a
+  final event carries no usage, or fewer final events
   arrive than images were requested; a final event whose usage lacks an
   output or input count is not counted as a receipt either. An incomplete
   stream that returned final-image usage settles like any incomplete receipt,
@@ -321,8 +331,18 @@ cookies). It reads the events only for billing (`imageStreamHandler` in
   an estimate; on older GPT Image models it never settles below the hold
   (`image_stream_receipt_incomplete`). A stream that returned no final-image
   usage at all (only partial images, or a failure before the final event)
-  settles at the hold alone, which already covers the requested partial
-  images.
+  still settles its partial images as an incomplete, output-only receipt:
+  GPT Image 2.5/2.6 settle `max(hold, ceiling)`, where a calculator-derived
+  hold already prices them, and older models add them to the per-image charge.
+  A stream with neither a final image nor a partial image settles at the hold.
+- To read an event the relay keeps only its structure: a JSON string value
+  longer than 4 KiB (the base64 images) is dropped as it streams by, and an
+  event whose remaining structure exceeds 1 MiB is treated as unreadable. A
+  dropped string is still checked as JSON (control bytes, escapes), so an
+  event the provider sent as invalid JSON stays unreadable. An event whose
+  `type` is missing after such a drop is unreadable too. The
+  event buffer is released after a large event, so a long stream does not pin
+  memory.
 
 The client already holds a `200` event stream when a later failure is found, so
 the relay ends the stream instead of answering with a JSON error; the attempt is
@@ -355,7 +375,13 @@ not add the Responses image-generation tool.
   summed settlement, and that partial-only, failed, interrupted, and short
   streams never settle below the hold. `relay/adaptor/openai/image_stream_test.go`
   covers the event framing, oversized events, and every incomplete-receipt
-  signal.
+  signal; `image_stream_buffer_test.go` covers the long-string elision and the
+  retained-memory bound, and `image_stream_usage_test.go` the per-event
+  counter completion before summing.
+- `image_billing_guard_relay_test.go` checks a complete stream whose events
+  omit different counters settles every proven input token, an unrepresentable
+  image count is refused before the provider with balances untouched, and a
+  legacy stream that ended after its partial images still charges them.
 - `image_rendered_count_relay_test.go` pins the held image count for
   re-encoded and verbatim bodies (`min_images`, unclamped `n`) and the native
   cached-text price of a channel entry without `cached_input_ratio`.

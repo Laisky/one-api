@@ -162,7 +162,8 @@ func TestVertexArgonCyberProviderPricing(t *testing.T) {
 	a := &Adaptor{}
 	require.False(t, a.RequiresOperatorTariff(argonCyberModel))
 	require.True(t, a.RequiresOperatorTariff("claude-fable-5-2"))
-	require.True(t, a.RequiresOperatorTariff("gemini-3.8-live"))
+	require.False(t, a.RequiresOperatorTariff("gemini-3.8-live"), "Vertex publishes this Live tariff")
+	require.True(t, a.RequiresOperatorTariff("gemini-3.8-live-extended-thinking"), "no Vertex Live tariff is published")
 	require.NoError(t, a.ValidateRequestPricing(c, m))
 	require.NoError(t, a.ValidateOperatorTariffSupplement(argonCyberModel, nil, m.StartTime))
 	base, found := pricing.ResolveModelConfig(argonCyberModel, nil, a, m.StartTime)

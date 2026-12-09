@@ -24,9 +24,6 @@ import (
 // database can neither hang a socket reader nor extend a session indefinitely.
 const liveSpendTopUpTimeout = 10 * time.Second
 
-// liveEstimateTokenLimit caps any single estimate bucket at 2^40 tokens.
-const liveEstimateTokenLimit = 1 << 40
-
 // realtimeReservation is the durable funding state handed to settlement.
 // Reserved is the quota debited before and during the session; EstimateFloor
 // is the charge kept when receipts are missing; Metadata is bounded audit data.
@@ -41,62 +38,56 @@ type realtimeReservation struct {
 // settlement, and extends the reservation with the same atomic user-and-token
 // debit as admission. It never retains the gin context.
 type liveSpendGate struct {
-	mu          sync.Mutex
-	ctx         context.Context
-	lg          glog.Logger
-	tokenID     int
-	userID      int
-	pricing     quota.ComputeInput
-	worstInput  int
-	worstOutput int
-	chunk       int64
-	initial     int64
-	reserved    int64
-	committed   int64
-	evidence    int64
-	unfunded    int64
-	topUps      int
-	exhausted   bool
+	mu        sync.Mutex
+	ctx       context.Context
+	lg        glog.Logger
+	tokenID   int
+	userID    int
+	pricing   quota.ComputeInput
+	funding   quota.LiveFunding
+	chunk     int64
+	initial   int64
+	reserved  int64
+	committed int64
+	evidence  int64
+	unfunded  int64
+	topUps    int
+	exhausted bool
+	// unpriceable records that work was refused because its modality has no
+	// price; the settlement metadata reports it.
+	unpriceable bool
 }
 
 // newLiveSpendGate prepares the budget for an admitted session. Parameters: c
 // supplies the request logger and identity, m the billed user and token,
 // pricing the settlement inputs without usage, and reserved the admission
 // reservation already debited. Returns: the gate, or an error wrapping
-// realtime.ErrInvalidPrice when a modality cannot be priced before work starts.
+// realtime.ErrInvalidPrice when text, which every session produces, cannot be
+// priced. A modality without a price does not refuse the session: its work is
+// refused before forwarding, and it never sets the context or output rate.
 func newLiveSpendGate(c *gin.Context, m *meta.Meta, pricing quota.ComputeInput, reserved int64) (*liveSpendGate, error) {
 	g := &liveSpendGate{ctx: relayctx.Detach(c), lg: gmw.GetLogger(c), tokenID: m.TokenId, userID: m.UserId,
 		pricing: pricing, chunk: reserved, initial: reserved, reserved: reserved}
 	g.pricing.Usage = nil
-	const probe = 1_000_000
-	inputs := []realtime.Tokens{{Input: probe, Text: probe}, {Input: probe, Audio: probe},
-		{Input: probe, Image: probe}, {Input: probe, Video: probe}}
-	outputs := []realtime.Tokens{{Output: probe, OutputText: probe}, {Output: probe, OutputAudio: probe}}
-	var err error
-	if g.worstInput, err = g.mostExpensive(inputs); err != nil {
-		return nil, err
+	funding, err := quota.NewLiveFunding(pricing.ModelName, pricing.ChannelModelConfigs, pricing.PricingAdaptor, pricing.RequestTime)
+	if err != nil {
+		return nil, errors.Wrap(err, "prepare Gemini Live budget")
 	}
-	if g.worstOutput, err = g.mostExpensive(outputs); err != nil {
-		return nil, err
-	}
+	g.funding = funding
 	return g, nil
 }
 
-// mostExpensive selects the modality whose probe costs most at unit group
-// ratio. Parameters: probes are single-modality token sets. Returns: the index
-// of the most expensive probe, or an error when any probe is unpriceable.
-func (g *liveSpendGate) mostExpensive(probes []realtime.Tokens) (int, error) {
-	best, bestCost := 0, int64(-1)
-	for i, tokens := range probes {
-		cost, unpriced := g.priceRecord(realtime.Record{Tokens: tokens}, 1)
-		if unpriced {
-			return 0, errors.Wrap(realtime.ErrInvalidPrice, "unpriceable Gemini Live modality")
-		}
-		if cost > bestCost {
-			best, bestCost = i, cost
-		}
+// Priceable reports whether every modality bucket of e has a price, without
+// funding it. Parameters: e names modalities about to be enabled. Returns: nil,
+// or an error wrapping realtime.ErrUnpriceableInput (or ErrQuotaOverflow).
+func (g *liveSpendGate) Priceable(e realtime.Estimate) error {
+	if _, err := g.priceEstimate(e); err != nil {
+		g.mu.Lock()
+		g.unpriceable = true
+		g.mu.Unlock()
+		return errors.Wrap(err, "check Gemini Live modality price")
 	}
-	return best, nil
+	return nil
 }
 
 // priceRecord prices one record with the settlement resolver. Parameters:
@@ -113,32 +104,13 @@ func (g *liveSpendGate) priceRecord(record realtime.Record, group float64) (int6
 	return result.TotalQuota, result.UnpricedUsage
 }
 
-// priceEstimate converts a conservative estimate into a validated record and
-// prices it. Context and output allowances use the session's most expensive
-// input and output modalities. Parameters: e is the estimate. Returns: quota,
-// or an error when the estimate cannot be priced; callers then fail closed.
+// priceEstimate bounds unreceipted work with the admitted tariff. Parameters:
+// e is the pending or observed token estimate. Returns: quota, or a pricing
+// error that prevents forwarding the unpriced work.
 func (g *liveSpendGate) priceEstimate(e realtime.Estimate) (int64, error) {
-	if e.IsZero() {
-		return 0, nil
-	}
-	// Reject absurd bounds before any arithmetic; the cap is far above the
-	// tokens a 15-minute session can carry, so it only fails closed.
-	for _, value := range []int64{e.Text, e.Audio, e.Image, e.Video, e.OutputText, e.OutputAudio, e.Context, e.Output} {
-		if value < 0 || value > liveEstimateTokenLimit {
-			return 0, errors.Wrap(realtime.ErrQuotaOverflow, "Gemini Live estimate exceeds the quota range")
-		}
-	}
-	t := realtime.Tokens{Text: e.Text, Audio: e.Audio, Image: e.Image, Video: e.Video,
-		OutputText: e.OutputText, OutputAudio: e.OutputAudio}
-	inputs := []*int64{&t.Text, &t.Audio, &t.Image, &t.Video}
-	*inputs[g.worstInput] += e.Context
-	outputs := []*int64{&t.OutputText, &t.OutputAudio}
-	*outputs[g.worstOutput] += e.Output
-	t.Input = t.Text + t.Audio + t.Image + t.Video
-	t.Output = t.OutputText + t.OutputAudio
-	cost, unpriced := g.priceRecord(realtime.Record{Tokens: t}, g.pricing.GroupRatio)
-	if unpriced {
-		return 0, errors.Wrap(realtime.ErrUnpriceableInput, "Gemini Live estimate is unpriceable")
+	cost, err := g.funding.Estimate(e, g.pricing.GroupRatio)
+	if err != nil {
+		return 0, errors.Wrap(err, "price Gemini Live work")
 	}
 	return cost, nil
 }
@@ -169,6 +141,13 @@ func (g *liveSpendGate) Ensure(pending realtime.Estimate) error {
 	}
 	if priceErr != nil {
 		g.exhausted = true
+		if errors.Is(priceErr, realtime.ErrUnpriceableInput) {
+			// Work without a price is refused, never funded at zero; the
+			// session stops and receipts of forwarded work still settle. The
+			// transport reports the refusal; the settlement log records it.
+			g.unpriceable = true
+			return errors.Wrap(priceErr, "refuse unpriceable Live work")
+		}
 		g.lg.Warn("Gemini Live session budget exhausted", zap.Error(priceErr), zap.Int64("reserved_quota", g.reserved))
 		return errors.Wrap(realtime.ErrBudgetExhausted, "unpriceable Live work")
 	}
@@ -240,6 +219,9 @@ func (g *liveSpendGate) settlement() realtimeReservation {
 		if g.unfunded > 0 {
 			metadata["realtime_budget_unfunded_estimate"] = g.unfunded
 		}
+	}
+	if g.unpriceable {
+		metadata["realtime_budget_refused_unpriced_modality"] = true
 	}
 	return realtimeReservation{Reserved: g.reserved, EstimateFloor: floor, Metadata: metadata}
 }

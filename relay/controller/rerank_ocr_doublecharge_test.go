@@ -30,12 +30,12 @@ const doubleChargeOverrideRatio = 1000.0
 // a groupRatio (ChannelRatio) of 1.0.
 const doubleChargeTotalQuota = int64(1000)
 
-// doubleChargeRerankPromptTokens mirrors the token count reported by the rerank
-// upstream fixture (meta.tokens.input_tokens). The rerank channel override in
-// newDoubleChargeChannel carries only a Ratio (ModelConfigLocal has no per-call
-// field), so rerank billing follows the token-priced path and one settled
-// request costs ceil(promptTokens * ratio * groupRatio).
-const doubleChargeRerankPromptTokens = 12
+// doubleChargeRerankSearchUnits mirrors the search units the rerank upstream
+// fixture bills (meta.billed_units.search_units). rerank-v3.5 is a Cohere
+// per-call model, so the channel override's scalar Ratio is quota per search
+// unit (pricing.ResolvePerCallQuota, the rule the models display quotes) and
+// one settled request costs ceil(searchUnits * ratio * groupRatio).
+const doubleChargeRerankSearchUnits = 1
 
 // doubleChargeUserQuota is a small finite quota: large enough that pre-consume
 // succeeds (userQuota-totalQuota >= 0) yet small enough that the trust-skip
@@ -156,12 +156,14 @@ func TestRelayRerankHelper_SuccessDoesNotDoubleCharge(t *testing.T) {
 	endQuota := reloadUserQuota(t)
 	decremented := startQuota - endQuota
 
-	// The fixture's channel override has no per-call pricing, so a successful
-	// rerank settles at the token-priced quota for the upstream-reported prompt
-	// tokens (12). Asserting the exact single charge keeps the regression
-	// meaningful: a ~2x decrement means the pre-consume stayed deducted AND
-	// postConsume recharged the full quota on top.
-	expectedQuota := calculateRerankQuota(doubleChargeRerankPromptTokens, doubleChargeOverrideRatio, 1.0, false)
+	// The fixture's scalar ratio prices Cohere's per-call model per search
+	// unit, so a successful rerank settles at one search unit. Asserting the
+	// exact single charge keeps the regression meaningful: a ~2x decrement
+	// means the pre-consume stayed deducted AND postConsume recharged the full
+	// quota on top.
+	expectedQuota, ok := cohereSearchUnitsQuota(doubleChargeRerankSearchUnits, doubleChargeOverrideRatio, 1.0)
+	require.True(t, ok)
+	require.Equal(t, doubleChargeTotalQuota, expectedQuota)
 	require.EqualValues(t, expectedQuota, decremented,
 		"successful rerank must charge for exactly ONE settled request; "+
 			"totalQuota=%d actual_decrement=%d (a ~2x decrement indicates the "+

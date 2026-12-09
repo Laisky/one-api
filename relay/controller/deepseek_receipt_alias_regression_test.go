@@ -21,17 +21,20 @@ import (
 // A synthetic provider must never turn an unsupported DeepSeek receipt into a
 // billable Search/Fetch operation.
 func TestDeepSeekReceiptAliasLedger(t *testing.T) {
+	// DeepSeek's Anthropic API documents that input_tokens excludes cache hits,
+	// so the receipt bills 12 input + 4 cache reads at 0.5 + 3 output at 2.
+	const tokens = int64(12 + 4/2 + 3*2)
 	for _, tc := range []struct {
 		name, base, alias, source string
 		local                     bool
 		want                      int64
 	}{
-		{"canonical_search_deepseek", "https://api.deepseek.com/anthropic", "web_search", "counter", false, 16},
-		{"alias_search_deepseek", "https://api.deepseek.com/anthropic", "web_search_preview", "counter", false, 16},
-		{"alias_search_local_function_deepseek", "https://api.deepseek.com/anthropic", "web_search_preview", "block", true, 16},
-		{"dated_fetch_deepseek", "https://api.deepseek.com/anthropic", "web_fetch_20250910", "counter", false, 16},
-		{"alias_search_unrelated", "https://api.anthropic.com", "web_search_preview", "counter", false, 33},
-		{"canonical_fetch_deepseek", "https://api.deepseek.com/anthropic", "web_fetch", "counter", false, 16},
+		{"canonical_search_deepseek", "https://api.deepseek.com/anthropic", "web_search", "counter", false, tokens},
+		{"alias_search_deepseek", "https://api.deepseek.com/anthropic", "web_search_preview", "counter", false, tokens},
+		{"alias_search_local_function_deepseek", "https://api.deepseek.com/anthropic", "web_search_preview", "block", true, tokens},
+		{"dated_fetch_deepseek", "https://api.deepseek.com/anthropic", "web_fetch_20250910", "counter", false, tokens},
+		{"alias_search_unrelated", "https://api.anthropic.com", "web_search_preview", "counter", false, 17 + tokens},
+		{"canonical_fetch_deepseek", "https://api.deepseek.com/anthropic", "web_fetch", "counter", false, tokens},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const balance int64 = 1000000

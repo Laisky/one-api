@@ -7,6 +7,13 @@ import (
 // qwenCoderModels returns independently owned qwen coder defaults for ali.
 // It takes no arguments and returns the complete family catalog.
 // Source: https://help.aliyun.com/zh/model-studio/model-pricing
+// The legacy qwen-coder-plus and qwen-coder-turbo rows and their -latest
+// aliases share CNY 3.5 / 7 and CNY 2 / 6 per million input/output tokens
+// (https://web.archive.org/web/20260119052546/https://help.aliyun.com/zh/model-studio/model-pricing).
+// Neither they nor qwen3-coder-next were ever tagged 上下文缓存 or listed for
+// implicit cache, so cache hits bill as input:
+// https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing
+// https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache
 func qwenCoderModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
 		"qwen-coder-plus": {
@@ -43,8 +50,8 @@ func qwenCoderModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen-coder-turbo on ali; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"qwen-coder-turbo-latest": {
-			Ratio:                       nativeRate(2.06),
-			CompletionRatio:             2.995,
+			Ratio:                       nativeRate(2),
+			CompletionRatio:             3,
 			ContextLength:               131072,
 			MaxOutputTokens:             8192,
 			InputModalities:             []string{"text"},

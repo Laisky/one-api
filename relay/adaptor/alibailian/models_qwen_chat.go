@@ -209,16 +209,23 @@ func qwenChatModels() map[string]adaptor.ModelConfig {
 			},
 			Description: "qwen3-max-2026-01-23 on alibailian; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		// Tagged 上下文缓存 and listed for implicit cache at 20% of each band's
+		// input before the 2026-10-10 retirement:
+		// https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing
+		// https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache
 		"qwen3-max-preview": {
-			Ratio:           nativeRate(6),
-			CompletionRatio: 4,
+			Ratio:            nativeRate(6),
+			CompletionRatio:  4,
+			CachedInputRatio: nativeRate(1.2),
 			Tiers: []adaptor.ModelRatioTier{{
 				Ratio:               nativeRate(10),
+				CachedInputRatio:    nativeRate(2),
 				CompletionRatio:     4,
 				InputTokenThreshold: 32001,
 			},
 				{
 					Ratio:               nativeRate(15),
+					CachedInputRatio:    nativeRate(3),
 					CompletionRatio:     4,
 					InputTokenThreshold: 128001,
 				},

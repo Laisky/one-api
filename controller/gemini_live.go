@@ -75,6 +75,8 @@ func runRealtimeProviderWithGemini(c *gin.Context, m *meta.Meta) (*relaymodel.Er
 // allowance in both directions. Parameters: m and pricing arguments describe
 // the configured session. Returns: a reservation, not a minimum session fee.
 // Vertex and unlisted models require administrator prices before provider work.
+// A tariff without audio prices reserves the same allowance as text, the
+// modality such a session is limited to.
 func estimateRealtimeSessionReservation(m *meta.Meta, modelRatio, groupRatio float64, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (int64, error) {
 	if !isGeminiLiveRequest(m) {
 		return estimateRealtimePreConsumeQuota(m.ActualModelName, modelRatio, groupRatio, configs, provider, m.StartTime), nil
@@ -82,18 +84,15 @@ func estimateRealtimeSessionReservation(m *meta.Meta, modelRatio, groupRatio flo
 	if modelRatio < 0 || groupRatio < 0 || math.IsNaN(modelRatio) || math.IsNaN(groupRatio) || math.IsInf(modelRatio, 0) || math.IsInf(groupRatio, 0) {
 		return 0, errors.Wrap(realtime.ErrInvalidPrice, "invalid Gemini Live reservation pricing")
 	}
-	if err := quota.ValidateRealtimeModelPricing(m.ActualModelName, configs, provider, m.StartTime); err != nil {
-		return 0, err
+	funding, err := quota.NewLiveFunding(m.ActualModelName, configs, provider, m.StartTime)
+	if err != nil {
+		return 0, errors.Wrap(err, "resolve Gemini Live admission tariff")
 	}
-	tokens := int64(realtimePreConsumeSeconds * 25)
-	ledger := realtime.NewLedger()
-	ledger.Records = []realtime.Record{{Tokens: realtime.Tokens{Input: tokens, Audio: tokens, Output: tokens, OutputAudio: tokens}}}
-	ledger.InputTokens, ledger.OutputTokens = tokens, tokens
-	result := quota.Compute(quota.ComputeInput{Usage: &relaymodel.Usage{Realtime: ledger}, ModelName: m.ActualModelName, ModelRatio: modelRatio, GroupRatio: groupRatio, ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: m.StartTime})
-	if result.UnpricedUsage {
-		return 0, errors.Wrap(realtime.ErrInvalidPrice, "unpriceable Gemini Live reservation")
+	hold, err := funding.Initial(int64(realtimePreConsumeSeconds*25), groupRatio)
+	if err != nil {
+		return 0, errors.Wrap(err, "reserve quota for Gemini Live")
 	}
-	return result.TotalQuota, nil
+	return hold, nil
 }
 
 // geminiLivePricingAdaptor selects a backend-specific pricing policy.

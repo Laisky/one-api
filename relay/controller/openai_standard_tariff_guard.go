@@ -13,9 +13,9 @@ import (
 )
 
 // normalizeNativeOpenAIStandardTier enforces native OpenAI billing policies on
-// a raw Responses body before root filtering. For GPT-5.6+ models whose 30m
-// cache writes are metered it validates the prompt-cache controls (rejecting
-// unmetered lifetimes such as 12h) and forwards a sanitized
+// a raw Responses body before root filtering. For a host whose
+// promptCacheContract meters automatic writes it validates the prompt-cache
+// controls (rejecting unmetered lifetimes such as 12h) and forwards a sanitized
 // prompt_cache_options, so a client's explicit-only cache mode is honored;
 // every other channel or model keeps the historical behavior of never
 // forwarding prompt_cache_options. It pins models whose policy restricts
@@ -24,33 +24,18 @@ import (
 // type. It returns whether root changed, or an admission error.
 func normalizeNativeOpenAIStandardTier(root map[string]json.RawMessage, model string, channel int) (bool, error) {
 	modelName := strings.ToLower(strings.TrimSpace(model))
-	changed := false
-	if !openai.ImplicitPromptCacheWrites(channel, modelName) {
-		if _, present := root[promptCacheOptionsRootKey]; present {
-			delete(root, promptCacheOptionsRootKey)
-			changed = true
-		}
-		if channel != channeltype.OpenAI {
-			return changed, nil
-		}
-	} else {
+	forward := resolvePromptCacheContract(channel, modelName).forwardsPromptCacheOptions()
+	if forward {
 		if _, err := openai.InspectPromptCacheWriteIntentRoot(root); err != nil {
 			return false, errors.Wrap(err, "validate native OpenAI prompt-cache controls")
 		}
-		if raw, present := root[promptCacheOptionsRootKey]; present {
-			sanitized, keep, err := openai.SanitizePromptCacheOptions(raw)
-			if err != nil {
-				return false, errors.Wrap(err, "sanitize native OpenAI prompt_cache_options")
-			}
-			switch {
-			case !keep:
-				delete(root, promptCacheOptionsRootKey)
-				changed = true
-			case !bytes.Equal(bytes.TrimSpace(raw), sanitized):
-				root[promptCacheOptionsRootKey] = sanitized
-				changed = true
-			}
-		}
+	}
+	changed, err := scopePromptCacheOptionsRoot(root, root[promptCacheOptionsRootKey], forward)
+	if err != nil {
+		return false, errors.Wrap(err, "sanitize native OpenAI prompt_cache_options")
+	}
+	if channel != channeltype.OpenAI {
+		return changed, nil
 	}
 	policy, declared := openai.NativeModelBillingPolicy(channel, modelName)
 	if !declared || !policy.RestrictsServiceTier() {
@@ -79,5 +64,6 @@ func normalizeNativeOpenAIStandardTier(root map[string]json.RawMessage, model st
 
 // promptCacheOptionsRootKey is OpenAI's root prompt-cache control. The native
 // Responses root allow-list admits it because normalizeNativeOpenAIStandardTier
-// removes it from every request whose cache writes this gateway cannot meter.
+// removes it from every request whose cache writes this gateway cannot meter;
+// converted routes apply the same rule through applyClientPromptCacheOptions.
 const promptCacheOptionsRootKey = "prompt_cache_options"

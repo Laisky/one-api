@@ -122,11 +122,11 @@ func chatCheckpointTranscript(c *gin.Context, messages []relaymodel.Message) []s
 
 // matchChatCheckpoint attempts to shortcut a Chat request that is being served by a
 // Responses upstream: it finds the longest exact checkpoint prefix of the request
-// transcript and, on a hit, rewrites the converted request to continue from the
-// bound upstream handle while sending only the unmatched delta. It returns the
-// re-serialized request body and true on a hit; false leaves the request untouched
-// for an ordinary full replay. Gated on the feature and a converted
-// *ResponseAPIRequest; it fails open on any doubt (CP03, CP07, CP08, CP10).
+// transcript (textRequest), bound to the owner and route in c and meta. On a
+// hit it changes only the input and previous_response_id of the admitted JSON,
+// without mutating the converted request. It returns the continuation body and
+// true, or false to replay the full body if the cache policy cannot be retained
+// (CP03, CP07, CP08, CP10).
 func matchChatCheckpoint(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.GeneralOpenAIRequest) ([]byte, bool) {
 	if !responseStateActive(meta) || textRequest == nil {
 		return nil, false
@@ -163,14 +163,68 @@ func matchChatCheckpoint(c *gin.Context, meta *metalib.Meta, textRequest *relaym
 		Model:    textRequest.Model,
 		Messages: deltaMessages,
 	})
-	upstream := rec.ResponseID
-	convReq.PreviousResponseId = &upstream
-	convReq.Input = deltaReq.Input
-	body, err := json.Marshal(convReq)
-	if err != nil {
+	admitted, ok := tierAdmissionPreparedPayload(c, nil).(json.RawMessage)
+	if !ok || len(deltaReq.Input) == 0 {
 		return nil, false
 	}
-	metrics.RecordStateEvent(metrics.StateCategoryPath, metrics.StateOutcomeHydrated)
+	body, ok := rewriteAdmittedChatCheckpoint(c, admitted, deltaReq.Input, rec.ResponseID)
+	if ok {
+		metrics.RecordStateEvent(metrics.StateCategoryPath, metrics.StateOutcomeHydrated)
+	}
+	return body, ok
+}
+
+// rewriteAdmittedChatCheckpoint keeps every field other than the input and
+// prior handle on the admitted Responses body. Parameter c owns the logger,
+// admitted is the exact quoted JSON, and delta and upstream identify the
+// continuation. It returns false if the rewrite would remove an admitted
+// input breakpoint or override a prior handle.
+func rewriteAdmittedChatCheckpoint(c *gin.Context, admitted json.RawMessage, delta openai.ResponseAPIInput, upstream string) ([]byte, bool) {
+	lg := gmw.GetLogger(c)
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(admitted, &root); err != nil {
+		lg.Debug("replay admitted request: checkpoint requires a provider JSON object", zap.Error(err))
+		return nil, false
+	}
+	if root["input"] == nil {
+		return nil, false
+	}
+	if prior := root["previous_response_id"]; len(prior) != 0 {
+		var handle string
+		if err := json.Unmarshal(prior, &handle); err != nil || strings.TrimSpace(handle) != "" {
+			return nil, false
+		}
+	}
+	input, err := json.Marshal(delta)
+	if err != nil {
+		lg.Debug("replay admitted request: encode checkpoint input", zap.Error(err))
+		return nil, false
+	}
+	if _, hasOptions := root[promptCacheOptionsRootKey]; hasOptions {
+		// Options were validated and priced with the full payload. Do not
+		// reinterpret explicit mode as opt-out if a marker would be trimmed.
+		count, countErr := promptCacheBreakpointCount(map[string]json.RawMessage{"input": root["input"]})
+		if countErr != nil {
+			return nil, false
+		}
+		if count > 0 {
+			retained, countErr := promptCacheBreakpointCount(map[string]json.RawMessage{"input": input})
+			if countErr != nil || retained != count {
+				return nil, false
+			}
+		}
+	}
+	handle, err := json.Marshal(upstream)
+	if err != nil {
+		lg.Debug("replay admitted request: encode checkpoint handle", zap.Error(err))
+		return nil, false
+	}
+	root["input"], root["previous_response_id"] = input, handle
+	body, err := json.Marshal(root)
+	if err != nil {
+		lg.Debug("replay admitted request: encode checkpoint body", zap.Error(err))
+		return nil, false
+	}
 	return body, true
 }
 

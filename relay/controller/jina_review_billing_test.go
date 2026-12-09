@@ -71,12 +71,12 @@ func TestJinaFinalQuotaNeverUsesUncheckedFallback(t *testing.T) {
 		t.Run(fmt.Sprint(calculated), func(t *testing.T) {
 			usage := &relaymodel.Usage{PromptTokens: jina.MaxBillingTokens + 1}
 			amount := exactJinaUsageQuota(context.Background(), &meta.Meta{ChannelType: channeltype.Jina}, usage,
-				calculated, 100, .025, 0, 1)
+				calculated, 100, .025, 0, 1, nil)
 			require.EqualValues(t, 1677722, amount)
 			require.NotEmpty(t, usage.BillingEstimateReason)
 			usage = &relaymodel.Usage{PromptTokens: math.MaxInt, CompletionTokens: math.MaxInt}
 			amount = exactJinaUsageQuota(context.Background(), &meta.Meta{ChannelType: channeltype.Jina}, usage,
-				calculated, 100, 1, 4, 1)
+				calculated, 100, 1, 4, 1, nil)
 			require.Equal(t, jina.MaxReceiptQuota, amount)
 			require.Contains(t, usage.BillingEstimateReason, "reconciliation")
 		})

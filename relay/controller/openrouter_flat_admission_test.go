@@ -61,18 +61,20 @@ func TestOpenRouterFlatPromptCacheAdmission(t *testing.T) {
 }
 
 // TestOpenRouterFlatPreparedResponsesAdmission prices the bytes that Responses
-// actually forwards. Parameter t owns assertions; historical stripping of root
-// prompt_cache_options leaves automatic writes enabled, while block 12h controls
-// survive preparation and must still be refused before any reservation.
+// actually forwards. Parameter t owns assertions; the sanitized root
+// prompt_cache_options now reaches the qualified host, so an explicit opt-out is
+// held without a write, while block 12h controls are refused while the body is
+// prepared and again by the quote, before any reservation.
 func TestOpenRouterFlatPreparedResponsesAdmission(t *testing.T) {
 	const name = "openai/gpt-6.2-astra"
 	local := model.ModelConfigLocal{Ratio: 4, CompletionRatio: 5, CacheWrite5mRatio: 5}
 	for _, tc := range []struct {
 		name, body string
 		refused    bool
+		optOut     bool
 	}{
 		{name: "automatic", body: `{"model":"openai/gpt-6.2-astra","input":"hello","max_output_tokens":1}`},
-		{name: "explicit_options_stripped", body: `{"model":"openai/gpt-6.2-astra","prompt_cache_options":{"mode":"explicit"},"input":"hello","max_output_tokens":1}`},
+		{name: "explicit_options_forwarded", body: `{"model":"openai/gpt-6.2-astra","prompt_cache_options":{"mode":"explicit"},"input":"hello","max_output_tokens":1}`, optOut: true},
 		{name: "block_12h_refused", body: `{"model":"openai/gpt-6.2-astra","input":[{"role":"user","content":[{"type":"input_text","text":"hello","prompt_cache_breakpoint":{"ttl":"12h"}}]}],"max_output_tokens":1}`, refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,24 +84,35 @@ func TestOpenRouterFlatPreparedResponsesAdmission(t *testing.T) {
 			var request openai.ResponseAPIRequest
 			require.NoError(t, json.Unmarshal([]byte(tc.body), &request))
 			prepared, err := prepareResponseTierBody(c, m, &request, resolvePricingAdaptor(m))
+			if tc.refused {
+				// The shared contract validates prompt-cache controls while
+				// preparing the qualified host's body, before any quote.
+				require.Error(t, err)
+				require.True(t, adaptor.IsUnbillableRequestControl(err))
+				_, _, quoteErr := quoteResponseTierAdmission(c, m, &request, 999, []byte(tc.body))
+				require.True(t, adaptor.IsUnbillableRequestControl(quoteErr), "the quote refuses the same control")
+				return
+			}
 			require.NoError(t, err)
 			var wire map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal(prepared, &wire))
-			require.NotContains(t, wire, "prompt_cache_options", "this change does not enable new Responses root controls")
+			if tc.optOut {
+				require.JSONEq(t, `{"mode":"explicit"}`, string(wire["prompt_cache_options"]), "the qualified host receives the sanitized opt-out")
+			} else {
+				require.NotContains(t, wire, "prompt_cache_options")
+			}
 			quote, applies, err := quoteResponseTierAdmission(c, m, &request, 999, prepared)
 			require.True(t, applies, "a qualified flat override must use complete admission")
-			if tc.refused {
-				require.Error(t, err)
-				require.True(t, adaptor.IsUnbillableRequestControl(err))
-				require.Zero(t, quote)
-				return
-			}
 			require.NoError(t, err)
 			var quoted openai.ResponseAPIRequest
 			require.NoError(t, json.Unmarshal(prepared, &quoted))
 			prompt := getResponseAPIPromptTokens(gmw.Ctx(c), &quoted)
 			require.Positive(t, prompt)
-			require.Equal(t, int64(prompt*5+20), quote, "actual prepared input, automatic writes, and flat output determine the hold")
+			inputRate := 5
+			if tc.optOut {
+				inputRate = 4
+			}
+			require.Equal(t, int64(prompt*inputRate+20), quote, "actual prepared input, cache writes, and flat output determine the hold")
 			require.Equal(t, prompt, m.PromptTokens)
 		})
 	}

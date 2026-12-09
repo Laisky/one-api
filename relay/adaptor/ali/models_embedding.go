@@ -82,9 +82,9 @@ func embeddingModels() map[string]adaptor.ModelConfig {
 				TextTokenRatio: nativeRate(0.5),
 			},
 			ContextLength:    8192,
-			InputModalities:  []string{"text", "image"},
+			InputModalities:  []string{"text", "image", "video"},
 			OutputModalities: []string{},
-			Description:      "DashScope tongyi-embedding-vision-plus: multimodal (text + image) embedding endpoint.",
+			Description:      "DashScope tongyi-embedding-vision-plus via the native multimodal-embedding endpoint: one embedding per text, image or video input. Text and image/video tokens share one published price (CNY 0.0005 per 1K tokens).",
 		},
 	}
 }

@@ -245,10 +245,10 @@ native OpenAI prices or classify unknown/other-host IDs. [Aggregators]
 
 Admission validates the exact prepared Chat or Responses payload and honors an
 explicit opt-out when that control is present in the final upstream body.
-Existing Responses normalization strips root `prompt_cache_options`; this
-refresh does not add a new forwarding contract, and those normalized requests
-must still fund automatic writes. Unsupported 12-hour controls remaining in
-the provider body are refused at the root or content-block level. Anthropic
+The client's root `prompt_cache_options` now reaches qualified hosts on every
+route (see the review follow-ups below). Unsupported 12-hour controls in the
+client request or the provider body are refused at the root or content-block
+level. Anthropic
 cache controls translated into this OpenRouter contract fund the applicable
 30-minute write bucket. Flat channel overrides now receive the same complete
 admission check without restoring the provider tiers that the operator replaced.
@@ -282,6 +282,58 @@ settlement coverage through the three supported client formats.
   system or developer roles, keep the historical removal, and Chat-routed
   requests are unchanged. An empty leading system message no longer consumes
   the following user turn.
+- **One prompt-cache contract per dispatch:** `promptCacheContract`
+  (`relay/controller/prompt_cache_contract.go`) resolves once whether the host
+  meters automatic cache writes (native OpenAI GPT-5.6+ or qualified
+  OpenRouter GPT-5.6/GPT-6). Complete admission, the quota estimator options,
+  cache-intent inspection and `prompt_cache_options` forwarding all read it.
+  Controller code can no longer build `quota.AdmissionOptions` or set
+  `IncludeFlatTariff` by hand; a source test enforces this.
+- **Client `prompt_cache_options` on converted routes:** OpenRouter documents
+  OpenAI's `prompt_cache_options` (`mode`, `ttl`) on Chat Completions and
+  Responses for GPT-5.6+, and native OpenAI accepts it on both APIs. Before
+  this change only native Responses ingress forwarded it. Native Chat ingress,
+  the Responses-to-Chat fallback and every OpenRouter route dropped it, so an
+  explicit opt-out was billed as the automatic write the client had disabled
+  (10,200 instead of 8,200 quota in the regression fixture). The sanitized
+  value (`mode`, `ttl`, `prewarm`; diagnostics such as
+  `comparison_response_id` are removed) now reaches qualified hosts on Chat,
+  Responses and every MCP round. Two edge rules apply:
+  - An invalid value (unknown mode, 12-hour TTL, non-object) is refused with
+    HTTP 400 before any reservation, as native Responses already did.
+    For converted requests carrying root options, validation also rejects
+    invalid client breakpoints before conversion can drop them.
+  - When a conversion cannot carry the client's valid content-part
+    `prompt_cache_breakpoint` markers (native Chat-to-Responses), the options
+    are not forwarded. Explicit mode without those breakpoints would disable
+    the caching the client asked for, so the request keeps its historical
+    implicit caching, which admission funds. A Chat checkpoint continuation
+    preserves the admitted options, including intentional absence. If the
+    checkpoint would remove a breakpoint from the admitted provider payload
+    while keeping those options, it replays the full payload instead.
+  Other hosts and models keep their historical wire, and invalid values sent
+  to them are not newly refused.
+- **Channel tier ratios with a base ratio:** a channel `model_configs` entry
+  that set both a base `ratio` and a tier `ratio` billed above the tier
+  threshold at the base input price. The relay publishes every configured
+  base ratio as a scalar ratio too, and that scalar was treated as a legacy
+  flat override. A 10x tier then settled at one tenth of the configured
+  price, and its output at base x tier completion. A scalar equal to the
+  config's own base ratio now counts as that config when it declares tiers,
+  as it already did for time windows. Configs without tiers, and scalars from
+  any other source, keep flat precedence.
+
+### Operator-visible behavior changes
+
+| Area | Change | Action |
+| --- | --- | --- |
+| OpenRouter GPT-5.6/GPT-6 and native GPT-5.6+ under flat `model_configs` overrides | Holds now include the 30-minute cache write, so low-balance requests that were admitted before can be refused. | None. This is the intended funding. Settlement still follows receipts. |
+| Prompt-cache controls on metered hosts | Invalid options are refused with HTTP 400. Converted requests with root options also refuse invalid breakpoints. Valid controls are forwarded when their breakpoints survive conversion. | Clients use the 30-minute lifetime. |
+| Azure GPT-6.2 | Chat and Claude Messages ingress use the Responses API and keep the leading system message as `instructions`. | None. |
+| Vertex Gemini 4 Neon and Argon Cyber | Output is capped at 32,768 tokens. | Clients that need longer output must continue with a follow-up request. |
+| Vertex Argon Cyber pricing | The bundled default is the global Standard price (USD 4 / 0.20 / 20). | Regional channels must keep a complete channel override (USD 4.40 / 0.22 / 22). |
+| Revised catalogue prices | Requests without channel overrides bill at the refreshed host prices. | Watch billing dashboards after deployment. |
+| Channel tier ratios | Tiers that set their own `ratio` beside a base `ratio` now bill at the configured tier price. Before this change they were under-billed. | Review channel tier tables you configured. They now take effect as written. |
 
 ## Deferred and unknown contracts
 
@@ -391,7 +443,7 @@ go test ./relay/adaptor/... ./relay/pricing ./relay -count=1 -timeout 5m
 go test ./relay/quota -count=1 -timeout 5m
 go test ./controller -run 'Test(ListAllModels|StaticModels|SharedGLM|DedupeStaticModels|ListModelsSharedGLM)' -count=1 -timeout 5m
 go test ./test -run '^Test(EffectiveCatalogSnapshot|EveryAdvertisedModelIsPricedByItsChannel|CompatibleChannelPricingMatchesAdvertisedCatalog|NoPerTokenPriceLooksLikeAUnitError|SameVendorTablesAgreeOnSharedModels|VideoModelsCarryPerCallOrPerSecondPricing|CatalogFloatLiterals)' -count=1 -timeout 5m
-go test ./relay/controller -run '^Test(OpenRouter|NativeOpenAI|NativeOnlyModelOnAzure|NativePromptCache|NativeRequestControl|TierAdmissionCache|Systematic|ResolvePricingAdaptor|OutputBillingContextFromRequest|EvaluateChannelPricingReadiness|ResolveChannelPricingAdaptor|ChannelPricingReadinessMatchesDispatch|SecurityResponseTierPricingControls|SecurityMCPTierCumulativeQuote|ResponseWSTierFunding)' -count=1 -timeout 5m
+go test ./relay/controller -run '^Test(OpenRouter|NativeOpenAI|NativeOnlyModelOnAzure|NativePromptCache|NativeRequestControl|TierAdmissionCache|Systematic|ResolvePricingAdaptor|OutputBillingContextFromRequest|EvaluateChannelPricingReadiness|ResolveChannelPricingAdaptor|ChannelPricingReadinessMatchesDispatch|SecurityResponseTierPricingControls|SecurityMCPTierCumulativeQuote|ResponseWSTierFunding|PromptCacheOptions|AdmissionOptionsComeFromPromptCacheContract|RelayPromptHold|MCPChatRound)' -count=1 -timeout 5m
 go vet ./...
 git diff --check
 ```

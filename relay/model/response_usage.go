@@ -228,6 +228,9 @@ func (a *ResponseUsageAccumulator) Finish(promptTokens int, countText func(strin
 	usage := a.usage
 	usage.PromptTokens = a.input
 	if a.claude {
+		// Folding the Anthropic buckets into PromptTokens gives OpenAI
+		// semantics; declare it so billing never adds the buckets again.
+		usage.PromptCache = PromptCacheIncluded
 		usage.PromptTokens += a.cacheRead + max(a.cacheWrite, a.cache5m+a.cache1h)
 		usage.CacheWrite1hTokens = a.cache1h
 		usage.CacheWrite5mTokens = max(a.cache5m, a.cacheWrite-a.cache1h)

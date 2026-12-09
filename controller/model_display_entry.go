@@ -10,6 +10,7 @@ import (
 	adaptorpkg "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	relaypricing "github.com/Laisky/one-api/relay/pricing"
+	"github.com/Laisky/one-api/relay/quota"
 )
 
 // displayWindowSource identifies which price schedule a model display's time
@@ -65,18 +66,14 @@ type modelDisplayContext struct {
 }
 
 // lookupDisplayOverride returns the channel entry billing prices a listed model
-// with. Parameters: overrides is the channel model_configs, listed the
-// client-facing model name and actual its mapped upstream name. Returns: a copy
-// of the entry keyed by listed, else by actual, else nil.
-func lookupDisplayOverride(overrides map[string]model.ModelConfigLocal, listed, actual string) *model.ModelConfigLocal {
-	for _, key := range []string{listed, actual} {
-		if cfg, ok := overrides[key]; ok {
-			copied := cfg
-			return &copied
-		}
-		if listed == actual {
-			break
-		}
+// with. Billing resolves model_configs by the mapped upstream model
+// (meta.ActualModelName), so an entry keyed by a client-facing alias is never
+// consulted. Parameters: overrides is the channel model_configs and actual the
+// mapped upstream name. Returns: a copy of the entry keyed by actual, or nil.
+func lookupDisplayOverride(overrides map[string]model.ModelConfigLocal, actual string) *model.ModelConfigLocal {
+	if cfg, ok := overrides[actual]; ok {
+		copied := cfg
+		return &copied
 	}
 	return nil
 }
@@ -94,13 +91,24 @@ func lookupDisplayOverride(overrides map[string]model.ModelConfigLocal, listed, 
 func (dc modelDisplayContext) buildModelDisplay(actual string, override *model.ModelConfigLocal) ModelDisplayInfo {
 	base := dc.renderModel(actual, override, modelDisplayView{})
 	info := base.info
+	liveOnly := quota.HasLiveOnlyDisplayTariff(actual, dc.adaptor)
 	if base.source == displayWindowsNone || len(base.windows) != len(info.TimeWindows) {
+		if liveOnly {
+			dc.applyLiveDisplayPrices(actual, override, &dc.now, modelDisplayView{}, &info.ModelDisplayTariff)
+		}
 		return info
+	}
+	if liveOnly {
+		dc.applyLiveDisplayPrices(actual, override, nil, modelDisplayView{}, &info.ModelDisplayTariff)
 	}
 	active := -1
 	for i := range base.windows {
 		overlay := base.windows[i].Overlay
-		tariff := dc.renderModel(actual, override, modelDisplayView{source: base.source, overlay: &overlay}).info.ModelDisplayTariff
+		view := modelDisplayView{source: base.source, overlay: &overlay}
+		tariff := dc.renderModel(actual, override, view).info.ModelDisplayTariff
+		if liveOnly {
+			dc.applyLiveDisplayPrices(actual, override, nil, view, &tariff)
+		}
 		info.TimeWindows[i].EffectivePricing = &tariff
 		if active < 0 && relaypricing.MatchTimeWindow(base.windows[i], dc.now) {
 			active = i
@@ -119,6 +127,12 @@ func (dc modelDisplayContext) buildModelDisplay(actual string, override *model.M
 					zap.Bool("channel_schedule", base.source == displayWindowsChannel),
 				})...)
 		}
+	}
+	if liveOnly && active >= 0 {
+		// A real request can apply verified catalog media pricing in a
+		// time window independent of the channel overlay preview.
+		dc.applyLiveDisplayPrices(actual, override, &dc.now, modelDisplayView{}, &info.ModelDisplayTariff)
+		*info.TimeWindows[active].EffectivePricing = info.ModelDisplayTariff
 	}
 	return info
 }
@@ -173,7 +187,13 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 	// scalars, tiers and windows) a channel entry without ratio inherits.
 	var providerSchedule adaptorpkg.ModelConfig
 
-	if cfg, ok := dc.defaultPricing[actual]; ok {
+	cfg, known := dc.defaultPricing[actual]
+	if !known {
+		// Billing falls back to the global catalog for a model the provider
+		// does not publish (relaypricing.ResolveProviderLayerConfig).
+		cfg, known = relaypricing.ResolveProviderLayerConfig(actual, adaptor)
+	}
+	if known {
 		if view.mergesProvider() {
 			cfg = relaypricing.ApplyTimeWindowOverlay(cfg, *view.overlay)
 		}
@@ -259,9 +279,10 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		// windows (relaypricing.InheritProviderSchedule); an omitted
 		// completion_ratio falls back to the provider default, as relay/quota does.
 		localSchedule := displayTierBase(converted)
+		localSchedule.Embedding = converted.Embedding
 		localSchedule.TimeWindows = convertLocalDisplayTimeWindows(cfg.TimeWindows)
 		if !adaptorpkg.RequiresOperatorTariff(adaptor, actual) {
-			localSchedule = relaypricing.InheritProviderSchedule(localSchedule, providerSchedule)
+			localSchedule = relaypricing.ResolveChannelSchedule(localSchedule, actual, adaptor)
 		}
 		baseLocalWindows := localSchedule.TimeWindows
 		if view.mergesChannel() {
@@ -324,9 +345,7 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		if converted.Video != nil && converted.Video.HasData() {
 			videoPricing = buildVideoDisplayPricing(converted.Video)
 		}
-		if converted.Embedding != nil && converted.Embedding.HasData() {
-			embeddingPricing = buildEmbeddingDisplayPricing(converted.Embedding, convertRatioToPrice)
-		}
+		embeddingPricing = buildEmbeddingDisplayPricing(localSchedule.Embedding, convertRatioToPrice)
 		if converted.PerCall != nil && converted.PerCall.HasData() {
 			perCallPricing = buildPerCallDisplayPricing(converted.PerCall)
 		} else if perCallPricing != nil && cfg.Ratio != 0 && cfg.Video == nil {
@@ -354,7 +373,8 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		pricedLocal := *cfg
 		pricedLocal.CachedInputRatio = priced.CachedInputRatio
 		dropInheritedSchedule, cachedInputPrice = applyLocalTokenDisplayOverride(
-			pricedLocal, converted, inputPrice, cachedInputPrice, hasUnit, hasMedia, convertRatioToPrice)
+			pricedLocal, converted, inputPrice, cachedInputPrice, hasUnit, hasMedia,
+			relaypricing.UsesStrictGPTImageTokenBilling(actual), convertRatioToPrice)
 		if dropInheritedSchedule {
 			timeWindows, activeTimeWindow = nil, ""
 			windowSource, scheduleWindows = displayWindowsNone, nil
@@ -372,6 +392,18 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 
 	if perCallPricing != nil || perPagePricing != nil {
 		inputPrice, outputPrice, cachedInputPrice = 0, 0, 0
+		cacheWrite5mPrice, cacheWrite1hPrice = 0, 0
+		tiers = nil
+	} else if buckets, ok := relaypricing.GPTImageTokenBucketPrices(actual); ok && buckets.InputTextUSD > 0 &&
+		!relaypricing.UsesStrictGPTImageTokenBilling(actual) {
+		// Non-strict GPT Image token receipts settle at the published text
+		// bucket prices, whatever the channel's token tariff, with output
+		// tokens priced as image output (relaypricing.ResolveTariff).
+		inputPrice, outputPrice = buckets.InputTextUSD, buckets.OutputImageUSD
+		cachedInputPrice = inputPrice
+		if buckets.CachedInputTextUSD > 0 {
+			cachedInputPrice = buckets.CachedInputTextUSD
+		}
 		cacheWrite5mPrice, cacheWrite1hPrice = 0, 0
 		tiers = nil
 	}

@@ -122,6 +122,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		structuredjson.EnsureInstruction(textRequest)
 		textRequest.ResponseFormat = nil
 	}
+	stampDefaultMaxTokens(meta, textRequest, channelModelConfigs, pricingAdaptor)
 	requestAdaptor.Init(meta)
 	requestBody, err := getRequestBody(c, meta, textRequest, requestAdaptor, systemPromptReset)
 	if err != nil {
@@ -291,18 +292,11 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return execErr
 	}
 
-	// Reuse the exact request bytes prepared before admission. Do not repeat
-	// provider transformations after quoting, which can inject unpriced work.
-
-	// for debug
-	requestBodyBytes, _ := io.ReadAll(requestBody)
-	requestBody = bytes.NewBuffer(requestBodyBytes)
-
-	// ST-022: when this Chat request is served by a Responses upstream and an exact
-	// transcript checkpoint exists, continue from the bound upstream handle and send
-	// only the delta. Fails open to the full body on any miss (pure optimization).
+	// Dispatch the admitted provider payload. The checkpoint optimization may
+	// replace just the input with a delta tied to the prior upstream response.
+	// When that cannot preserve the admitted cache policy, replay the full body.
 	if newBody, matched := matchChatCheckpoint(c, meta, textRequest); matched {
-		requestBody = bytes.NewBuffer(newBody)
+		requestBody = bytes.NewReader(newBody)
 	}
 
 	// do request
@@ -369,6 +363,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 	}
 	applyNativeGoogleUsageEvidence(c, usage)
+	applyEmbeddingInputEvidence(c, meta, usage)
 	if upstreamCapture != nil {
 		logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "chat_completions")
 	} else {
@@ -520,7 +515,10 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 		meta.ForcedSystemPrompt == "" &&
 		// A Responses-wire upstream (Azure GPT-5, Responses-format compatible
 		// channels) needs the converted body, never the raw Chat payload.
-		!openai.ShouldForceResponseAPI(meta) {
+		!openai.ShouldForceResponseAPI(meta) &&
+		// Provider-native embedding bodies (Doubao multimodal) are built by
+		// ConvertRequest; the OpenAI bytes would reach the wrong schema.
+		!openai.RequiresNativeEmbeddingBody(meta) {
 		c.Set(ctxkey.ConvertedRequest, textRequest)
 		// Decide on decoded root keys, never on byte substrings: a JSON escape
 		// or case-folded spelling of extra_body (or of any typed field) must
@@ -537,8 +535,7 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 			)
 		}
 		if passthroughBody != nil && (c.Request == nil || c.Request.URL == nil || !c.Request.URL.Query().Has("thinking")) && chatRawPassthroughSafe(passthroughBody) {
-			c.Set(tierAdmissionProviderBodyKey, passthroughBody)
-			return bytes.NewBuffer(passthroughBody), nil
+			return finalizeChatProviderBody(c, meta, passthroughBody)
 		}
 		jsonData, err := json.Marshal(textRequest)
 		if err != nil {
@@ -557,8 +554,7 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 				zap.Int("extra_body_rejected", stats.ExtraBodyRejected),
 			)
 		}
-		c.Set(tierAdmissionProviderBodyKey, merged)
-		return bytes.NewBuffer(merged), nil
+		return finalizeChatProviderBody(c, meta, merged)
 	}
 
 	convertedRequest, err := adaptor.ConvertRequest(c, meta.Mode, textRequest)
@@ -597,8 +593,21 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 	}
 
 	lg.Debug("converted request", zap.ByteString("json", jsonData))
-	c.Set(tierAdmissionProviderBodyKey, jsonData)
-	return bytes.NewBuffer(jsonData), nil
+	return finalizeChatProviderBody(c, meta, jsonData)
+}
+
+// finalizeChatProviderBody applies destination-level wire policies to the final
+// Chat provider bytes and records them as the exact payload admission prices.
+// Parameters: c carries the request, meta identifies the destination and body
+// is the serialized payload. It returns the reader to dispatch, or a client
+// refusal (see applyClientPromptCacheOptions) raised before any reservation.
+func finalizeChatProviderBody(c *gin.Context, meta *metalib.Meta, body []byte) (io.Reader, error) {
+	body, err := applyClientPromptCacheOptions(c, meta, body)
+	if err != nil {
+		return nil, errors.Wrap(err, "apply prompt-cache controls")
+	}
+	c.Set(tierAdmissionProviderBodyKey, body)
+	return bytes.NewBuffer(body), nil
 }
 
 // requiresJSONSchemaDowngrade reports whether the selected channel requires the legacy JSON-schema downgrade.

@@ -4,14 +4,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+
 	"github.com/Laisky/one-api/common/ctxkey"
 	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
-	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/require"
 )
 
 // TestNativeNanoImageTierUsesRenderedDefault checks the charged tier when native chat cannot request a larger render.
@@ -39,7 +40,7 @@ func TestNativeNanoImageTierUsesRenderedDefault(t *testing.T) {
 			usage := &model.Usage{PromptTokens: 1}
 			m := &meta.Meta{ActualModelName: tc.model, ChannelType: tc.channel, APIType: tc.api}
 			applyOutputImageCharges(c, &usage, m)
-			require.Equal(t, calculateImageBaseQuota(0.0336, 0, tc.expected, 1, 1), usage.ToolsCost)
+			require.Equal(t, mustImageBaseQuota(t, 0.0336, 0, tc.expected, 1, 1), usage.ToolsCost)
 		})
 	}
 }
@@ -65,7 +66,7 @@ func TestNativeNanoImageQualityUsesUnspecifiedDefault(t *testing.T) {
 			usage := &model.Usage{PromptTokens: 1}
 			m := &meta.Meta{ActualModelName: tc.model, ChannelType: tc.channel, APIType: tc.api}
 			applyOutputImageCharges(c, &usage, m)
-			require.Equal(t, calculateImageBaseQuota(0.0336, 0, tc.ratio, 1, 1), usage.ToolsCost)
+			require.Equal(t, mustImageBaseQuota(t, 0.0336, 0, tc.ratio, 1, 1), usage.ToolsCost)
 		})
 	}
 }
@@ -83,5 +84,5 @@ func TestNativeNanoExplicit1KTierOverride(t *testing.T) {
 	usage := &model.Usage{PromptTokens: 1}
 	m := &meta.Meta{ActualModelName: name, ChannelType: channeltype.Gemini, APIType: apitype.Gemini}
 	applyOutputImageCharges(c, &usage, m)
-	require.Equal(t, calculateImageBaseQuota(0.0336, 0, 0.8, 1, 1), usage.ToolsCost)
+	require.Equal(t, mustImageBaseQuota(t, 0.0336, 0, 0.8, 1, 1), usage.ToolsCost)
 }

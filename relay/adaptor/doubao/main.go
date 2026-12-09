@@ -10,6 +10,11 @@ import (
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
+// GetRequestURL returns the Ark endpoint for the relay mode. Chat and Claude
+// Messages use chat completions (bots for bot- models); embeddings use the
+// multimodal endpoint for vision embedding models and the text endpoint
+// otherwise. Parameters: meta is the request meta. It returns the URL or an
+// error for an unsupported relay mode.
 func GetRequestURL(meta *meta.Meta) (string, error) {
 	switch meta.Mode {
 	case relaymode.ChatCompletions:
@@ -18,6 +23,10 @@ func GetRequestURL(meta *meta.Meta) (string, error) {
 		}
 		return fmt.Sprintf("%s/api/v3/chat/completions", meta.BaseURL), nil
 	case relaymode.Embeddings:
+		if IsMultimodalEmbeddingModel(meta.ActualModelName) {
+			// Vision embedding models exist only on the multimodal endpoint.
+			return fmt.Sprintf("%s/api/v3/embeddings/multimodal", meta.BaseURL), nil
+		}
 		return fmt.Sprintf("%s/api/v3/embeddings", meta.BaseURL), nil
 	case relaymode.ClaudeMessages:
 		// Claude Messages API requests are converted to OpenAI Chat Completions format

@@ -71,6 +71,7 @@
       "supported_sampling_parameters": "Paramètres d'échantillonnage pris en charge",
       "text": "Texte",
       "text_tokens": "Tarification des jetons texte",
+      "tier_embedding": "Embedding",
       "tier_threshold": "Seuil",
       "tiered_pricing": "Tarification par paliers",
       "time_pricing": "Tarification selon l'heure",

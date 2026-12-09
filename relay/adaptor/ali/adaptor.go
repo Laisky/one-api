@@ -28,11 +28,19 @@ func (a *Adaptor) Init(meta *meta.Meta) {
 	a.meta = meta
 }
 
+// GetRequestURL returns the DashScope native endpoint for the relay mode:
+// multimodal embedding models use multimodal-embedding, other embedding models
+// text-embedding, image generation image-synthesis and everything else text
+// generation. Parameters: meta is the request meta. It returns the URL.
 func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	fullRequestURL := ""
 	switch meta.Mode {
 	case relaymode.Embeddings:
 		fullRequestURL = fmt.Sprintf("%s/api/v1/services/embeddings/text-embedding/text-embedding", meta.BaseURL)
+		if IsMultimodalEmbeddingModel(meta.ActualModelName) {
+			// Multimodal embedding models are served only by their own endpoint.
+			fullRequestURL = fmt.Sprintf("%s/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding", meta.BaseURL)
+		}
 	case relaymode.ImagesGenerations:
 		fullRequestURL = fmt.Sprintf("%s/api/v1/services/aigc/text2image/image-synthesis", meta.BaseURL)
 	default:
@@ -59,13 +67,28 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 	return nil
 }
 
+// ConvertRequest converts an OpenAI request to the DashScope native body for
+// the relay mode; embeddings use the multimodal body for multimodal embedding
+// models and the text-embedding body otherwise. Parameters: c is the request
+// context, relayMode the relay mode and request the mapped request. It
+// returns the body or a conversion error.
 func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
 	switch relayMode {
 	case relaymode.Embeddings:
-		aliEmbeddingRequest := ConvertEmbeddingRequest(*request)
+		if IsMultimodalEmbeddingModel(request.Model) {
+			multimodalRequest, err := ConvertMultimodalEmbeddingRequest(c, *request)
+			if err != nil {
+				return nil, errors.Wrap(err, "convert ali multimodal embedding request")
+			}
+			return multimodalRequest, nil
+		}
+		aliEmbeddingRequest, err := ConvertEmbeddingRequest(*request)
+		if err != nil {
+			return nil, errors.Wrap(err, "convert ali embedding request")
+		}
 		return aliEmbeddingRequest, nil
 	default:
 		aliRequest := ConvertRequest(*request)
@@ -250,7 +273,11 @@ func (a *Adaptor) doChatResponse(c *gin.Context, resp *http.Response, meta *meta
 	} else {
 		switch meta.Mode {
 		case relaymode.Embeddings:
-			err, usage = EmbeddingHandler(c, resp)
+			if IsMultimodalEmbeddingModel(meta.ActualModelName) {
+				err, usage = MultimodalEmbeddingHandler(c, resp, meta)
+			} else {
+				err, usage = EmbeddingHandler(c, resp)
+			}
 		case relaymode.ImagesGenerations:
 			err, usage = ImageHandler(c, resp)
 		default:

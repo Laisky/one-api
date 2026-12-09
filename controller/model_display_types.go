@@ -46,6 +46,10 @@ type ModelDisplayTariff struct {
 	EmbeddingPricing  *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`    // Embedding pricing by modality
 	PerCallPricing    *PerCallDisplayPricing   `json:"per_call_pricing,omitempty"`     // Flat per-invocation pricing (mutually exclusive with token pricing)
 	PerPagePricing    *PerPageDisplayPricing   `json:"per_page_pricing,omitempty"`     // Flat per-processed-page pricing (mutually exclusive with token and per-call pricing)
+	// Live pricing may derive a text-output price only from a same-model bound.
+	TextOutputUpperBoundBasis string `json:"text_output_upper_bound_basis,omitempty"`
+	// An inactive Live window may not support an otherwise-listed model.
+	LivePricingUnavailable bool `json:"live_pricing_unavailable,omitempty"`
 }
 
 // ModelDisplayInfo represents display information for a single model.
@@ -122,6 +126,12 @@ type ModelDisplayTier struct {
 	CacheWrite1hPrice    float64 `json:"cache_write_1h_price,omitempty"`   // 1-hour cache write price for this tier
 	InputTokenThreshold  int     `json:"input_token_threshold"`            // Minimum input tokens to reach this tier
 	OutputTokenThreshold int     `json:"output_token_threshold,omitempty"` // Minimum output tokens to reach this tier
+	// EmbeddingPricing is the complete embedding (modality) price block
+	// billing applies from this tier's entry point: the model's block with
+	// every applicable tier's embedding overlay merged in. It is set whenever
+	// the model has an embedding block, so each row is self-contained.
+	EmbeddingPricing          *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`
+	TextOutputUpperBoundBasis string                   `json:"text_output_upper_bound_basis,omitempty"`
 }
 
 // VideoDisplayPricing represents video generation pricing for display
@@ -220,14 +230,18 @@ func buildDisplayTiers(cfg adaptorpkg.ModelConfig, convertRatioToPrice func(floa
 		if eff.CacheWrite1hRatio != 0 {
 			dt.CacheWrite1hPrice = convertRatioToPrice(eff.CacheWrite1hRatio)
 		}
+		// Billing selects the embedding block the applicable tiers merge
+		// (relaypricing.EffectivePricing.Embedding), so the row carries it.
+		dt.EmbeddingPricing = buildEmbeddingDisplayPricing(eff.Embedding, convertRatioToPrice)
 		display = append(display, dt)
 	}
 	return display
 }
 
-// displayTierBase extracts the token scalars and tiers a tier display is priced from.
+// displayTierBase extracts the token scalars, tiers and embedding block a tier
+// display is priced from.
 // Parameters: cfg is a resolved model config whose tiers are already in billing order.
-// Returns: a config carrying only the scalar ratios and tiers.
+// Returns: a config carrying only the scalar ratios, tiers and embedding block.
 func displayTierBase(cfg adaptorpkg.ModelConfig) adaptorpkg.ModelConfig {
 	return adaptorpkg.ModelConfig{
 		Ratio:             cfg.Ratio,
@@ -236,6 +250,7 @@ func displayTierBase(cfg adaptorpkg.ModelConfig) adaptorpkg.ModelConfig {
 		CacheWrite5mRatio: cfg.CacheWrite5mRatio,
 		CacheWrite1hRatio: cfg.CacheWrite1hRatio,
 		Tiers:             cfg.Tiers,
+		Embedding:         cfg.Embedding,
 	}
 }
 

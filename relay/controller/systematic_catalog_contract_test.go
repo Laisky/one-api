@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	persistmodel "github.com/Laisky/one-api/model"
+	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/adaptor/xai"
@@ -205,7 +206,10 @@ func TestSystematicCatalogModelExposure(t *testing.T) {
 					require.True(t, slices.Contains(listed, name), "priced model is missing from model list")
 				}
 				if channel == channeltype.VertextAI && !slices.Contains(listed, name) {
-					require.NotNil(t, vertexai.GetAdaptor(name), "unadvertised Vertex legacy pricing must retain its adapter route")
+					// Live-only models route through the native Vertex Live
+					// WebSocket handler, which serves any model on the channel.
+					routed := vertexai.GetAdaptor(name) != nil || relayadaptor.IsLiveOnlyGoogleModel(name)
+					require.True(t, routed, "unadvertised Vertex legacy pricing must retain its adapter or Live route")
 				}
 				// A fixed effort may be informational when the model is not tunable.
 				if cfg.DefaultReasoningEffort != "" && len(cfg.SupportedReasoningEfforts) > 0 {

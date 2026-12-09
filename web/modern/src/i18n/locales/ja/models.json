@@ -71,6 +71,7 @@
       "supported_sampling_parameters": "対応サンプリングパラメータ",
       "text": "テキスト",
       "text_tokens": "テキストトークン価格",
+      "tier_embedding": "埋め込み",
       "tier_threshold": "閾値",
       "tiered_pricing": "段階別価格",
       "time_pricing": "時間帯別価格",

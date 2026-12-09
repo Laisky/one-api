@@ -110,7 +110,8 @@ func TestGPT56SolScheduleStaysNativeThroughGlobalFallback(t *testing.T) {
 				// A metadata-only entry inherits the provider schedule as a unit,
 				// which for these providers is the global catalog's. It grants no
 				// cache-read discount it never set, so cached input bills at the
-				// input price (ratio 0), while the inherited tier keeps its write price.
+				// input price (ratio 0), while omitted cache-write prices follow the
+				// provider's write rule (pricing.resolveChannelEntry), base and tier.
 				metadataOnly := map[string]dbmodel.ModelConfigLocal{name: {MaxTokens: 4096}}
 				inherited, found := pricing.ResolveModelConfigRatioOnly(name, metadataOnly, provider, at)
 				require.True(t, found, providerLabel)
@@ -118,7 +119,7 @@ func TestGPT56SolScheduleStaysNativeThroughGlobalFallback(t *testing.T) {
 				inherited.Ratio = pricing.ResolveModelRatioAt(name, metadataOnly, nil, provider, at)
 				inherited.CompletionRatio = pricing.ResolveCompletionRatioAt(name, metadataOnly, nil, provider, at)
 				inheritedWant := solPromotional
-				inheritedWant.cached, inheritedWant.write, inheritedWant.longCached = 0, 0, 0
+				inheritedWant.cached, inheritedWant.longCached = 0, 0
 				requireSolTariff(t, inherited, inheritedWant, "inherited schedule "+providerLabel)
 
 				// An administrator tariff keeps precedence over every default layer.

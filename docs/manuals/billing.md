@@ -144,7 +144,7 @@ Important implementation constraints:
 
 1. Tier pricing is fully supported by runtime billing (`ResolveEffectivePricing` + `quota.Compute`).
 2. Channel persisted `model_configs` supports cache and tier fields (`cached_input_ratio`, `cache_write_5m_ratio`, `cache_write_1h_ratio`, `tiers`).
-3. Channel overrides can define tier tables directly. When channel base `ratio`/`completion_ratio` is omitted, runtime falls back to resolved three-layer base values and still applies tier/cache overrides.
+3. Channel overrides can define tier tables directly. When channel base `ratio`/`completion_ratio` is omitted, runtime falls back to resolved three-layer base values and still applies tier/cache overrides. When the base `ratio` is set, a tier's own `ratio` and `completion_ratio` still apply to the whole request at or above its threshold.
 
 ## Settings Reference by Admin Page
 

@@ -6173,6 +6173,8 @@ Retrieves one channel by UUID. Secret fields are masked; if a tooling config exi
 
 **Response**: HTTP 200. `data` is a channel object (see `docs/manuals/channels.md` for the full field list) plus an optional `tooling` JSON string (present only when a tooling config exists).
 
+`config` is served in canonical form: one member per typed field, under its JSON name, holding the value the relay decodes (a stored row with repeated or differently cased keys is shown as the relay reads it; the row itself is not rewritten). `GET /api/channel/`, `GET /api/channel/search` and the `PUT /api/channel/` response serve the same form.
+
 ```json
 {
   "success": true,
@@ -8788,6 +8790,8 @@ All filters are optional; CSV and repeated parameters are both accepted. Boolean
 | inactive_base_pricing | `inactive_base_pricing` | object | The base schedule's complete price list (same fields as the top-level prices). Present only while a time window is active at server display time; it is then not what billing charges. Omitted otherwise, when the top-level prices are the base schedule. |
 
 Other optional nested fields present where applicable (all `omitempty`): `cache_write_5m_price`, `cache_write_1h_price`, `max_output_tokens`, `max_reasoning_tokens`, `supported_sampling_parameters`, `supported_reasoning_efforts`, `default_reasoning_effort`, `quantization`, `hugging_face_id`, `description`, `tiers`, `time_windows`, `active_time_window`, `video_pricing`, `audio_pricing`, `image_pricing`, `embedding_pricing`.
+
+Prices are the tariff billing applies to the channel's mapped upstream model: a `model_mapping` alias shows its upstream model's `model_configs` entry, and an entry keyed by the alias is ignored, as in billing. A model that request admission refuses on a channel until the channel prices it (an operator-tariff-only model without a complete channel tariff, a strict GPT Image model without a reservable fallback, or a Live-only model without realtime prices) is omitted from that channel's `models`, since the gateway never serves it there. Each `tiers[]` row of a model with an embedding block carries `embedding_pricing`: the complete modality block billing applies from that tier, which can exceed the base `embedding_pricing` when the tier's input price floors inherited modality prices.
 
 ```json
 {

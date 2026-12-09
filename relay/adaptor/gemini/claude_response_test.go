@@ -54,6 +54,52 @@ func TestClaudeConformanceGeminiToolTurn(t *testing.T) {
 	}
 }
 
+// TestClaudeGeminiOddToolArgsSameOnBothPaths sends Gemini function calls whose
+// args are not a JSON object and requires the buffered and streamed Claude
+// renderings to give the client the same object input: a stringified object is
+// unwrapped and anything else keeps its text under INVALID_JSON.
+func TestClaudeGeminiOddToolArgsSameOnBothPaths(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		args string
+		want string
+	}{
+		"array":                {args: `[1,2]`, want: `{"INVALID_JSON":"[1,2]"}`},
+		"scalar":               {args: `42`, want: `{"INVALID_JSON":"42"}`},
+		"plain_string":         {args: `"a.go"`, want: `{"INVALID_JSON":"a.go"}`},
+		"stringified_object":   {args: `"{\"city\":\"Paris\"}"`, want: `{"city":"Paris"}`},
+		"explicit_null":        {args: `null`, want: `{}`},
+		"object_stays_present": {args: `{"city":"Paris"}`, want: `{"city":"Paris"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			turn := `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":` + tc.args + `}}]},"finishReason":"STOP","index":0}],` +
+				`"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"totalTokenCount":8}}`
+			info := &meta.Meta{ActualModelName: "gemini-2.5-flash", PromptTokens: 5}
+			resp := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			converted, failure := (&Adaptor{}).convertStreamingToClaudeResponse(c, resp, []byte("data: "+turn+"\r\n\r\n"), info)
+			require.Nil(t, failure)
+			body, err := io.ReadAll(converted.Body)
+			require.NoError(t, err)
+			streamed := claudeconformance.ValidateStream(body)
+			require.Empty(t, streamed.Violations, string(body))
+
+			c, _ = gin.CreateTestContext(httptest.NewRecorder())
+			converted, failure = (&Adaptor{}).convertNonStreamingToClaudeResponse(c, resp, []byte(turn), info)
+			require.Nil(t, failure)
+			body, err = io.ReadAll(converted.Body)
+			require.NoError(t, err)
+			buffered := claudeconformance.ValidateMessage(body)
+			require.Empty(t, buffered.Violations, string(body))
+
+			require.JSONEq(t, tc.want, buffered.Message.ToolUses()[0].Input)
+			require.JSONEq(t, tc.want, streamed.Message.ToolUses()[0].Input)
+		})
+	}
+}
+
 // TestMapGeminiFinishReasonToClaude pins the finishReason mapping: safety
 // blocks are refusals rather than stop_sequence (no sequence matched).
 func TestMapGeminiFinishReasonToClaude(t *testing.T) {

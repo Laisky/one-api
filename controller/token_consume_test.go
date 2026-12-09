@@ -288,6 +288,7 @@ func TestConsumeTokenAutoConfirmTimeout(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond)
 
 	cAuto, _ := gin.CreateTestContext(httptest.NewRecorder())
+	cAuto.Request = httptest.NewRequest(http.MethodPost, "/api/token/consume", nil)
 	gmw.SetLogger(cAuto, logger.Logger)
 	require.NoError(t, autoConfirmExpiredTokenTransactions(context.Background(), cAuto, token.Id))
 

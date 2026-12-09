@@ -77,8 +77,15 @@ type SpendGate interface {
 	// Ensure atomically reserves enough durable quota for observed spend plus
 	// pending, the bound of all unreceipted work including any work about to be
 	// forwarded. Parameters: pending is that bound. Returns: nil when funded,
-	// or an error wrapping ErrBudgetExhausted; the caller must not forward.
+	// or an error wrapping ErrBudgetExhausted (no quota) or ErrUnpriceableInput
+	// (a bucket of pending has no price); the caller must not forward.
 	Ensure(pending Estimate) error
+	// Priceable reports, without funding anything, whether every modality
+	// bucket of e has a price. A transport calls it before enabling work whose
+	// modality later estimates cannot name, such as a session's response
+	// modality or setup media that becomes context. Parameters: e names those
+	// modalities. Returns: nil, or an error wrapping ErrUnpriceableInput.
+	Priceable(e Estimate) error
 	// Finish records the unreceipted work the provider demonstrably received
 	// once both readers have joined. Parameters: evidence excludes allowances
 	// for turns that never started. Returns: none.

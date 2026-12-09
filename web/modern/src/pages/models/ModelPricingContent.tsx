@@ -10,6 +10,7 @@ import { PerPagePricingSection } from './PerPagePricing';
 import { formatUsd, formatUsdRaw, type TrFn } from './pricing-format';
 import { PriceCell, PriceGrid, PricingSection } from './PricingPrimitives';
 import { useTimeWindowSnapshot } from './use-time-window-snapshot';
+import { TierEmbeddingPrices } from './TierEmbeddingPrices';
 
 /**
  * PricingContent renders the pricing sections and model metadata of one model.
@@ -54,6 +55,9 @@ export function PricingContent({
     (data.supported_features && data.supported_features.length > 0) ||
     (data.supported_sampling_parameters && data.supported_sampling_parameters.length > 0) ||
     (data.supported_reasoning_efforts && data.supported_reasoning_efforts.length > 0);
+  const tiersHaveCacheRead = Boolean(data.tiers?.some((t) => t.cached_input_price && t.cached_input_price > 0));
+  // Tiers can reprice embedding modalities above their thresholds; each row then carries its complete block.
+  const tiersHaveEmbedding = Boolean(data.tiers?.some((t) => t.embedding_pricing));
 
   return (
     <div className="space-y-5">
@@ -236,6 +240,7 @@ export function PricingContent({
         windows={source.time_windows}
         snapshot={windowSnapshot}
         activeWindowName={source.active_time_window}
+        embeddingPricing={(source.inactive_base_pricing ?? source).embedding_pricing}
         tr={tr}
         locale={locale}
       />
@@ -250,11 +255,10 @@ export function PricingContent({
                   <th className="text-left py-2 pr-3 font-medium">{tr('tier_threshold', 'Threshold')}</th>
                   <th className="text-left py-2 px-3 font-medium">{tr('input', 'Input')}</th>
                   <th className="text-left py-2 px-3 font-medium">{tr('output', 'Output')}</th>
-                  {data.tiers.some((t) => t.cached_input_price && t.cached_input_price > 0) && (
-                    <th className="text-left py-2 pl-3 font-medium">{tr('cached_read', 'Cache Read')}</th>
-                  )}
+                  {tiersHaveCacheRead && <th className="text-left py-2 pl-3 font-medium">{tr('cached_read', 'Cache Read')}</th>}
                   {hasTierCacheWrite5m && <th className="text-left py-2 px-3 font-medium">{tr('cache_write_5m', '5-min Cache Write')}</th>}
                   {hasTierCacheWrite1h && <th className="text-left py-2 px-3 font-medium">{tr('cache_write_1h', '1-hour Cache Write')}</th>}
+                  {tiersHaveEmbedding && <th className="text-left py-2 pl-3 font-medium">{tr('tier_embedding', 'Embedding')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -267,7 +271,7 @@ export function PricingContent({
                   </td>
                   <td className="py-2 px-3 font-mono text-sm">{formatUsd(data.input_price)}</td>
                   <td className="py-2 px-3 font-mono text-sm">{formatUsd(data.output_price)}</td>
-                  {data.tiers.some((t) => t.cached_input_price && t.cached_input_price > 0) && (
+                  {tiersHaveCacheRead && (
                     <td className="py-2 pl-3 font-mono text-sm">{formatUsd(data.cached_input_price ?? data.input_price)}</td>
                   )}
                   {hasTierCacheWrite5m && (
@@ -280,6 +284,11 @@ export function PricingContent({
                       {data.cache_write_1h_price === undefined ? '-' : formatUsd(data.cache_write_1h_price)}
                     </td>
                   )}
+                  {tiersHaveEmbedding && (
+                    <td className="py-2 pl-3 font-mono text-sm">
+                      <TierEmbeddingPrices pricing={data.embedding_pricing} reference={data.embedding_pricing} tr={tr} />
+                    </td>
+                  )}
                 </tr>
                 {data.tiers.map((tier, i) => (
                   <tr key={i} className="border-b border-dashed last:border-0">
@@ -290,7 +299,7 @@ export function PricingContent({
                     </td>
                     <td className="py-2 px-3 font-mono text-sm">{formatUsd(tier.input_price)}</td>
                     <td className="py-2 px-3 font-mono text-sm">{formatUsd(tier.output_price)}</td>
-                    {data.tiers!.some((t) => t.cached_input_price && t.cached_input_price > 0) && (
+                    {tiersHaveCacheRead && (
                       <td className="py-2 pl-3 font-mono text-sm">{tier.cached_input_price ? formatUsd(tier.cached_input_price) : '-'}</td>
                     )}
                     {hasTierCacheWrite5m && (
@@ -301,6 +310,11 @@ export function PricingContent({
                     {hasTierCacheWrite1h && (
                       <td className="py-2 px-3 font-mono">
                         {tier.cache_write_1h_price === undefined ? '-' : formatUsd(tier.cache_write_1h_price)}
+                      </td>
+                    )}
+                    {tiersHaveEmbedding && (
+                      <td className="py-2 pl-3 font-mono text-sm">
+                        <TierEmbeddingPrices pricing={tier.embedding_pricing} reference={data.embedding_pricing} tr={tr} />
                       </td>
                     )}
                   </tr>
@@ -678,12 +692,6 @@ function SimpleMultiplierTable({
 /** Round any number to at most 4 decimal places, stripping trailing zeros. */
 function fmtNum(n: number): string {
   return parseFloat(n.toFixed(4)).toString();
-}
-
-function formatTokenCount(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(0)}K`;
-  return count.toString();
 }
 
 function formatTokenCountFull(count: number): string {

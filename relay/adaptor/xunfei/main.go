@@ -19,7 +19,6 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
@@ -47,7 +46,7 @@ func requestOpenAI2Xunfei(request model.GeneralOpenAIRequest, xunfeiAppId string
 	xunfeiRequest.Parameter.Chat.Temperature = request.Temperature
 	xunfeiRequest.Parameter.Chat.MaxTokens = request.MaxTokens
 	if xunfeiRequest.Parameter.Chat.MaxTokens == 0 {
-		xunfeiRequest.Parameter.Chat.MaxTokens = config.DefaultMaxToken
+		xunfeiRequest.Parameter.Chat.MaxTokens = request.FallbackMaxTokens()
 	}
 	xunfeiRequest.Payload.Message.Text = messages
 

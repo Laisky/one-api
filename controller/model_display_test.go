@@ -496,8 +496,10 @@ func TestGetModelsDisplay_AnonymousIncludesModelConfigOnlyEntries(t *testing.T) 
 	require.Equal(t, int32(8192), modelInfo.MaxTokens)
 }
 
-// TestGetModelsDisplay_CustomModelPricingOverrides verifies that custom pricing overrides are honored, including
-// alias models defined through model mapping.
+// TestGetModelsDisplay_CustomModelPricingOverrides verifies that a model
+// mapping alias displays the custom pricing billing charges for it. Billing
+// resolves model_configs by the mapped upstream model (docs/arch/billing.md),
+// so the custom price is the entry keyed by the mapped name.
 func TestGetModelsDisplay_CustomModelPricingOverrides(t *testing.T) {
 	setupModelsDisplayTestEnv(t)
 	gin.SetMode(gin.TestMode)
@@ -514,7 +516,7 @@ func TestGetModelsDisplay_CustomModelPricingOverrides(t *testing.T) {
 		ModelMapping: &mappingStr,
 	}
 	customCfg := map[string]model.ModelConfigLocal{
-		"custom-pro": {
+		"gpt-3.5-turbo": {
 			Ratio:           0.0000031,
 			CompletionRatio: 3.5,
 			MaxTokens:       2048,
@@ -550,12 +552,17 @@ func TestGetModelsDisplay_CustomModelPricingOverrides(t *testing.T) {
 		}
 		return (r * 1_000_000) / ratio.QuotaPerUsd
 	}
-	inputExpected := convertRatioToPrice(customCfg["custom-pro"].Ratio)
-	require.InDelta(t, inputExpected, modelInfo.InputPrice, 1e-6)
-	require.InDelta(t, inputExpected, modelInfo.CachedInputPrice, 1e-6)
-	outputExpected := inputExpected * customCfg["custom-pro"].CompletionRatio
-	require.InDelta(t, outputExpected, modelInfo.OutputPrice, 1e-6)
-	require.Equal(t, int32(2048), modelInfo.MaxTokens)
+	inputExpected := convertRatioToPrice(customCfg["gpt-3.5-turbo"].Ratio)
+	outputExpected := inputExpected * customCfg["gpt-3.5-turbo"].CompletionRatio
+	for _, name := range []string{"custom-pro", "gpt-3.5-turbo"} {
+		listed, ok := info.Models[name]
+		require.True(t, ok, "expected %s pricing entry", name)
+		require.InDelta(t, inputExpected, listed.InputPrice, 1e-6, name)
+		require.InDelta(t, inputExpected, listed.CachedInputPrice, 1e-6, name)
+		require.InDelta(t, outputExpected, listed.OutputPrice, 1e-6, name)
+		require.Equal(t, int32(2048), listed.MaxTokens, name)
+	}
+	require.Equal(t, modelInfo, info.Models["gpt-3.5-turbo"], "the alias shows its mapped model's tariff")
 }
 
 // TestGetModelsDisplay_LoggedInFiltersUnsupportedModels ensures logged-in users don't see models outside their allowed set

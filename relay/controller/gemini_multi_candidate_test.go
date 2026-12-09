@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+
 	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
@@ -21,8 +24,6 @@ import (
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/quota"
-	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/require"
 )
 
 // TestGeminiMultipleCandidatesHTTP verifies distinct streamed choices, response items and exact billed outputs.
@@ -90,7 +91,7 @@ func TestGeminiMultipleCandidatesHTTP(t *testing.T) {
 			} else {
 				require.Contains(t, output, `"index":1`)
 			}
-			expected := quota.Compute(quota.ComputeInput{Usage: &model.Usage{PromptTokens: 1, CompletionTokens: 2242, ImageTokensBilledSeparately: 2240, ToolsCost: calculateImageBaseQuota(0.0336, 0, 1, 1, 2)}, ModelName: "gemini-nano-banana-2.1", ModelRatio: 100, GroupRatio: 1, ChannelModelConfigs: map[string]dbmodel.ModelConfigLocal{"gemini-nano-banana-2.1": {Ratio: 100, CompletionRatio: 1}}})
+			expected := quota.Compute(quota.ComputeInput{Usage: &model.Usage{PromptTokens: 1, CompletionTokens: 2242, ImageTokensBilledSeparately: 2240, ToolsCost: mustImageBaseQuota(t, 0.0336, 0, 1, 1, 2)}, ModelName: "gemini-nano-banana-2.1", ModelRatio: 100, GroupRatio: 1, ChannelModelConfigs: map[string]dbmodel.ModelConfigLocal{"gemini-nano-banana-2.1": {Ratio: 100, CompletionRatio: 1}}})
 			require.Equal(t, balance-expected.TotalQuota, reloadUserQuota(t))
 		})
 	}
@@ -132,12 +133,17 @@ func TestGeminiStreamDisconnectDoesNotBillUndelivered(t *testing.T) {
 // secondImageShortWriter models a truncated frame containing the second image.
 type secondImageShortWriter struct{ gin.ResponseWriter }
 
+// Write reports a short write for frames carrying the second image and otherwise delegates to the wrapped writer.
+// It returns the number of bytes accepted and any error from the wrapped writer.
 func (w secondImageShortWriter) Write(p []byte) (int, error) {
 	if strings.Contains(string(p), "Yg==") {
 		return len(p) - 1, nil
 	}
 	return w.ResponseWriter.Write(p)
 }
+
+// WriteString reports a short write for frames carrying the second image and otherwise delegates to the wrapped writer.
+// It returns the number of bytes accepted and any error from the wrapped writer.
 func (w secondImageShortWriter) WriteString(p string) (int, error) {
 	if strings.Contains(p, "Yg==") {
 		return len(p) - 1, nil
@@ -182,7 +188,7 @@ func TestGeminiIncompleteOutputReceipt(t *testing.T) {
 			usage := &model.Usage{CompletionTokens: 2242, CandidateImageTokens: 2240}
 			meta := &metalib.Meta{ActualModelName: "gemini-nano-banana-2.1", ChannelType: channeltype.VertextAI, APIType: apitype.VertexAI}
 			applyOutputImageCharges(c, &usage, meta)
-			require.Equal(t, calculateImageBaseQuota(0.0336, 0, 1, 1, 1), usage.ToolsCost)
+			require.Equal(t, mustImageBaseQuota(t, 0.0336, 0, 1, 1, 1), usage.ToolsCost)
 			if incomplete {
 				require.Zero(t, usage.ImageTokensBilledSeparately)
 			} else {

@@ -27,6 +27,20 @@ type Usage struct {
 	BillingEstimateQuotaFloor int64 `json:"-"`
 	// Realtime is server-only accounting evidence; clients cannot inject it via JSON.
 	Realtime *realtime.Ledger `json:"-"`
+	// PromptCache is the producer's declaration of whether PromptTokens counts
+	// the cache buckets. Adaptors that parse a wire format whose semantics are
+	// fixed set it; readers then never guess from the model name. It is
+	// server-only and never read from upstream or client JSON.
+	PromptCache PromptCacheSemantics `json:"-"`
+	// EmbeddingMedia is server-only admission evidence: the non-text items an
+	// embedding request carried. Settlement prices receipt tokens the provider
+	// did not attribute to a modality at the highest of these modalities' prices.
+	EmbeddingMedia *EmbeddingMediaItems `json:"-"`
+	// BillingUpperBoundReason labels a measured charge priced at the largest
+	// amount consistent with a receipt that could not attribute its tokens to
+	// modalities. Unlike BillingEstimateReason it never retains the reservation:
+	// the receipt's own token count still bounds the charge.
+	BillingUpperBoundReason string `json:"-"`
 	// Omitting this field using 'omitempty' is crucial to avoid returning zero values
 	// when conversion mechanisms are not employed, particularly in scenarios like image generation.
 	//

@@ -17,8 +17,11 @@ import (
 // decoder leaves behind, while editors and other readers that collapse
 // repeated keys (JavaScript's JSON.parse keeps the first position with the last
 // value) can see a different value. Every channel write stores one member per
-// field instead: the canonical json name, at the position of the field's first
-// member, holding the value LoadConfig decodes.
+// repeated field instead: the canonical json name, at the position of the
+// field's first member, holding the value LoadConfig decodes. Admin reads go
+// further and also rename a field spelled once under another name, so editors
+// read every field under its json name with a plain JSON parse and never
+// reproduce the decoder's case folding or duplicate handling.
 
 // channelConfigFieldNames lists the json name of every ChannelConfig field by
 // field index; an empty name marks a field encoding/json never decodes.
@@ -181,39 +184,46 @@ func encodeConfigValue(value reflect.Value) ([]byte, error) {
 // one top-level key of raw decodes into (exact duplicates or spellings that
 // match case-insensitively) into one member: the field's canonical json name
 // at the position of its first member, holding the value LoadConfig decodes
-// (for an object field, the merge encoding/json performs). Other members keep
-// their bytes and order. Parameters: raw is the stored config text. Returns:
-// raw itself when no field repeats or raw is not a JSON object, otherwise the
-// canonical text; or an error when the effective value cannot be encoded or
-// the rewrite would change what LoadConfig decodes.
-func canonicalChannelConfig(raw string) (string, error) {
+// (for an object field, the merge encoding/json performs). With
+// renameVariants, a field spelled once under another name (such as
+// "API_VERSION" or "api_ver\u017fion") is rewritten the same way. Other members
+// keep their bytes and order. Parameters: raw is the stored config text and
+// renameVariants selects the read-side form. Returns: raw itself when no
+// member needs a rewrite or raw is not a JSON object, otherwise the canonical
+// text; or an error when the effective value cannot be encoded or the rewrite
+// would change what LoadConfig decodes.
+func canonicalChannelConfig(raw string, renameVariants bool) (string, error) {
 	members, ok := scanConfigMembers(raw)
 	if !ok {
 		return raw, nil
 	}
 	fields := make([]int, len(members))
 	counts := make(map[int]int, len(members))
-	repeated := false
+	rewrite := make(map[int]bool, len(members))
 	for i, member := range members {
-		fields[i] = channelConfigFieldFor(member.key)
-		if fields[i] >= 0 {
-			counts[fields[i]]++
-			repeated = repeated || counts[fields[i]] > 1
+		field := channelConfigFieldFor(member.key)
+		fields[i] = field
+		if field < 0 {
+			continue
+		}
+		counts[field]++
+		if counts[field] > 1 || (renameVariants && member.key != channelConfigFieldNames[field]) {
+			rewrite[field] = true
 		}
 	}
-	if !repeated {
+	if len(rewrite) == 0 {
 		return raw, nil
 	}
 
 	effective, decodeErr := decodeChannelConfig(raw)
 	value := reflect.ValueOf(effective)
-	written := make(map[int]bool, len(counts))
+	written := make(map[int]bool, len(rewrite))
 	var out strings.Builder
 	out.WriteString(raw[:members[0].start])
 	for i, member := range members {
 		field := fields[i]
-		collapsed := field >= 0 && counts[field] > 1
-		if collapsed && written[field] {
+		rewritten := field >= 0 && rewrite[field]
+		if rewritten && written[field] {
 			continue // a later member of a collapsed field; its value is already merged in.
 		}
 		if i > 0 {
@@ -221,7 +231,7 @@ func canonicalChannelConfig(raw string) (string, error) {
 			// and a dropped member contributes neither its text nor its separator.
 			out.WriteString(raw[members[i-1].end:member.start])
 		}
-		if !collapsed {
+		if !rewritten {
 			out.WriteString(raw[member.start:member.end])
 			continue
 		}
@@ -252,13 +262,29 @@ func canonicalChannelConfig(raw string) (string, error) {
 }
 
 // canonicalizeConfig rewrites channel.Config with canonicalChannelConfig so a
-// write never stores two members for one config field. Returns: a wrapped
-// error when the config cannot be canonicalized.
+// write never stores two members for one config field. A field spelled once
+// keeps its bytes, so a config without repeats is stored as submitted.
+// Returns: a wrapped error when the config cannot be canonicalized.
 func (channel *Channel) canonicalizeConfig() error {
-	canonical, err := canonicalChannelConfig(channel.Config)
+	canonical, err := canonicalChannelConfig(channel.Config, false)
 	if err != nil {
 		return errors.Wrapf(err, "canonicalize config of channel %d", channel.Id)
 	}
 	channel.Config = canonical
 	return nil
+}
+
+// CanonicalConfig returns the config text admin reads serve: every member that
+// encoding/json decodes into a ChannelConfig field appears once, under the
+// field's json name at the position of its first member, holding the value
+// LoadConfig decodes; unknown members keep their bytes and order, and text
+// that is not a JSON object is returned unchanged. The channel, and so the
+// stored row, is not modified. Returns: the canonical text, or a wrapped error
+// when it cannot be produced without changing the decoded configuration.
+func (channel *Channel) CanonicalConfig() (string, error) {
+	canonical, err := canonicalChannelConfig(channel.Config, true)
+	if err != nil {
+		return "", errors.Wrapf(err, "canonical config of channel %d", channel.Id)
+	}
+	return canonical, nil
 }

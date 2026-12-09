@@ -71,6 +71,7 @@
       "supported_sampling_parameters": "支持的采样参数",
       "text": "文本",
       "text_tokens": "文本令牌定价",
+      "tier_embedding": "嵌入",
       "tier_threshold": "阈值",
       "tiered_pricing": "阶梯定价",
       "time_pricing": "分时段定价",

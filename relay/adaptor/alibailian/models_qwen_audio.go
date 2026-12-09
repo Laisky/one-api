@@ -7,12 +7,15 @@ import (
 // qwenAudioModels returns independently owned qwen audio defaults for alibailian.
 // It takes no arguments and returns the complete family catalog.
 // Source: https://help.aliyun.com/zh/model-studio/model-pricing
+// qwen-omni-turbo and qwen3-omni-flash were never tagged 上下文缓存 nor listed
+// for implicit cache, so cache hits bill as input:
+// https://web.archive.org/web/20261006125822/https://help.aliyun.com/zh/model-studio/model-pricing
+// https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache
 func qwenAudioModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
 		"qwen-omni-turbo": {
 			Ratio:                       nativeRate(0.4),
 			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(0.08),
 			ContextLength:               32768,
 			MaxOutputTokens:             8192,
 			InputModalities:             []string{"text", "image"},
@@ -24,8 +27,7 @@ func qwenAudioModels() map[string]adaptor.ModelConfig {
 		},
 		"qwen3-omni-flash": {
 			Ratio:                       nativeRate(1.8),
-			CompletionRatio:             3.8333,
-			CachedInputRatio:            nativeRate(0.36),
+			CompletionRatio:             6.9 / 1.8,
 			ContextLength:               262144,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text", "image"},

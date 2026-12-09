@@ -72,75 +72,112 @@ func TestChannelWritesCanonicalizeRepeatedConfigKeys(t *testing.T) {
 	}
 }
 
-// TestCanonicalChannelConfig pins the canonical rewrite: repeated members of a
-// field collapse into its json name at the first member's position holding
-// the value encoding/json decodes, other members keep their bytes and order,
-// and text without repeats is returned unchanged.
+// TestCanonicalChannelConfig pins both canonical rewrites. The write form
+// (want) collapses repeated members of a field into its json name at the first
+// member's position holding the value encoding/json decodes, keeps other
+// members' bytes and order, and returns text without repeats unchanged. The
+// served form (served) also renames a field spelled once under another name.
 func TestCanonicalChannelConfig(t *testing.T) {
-	cases := []struct{ name, raw, want string }{
-		{"empty", ``, ``},
-		{"invalid json", `{"api_version":`, `{"api_version":`},
-		{"array", `["api_version"]`, `["api_version"]`},
-		{"null", `null`, `null`},
-		{"no repeats keeps bytes", "{\n  \"API_VERSION\" : \"a\",\n  \"region\":\"r\"\n}", "{\n  \"API_VERSION\" : \"a\",\n  \"region\":\"r\"\n}"},
-		{"repeated unknown keys stay", `{"x":1,"x":2,"X":3}`, `{"x":1,"x":2,"X":3}`},
-		{"underscore is significant", `{"api_version":"a","APIVERSION":"b","api-version":"c"}`, `{"api_version":"a","APIVERSION":"b","api-version":"c"}`},
-		{"exact duplicate", `{"api_version":"a","api_version":"b"}`, `{"api_version":"b"}`},
-		{"mixed spellings and exact duplicate", `{"api_version":"a","API_VERSION":"b","api_version":"c"}`, `{"api_version":"c"}`},
-		{"canonical key at first position", `{"API_VERSION":"a","region":"r","Api_Version":"b"}`, `{"api_version":"b","region":"r"}`},
-		{"formatting of kept members", "{\n  \"API_VERSION\": \"a\",\n  \"region\": \"r\",\n  \"Api_Version\": \"b\"\n}", "{\n  \"api_version\":\"b\",\n  \"region\": \"r\"\n}"},
-		{"dropped last member", `{"a":1, "api_version":"x" , "API_VERSION":"y" }`, `{"a":1, "api_version":"y" }`},
-		{"surrounding whitespace", "  {\"api_version\":\"a\",\"api_version\":\"b\"}  \n", "  {\"api_version\":\"b\"}  \n"},
-		{"escaped key", `{"\u0061pi_version":"a","api_version":"b"}`, `{"api_version":"b"}`},
-		{"kelvin sign folds to k", `{"ak":"x","a\u212a":"y"}`, `{"ak":"y"}`},
-		{"long s folds to s", `{"api_version":"x","api_ver` + "\u017f" + `ion":"y"}`, `{"api_version":"y"}`},
-		{"empty last string", `{"api_version":"a","API_VERSION":""}`, `{"api_version":""}`},
-		{"null is skipped", `{"api_version":"a","API_VERSION":null}`, `{"api_version":"a"}`},
-		{"only nulls", `{"api_version":null,"API_VERSION":null}`, `{"api_version":""}`},
-		{"kind mismatch is skipped", `{"api_version":"a","API_VERSION":5}`, `{"api_version":"a"}`},
-		{"no html escaping", `{"api_version":"<a>","API_VERSION":"x&y"}`, `{"api_version":"x&y"}`},
-		{"maps merge", `{"custom_headers":{"A":"1"},"CUSTOM_HEADERS":{"B":"2","A":"3"}}`, `{"custom_headers":{"A":"3","B":"2"}}`},
-		{"slices replace", `{"supported_endpoints":["a","b"],"Supported_Endpoints":["c"]}`, `{"supported_endpoints":["c"]}`},
-		{"structs merge", `{"tooling":{"whitelist":["x"]},"TOOLING":{"pricing":{"web":{"usd_per_call":0.5}}}}`, `{"tooling":{"whitelist":["x"],"pricing":{"web":{"usd_per_call":0.5}}}}`},
-		{"several fields keep unrelated order", `{"z":1,"plugin":"p","api_version":"a","PLUGIN":"q","x":2,"API_VERSION":"b"}`, `{"z":1,"plugin":"q","api_version":"b","x":2}`},
+	cases := []struct{ name, raw, want, served string }{
+		{"empty", ``, ``, ``},
+		{"invalid json", `{"api_version":`, `{"api_version":`, `{"api_version":`},
+		{"array", `["api_version"]`, `["api_version"]`, `["api_version"]`},
+		{"null", `null`, `null`, `null`},
+		{"no repeats keeps bytes", "{\n  \"API_VERSION\" : \"a\",\n  \"region\":\"r\"\n}", "{\n  \"API_VERSION\" : \"a\",\n  \"region\":\"r\"\n}", "{\n  \"api_version\":\"a\",\n  \"region\":\"r\"\n}"},
+		{"canonical single member keeps bytes", `{"api_version" : "\u0078", "region":"r"}`, `{"api_version" : "\u0078", "region":"r"}`, `{"api_version" : "\u0078", "region":"r"}`},
+		{"escaped canonical key keeps bytes", `{"\u0061pi_version":"a"}`, `{"\u0061pi_version":"a"}`, `{"\u0061pi_version":"a"}`},
+		{"single variant renamed in place", `{"x":1,"API_VERSION":"b","y":2}`, `{"x":1,"API_VERSION":"b","y":2}`, `{"x":1,"api_version":"b","y":2}`},
+		{"single long s variant renamed", `{"api_ver` + "\u017f" + `ion":"b"}`, `{"api_ver` + "\u017f" + `ion":"b"}`, `{"api_version":"b"}`},
+		{"single variant kind mismatch", `{"API_VERSION":5}`, `{"API_VERSION":5}`, `{"api_version":""}`},
+		{"single variant object re-encoded", `{"CUSTOM_HEADERS":{"b":"1","a":"2"}}`, `{"CUSTOM_HEADERS":{"b":"1","a":"2"}}`, `{"custom_headers":{"a":"2","b":"1"}}`},
+		{"variant beside a repeat", `{"Region":"r","api_version":"a","API_VERSION":"b"}`, `{"Region":"r","api_version":"b"}`, `{"region":"r","api_version":"b"}`},
+		{"repeated unknown keys stay", `{"x":1,"x":2,"X":3}`, `{"x":1,"x":2,"X":3}`, `{"x":1,"x":2,"X":3}`},
+		{"underscore is significant", `{"api_version":"a","APIVERSION":"b","api-version":"c"}`, `{"api_version":"a","APIVERSION":"b","api-version":"c"}`, `{"api_version":"a","APIVERSION":"b","api-version":"c"}`},
+		{"exact duplicate", `{"api_version":"a","api_version":"b"}`, `{"api_version":"b"}`, `{"api_version":"b"}`},
+		{"mixed spellings and exact duplicate", `{"api_version":"a","API_VERSION":"b","api_version":"c"}`, `{"api_version":"c"}`, `{"api_version":"c"}`},
+		{"canonical key at first position", `{"API_VERSION":"a","region":"r","Api_Version":"b"}`, `{"api_version":"b","region":"r"}`, `{"api_version":"b","region":"r"}`},
+		{"formatting of kept members", "{\n  \"API_VERSION\": \"a\",\n  \"region\": \"r\",\n  \"Api_Version\": \"b\"\n}", "{\n  \"api_version\":\"b\",\n  \"region\": \"r\"\n}", "{\n  \"api_version\":\"b\",\n  \"region\": \"r\"\n}"},
+		{"dropped last member", `{"a":1, "api_version":"x" , "API_VERSION":"y" }`, `{"a":1, "api_version":"y" }`, `{"a":1, "api_version":"y" }`},
+		{"surrounding whitespace", "  {\"api_version\":\"a\",\"api_version\":\"b\"}  \n", "  {\"api_version\":\"b\"}  \n", "  {\"api_version\":\"b\"}  \n"},
+		{"escaped key", `{"\u0061pi_version":"a","api_version":"b"}`, `{"api_version":"b"}`, `{"api_version":"b"}`},
+		{"kelvin sign folds to k", `{"ak":"x","a\u212a":"y"}`, `{"ak":"y"}`, `{"ak":"y"}`},
+		{"long s folds to s", `{"api_version":"x","api_ver` + "\u017f" + `ion":"y"}`, `{"api_version":"y"}`, `{"api_version":"y"}`},
+		{"empty last string", `{"api_version":"a","API_VERSION":""}`, `{"api_version":""}`, `{"api_version":""}`},
+		{"null is skipped", `{"api_version":"a","API_VERSION":null}`, `{"api_version":"a"}`, `{"api_version":"a"}`},
+		{"only nulls", `{"api_version":null,"API_VERSION":null}`, `{"api_version":""}`, `{"api_version":""}`},
+		{"kind mismatch is skipped", `{"api_version":"a","API_VERSION":5}`, `{"api_version":"a"}`, `{"api_version":"a"}`},
+		{"no html escaping", `{"api_version":"<a>","API_VERSION":"x&y"}`, `{"api_version":"x&y"}`, `{"api_version":"x&y"}`},
+		{"maps merge", `{"custom_headers":{"A":"1"},"CUSTOM_HEADERS":{"B":"2","A":"3"}}`, `{"custom_headers":{"A":"3","B":"2"}}`, `{"custom_headers":{"A":"3","B":"2"}}`},
+		{"slices replace", `{"supported_endpoints":["a","b"],"Supported_Endpoints":["c"]}`, `{"supported_endpoints":["c"]}`, `{"supported_endpoints":["c"]}`},
+		{"structs merge", `{"tooling":{"whitelist":["x"]},"TOOLING":{"pricing":{"web":{"usd_per_call":0.5}}}}`, `{"tooling":{"whitelist":["x"],"pricing":{"web":{"usd_per_call":0.5}}}}`, `{"tooling":{"whitelist":["x"],"pricing":{"web":{"usd_per_call":0.5}}}}`},
+		{"several fields keep unrelated order", `{"z":1,"plugin":"p","api_version":"a","PLUGIN":"q","x":2,"API_VERSION":"b"}`, `{"z":1,"plugin":"q","api_version":"b","x":2}`, `{"z":1,"plugin":"q","api_version":"b","x":2}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := canonicalChannelConfig(tc.raw)
+			got, err := canonicalChannelConfig(tc.raw, false)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
-			members, ok := scanConfigMembers(tc.raw)
-			if !ok {
-				return
-			}
-			// The relay decodes the same configuration before and after the rewrite.
-			before, beforeErr := decodeChannelConfig(tc.raw)
-			after, afterErr := decodeChannelConfig(got)
-			require.Equal(t, before, after, "the decoded configuration is unchanged")
-			if beforeErr == nil {
-				require.NoError(t, afterErr)
-			}
-			// At most one member per field remains, and a rewrite happened only for a repeat.
-			seen := map[int]int{}
-			repeated := false
-			for _, member := range members {
-				if field := channelConfigFieldFor(member.key); field >= 0 {
-					seen[field]++
-					repeated = repeated || seen[field] > 1
-				}
-			}
-			require.Equal(t, repeated, got != tc.raw, "only a repeated field triggers a rewrite")
-			rewritten, ok := scanConfigMembers(got)
-			require.True(t, ok)
-			kept := map[int]int{}
-			for _, member := range rewritten {
-				if field := channelConfigFieldFor(member.key); field >= 0 {
-					kept[field]++
-					require.LessOrEqual(t, kept[field], 1, "field %q keeps one member", channelConfigFieldNames[field])
-				}
-			}
+			require.Equal(t, tc.want, got, "write form")
+			requireCanonicalInvariants(t, tc.raw, got, false)
+
+			served, err := (&Channel{Config: tc.raw}).CanonicalConfig()
+			require.NoError(t, err)
+			require.Equal(t, tc.served, served, "served form")
+			requireCanonicalInvariants(t, tc.raw, served, true)
 		})
 	}
+}
+
+// requireCanonicalInvariants asserts what every canonical rewrite guarantees:
+// the decoded configuration is unchanged, a rewrite happens only when a field
+// repeats (or, with renameVariants, is spelled under another name), and the
+// result keeps at most one member per field (under its json name when
+// renameVariants is set). Parameters: t owns assertions, raw is the input,
+// got the rewrite and renameVariants the mode that produced it.
+func requireCanonicalInvariants(t *testing.T, raw, got string, renameVariants bool) {
+	t.Helper()
+	members, ok := scanConfigMembers(raw)
+	if !ok {
+		require.Equal(t, raw, got, "text that is not a JSON object is returned unchanged")
+		return
+	}
+	// The relay decodes the same configuration before and after the rewrite.
+	before, beforeErr := decodeChannelConfig(raw)
+	after, afterErr := decodeChannelConfig(got)
+	require.Equal(t, before, after, "the decoded configuration is unchanged")
+	if beforeErr == nil {
+		require.NoError(t, afterErr)
+	}
+	seen := map[int]int{}
+	needed := false
+	for _, member := range members {
+		if field := channelConfigFieldFor(member.key); field >= 0 {
+			seen[field]++
+			needed = needed || seen[field] > 1 || (renameVariants && member.key != channelConfigFieldNames[field])
+		}
+	}
+	require.Equal(t, needed, got != raw, "only a repeated (or, when serving, misspelled) field triggers a rewrite")
+	rewritten, ok := scanConfigMembers(got)
+	require.True(t, ok)
+	kept := map[int]int{}
+	for _, member := range rewritten {
+		if field := channelConfigFieldFor(member.key); field >= 0 {
+			kept[field]++
+			require.LessOrEqual(t, kept[field], 1, "field %q keeps one member", channelConfigFieldNames[field])
+			if renameVariants {
+				require.Equal(t, channelConfigFieldNames[field], member.key, "a served field uses its json name")
+			}
+		}
+	}
+}
+
+// TestCanonicalConfigLeavesChannelUntouched verifies that serving the
+// canonical form reads the channel without modifying its stored config.
+func TestCanonicalConfigLeavesChannelUntouched(t *testing.T) {
+	channel := &Channel{Id: 7, Config: repeatedOverrideConfig}
+	served, err := channel.CanonicalConfig()
+	require.NoError(t, err)
+	require.Equal(t, canonicalOverrideConfig, served)
+	require.Equal(t, repeatedOverrideConfig, channel.Config, "a read never rewrites the channel")
 }
 
 // TestChannelConfigFieldForMatchesEncodingJSON proves the key-to-field mapping

@@ -6,6 +6,7 @@ import (
 	glog "github.com/Laisky/go-utils/v7/log"
 
 	"github.com/Laisky/one-api/model"
+	relaycontroller "github.com/Laisky/one-api/relay/controller"
 	rmodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/quota"
 )
@@ -41,11 +42,17 @@ func computeRealtimeSessionQuota(input quota.ComputeInput, lg glog.Logger) quota
 // prepareRealtimeReceiptSettlement returns the final charge and immutable log
 // metadata. Missing work retains the greater of the reservation and known cost,
 // explicitly as an estimate; it neither erases known usage nor charges idle time.
-// A wholly unpriceable receipt also keeps the reservation. Free groups stay free.
+// A wholly unpriceable receipt also keeps the reservation, and so does a native
+// Live receipt with usage in a modality its tariff cannot price, whose measured
+// tokens must never settle at zero. A charge that used a conservative modality
+// price is labelled as an upper bound. Free groups stay free.
 func prepareRealtimeReceiptSettlement(input quota.ComputeInput, preConsumed int64, lg glog.Logger) (quota.ComputeResult, model.LogMetadata) {
 	result := computeRealtimeSessionQuota(input, lg)
 	metadata := realtimeReceiptMetadata(input.Usage, result)
-	estimated := retainRealtimeEstimate(input.Usage) || (result.UnpricedUsage && result.TotalQuota == 0)
+	if result.UpperBoundReason != "" && input.GroupRatio != 0 {
+		metadata = relaycontroller.UpperBoundMetadata(metadata, result.UpperBoundReason)
+	}
+	estimated := retainRealtimeEstimate(input.Usage) || (result.UnpricedUsage && (result.TotalQuota == 0 || result.UnpricedModality))
 	if estimated && input.GroupRatio != 0 {
 		if metadata == nil {
 			metadata = model.LogMetadata{}

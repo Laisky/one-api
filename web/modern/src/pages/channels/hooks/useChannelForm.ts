@@ -22,7 +22,7 @@ import {
 } from '../helpers';
 import { effectiveOtherValue, removeOtherOverrides, snapshotStoredOther, type StoredOtherBinding } from '../otherOverride';
 import { createChannelSchema, type ChannelConfigForm, type ChannelForm, type ChannelFormInput, type EndpointInfo } from '../schemas';
-import { loadChannelModelCatalogs, type ChannelModelCatalog } from './channelModelCatalogs';
+import { useChannelModelCatalogs } from './channelModelCatalogs';
 import { collectChannelSaveWarnings, type ChannelPricingGap, type ChannelSaveWarnings } from './channelSaveWarnings';
 /** useChannelForm manages channel loading, validation, submission, and related UI state, returning the complete page model. */
 export const useChannelForm = () => {
@@ -38,10 +38,9 @@ export const useChannelForm = () => {
   );
   const [loading, setLoading] = useState(isEdit);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // The complete provider catalog: model selector options and known Model Mapping targets.
-  const [modelsCatalog, setModelsCatalog] = useState<ChannelModelCatalog>({});
-  // The zero-config default suggestions used by the Fill actions (the complete catalog when unavailable).
-  const [defaultModelsCatalog, setDefaultModelsCatalog] = useState<ChannelModelCatalog>({});
+  // The complete provider catalog (selector options, known Model Mapping targets) and the zero-config
+  // default suggestions the Fill actions use, which never fall back to the complete catalog on a transient failure.
+  const { modelsCatalog, defaultModelsCatalog, defaultModelsStatus, retryDefaultModels } = useChannelModelCatalogs();
   const [defaultPricing, setDefaultPricing] = useState<string>('');
   const [defaultTooling, setDefaultTooling] = useState<string>('');
   const [defaultBaseURL, setDefaultBaseURL] = useState<string>('');
@@ -278,15 +277,13 @@ export const useChannelForm = () => {
         }
 
         const storedOther = typeof data.other === 'string' ? data.other : '';
-        // The raw stored text keeps keys that JSON.parse collapses, so the override is read as the relay reads it.
-        const storedConfig = typeof data.config === 'string' && data.config.trim() !== '' ? data.config : config;
         const formData: ChannelForm = {
           name: data.name || '',
           type: channelType,
           key: data.key || '',
           base_url: data.base_url || '',
           // The relay prefers a non-empty typed override, so the field shows that effective value.
-          other: effectiveOtherValue(channelType, storedOther, storedConfig),
+          other: effectiveOtherValue(channelType, storedOther, config),
           models,
           hidden_models: parseStringArrayField(data.hidden_models),
           model_mapping: formatPrivateChannelJSONField(data.model_mapping),
@@ -313,7 +310,7 @@ export const useChannelForm = () => {
         }
 
         setLoadedChannelType(channelType);
-        storedOtherRef.current = snapshotStoredOther(channelType, storedOther, storedConfig);
+        storedOtherRef.current = snapshotStoredOther(channelType, storedOther, config);
         loadedChannelRef.current = formData;
         reset(formData);
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -339,16 +336,7 @@ export const useChannelForm = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId, loadDefaultPricing]);
 
-  // loadModelsCatalog publishes each catalog as soon as its own request settles, so slow default
-  // suggestions never delay the complete catalog.
-  const loadModelsCatalog = useCallback(async () => {
-    await loadChannelModelCatalogs({ onFull: setModelsCatalog, onDefaults: setDefaultModelsCatalog });
-  }, []);
-
-  // The group catalog is loaded by ChannelGroups itself through useGroupCatalog.
-  useEffect(() => {
-    loadModelsCatalog();
-  }, [loadModelsCatalog]);
+  // The model catalogs are loaded by useChannelModelCatalogs; the group catalog by ChannelGroups through useGroupCatalog.
 
   useEffect(() => {
     if (isEdit) {
@@ -725,6 +713,8 @@ export const useChannelForm = () => {
     isSubmitting,
     modelsCatalog,
     defaultModelsCatalog,
+    defaultModelsStatus,
+    retryDefaultModels,
     defaultPricing,
     defaultTooling,
     defaultBaseURL,

@@ -56,13 +56,18 @@ lint-entity-response:
 # buried in relay/billing log output (see common/logger.defaultLevel); set
 # LOG_LEVEL=debug|info|warn|error for a run that needs it, e.g.
 # `LOG_LEVEL=info make test-race`.
-.PHONY: test test-race test-quick test-qualification
+.PHONY: test test-race test-quick test-qualification test-billing
 GOTEST_FLAGS ?= -count=1 -timeout 20m
 
 # Automatic pre-merge selection. Full race/database qualification remains explicit.
 test-quick:
 	python3 .github/scripts/format_check.py
 	python3 .github/scripts/quick_tests.py --output .test-results/quick
+
+# Bounded loopback WebSocket + SQLite smoke gate, separate from quick unit tests.
+BILLING_TEST_OUTPUT ?= .test-results/billing-smoke
+test-billing:
+	python3 .github/scripts/quick_tests.py --suite billing-smoke --output "$(BILLING_TEST_OUTPUT)"
 
 # Run on local development/staging with the documented isolated DB prerequisites.
 test-qualification:
