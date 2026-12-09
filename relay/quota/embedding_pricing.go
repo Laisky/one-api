@@ -53,20 +53,29 @@ func ResolveEmbeddingTokenRatios(cfg *adaptor.EmbeddingPricingConfig, textFallba
 // Highest returns the largest token ratio among text and the modalities in
 // present. Text always applies because every embedding request may carry it.
 func (r EmbeddingTokenRatios) Highest(present relaymodel.EmbeddingInputModalities) float64 {
-	highest := r.Text
-	if present.Has(relaymodel.EmbeddingInputImage) {
-		highest = max(highest, r.Image)
-	}
-	if present.Has(relaymodel.EmbeddingInputAudio) {
-		highest = max(highest, r.Audio)
-	}
-	if present.Has(relaymodel.EmbeddingInputVideo) {
-		highest = max(highest, r.Video)
-	}
-	if present.Has(relaymodel.EmbeddingInputDocument) {
-		highest = max(highest, r.Document)
-	}
+	_, highest := r.applicableRange(present)
 	return highest
+}
+
+// applicableRange returns the lowest and highest possible token rates for the
+// given non-text modalities and text, which every embedding request may carry.
+func (r EmbeddingTokenRatios) applicableRange(present relaymodel.EmbeddingInputModalities) (lowest, highest float64) {
+	lowest, highest = r.Text, r.Text
+	for _, candidate := range [...]struct {
+		modality relaymodel.EmbeddingInputModalities
+		ratio    float64
+	}{
+		{relaymodel.EmbeddingInputImage, r.Image},
+		{relaymodel.EmbeddingInputAudio, r.Audio},
+		{relaymodel.EmbeddingInputVideo, r.Video},
+		{relaymodel.EmbeddingInputDocument, r.Document},
+	} {
+		if present.Has(candidate.modality) {
+			lowest = min(lowest, candidate.ratio)
+			highest = max(highest, candidate.ratio)
+		}
+	}
+	return lowest, highest
 }
 
 // EmbeddingPromptLine prices Tokens prompt tokens at Ratio (before the group ratio).
@@ -129,10 +138,9 @@ func PlanEmbeddingPrompt(promptTokens int, details *relaymodel.UsagePromptTokens
 	remaining := max(promptTokens-counted, 0)
 	remainingRatio := ratios.Document
 	if present != 0 && remaining > 0 {
-		if highest := ratios.Highest(present); highest > remainingRatio {
-			remainingRatio = highest
-			plan.UpperBound = true
-		}
+		lowest, highest := ratios.applicableRange(present)
+		remainingRatio = highest
+		plan.UpperBound = lowest != highest
 	}
 	plan.Tokens = [embeddingLineCount]EmbeddingPromptLine{
 		{Tokens: max(details.TextTokens, 0), Ratio: ratios.Text},

@@ -193,3 +193,41 @@ func TestEstimateEmbeddingAdmission(t *testing.T) {
 	// Without a block every modality has the flat price.
 	require.EqualValues(t, (10+2*EmbeddingImageTokenAllowance)*2+500*2, EstimateEmbeddingAdmission(input(nil, images), 500))
 }
+
+// TestComputeEmbeddingUnattributedUsesApplicableTariff verifies that request
+// evidence narrows the prices for an incomplete receipt without repricing
+// attributed tokens or receipts with no request evidence.
+func TestComputeEmbeddingUnattributedUsesApplicableTariff(t *testing.T) {
+	configs := map[string]modelcfg.ModelConfigLocal{"m": {Ratio: 1, Embedding: &modelcfg.EmbeddingPricingLocal{
+		TextTokenRatio: 1, ImageTokenRatio: 3, DocumentTokenRatio: 10,
+	}}}
+	at := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		media  *relaymodel.EmbeddingMediaItems
+		prompt int
+		group  float64
+		want   int64
+		upper  bool
+	}{
+		{name: "text_and_image", media: &relaymodel.EmbeddingMediaItems{Images: 1}, prompt: 100, group: 1, want: 260, upper: true},
+		{name: "document_present", media: &relaymodel.EmbeddingMediaItems{Images: 1, Documents: 1}, prompt: 100, group: 1, want: 680, upper: true},
+		{name: "unknown_may_be_document", media: &relaymodel.EmbeddingMediaItems{Unknown: 1}, prompt: 100, group: 1, want: 680, upper: true},
+		{name: "legacy_no_input_evidence", prompt: 100, group: 1, want: 680},
+		{name: "complete_breakdown", media: &relaymodel.EmbeddingMediaItems{Images: 1}, prompt: 40, group: 1, want: 80},
+		{name: "free_group", media: &relaymodel.EmbeddingMediaItems{Images: 1}, prompt: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			usage := &relaymodel.Usage{PromptTokens: tc.prompt, EmbeddingMedia: tc.media,
+				PromptTokensDetails: &relaymodel.UsagePromptTokensDetails{TextTokens: 20, ImageTokens: 20}}
+			got := Compute(ComputeInput{Usage: usage, ModelName: "m", ModelRatio: 1, GroupRatio: tc.group,
+				ChannelModelConfigs: configs, RequestTime: at})
+			require.Equal(t, tc.want, got.TotalQuota)
+			if tc.upper {
+				require.Equal(t, EmbeddingUpperBoundReason, got.UpperBoundReason)
+			} else {
+				require.Empty(t, got.UpperBoundReason)
+			}
+		})
+	}
+}

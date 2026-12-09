@@ -50,13 +50,21 @@ type ComputeResult struct {
 // It mirrors the logic used in controller helper functions so streaming
 // billing and final reconciliation share the same pricing semantics.
 func Compute(input ComputeInput) ComputeResult {
+	result, _ := computeWithEmbeddingTariff(input)
+	return result
+}
+
+// computeWithEmbeddingTariff returns the quota calculation and its exact
+// selected embedding block. Admission uses that same block for its top-up and
+// buffer rather than independently resolving a different tariff.
+func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.EmbeddingPricingConfig) {
 	usage := input.Usage
 	if usage == nil {
-		return ComputeResult{}
+		return ComputeResult{}, nil
 	}
 
 	if usage.Realtime != nil {
-		return computeRealtime(input)
+		return computeRealtime(input), nil
 	}
 
 	promptTokens := usage.PromptTokens
@@ -65,7 +73,7 @@ func Compute(input ComputeInput) ComputeResult {
 	pricingAdaptor := input.PricingAdaptor
 	resolvedModelCfg, hasResolvedModelCfg := pricing.ResolveModelConfigRatioOnly(input.ModelName, input.ChannelModelConfigs, pricingAdaptor, input.RequestTime)
 	if result, applies := computeGenerationQuota(input, resolvedModelCfg); applies {
-		return result
+		return result, nil
 	}
 	prices := resolveTokenPricing(input, resolvedModelCfg, hasResolvedModelCfg)
 	eff := prices.effective
@@ -194,7 +202,7 @@ func Compute(input ComputeInput) ComputeResult {
 		CachedPromptTokens:  cachedPrompt,
 		UsedModelRatio:      usedModelRatio,
 		UsedCompletionRatio: usedCompletionRatio,
-	}
+	}, eff.Embedding
 }
 
 // hasModelRatioFlatOverride reports whether overrides contains a true legacy flat model-ratio override.

@@ -6,7 +6,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
 // Per-item admission token allowances for non-text embedding inputs. The
@@ -86,16 +85,11 @@ func EmbeddingAdmissionUsage(textTokens int, media *relaymodel.EmbeddingMediaIte
 // reserves exactly the historical Compute price plus the buffer at the plain
 // model ratio. It returns the quota to reserve.
 func EstimateEmbeddingAdmission(input ComputeInput, bufferTokens int64) int64 {
-	result := Compute(input)
+	result, block := computeWithEmbeddingTariff(input)
 	if input.Usage == nil || input.Usage.EmbeddingMedia.Empty() {
 		return result.TotalQuota + int64(float64(bufferTokens)*input.ModelRatio*input.GroupRatio)
 	}
 	media := input.Usage.EmbeddingMedia
-	var block *adaptor.EmbeddingPricingConfig
-	if cfg, ok := pricing.ResolveModelConfigRatioOnly(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime); ok &&
-		cfg.Embedding != nil && cfg.Embedding.HasData() {
-		block = cfg.Embedding
-	}
 	ratios := ResolveEmbeddingTokenRatios(block, result.UsedModelRatio)
 	bufferRatio := max(input.ModelRatio, ratios.Highest(media.Modalities()))
 	buffer := int64(float64(bufferTokens) * bufferRatio * input.GroupRatio)

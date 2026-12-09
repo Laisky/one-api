@@ -24,6 +24,7 @@ type embeddingMediaRun struct {
 	// hold is the physical user debit observed when the upstream call arrived.
 	hold  int64
 	calls int32
+	wire  []byte
 }
 
 // runEmbeddingMediaRelay sends body through the real embeddings relay of an
@@ -36,19 +37,29 @@ func runEmbeddingMediaRelay(t *testing.T, actual, body, usage string, balance in
 	t.Helper()
 	xaiVideoSetup(t, balance, false)
 	var calls atomic.Int32
-	observed := make(chan int64, 1)
+	type dispatch struct {
+		hold int64
+		wire []byte
+	}
+	observed := make(chan dispatch, 1)
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/embeddings" {
-			observed <- -1
+			observed <- dispatch{hold: -1}
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		wire, err := io.ReadAll(r.Body)
+		if err != nil {
+			observed <- dispatch{hold: -1}
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		var user model.User
 		if err := model.DB.First(&user, fallbackUserID).Error; err != nil {
-			observed <- -1
+			observed <- dispatch{hold: -1}
 		} else {
-			observed <- balance - user.Quota
+			observed <- dispatch{hold: balance - user.Quota, wire: wire}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]}],"model":"`+actual+`","usage":`+usage+`}`)
@@ -62,7 +73,8 @@ func runEmbeddingMediaRelay(t *testing.T, actual, body, usage string, balance in
 	drainCriticalTasks(t)
 	run.calls = calls.Load()
 	if run.calls > 0 {
-		run.hold = <-observed
+		call := <-observed
+		run.hold, run.wire = call.hold, call.wire
 		require.GreaterOrEqual(t, run.hold, int64(0))
 	}
 	return run
@@ -110,6 +122,12 @@ func TestEmbeddingMediaReservationAndSettlement(t *testing.T) {
 		{name: "image_split_receipt", body: image, usage: `{"prompt_tokens":1316,"total_tokens":1316,"prompt_tokens_details":{"text_tokens":4,"image_tokens":1312}}`,
 			local: block, charge: 2626,
 			hold: int64(math.Ceil(float64(textTokens)*0.5+16384*2)) + 500*2},
+		// The provider reports 60 unattributed tokens. A text+image request
+		// cannot incur the higher, separately configured document rate.
+		{name: "image_incomplete_split_excludes_document", body: image, usage: `{"prompt_tokens":100,"total_tokens":100,"prompt_tokens_details":{"text_tokens":20,"image_tokens":20}}`,
+			local: &model.ModelConfigLocal{Ratio: 1, CompletionRatio: 1,
+				Embedding: &model.EmbeddingPricingLocal{TextTokenRatio: 1, ImageTokenRatio: 3, DocumentTokenRatio: 10}},
+			charge: 260, upperBound: true, hold: int64(textTokens) + (16384+500)*3},
 		// A receipt with no video bucket: 20000 unattributed tokens of a video request.
 		{name: "video_unattributed_remaining", body: video, usage: `{"prompt_tokens":20004,"total_tokens":20004,"prompt_tokens_details":{"text_tokens":4,"image_tokens":0}}`,
 			local: block, charge: 2 + 20000*2, upperBound: true,
@@ -142,6 +160,10 @@ func TestEmbeddingMediaReservationAndSettlement(t *testing.T) {
 			run := runEmbeddingMediaRelay(t, actual, tc.body, tc.usage, balance, 1, tc.local)
 			require.Nil(t, run.apiErr)
 			require.EqualValues(t, 1, run.calls)
+			request := decodeJSONObject(t, []byte(tc.body))
+			wire := decodeJSONObject(t, run.wire)
+			require.Equal(t, actual, wire["model"])
+			require.Equal(t, request["input"], wire["input"])
 			charge, metadata := embeddingMediaSettlement(t, run.requestID, balance)
 			require.Equal(t, tc.charge, charge, "settled charge")
 			require.GreaterOrEqual(t, run.hold, charge, "the reservation at dispatch must cover the settled charge")
@@ -168,4 +190,28 @@ func embeddingMediaTokenIDs(n int) string {
 		out = append(out, '1', '7')
 	}
 	return string(out)
+}
+
+// TestEmbeddingMediaReservationUsesEffectiveTier drives a Cohere image
+// embedding through the relay, checking the selected tier's hold, wire
+// request and the actual charge and refund recorded in SQLite.
+func TestEmbeddingMediaReservationUsesEffectiveTier(t *testing.T) {
+	const balance = int64(100_000_000)
+	const image = `{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}}`
+	local := &model.ModelConfigLocal{Tiers: []model.ModelRatioTierLocal{{InputTokenThreshold: 1000, Ratio: 1}}}
+	// A measured 1,200-token image stays above the channel tier threshold.
+	run := runProviderEmbeddingRelay(t, channeltype.Cohere, "embed-v4.0",
+		`{"model":"alias","input":[`+image+`]}`, balance, local,
+		cohereEmbedFake(`{"input_tokens":0,"image_tokens":1200}`))
+	require.Nil(t, run.apiErr)
+	require.Len(t, run.calls, 1)
+	call := run.calls[0]
+	require.Equal(t, http.MethodPost, call.Method)
+	require.Equal(t, "/v2/embed", call.Path)
+	require.JSONEq(t, `{"model":"embed-v4.0","inputs":[{"content":[`+image+`]}],"input_type":"search_document","embedding_types":["float"]}`, string(call.Body))
+	charge, metadata := embeddingMediaSettlement(t, run.requestID, balance)
+	require.EqualValues(t, 1200, charge)
+	require.NotEqual(t, true, metadata["billing_estimated"])
+	require.EqualValues(t, 16384+500, call.Hold, "the hold includes the buffer at the tier rate of 1")
+	require.EqualValues(t, 16384+500-1200, call.Hold-charge, "unused quota is refunded")
 }
