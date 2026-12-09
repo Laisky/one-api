@@ -13,6 +13,7 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
+	"github.com/Laisky/one-api/relay/adaptor/common/claudeconformance"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
@@ -155,11 +156,27 @@ func claudeSignatureStreamBlocks(t *testing.T, body []byte) []any {
 		}
 	}
 	for index, block := range byIndex {
-		var input any
-		require.NoError(t, json.Unmarshal([]byte(arguments[index]), &input))
-		block["input"] = input
+		claudeSignatureFinishToolInput(t, block, arguments[index])
 	}
 	return blocks
+}
+
+// claudeSignatureFinishToolInput sets a streamed tool_use block's final input
+// the way Anthropic's SDKs do: the accumulated input_json_delta text when any
+// arrived, otherwise the {} that content_block_start already carried. The
+// Messages streaming contract only promises that the final input is an object;
+// a call without arguments may stream no input bytes at all.
+// Parameters: t owns assertions, block is the content_block_start object, and
+// accumulated is the concatenated partial_json text. It returns nothing.
+func claudeSignatureFinishToolInput(t *testing.T, block map[string]any, accumulated string) {
+	t.Helper()
+	if accumulated == "" {
+		require.Equal(t, map[string]any{}, block["input"], "an input-less tool_use must start with input {}")
+		return
+	}
+	var input any
+	require.NoError(t, json.Unmarshal([]byte(accumulated), &input))
+	block["input"] = input
 }
 
 // TestVertexClaudeExplicitToolError preserves Claude's explicit failure status through native lowering.
@@ -202,6 +219,8 @@ func TestVertexClaudeSignedTextBoundaries(t *testing.T) {
 				require.NoError(t, json.Unmarshal(body, &wire))
 				blocks = wire.Content
 			} else {
+				report := claudeconformance.ValidateStream(body)
+				require.Empty(t, report.Violations, string(body))
 				blocks = claudeSignatureAllStreamBlocks(t, body)
 			}
 			require.Len(t, blocks, 4)
@@ -213,6 +232,8 @@ func TestVertexClaudeSignedTextBoundaries(t *testing.T) {
 				require.Equal(t, sig, block["extra_content"].(map[string]any)["google"].(map[string]any)["thought_signature"])
 			}
 			require.Equal(t, "", blocks[1].(map[string]any)["text"])
+			require.Equal(t, "tool_use", blocks[2].(map[string]any)["type"])
+			require.Equal(t, map[string]any{}, blocks[2].(map[string]any)["input"], "args {} must reach the client as input {}")
 			replay := &model.ClaudeRequest{Model: "gemini-3.8-flash", MaxTokens: 32, Messages: []model.ClaudeMessage{{Role: "assistant", Content: blocks}, {Role: "user", Content: []any{map[string]any{"type": "tool_result", "tool_use_id": blocks[2].(map[string]any)["id"], "content": "done"}}}}}
 			chat, err := gemini.ConvertClaudeToNativeChat(claudeSignatureContext(), replay)
 			require.NoError(t, err)
@@ -269,9 +290,7 @@ func claudeSignatureAllStreamBlocks(t *testing.T, body []byte) []any {
 	}
 	for index, block := range byIndex {
 		if block["type"] == "tool_use" {
-			var input any
-			require.NoError(t, json.Unmarshal([]byte(arguments[index]), &input))
-			block["input"] = input
+			claudeSignatureFinishToolInput(t, block, arguments[index])
 		}
 	}
 	return blocks
