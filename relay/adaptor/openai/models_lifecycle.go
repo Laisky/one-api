@@ -48,21 +48,30 @@ var openAILifecycleNotices = []struct {
 	{"dall-e-2 dall-e-3", "2026-05-12", "gpt-image-2, gpt-image-1, or gpt-image-1-mini; verify the replacement's current lifecycle"},
 }
 
+const openAILifecycleMarker = " [OpenAI lifecycle: "
+
+// WithoutOpenAILifecycleNotice removes the OpenAI-specific suffix from a model
+// description. Parameters: description is the inherited catalog text. Returns:
+// the original descriptive text without a retirement date for the wrong host.
+func WithoutOpenAILifecycleNotice(description string) string {
+	description, _, _ = strings.Cut(description, openAILifecycleMarker)
+	return description
+}
+
 // applyOpenAILifecycle updates descriptions in the supplied catalog and
 // returns nothing. It preserves pricing, format warnings and model membership;
 // repeated calls replace this audit's annotation rather than duplicating it.
 func applyOpenAILifecycle(models map[string]adaptor.ModelConfig) {
-	const marker = " [OpenAI lifecycle: "
 	for _, notice := range openAILifecycleNotices {
 		for _, name := range strings.Fields(notice.models) {
 			cfg, ok := models[name]
 			if !ok {
 				continue
 			}
-			description, _, _ := strings.Cut(cfg.Description, marker)
+			description := WithoutOpenAILifecycleNotice(cfg.Description)
 			// Replace older catalog guidance that recommended a superseded model.
 			description, _, _ = strings.Cut(description, " (API retirement ")
-			cfg.Description = description + marker + "announced shutdown date " + notice.shutdown +
+			cfg.Description = description + openAILifecycleMarker + "announced shutdown date " + notice.shutdown +
 				"; recommended replacement: " + notice.replacement +
 				". Retained catalog pricing does not guarantee upstream availability.]"
 			models[name] = cfg

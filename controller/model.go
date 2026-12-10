@@ -71,8 +71,8 @@ var (
 	// tariff. GET /api/models serves it and resets validate references against it.
 	channelId2Models map[int][]string
 	// channelId2DefaultModels holds the zero-config recommendations per channel
-	// type: the catalog minus models that are not servable without operator
-	// pricing. GET /api/models/defaults serves it and resets write it.
+	// type: the provider's recommended models that are servable without
+	// operator pricing. GET /api/models/defaults serves those recommendations.
 	channelId2DefaultModels map[int][]string
 	defaultModelPermissions []OpenAIModelPermission
 )
@@ -175,9 +175,9 @@ func init() {
 		adaptor.Init(meta)
 		catalog := adaptor.GetModelList()
 		channelId2Models[i] = catalog
-		// The editor fills new channels and resets write this list, so it
-		// holds only models that are servable without operator pricing.
-		channelId2DefaultModels[i] = zeroConfigServableModels(i, catalog)
+		// The editor prefills new channels from these recommendations; a reset
+		// also retains eligible non-default models already configured on the channel.
+		channelId2DefaultModels[i] = recommendedChannelModels(i, catalog)
 	}
 }
 

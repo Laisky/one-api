@@ -106,7 +106,8 @@ func TestFoundryClaudeModelsHaveRealAnthropicPricing(t *testing.T) {
 // or not, contributes its own Foundry catalog to the global fallback layer
 // rather than the embedded OpenAI adaptor's native catalog: no native-only IDs,
 // no native GPT-5.6 Sol schedule, and the Foundry Claude models included.
-// Parameter t reports a leaked native tariff.
+// The only intentional difference from the channel catalog is the Azure audio
+// lifecycle guidance, which must stay local. Parameter t reports a mismatch.
 func TestGlobalFallbackPricingIsTheFoundryCatalog(t *testing.T) {
 	t.Parallel()
 
@@ -114,7 +115,20 @@ func TestGlobalFallbackPricingIsTheFoundryCatalog(t *testing.T) {
 	bound.Init(&meta.Meta{ChannelType: channeltype.Azure})
 	for _, provider := range []*Adaptor{{}, bound} {
 		contribution := adaptor.GlobalFallbackPricing(provider)
-		require.Equal(t, provider.GetDefaultModelPricing(), contribution)
+		channelCatalog := provider.GetDefaultModelPricing()
+		inherited := openai.InheritedModelRatios()
+		for name := range azureAudioLifecycleNotices {
+			require.Contains(t, inherited, name)
+			require.Contains(t, channelCatalog, name)
+			require.Contains(t, contribution, name)
+			require.Equal(t, inherited[name].Description, contribution[name].Description,
+				"the Azure-only lifecycle guidance must not leak into the shared catalog for %s", name)
+			cfg := channelCatalog[name]
+			require.Contains(t, cfg.Description, "[Azure OpenAI lifecycle:")
+			cfg.Description = contribution[name].Description
+			channelCatalog[name] = cfg
+		}
+		require.Equal(t, channelCatalog, contribution, "no other catalog metadata or tariff may change")
 		for name := range contribution {
 			require.False(t, openai.IsNativeOnlyModel(name), "%s is native-only", name)
 		}

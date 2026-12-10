@@ -128,9 +128,19 @@ func (a *Adaptor) GetModelList() []string {
 	return ModelList
 }
 
-// GetDefaultModelPricing merges OpenAI and Anthropic pricing so the channel
-// pricing UI and global pricing fallback see both families' models.
+// GetDefaultModelPricing returns the channel's Foundry catalog, including
+// Azure-specific lifecycle guidance. It takes no parameters and returns a
+// fresh map without changing the pricing or shared fallback catalog.
 func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
+	merged := a.GetGlobalFallbackModelPricing()
+	applyAzureAudioLifecycle(merged)
+	return merged
+}
+
+// GetGlobalFallbackModelPricing returns the merged Foundry catalog without
+// native-only OpenAI IDs or Azure-only lifecycle text. It implements
+// adaptor.GlobalPricingContributor, takes no parameters and returns a fresh map.
+func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig {
 	merged := make(map[string]adaptor.ModelConfig)
 	// An initialized embedded adaptor already serves openai.InheritedModelRatios;
 	// filter again so an adaptor used before Init cannot advertise native-only IDs.
@@ -147,14 +157,6 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 		merged[k] = v
 	}
 	return merged
-}
-
-// GetGlobalFallbackModelPricing returns the merged Foundry catalog, so an Azure
-// adaptor never contributes the embedded OpenAI adaptor's native catalog to
-// the global fallback layer. It implements adaptor.GlobalPricingContributor,
-// takes no parameters and returns a fresh map.
-func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig {
-	return a.GetDefaultModelPricing()
 }
 
 func (a *Adaptor) GetModelRatio(modelName string) float64 {
