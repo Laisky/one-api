@@ -7,6 +7,7 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -32,6 +33,9 @@ const (
 	// provider requires explicit realtime prices the channel lacks, so the Live
 	// session is refused before any provider work.
 	PricingRequirementLiveTariff = "live_tariff"
+
+	// PricingRequirementAzureSpeechTariff marks a missing explicit character tariff.
+	PricingRequirementAzureSpeechTariff = "azure_speech_character_tariff"
 )
 
 // ChannelPricingGap is one supported model that request admission would
@@ -78,6 +82,11 @@ func EvaluateChannelPricingReadiness(provider relayadaptor.Adaptor, models []str
 			if err != nil {
 				gaps = append(gaps, ChannelPricingGap{Model: name, UpstreamModel: upstream, Requirement: requirement, Message: err.Error()})
 			}
+		}
+		if _, ok := provider.(*azure.SpeechAdaptor); ok {
+			quote, _ := pricing.ResolveAudioPricing(upstream, configs, provider, at)
+			add(PricingRequirementAzureSpeechTariff, validateAzureSpeechTariff(quote))
+			continue
 		}
 		if usesStrictGPTImageTokenBilling(upstream) {
 			add(PricingRequirementImageFallback, strictGPTImageReadiness(upstream, configs, provider, at))

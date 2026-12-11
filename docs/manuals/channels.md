@@ -310,6 +310,8 @@ The following table shows the **default** endpoints supported by each channel ty
 | **Images** (`/v1/images/generations`)                | ✅     | ✅    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 | **Video** (`/v1/videos`)                             | ✅     | ❌    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 
+For legacy Azure OpenAI TTS migrations to the separate Azure Speech API, see [Azure Speech migration](./azure-speech-migration.md).
+
 _Notes:_
 
 - ✅ = Supported by default

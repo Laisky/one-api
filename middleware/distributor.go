@@ -161,6 +161,11 @@ func channelSupportsEndpointWithContext(c *gin.Context, channel *model.Channel, 
 	if channel == nil {
 		return false
 	}
+	// Azure Speech speaks only the synthesis protocol, even if an older
+	// or manually edited channel lists another endpoint.
+	if channel.Type == channeltype.AzureSpeech {
+		return relayMode == relaymode.AudioSpeech
+	}
 	native, durable := channeltype.NativeAsyncVideoEndpoint(channel.Type)
 	// Only the explicit sync bridge translates native async work. Listing,
 	// retrieval, deletion and the existing /v1/videos lifecycle stay isolated.

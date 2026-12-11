@@ -37,6 +37,7 @@ SELECTIONS = {
 
 
 BILLING_SMOKE = {
+    "relay/controller": ("TestAzureSpeechMigrationHTTP",),
     "controller": (
         "TestGeminiLiveTextTierAdmissionRefusesShortBalance",
         "TestGeminiLiveTextTierSettlement",

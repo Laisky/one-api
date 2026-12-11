@@ -70,6 +70,8 @@ func String(apiType int) string {
 		return "typesafe"
 	case MuAPI:
 		return "muapi"
+	case AzureSpeech:
+		return "azure-speech"
 	default:
 		return ""
 	}

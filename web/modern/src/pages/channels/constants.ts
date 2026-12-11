@@ -326,6 +326,12 @@ export const CHANNEL_TYPES: ChannelType[] = [
       'MuAPI unified video generation: route any catalog model slug through durable /v1/async/videos or synchronous /v1/videos/generations (mu_async_videos capability); request-specific pricing is quoted before quota admission.',
   },
   {
+    key: 62,
+    text: 'Azure Speech',
+    value: 62,
+    color: 'olive',
+  },
+  {
     key: 42,
     text: 'VertexAI',
     value: 42,

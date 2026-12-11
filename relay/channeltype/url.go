@@ -75,6 +75,7 @@ var ChannelBaseURLConfigs = []ChannelBaseURLConfig{
 	{URL: "https://api.jina.ai", Editable: true},     // 59 Jina
 	{URL: "https://api.typesafe.ai", Editable: true}, // 60 TypeSafe
 	{URL: "https://api.muapi.ai", Editable: true},    // 61 MuAPI
+	{Editable: true}, // 62 Azure Speech requires a regional or resource endpoint
 }
 
 // ChannelBaseURLs provides backward compatibility by returning only the URL strings.

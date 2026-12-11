@@ -206,6 +206,12 @@ export const CHANNEL_OPTIONS = {
     value: 60,
     color: 'primary'
   },
+  62: {
+    key: 62,
+    text: 'Azure Speech',
+    value: 62,
+    color: 'primary'
+  },
   61: {
     key: 61,
     text: 'MuAPI',
