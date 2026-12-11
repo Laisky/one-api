@@ -109,6 +109,19 @@ describe('getChannelMappingWarnings for a Speech-enabled Azure channel', () => {
     expect(getChannelMappingWarnings(form, {})).toEqual({ unreachableKeys: [], unknownTargets: [] });
   });
 
+  it('warns about a padded Speech target, which does not route to Speech', () => {
+    const form = buildForm({
+      models: ['gpt-4o', 'voice'],
+      model_mapping: '{"voice":" azure-speech-openai "}',
+      config: {
+        auth_type: 'personal_access_token',
+        api_format: 'chat_completion',
+        azure_speech_endpoint: 'https://res.cognitiveservices.azure.com',
+      } as ChannelForm['config'],
+    });
+    expect(getChannelMappingWarnings(form, { 3: ['gpt-4o', 'tts-1'] }).unknownTargets).toEqual([{ source: 'voice', target: 'azure-speech-openai' }]);
+  });
+
   it('ignores a Speech endpoint on another channel type', () => {
     const form = { ...speechForm({ azure_speech_endpoint: 'https://res.cognitiveservices.azure.com' }), type: 1 };
     expect(getChannelMappingWarnings(form, { 1: ['gpt-4o'] }).unknownTargets).toEqual([{ source: 'voice', target: 'azure-speech-openai' }]);

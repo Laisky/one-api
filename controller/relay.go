@@ -392,7 +392,7 @@ func Relay(c *gin.Context) {
 			break
 		}
 
-		if !middleware.ChannelSupportsEndpointForRequest(c, channel, relayMode) {
+		if !middleware.ChannelSupportsEndpointForRequest(c, channel, relayMode, originalModel) {
 			failedChannels[channel.Id] = true
 			// Excluding an incompatible channel does not consume a paid retry attempt.
 			i++

@@ -62,3 +62,19 @@ func TestAzureLegacyEndpointsUnchanged(t *testing.T) {
 	other := &model.Channel{Type: channeltype.OpenAI, ModelMapping: &mapping, Config: `{"azure_speech_endpoint":"https://eastus.tts.speech.microsoft.com"}`}
 	require.True(t, channelSupportsEndpointWithContext(azureRoutingContext("voice"), other, relaymode.ChatCompletions))
 }
+
+// TestAzureSpeechRetryUsesOriginalModel asserts that retry eligibility judges
+// a candidate by the client's original model, not by ctxkey.RequestModel after
+// an earlier adaptor rewrote it to that channel's mapped name.
+func TestAzureSpeechRetryUsesOriginalModel(t *testing.T) {
+	mapping := `{"voice":"gpt-4o","gpt-oss-120b":"azure-speech-openai"}`
+	ch := &model.Channel{Type: channeltype.Azure, ModelMapping: &mapping,
+		Config: `{"azure_speech_endpoint":"https://eastus.tts.speech.microsoft.com"}`}
+	// A previous attempt overwrote the request model with its own mapped name.
+	rewritten := azureRoutingContext("gpt-oss-120b")
+	require.True(t, ChannelSupportsEndpointForRequest(rewritten, ch, relaymode.ChatCompletions, "voice"),
+		"a chat fallback for the original model stays eligible")
+	require.False(t, ChannelSupportsEndpointForRequest(rewritten, ch, relaymode.ChatCompletions, "gpt-oss-120b"),
+		"a model that maps to Speech is still refused outside audio/speech")
+	require.True(t, ChannelSupportsEndpointForRequest(rewritten, ch, relaymode.AudioSpeech, "gpt-oss-120b"))
+}

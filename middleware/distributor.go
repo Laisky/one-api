@@ -155,17 +155,31 @@ func channelSupportsEndpoint(channel *model.Channel, relayMode int) bool {
 }
 
 // channelSupportsEndpointWithContext checks an endpoint using request-aware
-// channel configuration logging. Parameters: c carries the request logger,
-// channel is the candidate, and relayMode identifies the endpoint. Returns:
-// true when the channel supports the endpoint.
+// channel configuration logging. Parameters: c carries the request logger and
+// the requested model, channel is the candidate, and relayMode identifies the
+// endpoint. Returns: true when the channel supports the endpoint. First
+// selection uses ctxkey.RequestModel, which no adaptor has rewritten yet.
 func channelSupportsEndpointWithContext(c *gin.Context, channel *model.Channel, relayMode int) bool {
+	requestModel := ""
+	if c != nil {
+		requestModel = c.GetString(ctxkey.RequestModel)
+	}
+	return channelSupportsEndpointForModel(c, channel, relayMode, requestModel)
+}
+
+// channelSupportsEndpointForModel checks an endpoint for an explicit requested
+// model. Parameters: c carries the request logger (nil when none), channel is
+// the candidate, relayMode identifies the endpoint and requestModel is the
+// client's model name before any channel mapping. Returns: true when the
+// channel supports the endpoint for that model.
+func channelSupportsEndpointForModel(c *gin.Context, channel *model.Channel, relayMode int, requestModel string) bool {
 	if channel == nil {
 		return false
 	}
 	// A model that maps to an Azure Speech target on a Speech-enabled Azure
 	// channel is served only through audio/speech; every other request on the
 	// same channel keeps its existing eligibility.
-	if !azureSpeechAllowsMode(c, channel, relayMode) {
+	if !azureSpeechAllowsMode(channel, relayMode, requestModel) {
 		return false
 	}
 	native, durable := channeltype.NativeAsyncVideoEndpoint(channel.Type)
@@ -469,13 +483,14 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 }
 
 // azureSpeechAllowsMode applies the per-request Azure Speech protocol boundary.
-// Parameters: c carries the requested model (nil when no request is known),
-// channel is a candidate and relayMode the request mode. Returns false only
-// when the requested model maps to an Azure Speech target on a channel with an
-// explicit azure_speech_endpoint and the mode is not audio/speech. Channels
-// without that endpoint, which includes every existing row, are unaffected.
-func azureSpeechAllowsMode(c *gin.Context, channel *model.Channel, relayMode int) bool {
-	if channel.Type != channeltype.Azure || relayMode == relaymode.AudioSpeech || c == nil {
+// Parameters: channel is a candidate, relayMode the request mode and
+// requestModel the client's model before any channel mapping (empty when no
+// request is known). Returns false only when requestModel maps to an Azure
+// Speech target on a channel with an explicit azure_speech_endpoint and the
+// mode is not audio/speech. Channels without that endpoint, which includes
+// every existing row, are unaffected.
+func azureSpeechAllowsMode(channel *model.Channel, relayMode int, requestModel string) bool {
+	if channel.Type != channeltype.Azure || relayMode == relaymode.AudioSpeech || requestModel == "" {
 		return true
 	}
 	// A malformed config keeps whatever parsed, matching endpoint resolution.
@@ -483,12 +498,15 @@ func azureSpeechAllowsMode(c *gin.Context, channel *model.Channel, relayMode int
 	if !azure.SpeechEnabled(channel.Type, cfg.AzureSpeechEndpoint) {
 		return true
 	}
-	upstream := azure.MappedModelName(c.GetString(ctxkey.RequestModel), channel.GetModelMapping())
+	upstream := azure.MappedModelName(requestModel, channel.GetModelMapping())
 	return !azure.RoutesToSpeech(channel.Type, cfg.AzureSpeechEndpoint, upstream)
 }
 
-// ChannelSupportsEndpointForRequest applies the same protocol boundary to both
-// first selection and retry candidates; native async never aliases legacy CRUD.
-func ChannelSupportsEndpointForRequest(c *gin.Context, channel *model.Channel, mode int) bool {
-	return channelSupportsEndpointWithContext(c, channel, mode)
+// ChannelSupportsEndpointForRequest applies the same protocol boundary to retry
+// candidates as to first selection; native async never aliases legacy CRUD.
+// Parameters: c is the request context, channel the candidate, mode the relay
+// mode and originalModel the routing snapshot taken before the first attempt,
+// because an adaptor may have rewritten ctxkey.RequestModel since then.
+func ChannelSupportsEndpointForRequest(c *gin.Context, channel *model.Channel, mode int, originalModel string) bool {
+	return channelSupportsEndpointForModel(c, channel, mode, originalModel)
 }
