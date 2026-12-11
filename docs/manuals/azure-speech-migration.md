@@ -17,7 +17,7 @@ Azure OpenAI or change other Azure features, native OpenAI, or transcription.
 - Confirm that the Speech resource region offers the required [OpenAI voices][voices].
   The six short client voice names `alloy`, `echo`, `fable`, `onyx`, `nova`,
   and `shimmer` are mapped to the corresponding standard/HD Speech voices.
-  Microsoft currently lists these exact OpenAI Speech voices as Preview
+  Microsoft’s [voice availability table][regions] lists these exact OpenAI Speech voices as Preview
   in North Central US and Sweden Central. Do not move audio traffic across
   regions without checking the deployment's data residency requirements.
   A generally available Azure-native voice is a separate, explicit voice
@@ -100,3 +100,5 @@ does not require either and makes no network requests to Microsoft.
 [voices]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/openai-voices
 [rest]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech
 [billing]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/text-to-speech#billable-characters
+
+[regions]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts
