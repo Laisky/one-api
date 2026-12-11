@@ -26,6 +26,21 @@ var nativeOnlyModelIDs = map[string]struct{}{
 	"gpt-image-2.6-flare":    {},
 }
 
+// sharedModelRatios preserves the historical fallback catalog without adding
+// Astra 6.3's first-party tariff to channel types lacking a published price.
+var sharedModelRatios = buildSharedModelRatios()
+
+// sharedModelList is the discovery list for generic OpenAI-compatible channels.
+var sharedModelList = adaptor.GetModelListFromPricing(sharedModelRatios)
+
+// buildSharedModelRatios clones the shared catalog before removing tariffs
+// qualified only for the native API on launch.
+func buildSharedModelRatios() map[string]adaptor.ModelConfig {
+	configs := maps.Clone(ModelRatios)
+	delete(configs, gpt63Astra)
+	return configs
+}
+
 // inheritedModelRatios is OpenAI's catalog as inherited by hosts that resell
 // or redeploy OpenAI models without independent evidence for native-only IDs.
 var inheritedModelRatios = buildInheritedModelRatios()

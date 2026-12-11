@@ -124,3 +124,23 @@ func TestAstra63ChatAudioRefused(t *testing.T) {
 	require.ErrorContains(t, err, "input_audio")
 	require.Nil(t, converted)
 }
+
+// TestAstra63SharedDiscoveryKeepsLegacyTariffs verifies the new model's native
+// tariff cannot be supplied by generic suggestions or the global contributor.
+func TestAstra63SharedDiscoveryKeepsLegacyTariffs(t *testing.T) {
+	for _, channel := range []int{channeltype.OpenAICompatible, channeltype.Custom} {
+		provider := &Adaptor{ChannelType: channel}
+		require.NotContains(t, provider.GetDefaultModelPricing(), gpt63Astra)
+		require.NotContains(t, provider.GetModelList(), gpt63Astra)
+		_, catalog := GetCompatibleChannelMeta(channel)
+		require.NotContains(t, catalog, gpt63Astra)
+		require.Contains(t, provider.GetModelList(), "gpt-6.2-astra")
+		require.True(t, provider.RequiresOperatorTariff(" GPT-6.3-ASTRA "))
+		require.False(t, provider.RequiresOperatorTariff("gpt-6.2-astra"))
+	}
+	provider := &Adaptor{ChannelType: channeltype.OpenAI}
+	require.Contains(t, provider.GetModelList(), gpt63Astra)
+	require.False(t, provider.RequiresOperatorTariff(gpt63Astra))
+	require.NotContains(t, provider.GetGlobalFallbackModelPricing(), gpt63Astra)
+	require.Contains(t, provider.GetGlobalFallbackModelPricing(), "gpt-6.2-astra")
+}

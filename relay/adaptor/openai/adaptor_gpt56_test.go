@@ -148,7 +148,8 @@ func TestGlobalFallbackPricingExcludesNativeSolSchedule(t *testing.T) {
 			require.Equal(t, ModelRatios[name].Ratio, shared.Ratio, name)
 		}
 	}
-	require.Equal(t, len(ModelRatios), len(native.GetGlobalFallbackModelPricing()))
+	require.NotContains(t, native.GetGlobalFallbackModelPricing(), gpt63Astra)
+	require.Len(t, native.GetGlobalFallbackModelPricing(), len(ModelRatios)-1, "only the unqualified Astra launch tariff is excluded")
 	groq := &Adaptor{ChannelType: channeltype.Groq}
 	require.Equal(t, len(groq.GetDefaultModelPricing()), len(groq.GetGlobalFallbackModelPricing()))
 	var _ adaptor.GlobalPricingContributor = (*Adaptor)(nil)

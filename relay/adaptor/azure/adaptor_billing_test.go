@@ -29,7 +29,7 @@ func TestPricingCatalogsAreDisjoint(t *testing.T) {
 	merged := a.GetDefaultModelPricing()
 	// These native additions have no independently verified numeric Foundry
 	// tariff. Their deliberate exclusion must not mask any other lost entry.
-	excluded := []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-cyber", "gpt-image-2.6-sunburst", "gpt-image-2.6-flare"}
+	excluded := []string{"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-cyber", "gpt-image-2.6-sunburst", "gpt-image-2.6-flare"}
 	for _, name := range excluded {
 		require.Contains(t, openai.ModelRatios, name)
 		require.NotContains(t, merged, name)
