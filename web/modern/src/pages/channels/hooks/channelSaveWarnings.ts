@@ -2,6 +2,7 @@ import { api } from '@/lib/api';
 import { buildChannelSubmitPayload, normalizeChannelType, parsePrivateChannelJSON, sanitizeJsonInput } from '../helpers';
 import type { BuildChannelSubmitPayloadOptions } from '../helpers';
 import type { ChannelForm } from '../schemas';
+import { azureServiceReadinessConfig, instanceModelCatalog } from '../azureService';
 
 /** ChannelMappingTargetWarning is a Model Mapping entry whose target the channel does not recognize. */
 export interface ChannelMappingTargetWarning {
@@ -59,7 +60,7 @@ export const getChannelMappingWarnings = (data: ChannelForm, modelsCatalog: Reco
   }
   const supported = new Set((data.models || []).map((model) => model.trim()).filter((model) => model.length > 0));
   const channelType = normalizeChannelType(data.type);
-  const catalog = channelType !== null ? (modelsCatalog[channelType] ?? []) : [];
+  const catalog = instanceModelCatalog(channelType, data.config as Record<string, unknown> | undefined, modelsCatalog);
   const catalogSet = new Set(catalog.map((model) => model.trim()).filter((model) => model.length > 0));
   const knownTargets = new Set<string>();
   supported.forEach((entry) => knownTargets.add(entry));
@@ -109,6 +110,8 @@ export interface ChannelPricingReadinessRequest {
   models: string;
   model_mapping: string | null;
   model_configs: string | null;
+  // config carries only the Azure service of an Azure channel, never credentials.
+  config?: string;
 }
 
 /**
@@ -126,12 +129,15 @@ export const buildPricingReadinessRequest = (
   if (channelType === null || typeof payload.models !== 'string' || payload.models.trim() === '') {
     return null;
   }
-  return {
+  const request: ChannelPricingReadinessRequest = {
     type: channelType,
     models: payload.models,
     model_mapping: typeof payload.model_mapping === 'string' ? payload.model_mapping : null,
     model_configs: typeof payload.model_configs === 'string' ? payload.model_configs : null,
   };
+  const config = azureServiceReadinessConfig(channelType, data.config as Record<string, unknown> | undefined);
+  if (config !== null) request.config = config;
+  return request;
 };
 
 /**

@@ -75,8 +75,6 @@ func ToAPIType(channelType int) int {
 		apiType = apitype.TypeSafe
 	case MuAPI:
 		apiType = apitype.MuAPI
-	case AzureSpeech:
-		apiType = apitype.AzureSpeech
 	}
 
 	return apiType
@@ -216,8 +214,6 @@ func IdToName(channelType int) string {
 		return "typesafe"
 	case MuAPI:
 		return "muapi"
-	case AzureSpeech:
-		return "azure-speech"
 	case Dummy:
 		return "dummy"
 	default:

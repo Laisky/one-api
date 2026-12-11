@@ -545,12 +545,14 @@ func Relay(c *gin.Context) {
 
 // isLocalDispatchRefusal reports whether err refused an attempt locally,
 // before any provider contact: the selected channel cannot use this REST
-// transport, or it lacks the tariff its provider requires. Such refusals spend
+// transport, it lacks the tariff its provider requires, or its protocol cannot
+// honor one of the request's parameters. Such refusals spend
 // no provider call, so they never consume a paid retry slot and never mask a
 // real dispatch failure. Parameters: err is the attempt's raw error. Returns:
 // true for a local refusal.
 func isLocalDispatchRefusal(err error) bool {
-	return adaptor.IsRESTTransportMismatch(err) || adaptor.IsRequestPricingNotConfigured(err)
+	return adaptor.IsRESTTransportMismatch(err) || adaptor.IsRequestPricingNotConfigured(err) ||
+		adaptor.IsChannelCapabilityRefusal(err)
 }
 
 // retrySelectionPolicy names how the relay retry loop picks the next channel

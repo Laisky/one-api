@@ -63,6 +63,5 @@ const (
 	Jina
 	TypeSafe
 	MuAPI
-	AzureSpeech
 	Dummy
 )

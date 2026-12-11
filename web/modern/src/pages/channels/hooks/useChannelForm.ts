@@ -631,6 +631,8 @@ export const useChannelForm = () => {
       setValue('base_url', '');
       setValue('other', '');
       const config = removeOtherOverrides(getValues('config'));
+      // The Azure service belongs to the Azure type only.
+      delete config.azure_service;
       setValue('config', config as ChannelFormInput['config']);
       setPendingTypeChange(null);
     }

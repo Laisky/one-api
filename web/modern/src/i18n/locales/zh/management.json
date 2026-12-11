@@ -76,6 +76,24 @@
           "placeholder": "https://your-resource.openai.azure.com"
         },
         "heading": "Azure OpenAI 配置",
+        "service": {
+          "help": "Azure OpenAI / Foundry 通过部署提供聊天、嵌入、图像和音频服务。Azure Speech 仅通过 Speech 资源提供文本转语音（/v1/audio/speech）。混合负载请使用第二个 Azure 渠道。",
+          "label": "Azure 服务",
+          "option": {
+            "foundry": "Azure OpenAI / Foundry",
+            "speech": "Azure Speech（仅文本转语音）",
+            "unknown": "未知：{{value}}（此渠道会被拒绝）"
+          }
+        },
+        "speech": {
+          "endpoint": {
+            "help": "Speech 资源的 HTTPS 端点：例如 https://eastus.tts.speech.microsoft.com 这样的区域端点，或以 .cognitiveservices.azure.com 结尾的自定义域名。密钥为 Speech 资源密钥。",
+            "label": "Azure Speech 端点 *",
+            "placeholder": "https://eastus.tts.speech.microsoft.com"
+          },
+          "heading": "Azure Speech 配置",
+          "note": "请将公开模型名映射到 azure-speech-openai 或 azure-speech-openai-hd，并在 Model Configs 中为每个模型设置按字符计费的价格。此渠道仅提供文本转语音，其他请求会发往其他渠道。"
+        },
         "version": {
           "help": "此渠道作为 api-version 查询参数发送给 Azure 的 API 版本 (例如 2024-03-01-preview)。",
           "label": "API 版本",
@@ -411,6 +429,8 @@
         "pricing_description": "在本渠道的“模型配置”为以下模型定价之前，对它们的请求将被拒绝：",
         "pricing_hint": "请现在补充缺失的价格，或选择“仍然保存”，并在向这些模型发送流量前完成定价。",
         "pricing_requirement": {
+          "azure_service_target": "请将此模型映射到渠道的 Azure 服务所支持的目标：Azure Speech 使用 azure-speech-openai 或 azure-speech-openai-hd，否则使用 Azure OpenAI 部署。",
+          "azure_speech_character_tariff": "请设置 Azure Speech 按字符计费的价格：audio.input_unit 为 \"characters\"，audio.input_price_quantity 与 audio.input_price_usd 为正数。",
           "image_price_per_image_usd": "为该模型的图片输出 token 定价（ratio 和 completion_ratio），以便推导默认的单张图片预留价格；或设置正数的 image.price_per_image_usd。",
           "live_tariff": "设置 Live 价格：正数的 ratio 与 completion_ratio；以音频回复的模型还需音频 prompt 与 completion 倍率。图像 prompt_ratio 可选，未设置时图像按音频输入价格计费。",
           "tariff_supplement": "设置该服务商要求的缓存价格：cached_input_ratio，并在需要时设置 cache_write_5m_ratio 和 cache_write_1h_ratio。",

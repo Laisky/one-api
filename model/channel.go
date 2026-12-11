@@ -119,6 +119,10 @@ type ChannelConfig struct {
 	APIFormat         string                `json:"api_format,omitempty"`
 	Tooling           *ChannelToolingConfig `json:"tooling,omitempty"`
 	MCPToolBlacklist  []string              `json:"mcp_tool_blacklist,omitempty"`
+	// AzureService selects the protocol of an Azure channel instance. Empty keeps
+	// the existing Azure OpenAI/Foundry behavior; "speech" selects Azure Speech
+	// text-to-speech. Other values are rejected, never treated as a fallback.
+	AzureService string `json:"azure_service,omitempty"`
 	// CustomHeaders are channel-owned upstream request headers. Values may use {{key}} to reference the channel API key.
 	CustomHeaders map[string]string `json:"custom_headers,omitempty"`
 	// SupportedEndpoints is a list of endpoint names that this channel supports.

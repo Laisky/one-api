@@ -76,6 +76,24 @@
           "placeholder": "https://votre-ressource.openai.azure.com"
         },
         "heading": "Configuration Azure OpenAI",
+        "service": {
+          "help": "Azure OpenAI / Foundry traite le chat, les embeddings, les images et l’audio au moyen de déploiements. Azure Speech ne traite que la synthèse vocale (/v1/audio/speech) au moyen d’une ressource Speech. Utilisez un second canal Azure pour une charge mixte.",
+          "label": "Service Azure",
+          "option": {
+            "foundry": "Azure OpenAI / Foundry",
+            "speech": "Azure Speech (synthèse vocale uniquement)",
+            "unknown": "Inconnu : {{value}} (ce canal est refusé)"
+          }
+        },
+        "speech": {
+          "endpoint": {
+            "help": "Le point de terminaison de votre ressource Speech en HTTPS : un point régional comme https://eastus.tts.speech.microsoft.com, ou un domaine personnalisé se terminant par .cognitiveservices.azure.com. La clé est celle de la ressource Speech.",
+            "label": "Point de terminaison Azure Speech *",
+            "placeholder": "https://eastus.tts.speech.microsoft.com"
+          },
+          "heading": "Configuration d’Azure Speech",
+          "note": "Associez les noms de modèles publics à azure-speech-openai ou azure-speech-openai-hd, et définissez un tarif par caractère pour chacun dans Model Configs. Ce canal ne traite que la synthèse vocale ; les autres requêtes vont vers d’autres canaux."
+        },
         "version": {
           "help": "Version API que ce canal envoie à Azure dans le paramètre de requête api-version (ex: 2024-03-01-preview).",
           "label": "Version API",
@@ -411,6 +429,8 @@
         "pricing_description": "Les requêtes vers les modèles suivants seront refusées tant que ce canal ne leur aura pas attribué de prix dans les Configurations de modèle :",
         "pricing_hint": "Ajoutez maintenant les prix manquants, ou enregistrez quand même et tarifez ces modèles avant de leur envoyer du trafic.",
         "pricing_requirement": {
+          "azure_service_target": "Associez ce modèle à une cible que sert le service Azure du canal : azure-speech-openai ou azure-speech-openai-hd pour Azure Speech, sinon un déploiement Azure OpenAI.",
+          "azure_speech_character_tariff": "Définissez un tarif Azure Speech par caractère : audio.input_unit \"characters\", un audio.input_price_quantity positif et un audio.input_price_usd positif.",
           "image_price_per_image_usd": "Tarifez les jetons de sortie image de ce modèle (ratio et completion_ratio) afin que la réservation par image par défaut soit calculée, ou définissez un image.price_per_image_usd positif.",
           "live_tariff": "Définissez les prix Live : un ratio et un completion_ratio positifs, ainsi que les ratios prompt et completion audio pour les modèles qui répondent en audio. Le prompt_ratio image est facultatif ; sans lui, les images sont facturées au tarif d'entrée audio.",
           "tariff_supplement": "Définissez les prix de cache exigés par ce fournisseur : cached_input_ratio et, si nécessaire, cache_write_5m_ratio et cache_write_1h_ratio.",

@@ -23,11 +23,12 @@ type ChannelModelResetTarget struct {
 // channel explicitly lists or configures and can serve, and rebuilds routing
 // abilities. No override is rewritten, and a default alias whose mapped target
 // admission would refuse is reported as a conflict instead of written. The catalog callback is supplied by the
-// controller to avoid a model/relay import cycle; it maps a channel type to its
-// ChannelResetCatalog. Parameters: ctx bounds the transaction, id is the channel
+// controller to avoid a model/relay import cycle; it maps the locked channel
+// (its type and, for protocol variants such as an Azure Speech instance, its
+// config) to its ChannelResetCatalog. Parameters: ctx bounds the transaction, id is the channel
 // ID, and catalog resolves the provider knowledge. It returns the persisted row
 // without its key, or a wrapped conflict/database error with no partial changes.
-func ResetChannelModelsToDefaults(ctx context.Context, id int, catalog func(int) ChannelResetCatalog) (*Channel, error) {
+func ResetChannelModelsToDefaults(ctx context.Context, id int, catalog func(*Channel) ChannelResetCatalog) (*Channel, error) {
 	if id <= 0 || catalog == nil {
 		return nil, errors.WithStack(errors.New("a channel and model catalog are required"))
 	}
@@ -45,7 +46,7 @@ func ResetChannelModelsToDefaults(ctx context.Context, id int, catalog func(int)
 		if err := tx.Omit("key").First(&current, "id = ?", id).Error; err != nil {
 			return errors.Wrap(err, "read locked channel for model reset")
 		}
-		planned, kept, err := planChannelModelReset(ctx, &current, catalog(current.Type))
+		planned, kept, err := planChannelModelReset(ctx, &current, catalog(&current))
 		if err != nil {
 			return errors.Wrap(err, "plan channel model reset")
 		}

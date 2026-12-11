@@ -95,8 +95,14 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 
 	tokenId := c.GetInt(ctxkey.TokenId)
 	channelType := c.GetInt(ctxkey.Channel)
-	if channelType == channeltype.AzureSpeech && relayMode != relaymode.AudioSpeech {
-		return openai.ErrorWrapper(errors.New("Azure Speech only supports audio/speech"), "unsupported_audio_operation", http.StatusBadRequest)
+	// One Azure channel instance speaks one protocol, selected by its config.
+	azureService, serviceErr := azureChannelService(channelType, meta.Config)
+	if serviceErr != nil {
+		return openai.ErrorWrapper(serviceErr, "invalid_azure_service", http.StatusServiceUnavailable)
+	}
+	isAzureSpeech := azureService == azure.ServiceSpeech
+	if isAzureSpeech && relayMode != relaymode.AudioSpeech {
+		return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errors.New("this Azure Speech channel only supports audio/speech")), "unsupported_audio_operation", http.StatusBadRequest)
 	}
 	channelId := c.GetInt(ctxkey.ChannelId)
 	userId := c.GetInt(ctxkey.Id)
@@ -154,16 +160,22 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	var wireContentType, speechEndpoint string
 	var speech *azure.SpeechRequest
 	var err error
-	if channelType == channeltype.AzureSpeech {
-		speech, speechEndpoint, err = prepareAzureSpeech(c, audioModel)
-		if err == nil {
-			wireBody, wireContentType = speech.SSML, "application/ssml+xml"
+	if isAzureSpeech {
+		var prepErr *relaymodel.ErrorWithStatusCode
+		speech, speechEndpoint, prepErr = prepareAzureSpeech(c, audioModel)
+		if prepErr != nil {
+			return prepErr
 		}
+		wireBody, wireContentType = speech.SSML, "application/ssml+xml"
 	} else {
+		if channelType == channeltype.Azure && azure.IsSpeechModel(audioModel) {
+			// Never send a Speech target to an Azure OpenAI deployment URL.
+			return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errAzureSpeechTargetOnFoundry), "azure_service_target", http.StatusServiceUnavailable)
+		}
 		wireBody, wireContentType, err = normalizeAudioWire(c, relayMode, channelType, audioModel, &ttsRequest)
-	}
-	if err != nil {
-		return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
+		if err != nil {
+			return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
+		}
 	}
 
 	// get channel-specific pricing if available
@@ -205,7 +217,8 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		quota, err = quoteAzureSpeech(*speech, audioPricingCfg, groupRatio)
 		unit = "Azure Speech billable characters"
 		if err != nil {
-			return openai.ErrorWrapper(err, "azure_speech_tariff_required", http.StatusServiceUnavailable)
+			// A local tariff refusal: no provider call, no retry slot spent.
+			return openai.ErrorWrapper(adaptor.RequestPricingNotConfigured(err), "azure_speech_tariff_required", http.StatusServiceUnavailable)
 		}
 	} else {
 		quota, unit, err = quoteAudioInput(relayMode, ttsRequest.Input, seconds, tokensPerSecond, modelRatio, groupRatio, audioPricingCfg, ratioOverride)
@@ -257,7 +270,7 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	if speech != nil {
 		fullRequestURL = speechEndpoint
 	}
-	if channelType == channeltype.Azure {
+	if channelType == channeltype.Azure && !isAzureSpeech {
 		apiVersion := meta.Config.APIVersion
 		switch relayMode {
 		case relaymode.AudioTranscription:
@@ -324,15 +337,17 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 	httpClient := client.HTTPClient
+	speechWritten := func() bool { return false }
 	if speech != nil {
 		speechClient := *httpClient
 		speechClient.CheckRedirect = rejectAzureSpeechRedirect
 		httpClient = &speechClient
+		req, speechWritten = traceAzureSpeechWrite(req)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		if speech != nil {
-			return openai.ErrorWrapper(errors.Wrap(adaptor.SanitizeRequestURLError(err), "Azure Speech transport failed"), "azure_speech_request_failed", http.StatusBadGateway)
+			return azureSpeechTransportError(c, err, speechWritten())
 		}
 		// Let ErrorWrapper handle the logging to avoid duplicate logging
 		return openai.ErrorWrapper(errors.Wrapf(adaptor.SanitizeRequestURLError(err), "upstream audio request failed for channel %d", channelId), "do_request_failed", http.StatusInternalServerError)

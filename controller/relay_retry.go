@@ -35,6 +35,9 @@ func shouldRetry(c *gin.Context, bizErr *model.ErrorWithStatusCode) error {
 	if c.GetBool(adaptor.ImageReceiptAcceptedKey) || c.GetBool(adaptor.AudioReceiptAcceptedKey) {
 		return errors.New("upstream work is already accepted; replay after downstream failure is unsafe")
 	}
+	if c.GetBool(adaptor.AudioOutcomeAmbiguousKey) {
+		return errors.New("audio request reached the provider before the transport failed; replaying billable synthesis is unsafe")
+	}
 	statusCode := bizErr.StatusCode
 	rawErr := bizErr.RawError
 
@@ -49,6 +52,13 @@ func shouldRetry(c *gin.Context, bizErr *model.ErrorWithStatusCode) error {
 	// ID. Keep the pinned-channel contract above, then let normal exclusions walk
 	// the remaining candidates.
 	if adaptor.IsRESTTransportMismatch(rawErr) {
+		return nil
+	}
+	// A channel capability refusal is local and pre-dispatch: this instance's
+	// protocol cannot honor a parameter that another eligible channel may
+	// support. Pinned requests were vetoed above, so no service switch happens
+	// inside one channel.
+	if adaptor.IsChannelCapabilityRefusal(rawErr) {
 		return nil
 	}
 

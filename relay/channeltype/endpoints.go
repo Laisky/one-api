@@ -199,8 +199,6 @@ func DefaultEndpointsForChannelType(channelType int) []Endpoint {
 		return openAIFull
 	case Azure:
 		return azureFull
-	case AzureSpeech:
-		return []Endpoint{EndpointAudioSpeech}
 	case API2D, CloseAI, OpenAISB, OpenAIMax, OhMyGPT, Ails, AIProxy, API2GPT, AIGC2D, FastGPT:
 		// OpenAI proxy services - support same as OpenAI
 		return openAIFull

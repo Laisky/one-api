@@ -1,7 +1,7 @@
 import { api } from '@/lib/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildChannelSubmitPayloadOptions } from '../helpers';
-import type { ChannelForm } from '../schemas';
+import type { ChannelConfigForm, ChannelForm } from '../schemas';
 import {
   CHANNEL_PRICING_READINESS_ENDPOINT,
   CHANNEL_PRICING_READINESS_TIMEOUT_MS,
@@ -86,6 +86,20 @@ describe('fetchChannelPricingGaps', () => {
 
   afterEach(() => {
     warn.mockRestore();
+  });
+
+  it('sends only the Azure service of an Azure Speech draft, never other config values', async () => {
+    mockApiPost.mockResolvedValue({ data: { success: true, data: { gaps: [] } } });
+    const config: ChannelConfigForm = {
+      auth_type: 'personal_access_token',
+      api_format: 'chat_completion',
+      azure_service: 'speech',
+      ak: 'config-secret',
+    };
+    await fetchChannelPricingGaps(buildForm({ config }), { ...payloadOptions, watchConfig: config });
+    const [, body] = mockApiPost.mock.calls[0];
+    expect(body).toMatchObject({ type: 3, config: '{"azure_service":"speech"}' });
+    expect(JSON.stringify(body)).not.toContain('config-secret');
   });
 
   it('posts the draft encoded like the save payload, without credentials, and returns the gaps', async () => {

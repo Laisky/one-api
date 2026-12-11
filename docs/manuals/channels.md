@@ -73,6 +73,7 @@ Open **Channels → Create Channel** or select an existing channel and choose **
 `config` stores provider-specific metadata as JSON. The UI renders dedicated inputs based on the channel type:
 
 - **Azure OpenAI**: region endpoint and API version (see [Legacy `other` and config overrides](#legacy-other-and-config-overrides)).
+- **Azure service**: an Azure channel talks to one Azure service, chosen by `config.azure_service`. Empty (the default, and every existing channel) means Azure OpenAI / Foundry. `speech` means Azure Speech, which serves only `/v1/audio/speech`, needs a Speech resource key and endpoint, and is never selected for other endpoints. Any other value is refused and the channel serves nothing. See [Azure Speech migration](./azure-speech-migration.md).
 - **AWS Bedrock**: region plus access/secret keys (channel key is derived as `AK|SK|Region`).
 - **Vertex AI**: region, project ID, and service account JSON.
 - **Coze**: choose between Personal Access Token (entered in API Key field) or OAuth JWT JSON blob.
@@ -310,7 +311,7 @@ The following table shows the **default** endpoints supported by each channel ty
 | **Images** (`/v1/images/generations`)                | ✅     | ✅    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 | **Video** (`/v1/videos`)                             | ✅     | ❌    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 
-For legacy Azure OpenAI TTS migrations to the separate Azure Speech API, see [Azure Speech migration](./azure-speech-migration.md).
+The Azure column describes Azure OpenAI / Foundry. An Azure channel with `config.azure_service` set to `speech` serves only Audio Speech. For legacy Azure OpenAI TTS migrations, see [Azure Speech migration](./azure-speech-migration.md).
 
 _Notes:_
 

@@ -9,6 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/azure"
+	"github.com/Laisky/one-api/relay/channeltype"
 )
 
 // channelModelResetOutcome reports a reset using public UUIDs and safe metadata,
@@ -33,15 +35,29 @@ type channelModelResetSummary struct {
 }
 
 // defaultChannelResetCatalog returns the provider-specific reset knowledge for
-// channelType, never the union of every provider's models: the zero-config
-// defaults the channel editor recommends, the complete provider catalog, and a
-// servability check that keeps non-default catalog models the channel's own
-// mapping and pricing make servable. Parameters: channelType is the locked
-// channel's type ID. Returns: the catalog for model.ResetChannelModelsToDefaults.
-func defaultChannelResetCatalog(channelType int) model.ChannelResetCatalog {
+// the locked channel, never the union of every provider's models: the
+// zero-config defaults the channel editor recommends, the complete provider
+// catalog, and a servability check that keeps non-default catalog models the
+// channel's own mapping and pricing make servable. An Azure instance configured
+// for Azure Speech (or with an unknown azure_service) gets an empty catalog:
+// Speech has no zero-config defaults because every target needs an operator
+// tariff, so the reset refuses with no_default_models and never replaces its
+// models, aliases or prices with Azure OpenAI chat defaults. Parameters:
+// channel is the locked channel row. Returns: the catalog for
+// model.ResetChannelModelsToDefaults.
+func defaultChannelResetCatalog(channel *model.Channel) model.ChannelResetCatalog {
+	if channel == nil {
+		return model.ChannelResetCatalog{}
+	}
+	if channel.Type == channeltype.Azure {
+		cfg, _ := channel.LoadConfig()
+		if service, err := azure.ResolveService(cfg.AzureService); err != nil || service != azure.ServiceFoundry {
+			return model.ChannelResetCatalog{}
+		}
+	}
 	return model.ChannelResetCatalog{
-		Defaults: channelId2DefaultModels[channelType],
-		Known:    channelId2Models[channelType],
+		Defaults: channelId2DefaultModels[channel.Type],
+		Known:    channelId2Models[channel.Type],
 		Servable: explicitlyServableModels,
 	}
 }

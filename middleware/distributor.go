@@ -17,6 +17,7 @@ import (
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/common/identity"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/relaymode"
@@ -161,9 +162,10 @@ func channelSupportsEndpointWithContext(c *gin.Context, channel *model.Channel, 
 	if channel == nil {
 		return false
 	}
-	// Azure Speech speaks only the synthesis protocol, even if an older
-	// or manually edited channel lists another endpoint.
-	if channel.Type == channeltype.AzureSpeech && relayMode != relaymode.AudioSpeech {
+	// An Azure instance configured for Azure Speech speaks only the synthesis
+	// protocol, even if a manually edited channel lists another endpoint. An
+	// unknown azure_service is never eligible: it must not fall back to legacy.
+	if !azureServiceAllowsMode(channel, relayMode) {
 		return false
 	}
 	native, durable := channeltype.NativeAsyncVideoEndpoint(channel.Type)
@@ -464,6 +466,23 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		}
 	}
 	c.Set(ctxkey.Config, cfg)
+}
+
+// azureServiceAllowsMode applies the per-instance Azure service boundary.
+// Parameters: channel is a candidate and relayMode the request mode. Returns
+// true for non-Azure channels and Azure OpenAI/Foundry instances, true for an
+// Azure Speech instance only on audio/speech, and false for an unknown service.
+func azureServiceAllowsMode(channel *model.Channel, relayMode int) bool {
+	if channel.Type != channeltype.Azure {
+		return true
+	}
+	// A malformed config keeps whatever parsed, matching endpoint resolution.
+	cfg, _ := channel.LoadConfig()
+	service, err := azure.ResolveService(cfg.AzureService)
+	if err != nil {
+		return false
+	}
+	return service != azure.ServiceSpeech || relayMode == relaymode.AudioSpeech
 }
 
 // ChannelSupportsEndpointForRequest applies the same protocol boundary to both

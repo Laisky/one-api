@@ -94,7 +94,10 @@ func explicitlyServableModels(ctx context.Context, channel *model.Channel, mappi
 	if channel == nil || len(candidates) == 0 {
 		return nil, nil
 	}
-	provider := relaycontroller.ResolveChannelPricingAdaptor(channel.Type)
+	// Instance-aware: an Azure Speech channel is judged by the Speech tariff
+	// policy, an Azure OpenAI/Foundry channel by the type-level catalog.
+	cfg, _ := channel.LoadConfig()
+	provider := relaycontroller.ResolveChannelInstancePricingAdaptor(channel.Type, cfg)
 	if provider == nil {
 		return nil, nil
 	}

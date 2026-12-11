@@ -17,8 +17,11 @@ const (
 	SpeechOpenAIHDVoices = "azure-speech-openai-hd"
 )
 
-// SpeechAdaptor catalogs Azure Speech, without inheriting Azure OpenAI models or prices.
-// The audio relay owns dispatch and settlement for this speech-only channel.
+// SpeechAdaptor is the Azure-local catalog and pricing view of an Azure channel
+// instance configured with azure_service "speech". It is not registered as a
+// channel or API type: PricingAdaptorForService returns it for instance-aware
+// pricing, readiness and model display, and the audio relay owns dispatch and
+// settlement. It inherits no Azure OpenAI models or prices.
 type SpeechAdaptor struct{ openai.Adaptor }
 
 // GetRequestURL returns the synthesis URL only for speech mode.
@@ -34,8 +37,9 @@ func (*SpeechAdaptor) GetModelList() []string {
 	return []string{SpeechOpenAIVoices, SpeechOpenAIHDVoices}
 }
 
-// GetChannelName returns the Speech provider's stable catalog name.
-func (*SpeechAdaptor) GetChannelName() string { return "azure-speech" }
+// GetChannelName returns the Azure channel name, because Speech is a service
+// variant of the existing Azure channel rather than another provider.
+func (*SpeechAdaptor) GetChannelName() string { return "azure" }
 
 // GetDefaultModelPricing returns no default rates because they vary with region,
 // tier and resource agreement. Set an explicit character tariff on the channel.
@@ -58,7 +62,8 @@ func SpeechEndpoint(base string) (string, error) {
 	}
 	switch strings.TrimSuffix(u.Path, "/") {
 	case "":
-		if strings.HasSuffix(u.Hostname(), ".cognitiveservices.azure.com") {
+		// DNS names are case-insensitive; url.Hostname preserves the case.
+		if strings.HasSuffix(strings.ToLower(u.Hostname()), ".cognitiveservices.azure.com") {
 			u.Path = "/tts/cognitiveservices/v1"
 		} else {
 			u.Path = "/cognitiveservices/v1"

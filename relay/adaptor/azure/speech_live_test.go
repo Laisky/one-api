@@ -29,7 +29,8 @@ func TestAzureSpeechLive(t *testing.T) {
 	require.NoError(t, err)
 	u, err := url.Parse(endpoint)
 	require.NoError(t, err)
-	require.True(t, strings.HasSuffix(u.Hostname(), ".tts.speech.microsoft.com") || strings.HasSuffix(u.Hostname(), ".cognitiveservices.azure.com"), "expected a Microsoft Speech endpoint")
+	host := strings.ToLower(u.Hostname())
+	require.True(t, strings.HasSuffix(host, ".tts.speech.microsoft.com") || strings.HasSuffix(host, ".cognitiveservices.azure.com"), "expected a Microsoft Speech endpoint")
 	hc := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, model := range []string{SpeechOpenAIVoices, SpeechOpenAIHDVoices} {
 		t.Run(model, func(t *testing.T) {

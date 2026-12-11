@@ -115,8 +115,6 @@ func GetAdaptor(apiType int) adaptor.Adaptor {
 		return &typesafe.Adaptor{}
 	case apitype.MuAPI:
 		return &muapi.Adaptor{}
-	case apitype.AzureSpeech:
-		return &azure.SpeechAdaptor{}
 	}
 
 	return nil

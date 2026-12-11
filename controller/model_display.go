@@ -16,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	relay "github.com/Laisky/one-api/relay"
+	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -67,6 +68,20 @@ func GetModelsDisplay(c *gin.Context) {
 			}
 		}
 		m := &meta.Meta{ChannelType: channel.Type}
+		if channel.Type == channeltype.Azure {
+			// Display follows runtime admission for this instance: a Speech
+			// channel shows only Speech targets at its own tariff, and an
+			// unknown azure_service serves nothing.
+			cfg, _ := channel.LoadConfig()
+			service, err := azure.ResolveService(cfg.AzureService)
+			if err != nil {
+				return result
+			}
+			if instance := azure.PricingAdaptorForService(service); instance != nil {
+				adaptor = instance
+			}
+			m.Config = cfg
+		}
 		adaptor.Init(m)
 
 		dc := modelDisplayContext{

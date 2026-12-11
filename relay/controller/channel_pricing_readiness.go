@@ -36,6 +36,11 @@ const (
 
 	// PricingRequirementAzureSpeechTariff marks a missing explicit character tariff.
 	PricingRequirementAzureSpeechTariff = "azure_speech_character_tariff"
+
+	// PricingRequirementAzureServiceTarget marks a model whose mapped target the
+	// channel's Azure service cannot serve: a Speech instance needs a Speech
+	// target, and an Azure OpenAI/Foundry instance never serves Speech targets.
+	PricingRequirementAzureServiceTarget = "azure_service_target"
 )
 
 // ChannelPricingGap is one supported model that request admission would
@@ -62,6 +67,19 @@ func ResolveChannelPricingAdaptor(channelType int) relayadaptor.Adaptor {
 	return resolvePricingAdaptor(&metalib.Meta{ChannelType: channelType, APIType: channeltype.ToAPIType(channelType)})
 }
 
+// ResolveChannelInstancePricingAdaptor returns the pricing adaptor request
+// admission uses for one configured channel instance. It differs from
+// ResolveChannelPricingAdaptor only where the channel config selects a protocol
+// variant (an Azure channel with azure_service "speech"). Parameters:
+// channelType is the channel type ID and cfg the instance's parsed config.
+// Returns: the adaptor, or nil when channelType maps to no adaptor.
+func ResolveChannelInstancePricingAdaptor(channelType int, cfg model.ChannelConfig) relayadaptor.Adaptor {
+	if channelType <= channeltype.Unknown || channelType >= channeltype.Dummy {
+		return nil
+	}
+	return resolvePricingAdaptor(&metalib.Meta{ChannelType: channelType, APIType: channeltype.ToAPIType(channelType), Config: cfg})
+}
+
 // EvaluateChannelPricingReadiness reports, without a request, which supported
 // models admission would refuse for missing operator pricing on a channel with
 // the given configuration. It runs the admission resolvers and validators
@@ -84,8 +102,18 @@ func EvaluateChannelPricingReadiness(provider relayadaptor.Adaptor, models []str
 			}
 		}
 		if _, ok := provider.(*azure.SpeechAdaptor); ok {
+			// The same target and tariff checks the Speech relay applies before
+			// reserving quota: a Speech target first, then its character tariff.
+			if err := validateAzureSpeechTarget(upstream); err != nil {
+				add(PricingRequirementAzureServiceTarget, err)
+				continue
+			}
 			quote, _ := pricing.ResolveAudioPricing(upstream, configs, provider, at)
 			add(PricingRequirementAzureSpeechTariff, validateAzureSpeechTariff(quote))
+			continue
+		}
+		if _, ok := provider.(*azure.Adaptor); ok && azure.IsSpeechModel(upstream) {
+			add(PricingRequirementAzureServiceTarget, errAzureSpeechTargetOnFoundry)
 			continue
 		}
 		if usesStrictGPTImageTokenBilling(upstream) {

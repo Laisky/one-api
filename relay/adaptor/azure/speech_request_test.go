@@ -40,8 +40,11 @@ func TestSpeechFormatMapping(t *testing.T) {
 // verifies Microsoft regional and resource-specific path forms.
 func TestSpeechEndpoint(t *testing.T) {
 	for raw, want := range map[string]string{
-		"https://eastus.tts.speech.microsoft.com":                      "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1",
-		"https://example.cognitiveservices.azure.com/":                 "https://example.cognitiveservices.azure.com/tts/cognitiveservices/v1",
+		"https://eastus.tts.speech.microsoft.com":      "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1",
+		"https://example.cognitiveservices.azure.com/": "https://example.cognitiveservices.azure.com/tts/cognitiveservices/v1",
+		// DNS names are case-insensitive, so a mixed-case resource host still
+		// takes the custom-domain path.
+		"https://Example.CognitiveServices.Azure.COM":                  "https://Example.CognitiveServices.Azure.COM/tts/cognitiveservices/v1",
 		"https://eastus.tts.speech.microsoft.com/cognitiveservices/v1": "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1",
 	} {
 		q, err := SpeechEndpoint(raw)
