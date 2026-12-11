@@ -54,23 +54,41 @@ func quoteAzureSpeech(speech azure.SpeechRequest, cfg *adaptor.AudioPricingConfi
 func validateAzureSpeechTariff(cfg *adaptor.AudioPricingConfig) error {
 	if cfg == nil || cfg.InputUnit != "characters" || cfg.InputPriceQuantity <= 0 ||
 		math.IsNaN(cfg.InputPriceQuantity) || math.IsInf(cfg.InputPriceQuantity, 0) ||
-		cfg.InputPriceUsd < 0 || math.IsNaN(cfg.InputPriceUsd) || math.IsInf(cfg.InputPriceUsd, 0) {
-		return errors.New("Azure Speech requires a character tariff with a positive input_price_quantity and nonnegative input_price_usd")
+		cfg.InputPriceUsd <= 0 || math.IsNaN(cfg.InputPriceUsd) || math.IsInf(cfg.InputPriceUsd, 0) {
+		return errors.New("Azure Speech requires a character tariff with positive input_price_quantity and input_price_usd")
 	}
 	return nil
 }
 
 // validateAzureSpeechResponseType rejects nonaudio receipts instead of
 // rewriting their content type as though they contain audio.
-func validateAzureSpeechResponseType(value string) error {
+func validateAzureSpeechResponseType(value, expected string) error {
 	mediaType, _, err := mime.ParseMediaType(value)
 	if err != nil {
 		return errors.Wrap(err, "parse Azure Speech response content type")
 	}
-	if strings.HasPrefix(mediaType, "audio/") || mediaType == "application/octet-stream" || mediaType == "application/ogg" {
+	if mediaType == expected || mediaType == "application/octet-stream" {
 		return nil
 	}
-	return errors.New("Azure Speech returned a non-audio media type")
+	switch expected {
+	case "audio/wav":
+		if mediaType == "audio/x-wav" || mediaType == "audio/wave" || mediaType == "audio/vnd.wave" {
+			return nil
+		}
+	case "audio/mpeg":
+		if mediaType == "audio/mp3" || mediaType == "audio/x-mp3" {
+			return nil
+		}
+	case "audio/ogg":
+		if mediaType == "application/ogg" {
+			return nil
+		}
+	case "audio/pcm":
+		if mediaType == "audio/x-pcm" {
+			return nil
+		}
+	}
+	return errors.New("Azure Speech response content type does not match the requested audio format")
 }
 
 // rejectAzureSpeechRedirect keeps the provider credential and billable request

@@ -38,7 +38,7 @@ Azure OpenAI or change other Azure features, native OpenAI, or transcription.
 
 Use a new **Azure Speech** channel (type 62), a Speech resource key, and
 the [regional or resource HTTPS synthesis endpoint][rest]. An origin such
-as `https://eastus.tts.speech.microsoft.com` is accepted; the relay appends
+as `https://swedencentral.tts.speech.microsoft.com` is accepted; the relay appends
 the documented path. A resource origin ending in
 `.cognitiveservices.azure.com` uses `/tts/cognitiveservices/v1`.
 Do not reuse an Azure OpenAI key or an OpenAI deployments URL.
@@ -49,7 +49,7 @@ Add only the model aliases you intend to serve. For example:
 {"tts-1":"azure-speech-openai","tts-1-hd":"azure-speech-openai-hd"}
 ```
 
-Set an explicit **per-character price for each mapped target** in
+Set an explicit, positive **per-character price for each mapped target** in
 `model_configs`, using the tariff for that region and voice tier. The numbers
 below are an illustrative rate for a local test, not a Microsoft price quote:
 
@@ -62,7 +62,7 @@ below are an illustrative rate for a local test, not a Microsoft price quote:
 ```
 
 The relay uses the same explicit quote for quota admission and settlement,
-including the existing channel group multiplier. Microsoft's [character billing][billing]
+including the existing channel group multiplier (zero still means a free group). Microsoft's [character billing][billing]
 counts Han characters twice. The gateway sends text as escaped SSML rather
 than allowing arbitrary client markup. It never falls back to a token-based
 model price. The above rate must not be copied to production.

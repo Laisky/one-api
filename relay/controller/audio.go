@@ -416,7 +416,7 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		return openai.ErrorWrapper(responseErr, "invalid_audio_response", http.StatusBadGateway)
 	}
 	if speech != nil {
-		if err := validateAzureSpeechResponseType(resp.Header.Get("Content-Type")); err != nil {
+		if err := validateAzureSpeechResponseType(resp.Header.Get("Content-Type"), speech.MediaType); err != nil {
 			return openai.ErrorWrapper(err, "invalid_audio_response", http.StatusBadGateway)
 		}
 		resp.Header.Set("Content-Type", speech.MediaType)

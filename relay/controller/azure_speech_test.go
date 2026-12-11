@@ -19,11 +19,11 @@ import (
 func TestAzureSpeechMigrationHTTP(t *testing.T) {
 	const azureSpeech = 62 // persisted channel ID, appended after MuAPI
 	for _, tc := range []struct {
-		name, model, format, extra, wantVoice     string
-		code                                      int
-		status                                    int
-		balance, wantCharge                       int64
-		missingPrice, redirect, empty, disconnect bool
+		name, model, format, extra, wantVoice                                       string
+		code                                                                        int
+		status                                                                      int
+		balance, wantCharge                                                         int64
+		missingPrice, redirect, empty, disconnect, zeroPrice, wrongCodec, freeGroup bool
 	}{
 		{name: "standard", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", status: 200, balance: 1000, wantCharge: 25},
 		{name: "hd", model: "azure-speech-openai-hd", format: "wav", wantVoice: "en-US-AlloyMultilingualNeuralHD", status: 200, balance: 1000, wantCharge: 25},
@@ -32,6 +32,9 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 		{name: "insufficient quota", model: "azure-speech-openai", format: "wav", code: 403, balance: 1},
 		{name: "paid empty audio", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 502, status: 200, balance: 1000, wantCharge: 25, empty: true},
 		{name: "downstream write failure", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 500, status: 200, balance: 1000, wantCharge: 25, disconnect: true},
+		{name: "wrong concrete audio type", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 502, status: 200, balance: 1000, wantCharge: 25, wrongCodec: true},
+		{name: "free group", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", status: 200, balance: 1000, freeGroup: true},
+		{name: "missing price amount", model: "azure-speech-openai", format: "wav", code: 503, balance: 1000, zeroPrice: true},
 		{name: "missing tariff", model: "azure-speech-openai", format: "wav", code: 503, balance: 1000, missingPrice: true},
 		{name: "upstream limit refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 429, status: 429, balance: 1000},
 		{name: "redirect is not followed", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 502, status: 307, balance: 1000, redirect: true},
@@ -64,10 +67,13 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 					return
 				}
 				if tc.status != 200 {
-					w.WriteHeader(tc.status)
+					w.WriteHeader(max(400, tc.status))
 					return
 				}
 				w.Header().Set("Content-Type", "audio/x-wav")
+				if tc.wrongCodec {
+					w.Header().Set("Content-Type", "audio/mpeg")
+				}
 				if !tc.empty {
 					_, _ = w.Write(sound)
 				}
@@ -80,7 +86,14 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 			if !tc.missingPrice {
 				rate = &model.ModelConfigLocal{Audio: &model.AudioPricingLocal{InputUnit: "characters", InputPriceQuantity: 1e6, InputPriceUsd: 10}}
 			}
-			c, w, id := protocolContext(t, azureSpeech, tc.model, "/v1/audio/speech", `{"model":"alias","input":"你<&🙂","voice":"alloy","response_format":"`+tc.format+`"`+tc.extra+`}`, srv.URL, tc.balance, 1, false, rate)
+			if tc.zeroPrice {
+				rate.Audio.InputPriceUsd = 0
+			}
+			group := 1.0
+			if tc.freeGroup {
+				group = 0
+			}
+			c, w, id := protocolContext(t, azureSpeech, tc.model, "/v1/audio/speech", `{"model":"alias","input":"你<&🙂","voice":"alloy","response_format":"`+tc.format+`"`+tc.extra+`}`, srv.URL, tc.balance, group, false, rate)
 			if tc.disconnect {
 				c.Writer = xaiDisconnectedWriter{ResponseWriter: c.Writer}
 			}
