@@ -162,10 +162,10 @@ func channelSupportsEndpointWithContext(c *gin.Context, channel *model.Channel, 
 	if channel == nil {
 		return false
 	}
-	// An Azure instance configured for Azure Speech speaks only the synthesis
-	// protocol, even if a manually edited channel lists another endpoint. An
-	// unknown azure_service is never eligible: it must not fall back to legacy.
-	if !azureServiceAllowsMode(channel, relayMode) {
+	// A model that maps to an Azure Speech target on a Speech-enabled Azure
+	// channel is served only through audio/speech; every other request on the
+	// same channel keeps its existing eligibility.
+	if !azureSpeechAllowsMode(c, channel, relayMode) {
 		return false
 	}
 	native, durable := channeltype.NativeAsyncVideoEndpoint(channel.Type)
@@ -468,21 +468,27 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 	c.Set(ctxkey.Config, cfg)
 }
 
-// azureServiceAllowsMode applies the per-instance Azure service boundary.
-// Parameters: channel is a candidate and relayMode the request mode. Returns
-// true for non-Azure channels and Azure OpenAI/Foundry instances, true for an
-// Azure Speech instance only on audio/speech, and false for an unknown service.
-func azureServiceAllowsMode(channel *model.Channel, relayMode int) bool {
-	if channel.Type != channeltype.Azure {
+// azureSpeechAllowsMode applies the per-request Azure Speech protocol boundary.
+// Parameters: c carries the requested model (nil when no request is known),
+// channel is a candidate and relayMode the request mode. Returns false only
+// when the requested model maps to an Azure Speech target on a channel with an
+// explicit azure_speech_endpoint and the mode is not audio/speech. Channels
+// without that endpoint, which includes every existing row, are unaffected.
+func azureSpeechAllowsMode(c *gin.Context, channel *model.Channel, relayMode int) bool {
+	if channel.Type != channeltype.Azure || relayMode == relaymode.AudioSpeech || c == nil {
 		return true
 	}
 	// A malformed config keeps whatever parsed, matching endpoint resolution.
 	cfg, _ := channel.LoadConfig()
-	service, err := azure.ResolveService(cfg.AzureService)
-	if err != nil {
-		return false
+	if !azure.SpeechEnabled(channel.Type, cfg.AzureSpeechEndpoint) {
+		return true
 	}
-	return service != azure.ServiceSpeech || relayMode == relaymode.AudioSpeech
+	requested := c.GetString(ctxkey.RequestModel)
+	upstream := requested
+	if mapped := strings.TrimSpace(channel.GetModelMapping()[requested]); mapped != "" {
+		upstream = mapped
+	}
+	return !azure.RoutesToSpeech(channel.Type, cfg.AzureSpeechEndpoint, upstream)
 }
 
 // ChannelSupportsEndpointForRequest applies the same protocol boundary to both

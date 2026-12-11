@@ -2,7 +2,7 @@ import { api } from '@/lib/api';
 import { buildChannelSubmitPayload, normalizeChannelType, parsePrivateChannelJSON, sanitizeJsonInput } from '../helpers';
 import type { BuildChannelSubmitPayloadOptions } from '../helpers';
 import type { ChannelForm } from '../schemas';
-import { azureServiceReadinessConfig, instanceModelCatalog } from '../azureService';
+import { AZURE_SPEECH_MODELS, azureSpeechEndpoint, azureSpeechReadinessConfig } from '../azureSpeech';
 
 /** ChannelMappingTargetWarning is a Model Mapping entry whose target the channel does not recognize. */
 export interface ChannelMappingTargetWarning {
@@ -60,7 +60,11 @@ export const getChannelMappingWarnings = (data: ChannelForm, modelsCatalog: Reco
   }
   const supported = new Set((data.models || []).map((model) => model.trim()).filter((model) => model.length > 0));
   const channelType = normalizeChannelType(data.type);
-  const catalog = instanceModelCatalog(channelType, data.config as Record<string, unknown> | undefined, modelsCatalog);
+  const catalog = channelType !== null ? [...(modelsCatalog[channelType] ?? [])] : [];
+  // A Speech-enabled Azure channel also serves the Azure Speech targets, alongside its deployments.
+  if (azureSpeechEndpoint(channelType, data.config as Record<string, unknown> | undefined) !== '') {
+    catalog.push(...AZURE_SPEECH_MODELS);
+  }
   const catalogSet = new Set(catalog.map((model) => model.trim()).filter((model) => model.length > 0));
   const knownTargets = new Set<string>();
   supported.forEach((entry) => knownTargets.add(entry));
@@ -110,7 +114,7 @@ export interface ChannelPricingReadinessRequest {
   models: string;
   model_mapping: string | null;
   model_configs: string | null;
-  // config carries only the Azure service of an Azure channel, never credentials.
+  // config carries only the Azure Speech endpoint of an Azure channel, never credentials.
   config?: string;
 }
 
@@ -135,7 +139,7 @@ export const buildPricingReadinessRequest = (
     model_mapping: typeof payload.model_mapping === 'string' ? payload.model_mapping : null,
     model_configs: typeof payload.model_configs === 'string' ? payload.model_configs : null,
   };
-  const config = azureServiceReadinessConfig(channelType, data.config as Record<string, unknown> | undefined);
+  const config = azureSpeechReadinessConfig(channelType, data.config as Record<string, unknown> | undefined);
   if (config !== null) request.config = config;
   return request;
 };
@@ -242,7 +246,8 @@ const mappedUpstream = (model: string, mapping: Record<string, unknown>): string
 /**
  * pricingInputsUnchangedFor returns a predicate reporting whether a supported model's pricing inputs
  * are identical in the baseline and the draft: the model was already supported, maps to the same
- * upstream model, and that upstream model's model_configs entry is unchanged. Readiness evaluates
+ * upstream model, that upstream model's model_configs entry is unchanged, and the Azure Speech
+ * endpoint is unchanged. Readiness evaluates
  * each model from exactly these inputs, so such a model's gaps already existed before the edit.
  * Malformed mapping or configs on either side make every model count as changed.
  */
@@ -253,6 +258,12 @@ const pricingInputsUnchangedFor = (baseline: ChannelForm, draft: ChannelForm): (
   const baselineConfigs = parseJSONObjectField(baseline.model_configs);
   const draftConfigs = parseJSONObjectField(draft.model_configs);
   if (!baselineMapping || !draftMapping || !baselineConfigs || !draftConfigs) {
+    return () => false;
+  }
+  // The Azure Speech endpoint decides which models route to Speech, so changing it changes every model.
+  const speechEndpoint = (form: ChannelForm) =>
+    azureSpeechEndpoint(normalizeChannelType(form.type), form.config as Record<string, unknown> | undefined);
+  if (speechEndpoint(baseline) !== speechEndpoint(draft)) {
     return () => false;
   }
   return (model: string) => {

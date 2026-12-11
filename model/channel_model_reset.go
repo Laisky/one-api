@@ -24,8 +24,8 @@ type ChannelModelResetTarget struct {
 // abilities. No override is rewritten, and a default alias whose mapped target
 // admission would refuse is reported as a conflict instead of written. The catalog callback is supplied by the
 // controller to avoid a model/relay import cycle; it maps the locked channel
-// (its type and, for protocol variants such as an Azure Speech instance, its
-// config) to its ChannelResetCatalog. Parameters: ctx bounds the transaction, id is the channel
+// (its type, and for an Azure channel that opted in to Azure Speech also its
+// config, models and mapping) to its ChannelResetCatalog. Parameters: ctx bounds the transaction, id is the channel
 // ID, and catalog resolves the provider knowledge. It returns the persisted row
 // without its key, or a wrapped conflict/database error with no partial changes.
 func ResetChannelModelsToDefaults(ctx context.Context, id int, catalog func(*Channel) ChannelResetCatalog) (*Channel, error) {

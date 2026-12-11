@@ -18,13 +18,16 @@ import (
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// speechAzureConfig is the per-instance config that selects Azure Speech on
-// the existing Azure channel type.
-const speechAzureConfig = `{"azure_service":"speech"}`
+// speechAzureConfig returns an Azure channel config that opts in to Azure
+// Speech with an explicit endpoint on the given test origin. The test origin is
+// not an Azure host, so the synthesis path is spelled out as an operator must.
+func speechAzureConfig(origin string) string {
+	return `{"azure_speech_endpoint":"` + origin + `/cognitiveservices/v1"}`
+}
 
-// useAzureService binds the selected channel instance's config exactly as
+// useChannelConfig binds the selected channel's config exactly as
 // SetupContextForSelectedChannel does, so the relay metadata sees it.
-func useAzureService(t *testing.T, c *gin.Context, ch *model.Channel, raw string) {
+func useChannelConfig(t *testing.T, c *gin.Context, ch *model.Channel, raw string) {
 	t.Helper()
 	ch.Config = raw
 	cfg, err := ch.LoadConfig()
@@ -34,7 +37,7 @@ func useAzureService(t *testing.T, c *gin.Context, ch *model.Channel, raw string
 
 // TestAzureSpeechMigrationHTTP exercises the legacy public alias, real TLS wire
 // format, quota reservation and settlement against an isolated upstream, on an
-// existing-type Azure channel instance configured with azure_service "speech".
+// Azure channel that opted in with an explicit azure_speech_endpoint.
 func TestAzureSpeechMigrationHTTP(t *testing.T) {
 	for _, tc := range []struct {
 		name, model, format, extra, wantVoice                                       string
@@ -58,7 +61,6 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 		{name: "upstream unavailable refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 503, status: 503, balance: 1000},
 		{name: "upstream limit refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 429, status: 429, balance: 1000},
 		{name: "redirect is not followed", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 502, status: 307, balance: 1000, redirect: true},
-		{name: "unknown mapped target", model: "tts-1", format: "wav", code: 503, balance: 1000},
 		{name: "unsupported voice", model: "azure-speech-openai", format: "wav", extra: ",\"speed\":1.25", code: 400, balance: 1000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,7 +119,7 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 			}
 			c, w, id := protocolContext(t, channeltype.Azure, tc.model, "/v1/audio/speech", `{"model":"alias","input":"你<&🙂","voice":"alloy","response_format":"`+tc.format+`"`+tc.extra+`}`, srv.URL, tc.balance, group, false, rate)
 			ch, _ := c.MustGet(ctxkey.ChannelModel).(*model.Channel)
-			useAzureService(t, c, ch, speechAzureConfig)
+			useChannelConfig(t, c, ch, speechAzureConfig(srv.URL))
 			if tc.disconnect {
 				c.Writer = xaiDisconnectedWriter{ResponseWriter: c.Writer}
 			}

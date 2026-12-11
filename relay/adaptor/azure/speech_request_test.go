@@ -46,12 +46,16 @@ func TestSpeechEndpoint(t *testing.T) {
 		// takes the custom-domain path.
 		"https://Example.CognitiveServices.Azure.COM":                  "https://Example.CognitiveServices.Azure.COM/tts/cognitiveservices/v1",
 		"https://eastus.tts.speech.microsoft.com/cognitiveservices/v1": "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1",
+		// A private or sovereign-cloud host is accepted only with an explicit path.
+		"https://speech.contoso.internal/tts/cognitiveservices/v1": "https://speech.contoso.internal/tts/cognitiveservices/v1",
 	} {
 		q, err := SpeechEndpoint(raw)
 		require.NoError(t, err)
 		require.Equal(t, want, q)
 	}
-	for _, s := range []string{"", "http://eastus.tts.speech.microsoft.com", "https://user@eastus.tts.speech.microsoft.com", "https://eastus.tts.speech.microsoft.com?key=ignored", "https://eastus.tts.speech.microsoft.com#fragment", "https://eastus.tts.speech.microsoft.com/openai/deployments"} {
+	for _, s := range []string{"", "http://eastus.tts.speech.microsoft.com", "https://user@eastus.tts.speech.microsoft.com", "https://eastus.tts.speech.microsoft.com?key=ignored", "https://eastus.tts.speech.microsoft.com#fragment", "https://eastus.tts.speech.microsoft.com/openai/deployments",
+		// Bare unrecognized hosts are never completed by guessing a path.
+		"https://speech.contoso.internal", "https://example.services.ai.azure.com", "https://example.cognitiveservices.azure.us"} {
 		_, err := SpeechEndpoint(s)
 		require.Error(t, err)
 	}

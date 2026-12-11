@@ -13,13 +13,14 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// TestShouldRetryAzureServiceBoundaries covers the retry verdicts that keep
-// two Azure instances with different services safe in one pool.
-func TestShouldRetryAzureServiceBoundaries(t *testing.T) {
+// TestShouldRetryAzureSpeechBoundaries covers the retry verdicts for an Azure
+// Speech route: a local capability refusal may walk to another channel, a
+// pinned request never switches, and an ambiguous synthesis is never replayed.
+func TestShouldRetryAzureSpeechBoundaries(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	refusal := func(status int) *model.ErrorWithStatusCode {
 		return &model.ErrorWithStatusCode{StatusCode: status,
-			Error: model.Error{RawError: adaptor.NewChannelCapabilityRefusal(errors.New("this Azure Speech channel only supports audio/speech"))}}
+			Error: model.Error{RawError: adaptor.NewChannelCapabilityRefusal(errors.New("model azure-speech-openai uses Azure Speech, which serves only audio/speech"))}}
 	}
 
 	t.Run("capability refusal walks to another channel", func(t *testing.T) {

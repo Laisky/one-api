@@ -95,15 +95,6 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 
 	tokenId := c.GetInt(ctxkey.TokenId)
 	channelType := c.GetInt(ctxkey.Channel)
-	// One Azure channel instance speaks one protocol, selected by its config.
-	azureService, serviceErr := azureChannelService(channelType, meta.Config)
-	if serviceErr != nil {
-		return openai.ErrorWrapper(serviceErr, "invalid_azure_service", http.StatusServiceUnavailable)
-	}
-	isAzureSpeech := azureService == azure.ServiceSpeech
-	if isAzureSpeech && relayMode != relaymode.AudioSpeech {
-		return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errors.New("this Azure Speech channel only supports audio/speech")), "unsupported_audio_operation", http.StatusBadRequest)
-	}
 	channelId := c.GetInt(ctxkey.ChannelId)
 	userId := c.GetInt(ctxkey.Id)
 	// group := c.GetString(ctxkey.Group)
@@ -156,22 +147,26 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	if relayMode == relaymode.AudioSpeech && strings.TrimSpace(ttsRequest.Input) == "" {
 		return openai.ErrorWrapper(errors.New("speech input must not be empty"), "invalid_audio_input", http.StatusBadRequest)
 	}
+	// The protocol is resolved per request, after mapping: only a Speech target
+	// on a channel with an explicit azure_speech_endpoint uses Azure Speech.
+	// Every other request, including a legacy deployment named like a Speech
+	// target on a channel without that endpoint, keeps the existing path.
+	isAzureSpeech := azure.RoutesToSpeech(channelType, meta.Config.AzureSpeechEndpoint, audioModel)
+	if isAzureSpeech && relayMode != relaymode.AudioSpeech {
+		return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errors.Errorf("model %s uses Azure Speech, which serves only audio/speech", originalAudioModel)), "unsupported_audio_operation", http.StatusBadRequest)
+	}
 	var wireBody []byte
 	var wireContentType, speechEndpoint string
 	var speech *azure.SpeechRequest
 	var err error
 	if isAzureSpeech {
 		var prepErr *relaymodel.ErrorWithStatusCode
-		speech, speechEndpoint, prepErr = prepareAzureSpeech(c, audioModel)
+		speech, speechEndpoint, prepErr = prepareAzureSpeech(c, meta.Config.AzureSpeechEndpoint, audioModel)
 		if prepErr != nil {
 			return prepErr
 		}
 		wireBody, wireContentType = speech.SSML, "application/ssml+xml"
 	} else {
-		if channelType == channeltype.Azure && azure.IsSpeechModel(audioModel) {
-			// Never send a Speech target to an Azure OpenAI deployment URL.
-			return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errAzureSpeechTargetOnFoundry), "azure_service_target", http.StatusServiceUnavailable)
-		}
 		wireBody, wireContentType, err = normalizeAudioWire(c, relayMode, channelType, audioModel, &ttsRequest)
 		if err != nil {
 			return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
@@ -191,6 +186,11 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 
 	// Use three-layer pricing system
 	pricingAdaptor := resolvePricingAdaptor(meta)
+	if isAzureSpeech {
+		// Price the resolved protocol, not the channel: a Speech route uses only
+		// its own explicit character tariff, never Azure OpenAI catalog rates.
+		pricingAdaptor = &azure.SpeechAdaptor{}
+	}
 	modelRatio := pricing.ResolveModelRatioAt(pricingModel, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 

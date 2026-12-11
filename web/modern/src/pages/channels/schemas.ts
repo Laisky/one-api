@@ -46,9 +46,9 @@ export const createChannelSchema = (tr?: SchemaTranslationFn) => {
         api_version: z.string().optional(),
         library_id: z.string().optional(),
         plugin: z.string().optional(),
-        // Azure (type 3): empty for Azure OpenAI / Foundry, "speech" for Azure Speech. Kept as a
-        // string so an unknown stored value round-trips instead of failing validation.
-        azure_service: z.string().optional(),
+        // Azure (type 3): the optional Azure Speech endpoint. Empty keeps the channel exactly as
+        // before; a value enables Speech for models mapped to azure-speech-openai(-hd) only.
+        azure_speech_endpoint: z.string().optional(),
         vertex_ai_project_id: z.string().optional(),
         vertex_ai_adc: z.string().optional(),
         auth_type: z.string().default('personal_access_token'),

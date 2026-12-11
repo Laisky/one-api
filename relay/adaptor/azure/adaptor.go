@@ -30,6 +30,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -52,15 +53,12 @@ func (a *Adaptor) Init(m *meta.Meta) {
 // (e.g. https://<resource>.services.ai.azure.com); the Claude surface lives under
 // the "/anthropic" path, derived here since the base URL is reused for both.
 func (a *Adaptor) GetRequestURL(m *meta.Meta) (string, error) {
-	// Endpoint selection already keeps Speech instances on audio/speech, which
-	// the audio relay dispatches itself. Refuse here too, so a Speech resource
-	// key never reaches an Azure OpenAI/Foundry URL through another path.
-	service, err := ResolveService(m.Config.AzureService)
-	if err != nil {
-		return "", adaptor.NewChannelCapabilityRefusal(err)
-	}
-	if service == ServiceSpeech {
-		return "", adaptor.NewChannelCapabilityRefusal(errors.New("this Azure Speech channel only supports audio/speech"))
+	// The audio relay dispatches Azure Speech itself. Refuse here too, so a
+	// Speech target on a Speech-enabled channel never reaches an Azure
+	// OpenAI/Foundry URL through another relay path. Channels without
+	// azure_speech_endpoint (every existing row) are unaffected.
+	if RoutesToSpeech(channeltype.Azure, m.Config.AzureSpeechEndpoint, m.ActualModelName) {
+		return "", adaptor.NewChannelCapabilityRefusal(errors.Errorf("model %s uses Azure Speech, which serves only audio/speech", m.ActualModelName))
 	}
 	if m.AzureTargetsAnthropic() {
 		return fmt.Sprintf("%s/anthropic/v1/messages", strings.TrimRight(m.BaseURL, "/")), nil

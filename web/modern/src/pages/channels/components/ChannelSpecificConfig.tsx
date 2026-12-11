@@ -11,8 +11,6 @@ import {
   OPENAI_COMPATIBLE_API_FORMAT_OPTIONS,
 } from '../constants';
 import type { ChannelFormMethods } from '../schemas';
-import { isAzureSpeechService } from '../azureService';
-import { AzureServiceField } from './AzureServiceField';
 import { ChannelCustomHeaders } from './ChannelCustomHeaders';
 import { LabelWithHelp } from './LabelWithHelp';
 
@@ -91,52 +89,10 @@ export const ChannelSpecificConfig = ({ form, normalizedChannelType, defaultBase
   // Render channel-specific configuration
   const renderChannelSpecificConfig = () => {
     switch (normalizedChannelType) {
-      case 3: // Azure: Azure OpenAI / Foundry, or Azure Speech per instance
-        return isAzureSpeechService(watchConfig?.azure_service) ? (
-          <div className="space-y-4 p-4 border rounded-lg bg-info-muted/50">
-            <h4 className="font-medium text-info-foreground">{tr('azure.speech.heading', 'Azure Speech Configuration')}</h4>
-            <AzureServiceField form={form} tr={tr} />
-            <FormField
-              control={form.control}
-              name="base_url"
-              render={({ field }) => (
-                <FormItem>
-                  <LabelWithHelp
-                    label={tr('azure.speech.endpoint.label', 'Azure Speech Endpoint *')}
-                    help={tr(
-                      'azure.speech.endpoint.help',
-                      'Your Speech resource endpoint over HTTPS: a regional endpoint such as https://eastus.tts.speech.microsoft.com, or a custom domain ending in .cognitiveservices.azure.com. The key is the Speech resource key.'
-                    )}
-                  />
-                  <FormControl>
-                    <Input
-                      placeholder={tr('azure.speech.endpoint.placeholder', 'https://eastus.tts.speech.microsoft.com')}
-                      className={errorClass('base_url')}
-                      required
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <div className="p-3 bg-warning-muted border border-warning-border rounded-lg">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-warning" />
-                <span className="text-sm text-warning-foreground">
-                  <strong>{tr('azure.version.warning_label', 'Important:')}</strong>{' '}
-                  {tr(
-                    'azure.speech.note',
-                    'Map public model names to azure-speech-openai or azure-speech-openai-hd, and set a character tariff for each in Model Configs. This channel serves text-to-speech only; other requests go to other channels.'
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-        ) : (
+      case 3: // Azure OpenAI
+        return (
           <div className="space-y-4 p-4 border rounded-lg bg-info-muted/50">
             <h4 className="font-medium text-info-foreground">{tr('azure.heading', 'Azure OpenAI Configuration')}</h4>
-            <AzureServiceField form={form} tr={tr} />
             <FormField
               control={form.control}
               name="base_url"
@@ -177,6 +133,36 @@ export const ChannelSpecificConfig = ({ form, normalizedChannelType, defaultBase
                     {tr(
                       'azure.version.note',
                       'Default: 2024-03-01-preview. Client request query parameters cannot override it; o1, o3, o4, and Responses-only models use the version they require.'
+                    )}
+                  </span>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="config.azure_speech_endpoint"
+              render={({ field }) => (
+                <FormItem>
+                  <LabelWithHelp
+                    label={tr('azure.speech_endpoint.label', 'Azure Speech Endpoint (optional)')}
+                    help={tr(
+                      'azure.speech_endpoint.help',
+                      'Leave empty unless this resource also serves Azure Speech. When set, only models mapped to azure-speech-openai or azure-speech-openai-hd use Speech, with this channel\'s key; every other model keeps using deployments.'
+                    )}
+                  />
+                  <FormControl>
+                    <Input
+                      placeholder={tr('azure.speech_endpoint.placeholder', 'https://your-resource.cognitiveservices.azure.com')}
+                      className={errorClass('config.azure_speech_endpoint')}
+                      {...field}
+                      value={typeof field.value === 'string' ? field.value : ''}
+                    />
+                  </FormControl>
+                  <span className="text-xs text-muted-foreground">
+                    {tr(
+                      'azure.speech_endpoint.note',
+                      'A bare host is completed only for *.cognitiveservices.azure.com and *.tts.speech.microsoft.com; any other host needs the full synthesis URL over HTTPS. Each Speech model needs a character tariff in Model Configs.'
                     )}
                   </span>
                   <FormMessage />

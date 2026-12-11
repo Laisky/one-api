@@ -94,14 +94,14 @@ func explicitlyServableModels(ctx context.Context, channel *model.Channel, mappi
 	if channel == nil || len(candidates) == 0 {
 		return nil, nil
 	}
-	// Instance-aware: an Azure Speech channel is judged by the Speech tariff
-	// policy, an Azure OpenAI/Foundry channel by the type-level catalog.
-	cfg, _ := channel.LoadConfig()
-	provider := relaycontroller.ResolveChannelInstancePricingAdaptor(channel.Type, cfg)
+	provider := relaycontroller.ResolveChannelPricingAdaptor(channel.Type)
 	if provider == nil {
 		return nil, nil
 	}
-	gaps := relaycontroller.EvaluateChannelPricingReadiness(provider, candidates, mapping, configs, time.Now().UTC())
+	// Per model, as at runtime: a model routed to Azure Speech is kept only
+	// with its explicit character tariff; every other model as before.
+	cfg, _ := channel.LoadConfig()
+	gaps := relaycontroller.EvaluateChannelInstancePricingReadiness(channel.Type, cfg.AzureSpeechEndpoint, provider, candidates, mapping, configs, time.Now().UTC())
 	refused := make(map[string]bool, len(gaps))
 	for _, gap := range gaps {
 		refused[gap.Model] = true

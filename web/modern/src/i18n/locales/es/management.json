@@ -76,23 +76,11 @@
           "placeholder": "https://tu-recurso.openai.azure.com"
         },
         "heading": "Configuración de Azure OpenAI",
-        "service": {
-          "help": "Azure OpenAI / Foundry atiende chat, embeddings, imágenes y audio mediante implementaciones. Azure Speech solo atiende texto a voz (/v1/audio/speech) mediante un recurso de Speech. Usa un segundo canal de Azure para una carga mixta.",
-          "label": "Servicio de Azure",
-          "option": {
-            "foundry": "Azure OpenAI / Foundry",
-            "speech": "Azure Speech (solo texto a voz)",
-            "unknown": "Desconocido: {{value}} (este canal se rechaza)"
-          }
-        },
-        "speech": {
-          "endpoint": {
-            "help": "El endpoint de tu recurso de Speech por HTTPS: un endpoint regional como https://eastus.tts.speech.microsoft.com o un dominio personalizado que termine en .cognitiveservices.azure.com. La clave es la clave del recurso de Speech.",
-            "label": "Endpoint de Azure Speech *",
-            "placeholder": "https://eastus.tts.speech.microsoft.com"
-          },
-          "heading": "Configuración de Azure Speech",
-          "note": "Asigna los nombres públicos de modelo a azure-speech-openai o azure-speech-openai-hd y define una tarifa por caracteres para cada uno en Model Configs. Este canal solo atiende texto a voz; las demás solicitudes van a otros canales."
+        "speech_endpoint": {
+          "help": "Déjelo vacío salvo que este recurso también sirva Azure Speech. Si se define, solo los modelos asignados a azure-speech-openai o azure-speech-openai-hd usan Speech, con la clave de este canal; el resto de modelos sigue usando implementaciones.",
+          "label": "Endpoint de Azure Speech (opcional)",
+          "note": "Un host sin ruta solo se completa para *.cognitiveservices.azure.com y *.tts.speech.microsoft.com; cualquier otro host necesita la URL de síntesis completa por HTTPS. Cada modelo de Speech necesita una tarifa por caracteres en Model Configs.",
+          "placeholder": "https://your-resource.cognitiveservices.azure.com"
         },
         "version": {
           "help": "Versión de API que este canal envía a Azure como parámetro de consulta api-version (ej. 2024-03-01-preview).",
@@ -429,8 +417,8 @@
         "pricing_description": "Las solicitudes a los siguientes modelos serán rechazadas hasta que este canal les asigne precio en Configuraciones de modelos:",
         "pricing_hint": "Añade ahora los precios que faltan, o guarda de todos modos y asigna precio a estos modelos antes de enviarles tráfico.",
         "pricing_requirement": {
-          "azure_service_target": "Asigna este modelo a un destino que atienda el servicio de Azure del canal: azure-speech-openai o azure-speech-openai-hd para Azure Speech y, en otro caso, una implementación de Azure OpenAI.",
-          "azure_speech_character_tariff": "Define una tarifa de Azure Speech por caracteres: audio.input_unit \"characters\", un audio.input_price_quantity positivo y un audio.input_price_usd positivo.",
+          "azure_speech_character_tariff": "Defina una tarifa por caracteres de Azure Speech: audio.input_unit \"characters\", un audio.input_price_quantity positivo y un audio.input_price_usd positivo.",
+          "azure_speech_endpoint": "Defina el endpoint de Azure Speech de este canal o asigne este modelo a una implementación de Azure OpenAI.",
           "image_price_per_image_usd": "Asigna un precio a los tokens de salida de imagen de este modelo (ratio y completion_ratio) para que se derive la reserva por imagen predeterminada, o define un image.price_per_image_usd positivo.",
           "live_tariff": "Define los precios de Live: ratio y completion_ratio positivos, y las ratios de prompt y completion de audio para los modelos que responden en audio. El prompt_ratio de imagen es opcional; sin él, las imágenes se facturan a la tarifa de entrada de audio.",
           "tariff_supplement": "Define los precios de caché que exige este proveedor: cached_input_ratio y, cuando se requieran, cache_write_5m_ratio y cache_write_1h_ratio.",

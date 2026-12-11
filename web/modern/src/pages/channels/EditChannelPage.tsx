@@ -17,7 +17,6 @@ import { ChannelSpecificConfig } from './components/ChannelSpecificConfig';
 import { ChannelToolingSettings } from './components/ChannelToolingSettings';
 import { ChannelSaveWarningDialog } from './components/ChannelSaveWarningDialog';
 import { ChannelTypeChangeDialog } from './components/ChannelTypeChangeDialog';
-import { AZURE_CHANNEL_TYPE, instanceModelCatalog, isAzureSpeechService } from './azureService';
 import { CHANNEL_TYPES } from './constants';
 import { useChannelForm } from './hooks/useChannelForm';
 
@@ -83,15 +82,11 @@ export function EditChannelPage() {
 
   // Selector options and known mapping targets come from the complete provider catalog; the Fill
   // actions add only the zero-config default suggestions, and nothing while those are unavailable.
-  // An Azure channel configured for Azure Speech offers only the Speech targets, and Fill adds
-  // nothing for it: every Speech target needs an operator character tariff first.
-  const instanceConfig = form.getValues('config') as Record<string, unknown> | undefined;
-  const speechInstance = normalizedChannelType === AZURE_CHANNEL_TYPE && isAzureSpeechService(instanceConfig?.azure_service);
-  const availableModels = instanceModelCatalog(normalizedChannelType, instanceConfig, modelsCatalog)
+  const availableModels = (modelsCatalog[normalizedChannelType ?? -1] ?? [])
     .map((model) => ({ id: model, name: model }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const defaultModels = speechInstance ? [] : (defaultModelsCatalog[normalizedChannelType ?? -1] ?? []);
+  const defaultModels = defaultModelsCatalog[normalizedChannelType ?? -1] ?? [];
 
   // RHF invalid handler
   const onInvalid = (errors: any) => {

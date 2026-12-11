@@ -25,8 +25,7 @@ const PRICING_REQUIREMENT_DEFAULTS: Record<string, string> = {
     'Set the Live prices: a positive ratio and completion_ratio, plus audio prompt and completion ratios for models that answer in audio. Image prompt_ratio is optional; without it, images bill at the audio input rate.',
   azure_speech_character_tariff:
     'Set an Azure Speech character tariff: audio.input_unit "characters", a positive audio.input_price_quantity and a positive audio.input_price_usd.',
-  azure_service_target:
-    'Map this model to a target the channel\'s Azure service serves: azure-speech-openai or azure-speech-openai-hd for Azure Speech, and an Azure OpenAI deployment otherwise.',
+  azure_speech_endpoint: "Set this channel's Azure Speech endpoint, or map this model to an Azure OpenAI deployment.",
 };
 
 /**

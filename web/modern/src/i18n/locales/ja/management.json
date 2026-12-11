@@ -76,23 +76,11 @@
           "placeholder": "https://your-resource.openai.azure.com"
         },
         "heading": "Azure OpenAI 設定",
-        "service": {
-          "help": "Azure OpenAI / Foundry はデプロイを通じてチャット、埋め込み、画像、音声を処理します。Azure Speech は Speech リソースを通じて音声合成（/v1/audio/speech）のみを処理します。混在するワークロードには 2 つ目の Azure チャネルを使用してください。",
-          "label": "Azure サービス",
-          "option": {
-            "foundry": "Azure OpenAI / Foundry",
-            "speech": "Azure Speech（音声合成のみ）",
-            "unknown": "不明: {{value}}（このチャネルは拒否されます）"
-          }
-        },
-        "speech": {
-          "endpoint": {
-            "help": "HTTPS の Speech リソースのエンドポイント: https://eastus.tts.speech.microsoft.com のようなリージョン エンドポイント、または .cognitiveservices.azure.com で終わるカスタム ドメイン。キーは Speech リソースのキーです。",
-            "label": "Azure Speech エンドポイント *",
-            "placeholder": "https://eastus.tts.speech.microsoft.com"
-          },
-          "heading": "Azure Speech の設定",
-          "note": "公開モデル名を azure-speech-openai または azure-speech-openai-hd にマッピングし、それぞれに Model Configs で文字単価を設定してください。このチャネルは音声合成のみを処理し、その他のリクエストは別のチャネルに送られます。"
+        "speech_endpoint": {
+          "help": "このリソースで Azure Speech も提供する場合を除き、空欄のままにしてください。設定すると、azure-speech-openai または azure-speech-openai-hd にマッピングされたモデルだけが、このチャネルのキーで Speech を使います。その他のモデルは引き続きデプロイメントを使います。",
+          "label": "Azure Speech エンドポイント（任意）",
+          "note": "パスのないホストは *.cognitiveservices.azure.com と *.tts.speech.microsoft.com の場合のみ補完されます。その他のホストには HTTPS の完全な合成 URL が必要です。各 Speech モデルには Model Configs で文字単位の料金が必要です。",
+          "placeholder": "https://your-resource.cognitiveservices.azure.com"
         },
         "version": {
           "help": "このチャンネルが api-version クエリパラメータとして Azure に送信する API バージョン (例: 2024-03-01-preview)。",
@@ -429,8 +417,8 @@
         "pricing_description": "このチャンネルのモデル設定で価格を設定するまで、以下のモデルへのリクエストは拒否されます：",
         "pricing_hint": "不足している価格を今すぐ追加するか、このまま保存して、これらのモデルにトラフィックを送る前に価格を設定してください。",
         "pricing_requirement": {
-          "azure_service_target": "このモデルを、チャネルの Azure サービスが処理できるターゲットにマッピングしてください。Azure Speech では azure-speech-openai または azure-speech-openai-hd、それ以外では Azure OpenAI のデプロイです。",
-          "azure_speech_character_tariff": "Azure Speech の文字単価を設定してください: audio.input_unit を \"characters\"、audio.input_price_quantity と audio.input_price_usd を正の値に。",
+          "azure_speech_character_tariff": "Azure Speech の文字単位の料金を設定してください：audio.input_unit を \"characters\"、audio.input_price_quantity と audio.input_price_usd を正の値にします。",
+          "azure_speech_endpoint": "このチャネルの Azure Speech エンドポイントを設定するか、このモデルを Azure OpenAI のデプロイメントにマッピングしてください。",
           "image_price_per_image_usd": "このモデルの画像出力トークンの価格（ratio と completion_ratio）を設定して画像 1 枚あたりのデフォルト予約額を導出できるようにするか、正の image.price_per_image_usd を設定してください。",
           "live_tariff": "Live の価格を設定してください：正の ratio と completion_ratio、音声で応答するモデルでは音声の prompt と completion の倍率も必要です。画像の prompt_ratio は任意で、未設定の場合は画像を音声入力の価格で課金します。",
           "tariff_supplement": "このプロバイダーが必要とするキャッシュ価格を設定してください：cached_input_ratio、および必要に応じて cache_write_5m_ratio と cache_write_1h_ratio。",

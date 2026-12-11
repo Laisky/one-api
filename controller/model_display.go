@@ -68,21 +68,9 @@ func GetModelsDisplay(c *gin.Context) {
 			}
 		}
 		m := &meta.Meta{ChannelType: channel.Type}
-		if channel.Type == channeltype.Azure {
-			// Display follows runtime admission for this instance: a Speech
-			// channel shows only Speech targets at its own tariff, and an
-			// unknown azure_service serves nothing.
-			cfg, _ := channel.LoadConfig()
-			service, err := azure.ResolveService(cfg.AzureService)
-			if err != nil {
-				return result
-			}
-			if instance := azure.PricingAdaptorForService(service); instance != nil {
-				adaptor = instance
-			}
-			m.Config = cfg
-		}
 		adaptor.Init(m)
+		// Only azure_speech_endpoint is read here, for per-model Speech routes.
+		cfg, _ := channel.LoadConfig()
 
 		dc := modelDisplayContext{
 			channel:        channel,
@@ -92,6 +80,11 @@ func GetModelsDisplay(c *gin.Context) {
 			now:            displayNow,
 			lg:             lg,
 		}
+		// Display follows runtime billing per model: a model that routes to
+		// Azure Speech is priced only by its own character tariff.
+		speechDC := dc
+		speechDC.adaptor = &azure.SpeechAdaptor{}
+		speechDC.defaultPricing = nil
 		modelMapping := channel.GetModelMappingWithContext(gmw.Ctx(c))
 
 		for _, rawName := range modelNames {
@@ -115,7 +108,11 @@ func GetModelsDisplay(c *gin.Context) {
 					actual = mapped
 				}
 			}
-			if requirement, refused := displayPricingRefusal(adaptor, modelName, modelMapping, overrides, displayNow); refused {
+			modelDC := dc
+			if azure.RoutesToSpeech(channel.Type, cfg.AzureSpeechEndpoint, actual) {
+				modelDC = speechDC
+			}
+			if requirement, refused := displayPricingRefusal(channel.Type, cfg.AzureSpeechEndpoint, adaptor, modelName, modelMapping, overrides, displayNow); refused {
 				// The gateway never serves the model through this channel, so
 				// any price shown would be one billing never charges.
 				if lg != nil {
@@ -130,7 +127,7 @@ func GetModelsDisplay(c *gin.Context) {
 			}
 
 			override := lookupDisplayOverride(overrides, actual)
-			info := dc.buildModelDisplay(actual, override)
+			info := modelDC.buildModelDisplay(actual, override)
 			if !filters.matchesModel(info) {
 				continue
 			}

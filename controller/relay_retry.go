@@ -54,10 +54,10 @@ func shouldRetry(c *gin.Context, bizErr *model.ErrorWithStatusCode) error {
 	if adaptor.IsRESTTransportMismatch(rawErr) {
 		return nil
 	}
-	// A channel capability refusal is local and pre-dispatch: this instance's
-	// protocol cannot honor a parameter that another eligible channel may
-	// support. Pinned requests were vetoed above, so no service switch happens
-	// inside one channel.
+	// A channel capability refusal is local and pre-dispatch: the protocol
+	// resolved on this channel cannot honor a parameter that another eligible
+	// channel may support. Pinned requests were vetoed above, so a pinned
+	// request never switches channels.
 	if adaptor.IsChannelCapabilityRefusal(rawErr) {
 		return nil
 	}

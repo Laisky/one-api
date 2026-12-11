@@ -34,13 +34,14 @@ const (
 	// session is refused before any provider work.
 	PricingRequirementLiveTariff = "live_tariff"
 
-	// PricingRequirementAzureSpeechTariff marks a missing explicit character tariff.
+	// PricingRequirementAzureSpeechTariff marks an Azure Speech route that
+	// lacks an explicit character tariff on its mapped Speech target.
 	PricingRequirementAzureSpeechTariff = "azure_speech_character_tariff"
 
-	// PricingRequirementAzureServiceTarget marks a model whose mapped target the
-	// channel's Azure service cannot serve: a Speech instance needs a Speech
-	// target, and an Azure OpenAI/Foundry instance never serves Speech targets.
-	PricingRequirementAzureServiceTarget = "azure_service_target"
+	// PricingRequirementAzureSpeechEndpoint marks an Azure Speech route whose
+	// channel azure_speech_endpoint is not a valid Speech endpoint, so the
+	// route fails closed before any provider work.
+	PricingRequirementAzureSpeechEndpoint = "azure_speech_endpoint"
 )
 
 // ChannelPricingGap is one supported model that request admission would
@@ -67,17 +68,39 @@ func ResolveChannelPricingAdaptor(channelType int) relayadaptor.Adaptor {
 	return resolvePricingAdaptor(&metalib.Meta{ChannelType: channelType, APIType: channeltype.ToAPIType(channelType)})
 }
 
-// ResolveChannelInstancePricingAdaptor returns the pricing adaptor request
-// admission uses for one configured channel instance. It differs from
-// ResolveChannelPricingAdaptor only where the channel config selects a protocol
-// variant (an Azure channel with azure_service "speech"). Parameters:
-// channelType is the channel type ID and cfg the instance's parsed config.
-// Returns: the adaptor, or nil when channelType maps to no adaptor.
-func ResolveChannelInstancePricingAdaptor(channelType int, cfg model.ChannelConfig) relayadaptor.Adaptor {
-	if channelType <= channeltype.Unknown || channelType >= channeltype.Dummy {
-		return nil
+// EvaluateChannelInstancePricingReadiness is EvaluateChannelPricingReadiness
+// for one configured channel instance. It resolves the upstream protocol per
+// model, as the relay does: a model whose mapped target routes to Azure Speech
+// (azure.RoutesToSpeech) is checked against the Speech endpoint and its own
+// character tariff, and every other model is evaluated exactly as before.
+// Parameters: channelType is the channel type, speechEndpoint the stored
+// azure_speech_endpoint (empty for every existing row), provider the type's
+// pricing adaptor, and the rest as for EvaluateChannelPricingReadiness.
+// Returns the gaps in model order.
+func EvaluateChannelInstancePricingReadiness(channelType int, speechEndpoint string, provider relayadaptor.Adaptor, models []string, mapping map[string]string, configs map[string]model.ModelConfigLocal, at time.Time) []ChannelPricingGap {
+	if !azure.SpeechEnabled(channelType, speechEndpoint) {
+		return EvaluateChannelPricingReadiness(provider, models, mapping, configs, at)
 	}
-	return resolvePricingAdaptor(&metalib.Meta{ChannelType: channelType, APIType: channeltype.ToAPIType(channelType), Config: cfg})
+	gaps := make([]ChannelPricingGap, 0)
+	speech := &azure.SpeechAdaptor{}
+	_, endpointErr := azure.SpeechEndpoint(speechEndpoint)
+	for _, name := range models {
+		upstream := metalib.GetMappedModelName(name, mapping)
+		if !azure.IsSpeechModel(upstream) {
+			gaps = append(gaps, EvaluateChannelPricingReadiness(provider, []string{name}, mapping, configs, at)...)
+			continue
+		}
+		// The same checks the Speech relay applies before reserving quota.
+		if endpointErr != nil {
+			gaps = append(gaps, ChannelPricingGap{Model: name, UpstreamModel: upstream, Requirement: PricingRequirementAzureSpeechEndpoint, Message: endpointErr.Error()})
+			continue
+		}
+		quote, _ := pricing.ResolveAudioPricing(upstream, configs, speech, at)
+		if err := validateAzureSpeechTariff(quote); err != nil {
+			gaps = append(gaps, ChannelPricingGap{Model: name, UpstreamModel: upstream, Requirement: PricingRequirementAzureSpeechTariff, Message: err.Error()})
+		}
+	}
+	return gaps
 }
 
 // EvaluateChannelPricingReadiness reports, without a request, which supported
@@ -100,21 +123,6 @@ func EvaluateChannelPricingReadiness(provider relayadaptor.Adaptor, models []str
 			if err != nil {
 				gaps = append(gaps, ChannelPricingGap{Model: name, UpstreamModel: upstream, Requirement: requirement, Message: err.Error()})
 			}
-		}
-		if _, ok := provider.(*azure.SpeechAdaptor); ok {
-			// The same target and tariff checks the Speech relay applies before
-			// reserving quota: a Speech target first, then its character tariff.
-			if err := validateAzureSpeechTarget(upstream); err != nil {
-				add(PricingRequirementAzureServiceTarget, err)
-				continue
-			}
-			quote, _ := pricing.ResolveAudioPricing(upstream, configs, provider, at)
-			add(PricingRequirementAzureSpeechTariff, validateAzureSpeechTariff(quote))
-			continue
-		}
-		if _, ok := provider.(*azure.Adaptor); ok && azure.IsSpeechModel(upstream) {
-			add(PricingRequirementAzureServiceTarget, errAzureSpeechTargetOnFoundry)
-			continue
 		}
 		if usesStrictGPTImageTokenBilling(upstream) {
 			add(PricingRequirementImageFallback, strictGPTImageReadiness(upstream, configs, provider, at))

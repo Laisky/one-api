@@ -3,9 +3,9 @@ package adaptor
 import "github.com/Laisky/errors/v2"
 
 // ErrChannelCapabilityRefusal marks a local, pre-dispatch refusal by the
-// selected channel instance: the request is valid, but this channel's protocol
-// cannot honor one of its parameters (for example a voice, format or control
-// an Azure Speech instance does not support) or the channel is misconfigured.
+// selected channel: the request is valid, but the protocol resolved for it on
+// this channel cannot honor one of its parameters (for example a voice, format
+// or control Azure Speech does not support) or the route is misconfigured.
 // Another explicitly eligible channel may still serve the same request, so the
 // relay walks to the next candidate unless the caller pinned the channel.
 var ErrChannelCapabilityRefusal = errors.New("selected channel cannot serve this request")

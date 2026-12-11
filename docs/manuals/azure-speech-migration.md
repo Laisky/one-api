@@ -6,68 +6,109 @@ Microsoft retires Azure OpenAI `tts` and `tts-hd` v001, and
 Check the actual Azure deployment version, not just the One API alias.
 See the [Microsoft retirement schedule][retirement].
 
-One API's existing **Azure** channel type can talk to Azure Speech. The
-choice is per channel, in the **Azure Service** setting (`config.azure_service`):
-leave it empty for Azure OpenAI / Foundry, which is how every existing Azure
-channel is stored and behaves, or set it to `speech`. A Speech channel accepts
-the existing `POST /v1/audio/speech` request and client API key. It does not
-call Azure OpenAI, and it does not change other Azure channels, native OpenAI,
-or transcription. Any other value is refused, so a typo never sends Speech
-traffic to Azure OpenAI or the reverse.
+One API models an **Azure channel as one Azure resource and one key**. A
+Foundry AIServices resource serves Azure OpenAI deployments and Azure Speech
+with the same key, so one existing Azure channel can serve chat, embeddings,
+legacy TTS deployments and Azure Speech together. There is no new channel type
+and no database migration.
 
-## 1. Verify compatibility before moving traffic
+Azure Speech is opt-in, per channel and per route. It applies only when all of
+these hold:
+
+1. the channel is of type **Azure**;
+2. its **Azure Speech Endpoint** (`config.azure_speech_endpoint`) is set;
+3. the request is `POST /v1/audio/speech`; and
+4. the requested model maps to `azure-speech-openai` or
+   `azure-speech-openai-hd` in the channel's model mapping.
+
+Every other request on the channel uses the Azure OpenAI deployment path
+exactly as before. One API never infers Speech from a hostname, an alias or a
+deployment name, and never guesses a Speech hostname. `endpoint_urls` keeps its
+existing meaning: an Audio Speech override there still points at an Azure
+OpenAI deployment URL, never at Speech.
+
+## 1. Choose your case
+
+- **You do nothing.** Existing Azure channels have no Speech endpoint and
+  behave exactly as before, including a deployment that happens to be named
+  `azure-speech-openai`. No action is needed until you want to move TTS
+  traffic, and none at all if you have no legacy Azure TTS traffic.
+- **One AIServices resource for everything.** Keep the existing Azure channel.
+  Set its Speech endpoint, add the TTS aliases you want to move, map each to a
+  Speech target, and give each target a character tariff (section 3). Chat,
+  embeddings and any remaining legacy TTS deployments keep working on the same
+  channel and key.
+- **A separate Speech resource with its own key.** Create another Azure
+  channel for it, with that resource's key and Speech endpoint, and list only
+  Speech aliases. The form's Azure OpenAI endpoint is still required; enter
+  the resource's endpoint there. A channel whose every model maps to a Speech
+  target serves only `/v1/audio/speech`: its chat health check reports "not
+  applicable" instead of probing, and a model reset refuses without changes.
+
+## 2. Verify compatibility before moving traffic
 
 - Inventory active One API aliases and their Azure deployment versions. Do not
   copy speech input, credentials or customer logs into the rollout record.
-- Confirm that the Speech resource region offers the required [OpenAI voices][voices].
-  The six short client voice names `alloy`, `echo`, `fable`, `onyx`, `nova`,
-  and `shimmer` are mapped to the corresponding standard/HD Speech voices.
-  Microsoft’s [voice availability table][regions] lists these exact OpenAI Speech voices as Preview
-  in North Central US and Sweden Central. Do not move audio traffic across
-  regions without checking the deployment's data residency requirements.
-  A generally available Azure-native voice is a separate, explicit voice
-  change and needs its own compatibility checks.
-- Supported output formats: `mp3` (default), `opus` (Ogg), `wav` (RIFF),
-  and `pcm` (raw 24 kHz 16-bit mono). These are returned as binary, not SSE.
-  AAC/FLAC, custom voices, non-default speed, and prose `instructions`
-  are rejected without an upstream request. Microsoft does not publish
-  those legacy voice controls on this REST surface. Do not redirect
-  deployments using those features to it. Evaluate changes to callers
-  and a separate MAI-Voice assessment before the actual retirement date.
-- Synthesize short non-sensitive samples for every in-use voice and format.
-  Check decoded audio, error handling, quota charges, and measured latency.
-  Record baseline/candidate p50/p95 time to first audio and cost per
-  representative character batch when switching real workloads.
+- Confirm that the resource's region offers the required [OpenAI voices][voices].
+  The six short client voice names `alloy`, `echo`, `fable`, `onyx`, `nova`
+  and `shimmer` map to the corresponding standard and HD Speech voices.
+  Microsoft's [voice availability table][regions] lists these OpenAI Speech
+  voices as **Preview**, in North Central US and Sweden Central only. If your
+  resource is elsewhere, use a separate Speech resource in a supported region,
+  and check data residency before moving audio across regions. A generally
+  available Azure-native voice is a separate, explicit voice change with its
+  own compatibility checks.
+- Supported output formats: `mp3` (default), `opus` (Ogg), `wav` (RIFF) and
+  `pcm` (raw 24 kHz 16-bit mono), returned as binary, not SSE. AAC, FLAC,
+  custom voices, non-default speed and prose `instructions` are refused before
+  any upstream request; Microsoft does not publish those controls on this REST
+  surface. Callers that use them should stay on their deployment until a
+  separate assessment (for example MAI-Voice) is done.
+- **Private endpoints and DNS.** The gateway must resolve and reach the Speech
+  endpoint you enter. Behind a private endpoint, use the resource's custom
+  domain with its full synthesis path, and confirm that the private DNS zone
+  resolves it from every gateway replica. Speech requests never follow
+  redirects.
+- Synthesize short non-sensitive samples for every voice and format in use.
+  Check decoded audio, error handling, charges and measured latency. Record
+  baseline and candidate p50/p95 time to first audio, and cost per
+  representative character batch, before switching real workloads.
 
-## 2. Configure a canary channel
+## 3. Configure Speech on a channel
 
-Create a second channel of type **Azure** and set **Azure Service** to
-**Azure Speech**. Use a Speech resource key and the
-[regional or resource HTTPS synthesis endpoint][rest]. An origin such as
-`https://swedencentral.tts.speech.microsoft.com` is accepted; the relay appends
-the documented path. A resource origin ending in `.cognitiveservices.azure.com`
-(in any letter case) uses `/tts/cognitiveservices/v1`. Do not reuse an Azure
-OpenAI key or an OpenAI deployments URL. The relay sends the key only in the
-`Ocp-Apim-Subscription-Key` header, never as a bearer token, and does not
-follow redirects.
+**Speech endpoint.** Enter the [synthesis endpoint][rest] over HTTPS, with no
+credentials, query or fragment:
 
-Add only the model aliases you intend to serve, and map each to a Speech
-target. For example:
+| You enter | The relay calls |
+| --- | --- |
+| `https://<resource>.cognitiveservices.azure.com` | `.../tts/cognitiveservices/v1` |
+| `https://<region>.tts.speech.microsoft.com` | `.../cognitiveservices/v1` |
+| any other host, with `/cognitiveservices/v1` or `/tts/cognitiveservices/v1` | that URL as entered |
+
+A bare host is completed only for the two Microsoft domains above (in any
+letter case); any other host without a synthesis path is refused. An invalid
+endpoint fails closed: Speech requests on that channel get a 503 and are never
+sent to a deployment. The relay sends the channel key only in the
+`Ocp-Apim-Subscription-Key` header for Speech, and in `api-key` for Azure
+OpenAI, as before.
+
+**Models and mapping.** Add only the aliases you intend to move, and map each
+to a Speech target, for example:
 
 ```json
-{"tts-1":"azure-speech-openai","tts-1-hd":"azure-speech-openai-hd"}
+{"voice":"azure-speech-openai","voice-hd":"azure-speech-openai-hd"}
 ```
 
-The editor's save check, the relay, and the models page all judge the channel
-by its own service. A Speech channel mapped to an Azure OpenAI model, or an
-Azure OpenAI channel mapped to a Speech target, is reported before you save
-and refused at request time without a provider call. A model reset on a Speech
-channel is refused and changes nothing, because the Azure OpenAI defaults do
-not apply to it.
+Mapping an existing alias such as `tts-1` moves all of its traffic on this
+channel to Speech. To move gradually, add a new alias first, or use a second
+channel (section 5). A Speech target requested on any other endpoint, such as
+transcription or chat, is refused locally without a provider call and moves to
+another eligible channel without using a retry.
 
-Set an explicit, positive **per-character price for each mapped target** in
-`model_configs`, using the tariff for that region and voice tier. The numbers
-below are an illustrative rate for a local test, not a Microsoft price quote:
+**Pricing, per model.** Each Speech target needs an explicit, positive
+character tariff in `model_configs`, for that region and voice tier. Every
+other model on the channel keeps its own token pricing. The numbers below are
+an illustrative rate for a local test, not a Microsoft price:
 
 ```json
 {
@@ -77,42 +118,67 @@ below are an illustrative rate for a local test, not a Microsoft price quote:
 }
 ```
 
-The relay uses the same explicit quote for quota admission and settlement,
-including the existing channel group multiplier (zero still means a free group). Microsoft's [character billing][billing]
-counts Han characters twice. The gateway sends text as escaped SSML rather
-than allowing arbitrary client markup. It never falls back to a token-based
-model price. The above rate must not be copied to production.
+The editor's save check, the models page, the model reset and the relay all
+judge each model by its own route: a Speech target without a tariff, or a
+Speech target on a channel without a Speech endpoint, is reported before you
+save and is not offered to users. The relay uses the same quote for quota
+admission and settlement, including the group multiplier (zero still means a
+free group). Microsoft's [character billing][billing] counts Han characters
+twice. Text is sent as escaped SSML, never as client markup. There is no
+fallback to token pricing, and the example rate must not reach production.
 
-## 3. Choose in-place or side-by-side
+**Health check.** A channel with chat models is probed with a chat model, as
+before. There is no paid TTS probe.
 
-- **TTS-only Azure channel**: you may switch its Azure Service to Azure Speech
-  in place, after replacing its endpoint, key and model mapping with the Speech
-  values above. Every request it served must be text-to-speech.
-- **Mixed workload** (chat, embeddings, transcription or images alongside TTS):
-  keep the existing channel on Azure OpenAI / Foundry and add a second Azure
-  channel for Azure Speech. Both can serve the same alias in one group. A
-  request the Speech channel cannot honour (for example `instructions`, a
-  non-default speed, or AAC) is refused locally before any provider call and
-  moves on to the Azure OpenAI channel without using a retry or charging.
-  Non-speech endpoints never select the Speech channel. A request pinned to
-  one channel never switches service.
+## 4. Qualify the resource before release
 
-## 4. Move only qualified aliases
+Before enabling Speech in production, run one Azure OpenAI request and one
+Speech synthesis through the same resource and key. Use a non-production
+AIServices resource, with the key injected into the local process environment
+rather than pasted into a shell or shared log. The test sends one short chat
+completion and one short WAV synthesis, and incurs usage, so run it only with
+explicit permission:
 
-Start in a test group. Verify both the new channel's successful request
-and its billable units. Check the existing Azure OpenAI channel still serves
-all its unaffected models. When the canary satisfies acceptance, add the new
-channel to the intended group and switch only the qualified aliases. Until
-retirement, rollback is a channel configuration change: for a side-by-side
-setup, disable the Speech channel or remove the alias from it; for an in-place
-switch, set Azure Service back to Azure OpenAI / Foundry and restore the prior
-endpoint, key and mapping. Never change both old and new resource keys at the
-same time. After retirement the old deployment is not a valid fallback.
+```sh
+ONE_API_AZURE_UNIFIED_LIVE=1 go test -tags azurespeech_live ./relay/adaptor/azure -run TestAzureUnifiedResourceLive -count=1
+```
 
-If there is no active legacy Azure TTS traffic, no production switch or
-new service resource is necessary.
+It reads `ONE_API_AZURE_UNIFIED_TEST_KEY`, `ONE_API_AZURE_UNIFIED_TEST_BASE_URL`,
+`ONE_API_AZURE_UNIFIED_TEST_CHAT_DEPLOYMENT`,
+`ONE_API_AZURE_UNIFIED_TEST_SPEECH_ENDPOINT` and, optionally,
+`ONE_API_AZURE_UNIFIED_TEST_API_VERSION`. For a separately keyed Speech
+resource, `TestAzureSpeechLive` (with `ONE_API_AZURE_SPEECH_LIVE=1`,
+`ONE_API_AZURE_SPEECH_TEST_KEY` and `ONE_API_AZURE_SPEECH_TEST_ENDPOINT`) sends
+one standard and one HD synthesis. The regular test suite needs neither and
+makes no requests to Microsoft.
 
-## 5. Failure handling
+If no qualifying resource is available, treat that as a release blocker for
+enabling Speech, not as a pass.
+
+## 5. Roll out, move traffic and roll back
+
+**Rolling deployment.** Upgrade every gateway replica before setting any
+Speech endpoint. An older binary ignores `azure_speech_endpoint` and would send
+a Speech-mapped alias to an Azure OpenAI deployment named
+`azure-speech-openai`, which normally fails.
+
+**Move traffic.** Start in a test group. Verify the successful request and its
+billable characters, and check that the channel's other models still work.
+When the canary passes, add the alias to the intended group. For a gradual
+move of an existing alias, keep the legacy channel and add a second channel
+that maps the same alias to Speech; both serve the alias in one group. A
+request Speech cannot honour (`instructions`, a non-default speed or AAC) is
+refused locally before any provider call and moves on to the legacy channel
+without using a retry or charging. A request pinned to one channel never
+switches channel.
+
+**Roll back.** First clear the Speech endpoint, or remove the Speech aliases,
+on every channel; only then roll the binary back. Until retirement, restoring
+the previous mapping sends TTS back to the legacy deployment. Never change old
+and new resource keys at the same time. After retirement the old deployment is
+not a valid fallback.
+
+## 6. Failure handling
 
 - A definitive Speech rejection (for example 401, 429 or 503) refunds the
   reservation and may fail over to another eligible channel.
@@ -126,25 +192,8 @@ new service resource is necessary.
 - A paid response that is empty, has the wrong audio type, or cannot be
   delivered to the client is charged once and never replayed.
 
-## Optional provider smoke
-
-Use a dedicated non-production Speech key and endpoint injected securely into
-the local process environment. Do not paste the key into a shell command or
-a shared log. The smoke sends two short synthetic WAV requests with the Alloy
-voice, one standard and one HD, and can incur Speech usage. Run only with
-explicit permission:
-
-```sh
-ONE_API_AZURE_SPEECH_LIVE=1 go test -tags azurespeech_live ./relay/adaptor/azure -run TestAzureSpeechLive -count=1
-```
-
-It requires `ONE_API_AZURE_SPEECH_TEST_ENDPOINT` and
-`ONE_API_AZURE_SPEECH_TEST_KEY` in the environment. The regular loopback suite
-does not require either and makes no network requests to Microsoft.
-
 [retirement]: https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule
 [voices]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/openai-voices
 [rest]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech
 [billing]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/text-to-speech#billable-characters
-
 [regions]: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts
