@@ -54,6 +54,22 @@ describe('ChannelSaveWarningDialog', () => {
     expect(screen.queryByText(saveWarning.pricing_hint)).not.toBeInTheDocument();
   });
 
+  it('says the configured Azure Speech endpoint is invalid instead of asking only for prices', () => {
+    renderDialog({
+      pricing: [
+        { model: 'voice', upstream_model: 'azure-speech-openai', requirement: 'azure_speech_endpoint', message: 'endpoint message' },
+        { model: 'voice-hd', upstream_model: 'azure-speech-openai-hd', requirement: 'azure_speech_character_tariff', message: 'tariff message' },
+      ],
+    });
+
+    expect(screen.getByText(saveWarning.pricing_requirement.azure_speech_endpoint)).toBeInTheDocument();
+    expect(screen.getByText(saveWarning.pricing_requirement.azure_speech_character_tariff)).toBeInTheDocument();
+    expect(screen.getByText(saveWarning.config_description)).toBeInTheDocument();
+    expect(screen.getByText(saveWarning.config_hint)).toBeInTheDocument();
+    expect(screen.queryByText(saveWarning.pricing_description)).not.toBeInTheDocument();
+    expect(screen.queryByText(saveWarning.pricing_hint)).not.toBeInTheDocument();
+  });
+
   it('names each unpriced model and the Model Configs field to set when only pricing gaps exist', () => {
     renderDialog({ pricing: gaps });
 

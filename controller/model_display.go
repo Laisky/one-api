@@ -16,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	relay "github.com/Laisky/one-api/relay"
+	adaptorpkg "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/billing/ratio"
@@ -36,6 +37,16 @@ import (
 // Parameters: c is the request context; an authenticated user id narrows the listing
 // to the user's group, and query parameters select keyword and capability filters.
 // Returns: nothing; it writes a ModelsDisplayResponse or an error response.
+
+// azureSpeechDisplayMetadata describes the Azure Speech targets for the models
+// page without any price: text in, audio out, and zero token rates, so the
+// modality filters see them and no token price falls back from the embedded
+// OpenAI scalars. The channel's character tariff remains the only price.
+var azureSpeechDisplayMetadata = map[string]adaptorpkg.ModelConfig{
+	azure.SpeechOpenAIVoices:   {InputModalities: []string{"text"}, OutputModalities: []string{"audio"}},
+	azure.SpeechOpenAIHDVoices: {InputModalities: []string{"text"}, OutputModalities: []string{"audio"}},
+}
+
 func GetModelsDisplay(c *gin.Context) {
 	// If logged-in, filter by user's allowed models; otherwise, show all supported models grouped by channel type
 	userId := c.GetInt(ctxkey.Id)
@@ -84,7 +95,7 @@ func GetModelsDisplay(c *gin.Context) {
 		// Azure Speech is priced only by its own character tariff.
 		speechDC := dc
 		speechDC.adaptor = &azure.SpeechAdaptor{}
-		speechDC.defaultPricing = nil
+		speechDC.defaultPricing = azureSpeechDisplayMetadata
 		modelMapping := channel.GetModelMappingWithContext(gmw.Ctx(c))
 
 		for _, rawName := range modelNames {

@@ -10,11 +10,6 @@ import "github.com/Laisky/errors/v2"
 // relay walks to the next candidate unless the caller pinned the channel.
 var ErrChannelCapabilityRefusal = errors.New("selected channel cannot serve this request")
 
-// AudioOutcomeAmbiguousKey marks an audio attempt whose request was fully
-// written to the provider before the transport failed. The provider may have
-// processed and billed it, so the relay never replays it on another channel.
-const AudioOutcomeAmbiguousKey = "relay.audio_outcome_ambiguous"
-
 // channelCapabilityRefusal keeps the specific refusal text for the client while
 // matching ErrChannelCapabilityRefusal with errors.Is.
 type channelCapabilityRefusal struct{ cause error }

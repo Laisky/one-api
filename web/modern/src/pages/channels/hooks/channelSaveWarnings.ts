@@ -60,15 +60,16 @@ export const getChannelMappingWarnings = (data: ChannelForm, modelsCatalog: Reco
   }
   const supported = new Set((data.models || []).map((model) => model.trim()).filter((model) => model.length > 0));
   const channelType = normalizeChannelType(data.type);
-  const catalog = channelType !== null ? [...(modelsCatalog[channelType] ?? [])] : [];
-  // A Speech-enabled Azure channel also serves the Azure Speech targets, alongside its deployments.
-  if (azureSpeechEndpoint(channelType, data.config as Record<string, unknown> | undefined) !== '') {
-    catalog.push(...AZURE_SPEECH_MODELS);
-  }
+  const catalog = channelType !== null ? (modelsCatalog[channelType] ?? []) : [];
   const catalogSet = new Set(catalog.map((model) => model.trim()).filter((model) => model.length > 0));
   const knownTargets = new Set<string>();
   supported.forEach((entry) => knownTargets.add(entry));
   catalogSet.forEach((entry) => knownTargets.add(entry));
+  // A Speech-enabled Azure channel also serves the Azure Speech targets, alongside its deployments.
+  // They supplement the provider catalog but never stand in for it: without a catalog, targets are not judged.
+  if (azureSpeechEndpoint(channelType, data.config as Record<string, unknown> | undefined) !== '') {
+    AZURE_SPEECH_MODELS.forEach((entry) => knownTargets.add(entry));
+  }
 
   const unreachableKeys: string[] = [];
   const unknownTargets: ChannelMappingTargetWarning[] = [];

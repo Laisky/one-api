@@ -139,7 +139,7 @@ func azureSpeechTransportError(c *gin.Context, err error, written bool) *relaymo
 	if !written {
 		return openai.ErrorWrapper(errors.Wrap(err, "Azure Speech transport failed before the request was sent"), "azure_speech_request_failed", http.StatusBadGateway)
 	}
-	c.Set(adaptor.AudioOutcomeAmbiguousKey, true)
+	c.Set(ctxkey.AudioOutcomeAmbiguous, true)
 	gmw.GetLogger(c).Warn("Azure Speech outcome is unknown after the request was sent; not replaying, caller reservation is refunded",
 		zap.Int("channel_id", c.GetInt(ctxkey.ChannelId)), zap.Error(err))
 	return openai.ErrorWrapper(errors.Wrap(err, "Azure Speech transport failed after the request was sent; the outcome is unknown"), "azure_speech_outcome_unknown", http.StatusBadGateway)

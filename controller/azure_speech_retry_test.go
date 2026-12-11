@@ -37,7 +37,7 @@ func TestShouldRetryAzureSpeechBoundaries(t *testing.T) {
 
 	t.Run("ambiguous synthesis outcome is never replayed", func(t *testing.T) {
 		c, _ := gin.CreateTestContext(nil)
-		c.Set(adaptor.AudioOutcomeAmbiguousKey, true)
+		c.Set(ctxkey.AudioOutcomeAmbiguous, true)
 		err := shouldRetry(c, &model.ErrorWithStatusCode{StatusCode: http.StatusBadGateway,
 			Error: model.Error{RawError: errors.New("connection reset after request was written")}})
 		require.ErrorContains(t, err, "replaying billable synthesis is unsafe")

@@ -96,6 +96,19 @@ describe('getChannelMappingWarnings for a Speech-enabled Azure channel', () => {
     ]);
   });
 
+  it('still skips target checks when the provider catalog is unavailable', () => {
+    const form = buildForm({
+      models: ['chat', 'voice'],
+      model_mapping: '{"chat":"deployment-prod","voice":"azure-speech-openai"}',
+      config: {
+        auth_type: 'personal_access_token',
+        api_format: 'chat_completion',
+        azure_speech_endpoint: 'https://res.cognitiveservices.azure.com',
+      } as ChannelForm['config'],
+    });
+    expect(getChannelMappingWarnings(form, {})).toEqual({ unreachableKeys: [], unknownTargets: [] });
+  });
+
   it('ignores a Speech endpoint on another channel type', () => {
     const form = { ...speechForm({ azure_speech_endpoint: 'https://res.cognitiveservices.azure.com' }), type: 1 };
     expect(getChannelMappingWarnings(form, { 1: ['gpt-4o'] }).unknownTargets).toEqual([{ source: 'voice', target: 'azure-speech-openai' }]);

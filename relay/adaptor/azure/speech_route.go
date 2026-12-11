@@ -44,13 +44,22 @@ func SpeechOnly(channelType int, speechEndpoint string, models []string, mapping
 		return false
 	}
 	for _, name := range models {
-		upstream := name
-		if mapped := strings.TrimSpace(mapping[name]); mapped != "" {
-			upstream = mapped
-		}
-		if !IsSpeechModel(upstream) {
+		if !IsSpeechModel(MappedModelName(name, mapping)) {
 			return false
 		}
 	}
 	return true
+}
+
+// MappedModelName returns the upstream model a request for name reaches, with
+// exactly the relay's mapping rule (meta.GetMappedModelName): a nonempty
+// mapped value wins verbatim, otherwise the name itself. It never trims, so a
+// mapping that dispatch would not treat as a Speech target is not classified
+// as one here either. Parameters: name is the requested model and mapping the
+// channel's model mapping (nil allowed). Returns the upstream model name.
+func MappedModelName(name string, mapping map[string]string) string {
+	if mapped := mapping[name]; mapped != "" {
+		return mapped
+	}
+	return name
 }

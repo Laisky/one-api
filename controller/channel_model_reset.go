@@ -57,10 +57,22 @@ func defaultChannelResetCatalog(channel *model.Channel) model.ChannelResetCatalo
 			return model.ChannelResetCatalog{}
 		}
 		if azure.SpeechEnabled(channel.Type, cfg.AzureSpeechEndpoint) {
-			// The Speech targets are valid mapping and pricing keys on a channel
-			// that opted in, so its Speech aliases survive. They are never
-			// written as defaults: Speech needs an operator tariff.
+			// The Speech targets, and the aliases this channel explicitly maps to
+			// them, are valid mapping and pricing keys on a channel that opted
+			// in, so its Speech aliases remain retention candidates. The
+			// servability check still requires each target's tariff, and none
+			// is written as a default: Speech needs an operator tariff.
 			known = append(slices.Clone(known), azure.SpeechOpenAIVoices, azure.SpeechOpenAIHDVoices)
+			mapping := channel.GetModelMapping()
+			var aliases []string
+			for alias := range mapping {
+				if azure.IsSpeechModel(azure.MappedModelName(alias, mapping)) && !slices.Contains(known, alias) {
+					aliases = append(aliases, alias)
+				}
+			}
+			// Map iteration order is random; keep the catalog order stable.
+			slices.Sort(aliases)
+			known = append(known, aliases...)
 		}
 	}
 	return model.ChannelResetCatalog{

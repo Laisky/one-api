@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -139,13 +140,15 @@ func TestAzureUnifiedChannelServesLegacyTTSAndSpeech(t *testing.T) {
 	const rounds = 8
 	var wg sync.WaitGroup
 	errs := make(chan error, 2*rounds)
-	for range rounds {
+	for round := range rounds {
 		for _, target := range []string{"tts-1", azure.SpeechOpenAIVoices} {
 			wg.Add(1)
-			go func(target string) {
+			go func(round int, target string) {
 				defer wg.Done()
 				body := `{"model":"alias","input":"hello","voice":"alloy","response_format":"mp3"}`
 				c, _, _ := protocolContext(t, channeltype.Azure, target, "/v1/audio/speech", body, srv.URL, 100000, 1, false, speechTariff)
+				// Independent requests each own one request-cost row.
+				c.Set(ctxkey.RequestId, fmt.Sprintf("azure-unified-%d-%s", round, target))
 				ch, _ := c.MustGet(ctxkey.ChannelModel).(*model.Channel)
 				ch.Config = config
 				cfg, err := ch.LoadConfig()
@@ -157,7 +160,7 @@ func TestAzureUnifiedChannelServesLegacyTTSAndSpeech(t *testing.T) {
 				if relayErr := RelayAudioHelper(c, relaymode.AudioSpeech); relayErr != nil {
 					errs <- relayErr.RawError
 				}
-			}(target)
+			}(round, target)
 		}
 	}
 	wg.Wait()
@@ -217,7 +220,7 @@ func TestAzureSpeechTransportOutcome(t *testing.T) {
 		require.NotNil(t, err)
 		require.Equal(t, http.StatusBadGateway, err.StatusCode)
 		require.Equal(t, "azure_speech_outcome_unknown", err.Code)
-		require.True(t, c.GetBool(adaptor.AudioOutcomeAmbiguousKey))
+		require.True(t, c.GetBool(ctxkey.AudioOutcomeAmbiguous))
 		require.EqualValues(t, 1, calls.Load())
 		require.Equal(t, int64(1000), reloadUserQuota(t), "the reservation is refunded")
 	})
@@ -233,7 +236,7 @@ func TestAzureSpeechTransportOutcome(t *testing.T) {
 		require.NotNil(t, err)
 		require.Equal(t, http.StatusBadGateway, err.StatusCode)
 		require.Equal(t, "azure_speech_request_failed", err.Code)
-		require.False(t, c.GetBool(adaptor.AudioOutcomeAmbiguousKey))
+		require.False(t, c.GetBool(ctxkey.AudioOutcomeAmbiguous))
 		require.Zero(t, calls.Load())
 		require.Equal(t, int64(1000), reloadUserQuota(t))
 	})

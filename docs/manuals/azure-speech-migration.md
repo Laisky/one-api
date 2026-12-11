@@ -119,9 +119,12 @@ an illustrative rate for a local test, not a Microsoft price:
 ```
 
 The editor's save check, the models page, the model reset and the relay all
-judge each model by its own route: a Speech target without a tariff, or a
-Speech target on a channel without a Speech endpoint, is reported before you
-save and is not offered to users. The relay uses the same quote for quota
+judge each model by its own route. On a channel with a Speech endpoint, a
+Speech target without a tariff, or any Speech target while the endpoint is
+invalid, is reported before you save, is not offered to users, and is refused
+at request time. On a channel without a Speech endpoint, a mapping to
+`azure-speech-openai` is an ordinary deployment mapping and is judged exactly
+as before. The relay uses the same quote for quota
 admission and settlement, including the group multiplier (zero still means a
 free group). Microsoft's [character billing][billing] counts Han characters
 twice. Text is sent as escaped SSML, never as client markup. There is no

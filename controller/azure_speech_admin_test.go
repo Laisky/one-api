@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,25 +114,29 @@ func TestAzureSpeechOnlyResetRefuses(t *testing.T) {
 func TestAzureUnifiedResetKeepsSpeechAlias(t *testing.T) {
 	_, cleanup := setupUUIDContractTestEnvironment(t)
 	t.Cleanup(cleanup)
-	mapping, prices := `{"tts-1":"azure-speech-openai"}`, azureSpeechAdminTariff
-	channel := &model.Channel{
-		Type: channeltype.Azure, Name: "azure-unified-reset", Config: azureSpeechAdminConfig,
-		Key: "synthetic-test-key", Status: model.ChannelStatusEnabled, Group: "default",
-		Models: "gpt-4o,tts-1", ModelMapping: &mapping, ModelConfigs: &prices,
-	}
-	require.NoError(t, channel.Insert())
+	// tts-1 is in the Azure catalog; voice is an alias only this channel's
+	// mapping defines. Both must survive a reset of a unified channel.
+	for _, alias := range []string{"tts-1", "voice"} {
+		mapping, prices := `{"`+alias+`":"azure-speech-openai"}`, azureSpeechAdminTariff
+		channel := &model.Channel{
+			Type: channeltype.Azure, Name: "azure-unified-reset-" + alias, Config: azureSpeechAdminConfig,
+			Key: "synthetic-test-key", Status: model.ChannelStatusEnabled, Group: "default",
+			Models: "gpt-4o," + alias, ModelMapping: &mapping, ModelConfigs: &prices,
+		}
+		require.NoError(t, channel.Insert())
 
-	recorder := httptest.NewRecorder()
-	channelResetTestRouter().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/channel/"+channel.UUID+"/reset_models", nil))
-	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		recorder := httptest.NewRecorder()
+		channelResetTestRouter().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/channel/"+channel.UUID+"/reset_models", nil))
+		require.Equal(t, http.StatusOK, recorder.Code, "alias=%s: %s", alias, recorder.Body.String())
 
-	after, _ := resetRetentionSnapshot(t, channel.Id)
-	require.Contains(t, after.GetSupportedModelNames(), "tts-1")
-	for _, name := range channelId2DefaultModels[channeltype.Azure] {
-		require.Contains(t, after.GetSupportedModelNames(), name)
+		after, _ := resetRetentionSnapshot(t, channel.Id)
+		require.Contains(t, after.GetSupportedModelNames(), alias)
+		for _, name := range channelId2DefaultModels[channeltype.Azure] {
+			require.Contains(t, after.GetSupportedModelNames(), name)
+		}
+		require.Equal(t, azure.SpeechOpenAIVoices, after.GetModelMapping()[alias])
+		require.Contains(t, after.GetModelPriceConfigs(), azure.SpeechOpenAIVoices)
 	}
-	require.Equal(t, azure.SpeechOpenAIVoices, after.GetModelMapping()["tts-1"])
-	require.Contains(t, after.GetModelPriceConfigs(), azure.SpeechOpenAIVoices)
 }
 
 // TestAzureSpeechModelDisplay verifies that the models page prices a Speech
@@ -155,6 +160,19 @@ func TestAzureSpeechModelDisplay(t *testing.T) {
 	require.NotContains(t, catalog[key(unpriced)].Models, "voice")
 	require.Contains(t, catalog[key(legacy)].Models, "gpt-4o")
 	require.Contains(t, catalog[key(legacy)].Models, "tts-1")
+
+	// A Speech route bills only characters: no token price, and text in,
+	// audio out, so the modality filter finds it.
+	voice := catalog[key(unified)].Models["voice"]
+	require.Zero(t, voice.InputPrice)
+	require.Zero(t, voice.OutputPrice)
+	require.Zero(t, voice.CachedInputPrice)
+	require.NotNil(t, voice.AudioPricing)
+	require.Equal(t, []string{"text"}, voice.InputModalities)
+	require.Equal(t, []string{"audio"}, voice.OutputModalities)
+	audioOnly := fetchModelsDisplay(t, 0, "output_modality=audio").Data
+	require.Contains(t, audioOnly[key(unified)].Models, "voice")
+	require.NotContains(t, audioOnly[key(unified)].Models, "gpt-4o")
 }
 
 // TestAzureSpeechHealthProbe verifies that a standalone Speech channel is
@@ -179,6 +197,13 @@ func TestAzureSpeechHealthProbe(t *testing.T) {
 	_, _, err = chooseChannelTestModel(unified, "voice")
 	require.Error(t, err)
 	require.False(t, isChannelTestNotApplicable(err))
+
+	// A mapping value with surrounding spaces is not a Speech target at
+	// dispatch, so it is not classified as one for the health check either.
+	padded := `{"voice":" azure-speech-openai "}`
+	notSpeech := &model.Channel{Type: channeltype.Azure, Models: "voice", ModelMapping: &padded, Config: azureSpeechAdminConfig}
+	_, _, err = chooseChannelTestModel(notSpeech, "")
+	require.False(t, isChannelTestNotApplicable(err) && strings.Contains(err.Error(), "Azure Speech"), "%v", err)
 
 	// Without azure_speech_endpoint the same mapping is an existing row: its
 	// probe selection is unchanged and nothing is skipped as Speech.

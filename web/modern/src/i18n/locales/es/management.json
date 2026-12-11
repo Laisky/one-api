@@ -411,6 +411,8 @@
       },
       "save_warning": {
         "cancel": "Volver",
+        "config_description": "Las solicitudes a los siguientes modelos se rechazarán hasta que este canal corrija la configuración o el precio indicado para cada uno:",
+        "config_hint": "Corrija cada entrada ahora, o guarde de todos modos y corrija estos modelos antes de enviarles tráfico.",
         "confirm": "Guardar de todos modos",
         "description": "Las siguientes claves de Model Mapping no están en Modelos Soportados. Las solicitudes a estos alias serán rechazadas por el enrutador aunque el mapeo se guarde:",
         "hint": "Corrige cada entrada o guarda de todos modos para mantener el mapeo tal cual.",
@@ -418,7 +420,7 @@
         "pricing_hint": "Añade ahora los precios que faltan, o guarda de todos modos y asigna precio a estos modelos antes de enviarles tráfico.",
         "pricing_requirement": {
           "azure_speech_character_tariff": "Defina una tarifa por caracteres de Azure Speech: audio.input_unit \"characters\", un audio.input_price_quantity positivo y un audio.input_price_usd positivo.",
-          "azure_speech_endpoint": "Defina el endpoint de Azure Speech de este canal o asigne este modelo a una implementación de Azure OpenAI.",
+          "azure_speech_endpoint": "El endpoint de Azure Speech de este canal no es válido. Use HTTPS sin parámetros de consulta e indique la ruta de síntesis, salvo que el host termine en .cognitiveservices.azure.com o .tts.speech.microsoft.com.",
           "image_price_per_image_usd": "Asigna un precio a los tokens de salida de imagen de este modelo (ratio y completion_ratio) para que se derive la reserva por imagen predeterminada, o define un image.price_per_image_usd positivo.",
           "live_tariff": "Define los precios de Live: ratio y completion_ratio positivos, y las ratios de prompt y completion de audio para los modelos que responden en audio. El prompt_ratio de imagen es opcional; sin él, las imágenes se facturan a la tarifa de entrada de audio.",
           "tariff_supplement": "Define los precios de caché que exige este proveedor: cached_input_ratio y, cuando se requieran, cache_write_5m_ratio y cache_write_1h_ratio.",

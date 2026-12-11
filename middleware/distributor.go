@@ -483,11 +483,7 @@ func azureSpeechAllowsMode(c *gin.Context, channel *model.Channel, relayMode int
 	if !azure.SpeechEnabled(channel.Type, cfg.AzureSpeechEndpoint) {
 		return true
 	}
-	requested := c.GetString(ctxkey.RequestModel)
-	upstream := requested
-	if mapped := strings.TrimSpace(channel.GetModelMapping()[requested]); mapped != "" {
-		upstream = mapped
-	}
+	upstream := azure.MappedModelName(c.GetString(ctxkey.RequestModel), channel.GetModelMapping())
 	return !azure.RoutesToSpeech(channel.Type, cfg.AzureSpeechEndpoint, upstream)
 }
 

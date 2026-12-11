@@ -411,6 +411,8 @@
       },
       "save_warning": {
         "cancel": "Retour",
+        "config_description": "Les requêtes vers les modèles suivants seront refusées tant que ce canal n'aura pas corrigé le paramètre ou le prix indiqué pour chacun :",
+        "config_hint": "Corrigez chaque entrée maintenant, ou enregistrez quand même et corrigez ces modèles avant de leur envoyer du trafic.",
         "confirm": "Enregistrer quand même",
         "description": "Les clés de Model Mapping suivantes ne figurent pas dans les Modèles Pris en Charge. Les requêtes vers ces alias seront rejetées par le routeur même si le mappage est enregistré :",
         "hint": "Corrigez chaque entrée, ou enregistrez quand même pour conserver le mappage tel quel.",
@@ -418,7 +420,7 @@
         "pricing_hint": "Ajoutez maintenant les prix manquants, ou enregistrez quand même et tarifez ces modèles avant de leur envoyer du trafic.",
         "pricing_requirement": {
           "azure_speech_character_tariff": "Définissez un tarif par caractère Azure Speech : audio.input_unit \"characters\", un audio.input_price_quantity positif et un audio.input_price_usd positif.",
-          "azure_speech_endpoint": "Définissez le point de terminaison Azure Speech de ce canal, ou associez ce modèle à un déploiement Azure OpenAI.",
+          "azure_speech_endpoint": "Le point de terminaison Azure Speech de ce canal n'est pas valide. Utilisez HTTPS sans paramètres de requête et indiquez le chemin de synthèse, sauf si l'hôte se termine par .cognitiveservices.azure.com ou .tts.speech.microsoft.com.",
           "image_price_per_image_usd": "Tarifez les jetons de sortie image de ce modèle (ratio et completion_ratio) afin que la réservation par image par défaut soit calculée, ou définissez un image.price_per_image_usd positif.",
           "live_tariff": "Définissez les prix Live : un ratio et un completion_ratio positifs, ainsi que les ratios prompt et completion audio pour les modèles qui répondent en audio. Le prompt_ratio image est facultatif ; sans lui, les images sont facturées au tarif d'entrée audio.",
           "tariff_supplement": "Définissez les prix de cache exigés par ce fournisseur : cached_input_ratio et, si nécessaire, cache_write_5m_ratio et cache_write_1h_ratio.",

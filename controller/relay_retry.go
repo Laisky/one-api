@@ -35,7 +35,7 @@ func shouldRetry(c *gin.Context, bizErr *model.ErrorWithStatusCode) error {
 	if c.GetBool(adaptor.ImageReceiptAcceptedKey) || c.GetBool(adaptor.AudioReceiptAcceptedKey) {
 		return errors.New("upstream work is already accepted; replay after downstream failure is unsafe")
 	}
-	if c.GetBool(adaptor.AudioOutcomeAmbiguousKey) {
+	if c.GetBool(ctxkey.AudioOutcomeAmbiguous) {
 		return errors.New("audio request reached the provider before the transport failed; replaying billable synthesis is unsafe")
 	}
 	statusCode := bizErr.StatusCode
