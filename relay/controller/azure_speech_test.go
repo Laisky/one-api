@@ -36,6 +36,8 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 		{name: "free group", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", status: 200, balance: 1000, freeGroup: true},
 		{name: "missing price amount", model: "azure-speech-openai", format: "wav", code: 503, balance: 1000, zeroPrice: true},
 		{name: "missing tariff", model: "azure-speech-openai", format: "wav", code: 503, balance: 1000, missingPrice: true},
+		{name: "upstream key rejection refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 401, status: 401, balance: 1000},
+		{name: "upstream unavailable refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 503, status: 503, balance: 1000},
 		{name: "upstream limit refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 429, status: 429, balance: 1000},
 		{name: "redirect is not followed", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 502, status: 307, balance: 1000, redirect: true},
 	} {
@@ -107,9 +109,15 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 			} else {
 				require.NotNil(t, err)
 				require.Equal(t, tc.code, err.StatusCode)
+				if tc.status >= 400 {
+					require.True(t, err.FromUpstream)
+					require.False(t, err.IsOneAPIError())
+					require.Equal(t, "azure_speech_upstream_error", err.Code)
+					require.Equal(t, "Azure Speech rejected the synthesis request", err.Message)
+				}
 			}
 			require.Equal(t, tc.balance-tc.wantCharge, reloadUserQuota(t))
-			if tc.wantCharge != 0 {
+			if tc.wantCharge != 0 || tc.status >= 400 {
 				require.Equal(t, tc.wantCharge, requestCostQuota(t, id))
 			}
 			if tc.status == 0 {

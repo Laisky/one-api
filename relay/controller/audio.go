@@ -356,7 +356,7 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	if resp.StatusCode != http.StatusOK {
 		if speech != nil {
 			if resp.StatusCode >= 400 && resp.StatusCode <= 599 {
-				return openai.ErrorWrapper(errors.New("Azure Speech rejected the synthesis request"), "azure_speech_upstream_error", resp.StatusCode)
+				return openai.UpstreamErrorWrapper(errors.New("Azure Speech rejected the synthesis request"), "azure_speech_upstream_error", resp.StatusCode)
 			}
 			return openai.ErrorWrapper(errors.New("unexpected Azure Speech response status"), "azure_speech_upstream_error", http.StatusBadGateway)
 		}
