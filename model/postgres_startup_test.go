@@ -3,8 +3,12 @@ package model
 import (
 	"context"
 	"net"
+	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -177,4 +181,57 @@ func TestPostgreSQLStartupClosesFailedPool(t *testing.T) {
 	mock.ExpectClose()
 	require.ErrorIs(t, verifyPostgreSQLStartup(t.Context(), pool), rejection)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestPostgreSQLStartupTreatsInvalidSocketAsTerminal uses the error from a
+// real Linux Unix-socket dial and a virtual startup clock to verify no retry.
+func TestPostgreSQLStartupTreatsInvalidSocketAsTerminal(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux Unix-socket path capacity")
+	}
+	dialer := net.Dialer{}
+	conn, probe := dialer.DialContext(t.Context(), "unix", "/"+strings.Repeat("x", 256)+"/.s.PGSQL.5432")
+	if conn != nil {
+		t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	}
+	require.ErrorIs(t, probe, syscall.EINVAL)
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		start := time.Now()
+		err := waitForPostgreSQLStartup(t.Context(), func(context.Context) error {
+			attempts++
+			return probe
+		})
+		require.ErrorIs(t, err, syscall.EINVAL)
+		require.Equal(t, 1, attempts)
+		require.Zero(t, time.Since(start))
+	})
+}
+
+// TestPostgreSQLStartupRetriesTemporaryDialErrors preserves startup recovery
+// for refused/reset connections and transient DNS without needing a server.
+func TestPostgreSQLStartupRetriesTemporaryDialErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"refused", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}},
+		{"reset", &net.OpError{Op: "read", Err: os.NewSyscallError("read", syscall.ECONNRESET)}},
+		{"temporary DNS", &net.OpError{Op: "dial", Err: &net.DNSError{IsTemporary: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				attempts := 0
+				err := waitForPostgreSQLStartup(t.Context(), func(context.Context) error {
+					attempts++
+					if attempts == 1 {
+						return tc.err
+					}
+					return nil
+				})
+				require.NoError(t, err)
+				require.Equal(t, 2, attempts)
+			})
+		})
+	}
 }

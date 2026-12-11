@@ -7,6 +7,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net"
+	"syscall"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -86,6 +87,11 @@ func retryablePostgreSQLStartupError(err error) bool {
 		return dnsErr.IsTemporary || dnsErr.IsTimeout
 	}
 	var networkErr *net.OpError
-	return errors.As(err, &networkErr) || errors.Is(err, context.DeadlineExceeded) ||
+	if errors.As(err, &networkErr) {
+		// The kernel rejects an invalid Unix socket address before contacting
+		// PostgreSQL; no amount of waiting can make that address valid.
+		return networkErr.Net != "unix" || !errors.Is(networkErr, syscall.EINVAL)
+	}
+	return errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, driver.ErrBadConn)
 }
