@@ -1,8 +1,12 @@
 package openai
 
 import (
+	"github.com/gin-gonic/gin"
+
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/channeltype"
+	"github.com/Laisky/one-api/relay/meta"
+	"github.com/Laisky/one-api/relay/pricing"
 )
 
 // DefaultToolingConfig returns OpenAI's upstream tooling defaults so channel
@@ -52,16 +56,32 @@ func (a *Adaptor) pricingTable() map[string]adaptor.ModelConfig {
 
 // GetGlobalFallbackModelPricing returns the catalog this adaptor contributes to
 // the global fallback layer, implementing adaptor.GlobalPricingContributor. For
-// native OpenAI that is the shared ModelRatios catalog, without first-party
+// native OpenAI that is the shared tariff catalog, excluding unqualified tariffs and first-party
 // dated schedules (nativeModelRatios): a provider that prices an OpenAI model
 // only through the global layer has no evidence that OpenAI's own price
 // changes apply to it. A compatible channel type contributes its own table.
 // It takes no parameters and returns shared read-only catalog data.
 func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig {
 	if a.UsesNativeOpenAIPricing() {
-		return ModelRatios
+		return sharedModelRatios
 	}
 	return a.pricingTable()
+}
+
+// RequiresOperatorTariff marks the Astra 6.3 launch ID as operator-priced
+// on generic compatible channels. Keep legacy compatible model pricing
+// unchanged and let dedicated adaptors enforce their own tariff policies.
+func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
+	return channeltype.IsOpenAICompatible(a.ChannelType) && normalizedModelName(modelName) == gpt63Astra
+}
+
+// ValidateRequestPricing admits a generic compatible Astra deployment only
+// after the mapped model has a complete operator price in this channel.
+func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
+	if !channeltype.IsOpenAICompatible(a.ChannelType) {
+		return nil
+	}
+	return pricing.ValidateOperatorTariff(c, m, a)
 }
 
 // GetDefaultModelPricing returns the pricing map for this adaptor's channel type.

@@ -84,8 +84,8 @@ func TestNovemberLifecycleGuidance(t *testing.T) {
 		require.InDelta(t, 5, cfg.Ratio/ratio.MilliTokensUsd, 1e-9)
 	}
 	for name, replacement := range map[string]string{
-		"gpt-5": "gpt-6.1-sol", "gpt-5-mini": "gpt-6.1-terra", "gpt-5-nano": "gpt-6-luna",
-		"gpt-5-pro": "reasoning.mode=pro", "o3": "gpt-6.1-sol",
+		"gpt-5": "gpt-6.2-sol", "gpt-5-mini": "gpt-6.1-terra", "gpt-5-nano": "gpt-6-luna",
+		"gpt-5-pro": "reasoning.mode=pro", "o3": "gpt-6.2-sol",
 	} {
 		require.Contains(t, openai.ModelRatios[name].Description, "2026-12-11", name)
 		require.Contains(t, openai.ModelRatios[name].Description, replacement, name)

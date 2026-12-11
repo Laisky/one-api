@@ -62,7 +62,7 @@ var CompatibleChannels = []int{
 //   - map[string]adaptor.ModelConfig: pricing for that channel. Only a native
 //     OpenAI channel gets first-party dated schedules (nativeModelRatios); an
 //     unset channel type and the plain OpenAI-compatible resellers get the shared
-//     ModelRatios catalog, because an adaptor whose channel is unknown (an
+//     fallback catalog, because an adaptor whose channel is unknown (an
 //     embedder such as Azure, or a catalog sweep) is no evidence of OpenAI itself.
 func GetCompatibleChannelPricing(channelType int) map[string]adaptor.ModelConfig {
 	switch channelType {
@@ -113,12 +113,14 @@ func GetCompatibleChannelPricing(channelType int) map[string]adaptor.ModelConfig
 	case channeltype.GeminiOpenAICompatible:
 		return geminiOpenaiCompatible.ModelRatios
 	default:
-		return ModelRatios
+		return sharedModelRatios
 	}
 }
 
 func GetCompatibleChannelMeta(channelType int) (string, []string) {
 	switch channelType {
+	case channeltype.OpenAI:
+		return "openai", ModelList
 	case channeltype.Azure:
 		return "azure", inheritedModelList
 	case channeltype.AI360:
@@ -162,6 +164,6 @@ func GetCompatibleChannelMeta(channelType int) (string, []string) {
 	case channeltype.GeminiOpenAICompatible:
 		return "geminiv2", geminiOpenaiCompatible.ModelList
 	default:
-		return "openai", ModelList
+		return "openai", sharedModelList
 	}
 }

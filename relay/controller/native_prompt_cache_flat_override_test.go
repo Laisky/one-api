@@ -27,7 +27,7 @@ var nativeFlatOverride = model.ModelConfigLocal{Ratio: 3, CompletionRatio: 4, Ca
 // nativeFlatWriteModels are native OpenAI IDs whose 30m writes OpenAI creates
 // implicitly and this gateway meters, including the GPT-6.2 entries added by
 // the November 22 catalogue refresh.
-var nativeFlatWriteModels = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-5.6-sol"}
+var nativeFlatWriteModels = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-5.6-sol"}
 
 // TestNativePromptCacheFlatOverrideReservation proves that a flat channel
 // override on a native OpenAI GPT-5.6+ model funds OpenAI's default implicit
@@ -77,7 +77,7 @@ func TestNativePromptCacheFlatOverrideClientControls(t *testing.T) {
 		{name: "explicit_breakpoint", root: `"prompt_cache_options":{"mode":"explicit"},`, part: `,"prompt_cache_breakpoint":{"mode":"explicit"}`, writes: true},
 		{name: "implicit_breakpoint", part: `,"prompt_cache_breakpoint":{"mode":"explicit"}`, writes: true},
 	} {
-		for _, modelName := range []string{"gpt-6.2-astra", "gpt-6.2-sol"} {
+		for _, modelName := range []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"} {
 			t.Run(modelName+"/"+tc.name, func(t *testing.T) {
 				const balance = int64(100_000_000)
 				const receiptInput, receiptOutput = 2_000, 128

@@ -73,6 +73,7 @@ func TestNativePromptCacheAdmissionScope(t *testing.T) {
 		{channeltype.OpenAI, "gpt-6-cyber", true},
 		{channeltype.OpenAI, "gpt-6.1-terra", true},
 		{channeltype.OpenAI, "gpt-6.2-astra", true},
+		{channeltype.OpenAI, "gpt-6.3-astra", true},
 		{channeltype.OpenAI, " GPT-6.2-SOL ", true},
 		{channeltype.OpenAI, " GPT-6-SOL ", true},
 		{channeltype.OpenAI, "gpt-4o-mini", false},

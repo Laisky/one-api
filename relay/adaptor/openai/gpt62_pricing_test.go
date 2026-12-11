@@ -22,6 +22,7 @@ func TestGPT62EffectivePricing(t *testing.T) {
 		input, cached, write, output float64
 	}{
 		{"gpt-6.2-astra", 8, .4, 10, 40},
+		{"gpt-6.3-astra", 8, .4, 10, 40},
 		{"gpt-6.2-sol", 2, .1, 2.5, 10},
 	} {
 		for _, inputTokens := range []int{0, 1, 271_999, 272_000, 272_001, 922_000} {

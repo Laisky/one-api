@@ -24,6 +24,9 @@ import (
 // type. It returns whether root changed, or an admission error.
 func normalizeNativeOpenAIStandardTier(root map[string]json.RawMessage, model string, channel int) (bool, error) {
 	modelName := strings.ToLower(strings.TrimSpace(model))
+	if err := openai.ValidateNativeResponseLaunchScope(channel, modelName, root); err != nil {
+		return false, errors.Wrap(err, "validate native OpenAI request scope")
+	}
 	forward := resolvePromptCacheContract(channel, modelName).forwardsPromptCacheOptions()
 	if forward {
 		if _, err := openai.InspectPromptCacheWriteIntentRoot(root); err != nil {

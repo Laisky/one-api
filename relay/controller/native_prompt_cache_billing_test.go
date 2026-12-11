@@ -180,6 +180,7 @@ func TestNativePromptCacheImplicitWriteReservation(t *testing.T) {
 		{model: "gpt-6-cyber", writeRate: 12.5, output: 50, exact: 31_400},
 		{model: "gpt-6.1-terra", writeRate: 0.625, output: 2.5},
 		{model: "gpt-6.2-astra", writeRate: 5, output: 20, exact: 12_560},
+		{model: "gpt-6.3-astra", writeRate: 5, output: 20, exact: 12_560},
 		{model: "gpt-6.2-sol", writeRate: 1.25, output: 5, exact: 3_140},
 	} {
 		for _, protocol := range []string{"chat", "responses", "messages"} {
