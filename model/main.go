@@ -150,11 +150,21 @@ func openPostgreSQL(dsn string) (*gorm.DB, error) {
 		DSN:                  dsn,
 		PreferSimpleProtocol: true, // disables implicit prepared statement usage
 	}), &gorm.Config{
-		PrepareStmt: true, // precompile SQL
-		Logger:      gormLogger,
+		PrepareStmt:          true, // precompile SQL
+		Logger:               gormLogger,
+		DisableAutomaticPing: true, // verify this same pool with bounded startup retries
 	})
-	// gorm.Open hands back its handle even on failure; it is passed through unchanged.
-	return db, errors.WithStack(err)
+	if err != nil {
+		return nil, errors.Wrap(err, "open PostgreSQL connection pool")
+	}
+	pool, err := db.DB()
+	if err != nil {
+		return nil, errors.Wrap(err, "get PostgreSQL connection pool")
+	}
+	if err := verifyPostgreSQLStartup(context.Background(), pool); err != nil {
+		return nil, errors.Wrap(err, "verify PostgreSQL connection pool")
+	}
+	return db, nil
 }
 
 func openMySQL(dsn string) (*gorm.DB, error) {
