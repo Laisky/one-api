@@ -236,6 +236,12 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	}
 
 	metaInfo := meta.GetByContext(c)
+	if metaInfo != nil && (relayMode == relaymode.ChatCompletions || relayMode == relaymode.ClaudeMessages) {
+		metaInfo.EnsureActualModelName(request.Model)
+		if err := validateAstraChatAudio(metaInfo.ChannelType, metaInfo.ActualModelName, request.Messages); err != nil {
+			return nil, errors.Wrap(err, "validate native OpenAI Chat input")
+		}
+	}
 	if relayMode == relaymode.Embeddings && RequiresNativeEmbeddingBody(metaInfo) {
 		converted, err := doubao.ConvertMultimodalEmbeddingRequest(c, request)
 		if err != nil {

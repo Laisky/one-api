@@ -27,6 +27,7 @@ func TestNativeOpenAIStandardTierPolicyMatrix(t *testing.T) {
 		{"gpt-6-cyber", true},
 		{"GPT-6-Cyber\t", true},
 		{"gpt-6.2-astra", true},
+		{"gpt-6.3-astra", true},
 		{" GPT-6.2-ASTRA ", true},
 		{"gpt-6.2-sol", true},
 		{"GPT-6.2-Sol\t", true},
@@ -99,6 +100,7 @@ func TestNativeOpenAIWebSocketPolicySpellings(t *testing.T) {
 	for _, modelName := range []string{
 		" GPT-6.1-TERRA ", "Gpt-6.1-Terra", "GPT-6-CYBER", "\tgpt-6-cyber\n",
 		" GPT-6.2-ASTRA ", "Gpt-6.2-Astra", "GPT-6.2-SOL", "\tgpt-6.2-sol\n",
+		" GPT-6.3-ASTRA ", "Gpt-6.3-Astra",
 	} {
 		t.Run(strings.TrimSpace(modelName), func(t *testing.T) {
 			c, _ := newWSUpgradeContext(t, "model=policy")

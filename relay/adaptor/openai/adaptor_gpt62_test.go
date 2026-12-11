@@ -19,8 +19,9 @@ import (
 // contract without inventing native Pro IDs or snapshots. Parameter t asserts.
 func TestGPT62CatalogAndReasoning(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"gpt-6.2-astra", "gpt-6.2-sol"} {
+	for _, name := range []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"} {
 		require.Contains(t, (&Adaptor{ChannelType: channeltype.OpenAI}).GetModelList(), name)
+		require.NotContains(t, InheritedModelList(), name)
 		cfg := ModelRatios[name]
 		require.EqualValues(t, 1_050_000, cfg.ContextLength)
 		require.EqualValues(t, 128_000, cfg.MaxOutputTokens)
@@ -51,7 +52,7 @@ func TestGPT62CatalogAndReasoning(t *testing.T) {
 // TestGPT62ResponsesConversion exercises tool routing and Standard-tier pinning
 // from Chat and Claude ingress. Parameter t asserts; nothing is returned.
 func TestGPT62ResponsesConversion(t *testing.T) {
-	for _, name := range []string{"gpt-6.2-astra", "gpt-6.2-sol"} {
+	for _, name := range []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"} {
 		for _, mode := range []int{relaymode.ChatCompletions, relaymode.ClaudeMessages} {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			info := &meta.Meta{ChannelType: channeltype.OpenAI, ActualModelName: name,
@@ -91,7 +92,7 @@ func TestGPT62ResponsesConversion(t *testing.T) {
 // unsupported log probabilities while preserving useful includes. Parameter t asserts.
 func TestGPT62NativeResponsesSampling(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"gpt-6.2-astra", "gpt-6.2-sol"} {
+	for _, name := range []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"} {
 		var request ResponseAPIRequest
 		require.NoError(t, json.Unmarshal([]byte(`{
 			"model":"`+name+`", "input":"hello", "reasoning":{"effort":"max"},
@@ -109,4 +110,17 @@ func TestGPT62NativeResponsesSampling(t *testing.T) {
 		require.NotNil(t, request.Temperature, "serialization must preserve the caller's value")
 		require.Len(t, request.Include, 2)
 	}
+}
+
+// TestAstra63ChatAudioRefused checks the converted Chat path cannot silently
+// drop or forward audio on the initial text/image-only native tariff.
+func TestAstra63ChatAudioRefused(t *testing.T) {
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	meta.Set2Context(ctx, &meta.Meta{ChannelType: channeltype.OpenAI, ActualModelName: "gpt-6.3-astra",
+		OriginModelName: "customer-alias", Mode: relaymode.ChatCompletions, BaseURL: "https://api.openai.com"})
+	var request model.GeneralOpenAIRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"model":"customer-alias","messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}`), &request))
+	converted, err := (&Adaptor{ChannelType: channeltype.OpenAI}).ConvertRequest(ctx, relaymode.ChatCompletions, &request)
+	require.ErrorContains(t, err, "input_audio")
+	require.Nil(t, converted)
 }

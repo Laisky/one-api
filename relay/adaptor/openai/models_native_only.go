@@ -18,6 +18,7 @@ import (
 //   - https://azure.microsoft.com/en-us/pricing/details/azure-openai/
 //   - https://docs.aiproxy.io/dev/library
 var nativeOnlyModelIDs = map[string]struct{}{
+	gpt63Astra:               {},
 	"gpt-6.2-astra":          {},
 	"gpt-6.2-sol":            {},
 	"gpt-6-cyber":            {},
