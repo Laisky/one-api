@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -9,6 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/azure"
+	"github.com/Laisky/one-api/relay/channeltype"
 )
 
 // channelModelResetOutcome reports a reset using public UUIDs and safe metadata,
@@ -33,15 +36,48 @@ type channelModelResetSummary struct {
 }
 
 // defaultChannelResetCatalog returns the provider-specific reset knowledge for
-// channelType, never the union of every provider's models: the zero-config
-// defaults the channel editor recommends, the complete provider catalog, and a
-// servability check that keeps non-default catalog models the channel's own
-// mapping and pricing make servable. Parameters: channelType is the locked
-// channel's type ID. Returns: the catalog for model.ResetChannelModelsToDefaults.
-func defaultChannelResetCatalog(channelType int) model.ChannelResetCatalog {
+// the locked channel, never the union of every provider's models: the
+// zero-config defaults the channel editor recommends, the complete provider
+// catalog, and a servability check that keeps non-default catalog models the
+// channel's own mapping and pricing make servable (including Azure Speech
+// aliases that carry their own character tariff). A Speech-only Azure channel,
+// such as a standalone Speech resource whose every model routes to Azure
+// Speech, gets an empty catalog: Speech has no zero-config defaults, so the
+// reset refuses with no_default_models and never replaces its models, aliases
+// or prices with Azure OpenAI chat defaults. Parameters: channel is the locked
+// channel row. Returns: the catalog for model.ResetChannelModelsToDefaults.
+func defaultChannelResetCatalog(channel *model.Channel) model.ChannelResetCatalog {
+	if channel == nil {
+		return model.ChannelResetCatalog{}
+	}
+	known := channelId2Models[channel.Type]
+	if channel.Type == channeltype.Azure {
+		cfg, _ := channel.LoadConfig()
+		if azure.SpeechOnly(channel.Type, cfg.AzureSpeechEndpoint, channel.GetSupportedModelNames(), channel.GetModelMapping()) {
+			return model.ChannelResetCatalog{}
+		}
+		if azure.SpeechEnabled(channel.Type, cfg.AzureSpeechEndpoint) {
+			// The Speech targets, and the aliases this channel explicitly maps to
+			// them, are valid mapping and pricing keys on a channel that opted
+			// in, so its Speech aliases remain retention candidates. The
+			// servability check still requires each target's tariff, and none
+			// is written as a default: Speech needs an operator tariff.
+			known = append(slices.Clone(known), azure.SpeechOpenAIVoices, azure.SpeechOpenAIHDVoices)
+			mapping := channel.GetModelMapping()
+			var aliases []string
+			for alias := range mapping {
+				if azure.IsSpeechModel(azure.MappedModelName(alias, mapping)) && !slices.Contains(known, alias) {
+					aliases = append(aliases, alias)
+				}
+			}
+			// Map iteration order is random; keep the catalog order stable.
+			slices.Sort(aliases)
+			known = append(known, aliases...)
+		}
+	}
 	return model.ChannelResetCatalog{
-		Defaults: channelId2DefaultModels[channelType],
-		Known:    channelId2Models[channelType],
+		Defaults: channelId2DefaultModels[channel.Type],
+		Known:    known,
 		Servable: explicitlyServableModels,
 	}
 }

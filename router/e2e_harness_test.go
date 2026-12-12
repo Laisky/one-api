@@ -57,6 +57,8 @@ type e2eChannel struct {
 	Models       string
 	Config       string
 	ModelConfigs string
+	// ModelMapping is the optional JSON model_mapping column.
+	ModelMapping string
 }
 
 // e2eEnv is one isolated gateway: an in-memory SQLite ledger, the shipped relay
@@ -138,6 +140,10 @@ func newE2EEnv(t *testing.T, respond e2eResponder, channels ...e2eChannel) *e2eE
 			configs := spec.ModelConfigs
 			row.ModelConfigs = &configs
 		}
+		if spec.ModelMapping != "" {
+			mapping := spec.ModelMapping
+			row.ModelMapping = &mapping
+		}
 		require.NoError(t, db.Create(row).Error)
 		require.NoError(t, row.AddAbilities())
 	}
@@ -185,6 +191,8 @@ func (e *e2eEnv) do(t *testing.T, method, path, body string, header http.Header)
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for name, values := range header {
+		// A supplied header replaces the default, e.g. a pinned-channel token.
+		req.Header.Del(name)
 		for _, value := range values {
 			req.Header.Add(name, value)
 		}

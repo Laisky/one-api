@@ -23,7 +23,8 @@ import (
 
 // e2eCall is one HTTP request the fake upstream received.
 type e2eCall struct {
-	// Credential is the channel key the gateway sent (Bearer token or api-key).
+	// Credential is the channel key the gateway sent (Bearer token, api-key,
+	// or an Azure Speech Ocp-Apim-Subscription-Key).
 	Credential string
 	Method     string
 	Host       string
@@ -31,6 +32,8 @@ type e2eCall struct {
 	Raw        []byte
 	// Body is the decoded JSON request body, or nil when it is not JSON.
 	Body map[string]any
+	// Header is a copy of the upstream request headers.
+	Header http.Header
 	// UserQuota is the wallet balance observed while the request was in flight,
 	// i.e. after admission and before settlement.
 	UserQuota int64
@@ -93,8 +96,10 @@ func newE2EUpstream(t *testing.T, respond e2eResponder) *e2eUpstream {
 // serve records one call and writes the scripted reply.
 func (u *e2eUpstream) serve(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(r.Body)
-	call := e2eCall{Method: r.Method, Host: r.Host, Path: r.URL.Path, Raw: raw}
+	call := e2eCall{Method: r.Method, Host: r.Host, Path: r.URL.Path, Raw: raw, Header: r.Header.Clone()}
 	if key := r.Header.Get("api-key"); key != "" {
+		call.Credential = key
+	} else if key := r.Header.Get("Ocp-Apim-Subscription-Key"); key != "" {
 		call.Credential = key
 	} else {
 		call.Credential = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")

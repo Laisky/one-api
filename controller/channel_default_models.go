@@ -14,8 +14,16 @@ import (
 	relaycontroller "github.com/Laisky/one-api/relay/controller"
 )
 
-// zeroConfigServableModels returns the models a new channel of channelType may
-// be filled with by default: the adaptor's model list minus every model request
+// defaultModelExclusionPolicy lets an adaptor keep recognized models selectable
+// without recommending them by default. It is not an admission rule.
+type defaultModelExclusionPolicy interface {
+	// ExcludeFromDefaultModels reports whether a catalog model name should be
+	// omitted from channel defaults. It does not affect existing channels.
+	ExcludeFromDefaultModels(modelName string) bool
+}
+
+// recommendedChannelModels returns the default model selection for a new channel,
+// excluding entries the provider no longer recommends and every model request
 // admission would refuse while the channel's model_configs are empty (models
 // the host serves without a qualified tariff, or Live-only models whose host
 // requires operator realtime prices). Such models stay in the catalog, so an
@@ -29,7 +37,7 @@ import (
 // channelType is a channel type ID and models its adaptor's model list.
 // Returns: the filtered list in the original order, never sharing models'
 // backing array.
-func zeroConfigServableModels(channelType int, models []string) []string {
+func recommendedChannelModels(channelType int, models []string) []string {
 	provider := relaycontroller.ResolveChannelPricingAdaptor(channelType)
 	if provider == nil || len(models) == 0 {
 		return slices.Clone(models)
@@ -39,23 +47,26 @@ func zeroConfigServableModels(channelType int, models []string) []string {
 	for _, gap := range gaps {
 		refused[gap.Model] = struct{}{}
 	}
-	servable := make([]string, 0, len(models)-len(refused))
+	policy, _ := provider.(defaultModelExclusionPolicy)
+	recommended := make([]string, 0, len(models))
 	for _, name := range models {
-		if _, ok := refused[name]; !ok {
-			servable = append(servable, name)
+		if _, ok := refused[name]; ok || (policy != nil && policy.ExcludeFromDefaultModels(name)) {
+			continue
 		}
+		recommended = append(recommended, name)
 	}
-	return servable
+	return recommended
 }
 
 // DashboardListDefaultModels returns the zero-config recommendations per
 // channel type, in the same shape as DashboardListModels: the models a new
 // channel is filled with and a reset writes, which are servable without
-// operator pricing. For GPT Image 2.5/2.6 that holds for generations only:
+// operator pricing and are not excluded by the provider's recommendation rule.
+// For GPT Image 2.5/2.6 that holds for generations only:
 // /v1/images/edits still needs an explicit positive image.price_per_image_usd
 // or a megapixel tariff and otherwise answers 503
 // image_billing_not_configured. Models absent here but present in GET
-// /api/models remain addable once the operator prices them. Parameters: c is
+// /api/models remain addable with the required pricing, if any. Parameters: c is
 // the admin request. Returns: none; it writes
 // {"success":true,"message":"","data":{...}}.
 func DashboardListDefaultModels(c *gin.Context) {
@@ -87,7 +98,10 @@ func explicitlyServableModels(ctx context.Context, channel *model.Channel, mappi
 	if provider == nil {
 		return nil, nil
 	}
-	gaps := relaycontroller.EvaluateChannelPricingReadiness(provider, candidates, mapping, configs, time.Now().UTC())
+	// Per model, as at runtime: a model routed to Azure Speech is kept only
+	// with its explicit character tariff; every other model as before.
+	cfg, _ := channel.LoadConfig()
+	gaps := relaycontroller.EvaluateChannelInstancePricingReadiness(channel.Type, cfg.AzureSpeechEndpoint, provider, candidates, mapping, configs, time.Now().UTC())
 	refused := make(map[string]bool, len(gaps))
 	for _, gap := range gaps {
 		refused[gap.Model] = true

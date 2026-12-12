@@ -23,7 +23,14 @@ const PRICING_REQUIREMENT_DEFAULTS: Record<string, string> = {
     'Set the cache prices this provider requires: cached_input_ratio, plus cache_write_5m_ratio and cache_write_1h_ratio where required.',
   live_tariff:
     'Set the Live prices: a positive ratio and completion_ratio, plus audio prompt and completion ratios for models that answer in audio. Image prompt_ratio is optional; without it, images bill at the audio input rate.',
+  azure_speech_character_tariff:
+    'Set an Azure Speech character tariff: audio.input_unit "characters", a positive audio.input_price_quantity and a positive audio.input_price_usd.',
+  azure_speech_endpoint:
+    "This channel's Azure Speech endpoint is not valid. Use HTTPS with no query, and give the synthesis path unless the host ends in .cognitiveservices.azure.com or .tts.speech.microsoft.com.",
 };
+
+/** CONFIG_REQUIREMENTS lists the requirement codes fixed by a channel setting rather than a Model Configs price. */
+const CONFIG_REQUIREMENTS: ReadonlySet<string> = new Set(['azure_speech_endpoint']);
 
 /**
  * pricingRequirementText returns the localized hint naming the Model Configs fields a gap needs.
@@ -72,6 +79,8 @@ export function ChannelSaveWarningDialog({
   const hasTargetIssues = unknownMappingTargets.length > 0;
   const hasMappingIssues = hasKeyIssues || hasTargetIssues;
   const hasPricingGaps = pricingGaps.length > 0;
+  // A gap that names a channel setting, not a price, changes the surrounding guidance.
+  const hasConfigGaps = pricingGaps.some((gap) => CONFIG_REQUIREMENTS.has(gap.requirement));
 
   let title = tr('save_warning.title', 'Model Mapping has suspicious entries');
   if (hasPricingGaps) {
@@ -119,10 +128,15 @@ export function ChannelSaveWarningDialog({
               {hasPricingGaps && (
                 <div className="space-y-2" data-testid="channel-save-warning-pricing">
                   <p>
-                    {tr(
-                      'save_warning.pricing_description',
-                      'Requests to the following models will be refused until this channel prices them in Model Configs:'
-                    )}
+                    {hasConfigGaps
+                      ? tr(
+                          'save_warning.config_description',
+                          'Requests to the following models will be refused until this channel fixes the setting or price named for each:'
+                        )
+                      : tr(
+                          'save_warning.pricing_description',
+                          'Requests to the following models will be refused until this channel prices them in Model Configs:'
+                        )}
                   </p>
                   <ul className="max-h-60 space-y-2 overflow-y-auto rounded-md border border-warning-border bg-warning-muted px-3 py-2 text-xs text-warning-foreground">
                     {pricingGaps.map((gap) => (
@@ -141,10 +155,15 @@ export function ChannelSaveWarningDialog({
               )}
               {hasPricingGaps && (
                 <p className="text-warning font-medium">
-                  {tr(
-                    'save_warning.pricing_hint',
-                    'Add the missing prices now, or save anyway and price these models before sending traffic to them.'
-                  )}
+                  {hasConfigGaps
+                    ? tr(
+                        'save_warning.config_hint',
+                        'Fix each entry now, or save anyway and fix these models before sending traffic to them.'
+                      )
+                    : tr(
+                        'save_warning.pricing_hint',
+                        'Add the missing prices now, or save anyway and price these models before sending traffic to them.'
+                      )}
                 </p>
               )}
             </div>

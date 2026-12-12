@@ -73,6 +73,7 @@ Open **Channels → Create Channel** or select an existing channel and choose **
 `config` stores provider-specific metadata as JSON. The UI renders dedicated inputs based on the channel type:
 
 - **Azure OpenAI**: region endpoint and API version (see [Legacy `other` and config overrides](#legacy-other-and-config-overrides)).
+- **Azure Speech endpoint**: optional. Empty (every existing channel) keeps the Azure channel exactly as before. When set, models mapped to `azure-speech-openai` or `azure-speech-openai-hd` use Azure Speech for `/v1/audio/speech` with the same channel key, and every other model keeps using deployments. See [Azure Speech migration](./azure-speech-migration.md).
 - **AWS Bedrock**: region plus access/secret keys (channel key is derived as `AK|SK|Region`).
 - **Vertex AI**: region, project ID, and service account JSON.
 - **Coze**: choose between Personal Access Token (entered in API Key field) or OAuth JWT JSON blob.
@@ -309,6 +310,8 @@ The following table shows the **default** endpoints supported by each channel ty
 | **Audio Transcription** (`/v1/audio/transcriptions`) | ✅     | ✅    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 | **Images** (`/v1/images/generations`)                | ✅     | ✅    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 | **Video** (`/v1/videos`)                             | ✅     | ❌    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
+
+The Azure column describes Azure OpenAI deployments. With an Azure Speech endpoint set, Audio Speech for models mapped to a Speech target uses Azure Speech instead; see [Azure Speech migration](./azure-speech-migration.md).
 
 _Notes:_
 

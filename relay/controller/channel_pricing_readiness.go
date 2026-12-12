@@ -7,6 +7,7 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -32,6 +33,15 @@ const (
 	// provider requires explicit realtime prices the channel lacks, so the Live
 	// session is refused before any provider work.
 	PricingRequirementLiveTariff = "live_tariff"
+
+	// PricingRequirementAzureSpeechTariff marks an Azure Speech route that
+	// lacks an explicit character tariff on its mapped Speech target.
+	PricingRequirementAzureSpeechTariff = "azure_speech_character_tariff"
+
+	// PricingRequirementAzureSpeechEndpoint marks an Azure Speech route whose
+	// channel azure_speech_endpoint is not a valid Speech endpoint, so the
+	// route fails closed before any provider work.
+	PricingRequirementAzureSpeechEndpoint = "azure_speech_endpoint"
 )
 
 // ChannelPricingGap is one supported model that request admission would
@@ -56,6 +66,41 @@ func ResolveChannelPricingAdaptor(channelType int) relayadaptor.Adaptor {
 		return nil
 	}
 	return resolvePricingAdaptor(&metalib.Meta{ChannelType: channelType, APIType: channeltype.ToAPIType(channelType)})
+}
+
+// EvaluateChannelInstancePricingReadiness is EvaluateChannelPricingReadiness
+// for one configured channel instance. It resolves the upstream protocol per
+// model, as the relay does: a model whose mapped target routes to Azure Speech
+// (azure.RoutesToSpeech) is checked against the Speech endpoint and its own
+// character tariff, and every other model is evaluated exactly as before.
+// Parameters: channelType is the channel type, speechEndpoint the stored
+// azure_speech_endpoint (empty for every existing row), provider the type's
+// pricing adaptor, and the rest as for EvaluateChannelPricingReadiness.
+// Returns the gaps in model order.
+func EvaluateChannelInstancePricingReadiness(channelType int, speechEndpoint string, provider relayadaptor.Adaptor, models []string, mapping map[string]string, configs map[string]model.ModelConfigLocal, at time.Time) []ChannelPricingGap {
+	if !azure.SpeechEnabled(channelType, speechEndpoint) {
+		return EvaluateChannelPricingReadiness(provider, models, mapping, configs, at)
+	}
+	gaps := make([]ChannelPricingGap, 0)
+	speech := &azure.SpeechAdaptor{}
+	_, endpointErr := azure.SpeechEndpoint(speechEndpoint)
+	for _, name := range models {
+		upstream := metalib.GetMappedModelName(name, mapping)
+		if !azure.IsSpeechModel(upstream) {
+			gaps = append(gaps, EvaluateChannelPricingReadiness(provider, []string{name}, mapping, configs, at)...)
+			continue
+		}
+		// The same checks the Speech relay applies before reserving quota.
+		if endpointErr != nil {
+			gaps = append(gaps, ChannelPricingGap{Model: name, UpstreamModel: upstream, Requirement: PricingRequirementAzureSpeechEndpoint, Message: endpointErr.Error()})
+			continue
+		}
+		quote, _ := pricing.ResolveAudioPricing(upstream, configs, speech, at)
+		if err := validateAzureSpeechTariff(quote); err != nil {
+			gaps = append(gaps, ChannelPricingGap{Model: name, UpstreamModel: upstream, Requirement: PricingRequirementAzureSpeechTariff, Message: err.Error()})
+		}
+	}
+	return gaps
 }
 
 // EvaluateChannelPricingReadiness reports, without a request, which supported

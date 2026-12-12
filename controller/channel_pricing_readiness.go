@@ -32,12 +32,15 @@ const (
 // before saving. Its fields use the channel save payload's encoding: Type is
 // the channel type, Models the comma-separated supported models, and
 // ModelMapping and ModelConfigs the JSON text of those channel columns (nil
-// or empty when unset).
+// or empty when unset). Config is the optional JSON text of the channel config
+// column; its azure_speech_endpoint lets Speech-targeted models be checked
+// against the Azure Speech route. Omitting it evaluates the existing protocols.
 type channelPricingReadinessRequest struct {
 	Type         int     `json:"type"`
 	Models       string  `json:"models"`
 	ModelMapping *string `json:"model_mapping"`
 	ModelConfigs *string `json:"model_configs"`
+	Config       *string `json:"config,omitempty"`
 }
 
 // CheckChannelPricingReadiness reports which supported models of a channel
@@ -53,6 +56,11 @@ func CheckChannelPricingReadiness(c *gin.Context) {
 	var request channelPricingReadinessRequest
 	if err := bindChannelPricingReadinessRequest(c, &request); err != nil {
 		helper.RespondErrorWithStatus(c, http.StatusBadRequest, err)
+		return
+	}
+	cfg, err := parseChannelPricingReadinessConfig(request.Config)
+	if err != nil {
+		helper.RespondErrorWithStatus(c, http.StatusBadRequest, errkind.InvalidRequestErr(err))
 		return
 	}
 	provider := relaycontroller.ResolveChannelPricingAdaptor(request.Type)
@@ -81,7 +89,7 @@ func CheckChannelPricingReadiness(c *gin.Context) {
 		return
 	}
 
-	gaps := relaycontroller.EvaluateChannelPricingReadiness(provider, models, mapping, configs, time.Now().UTC())
+	gaps := relaycontroller.EvaluateChannelInstancePricingReadiness(request.Type, cfg.AzureSpeechEndpoint, provider, models, mapping, configs, time.Now().UTC())
 	lg.Debug("channel pricing readiness evaluated",
 		zap.Int("channel_type", request.Type),
 		zap.Int("models", len(models)),
@@ -91,6 +99,21 @@ func CheckChannelPricingReadiness(c *gin.Context) {
 		"message": "",
 		"data":    gin.H{"gaps": gaps},
 	})
+}
+
+// parseChannelPricingReadinessConfig decodes the draft's optional channel
+// config. Parameters: raw is the config JSON text, nil or blank when unset.
+// Returns the parsed config, or an error for malformed JSON. An invalid
+// azure_speech_endpoint is reported per model as a readiness gap instead.
+func parseChannelPricingReadinessConfig(raw *string) (model.ChannelConfig, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return model.ChannelConfig{}, nil
+	}
+	var cfg model.ChannelConfig
+	if err := json.Unmarshal([]byte(*raw), &cfg); err != nil {
+		return model.ChannelConfig{}, errors.Wrap(err, "Config must be a JSON object")
+	}
+	return cfg, nil
 }
 
 // bindChannelPricingReadinessRequest strictly decodes one bounded readiness

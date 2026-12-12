@@ -76,6 +76,12 @@
           "placeholder": "https://your-resource.openai.azure.com"
         },
         "heading": "Azure OpenAI 配置",
+        "speech_endpoint": {
+          "help": "除非此资源同时提供 Azure Speech，否则请留空。设置后，只有映射到 azure-speech-openai 或 azure-speech-openai-hd 的模型会使用此渠道的密钥调用 Speech；其他模型仍使用部署。",
+          "label": "Azure Speech 端点（可选）",
+          "note": "只有 *.cognitiveservices.azure.com 和 *.tts.speech.microsoft.com 的裸主机会被自动补全路径；其他主机需填写完整的 HTTPS 合成 URL。每个 Speech 模型都需要在 Model Configs 中设置按字符计费的价格。",
+          "placeholder": "https://your-resource.cognitiveservices.azure.com"
+        },
         "version": {
           "help": "此渠道作为 api-version 查询参数发送给 Azure 的 API 版本 (例如 2024-03-01-preview)。",
           "label": "API 版本",
@@ -405,12 +411,16 @@
       },
       "save_warning": {
         "cancel": "返回修改",
+        "config_description": "在此渠道修正每个模型所列的设置或价格之前，对以下模型的请求将被拒绝：",
+        "config_hint": "请现在修正每一项，或仍然保存，并在向这些模型发送流量前完成修正。",
         "confirm": "仍然保存",
         "description": "以下模型映射键不在“支持的模型”列表中。即使保存该映射，路由器仍会拒绝对这些别名的请求：",
         "hint": "请逐项修正，或选择“仍然保存”以保留当前映射不变。",
         "pricing_description": "在本渠道的“模型配置”为以下模型定价之前，对它们的请求将被拒绝：",
         "pricing_hint": "请现在补充缺失的价格，或选择“仍然保存”，并在向这些模型发送流量前完成定价。",
         "pricing_requirement": {
+          "azure_speech_character_tariff": "请设置 Azure Speech 按字符计费的价格：audio.input_unit 为 \"characters\"，audio.input_price_quantity 与 audio.input_price_usd 为正数。",
+          "azure_speech_endpoint": "此渠道的 Azure Speech 端点无效。请使用不带查询参数的 HTTPS 地址；除非主机以 .cognitiveservices.azure.com 或 .tts.speech.microsoft.com 结尾，否则需填写合成路径。",
           "image_price_per_image_usd": "为该模型的图片输出 token 定价（ratio 和 completion_ratio），以便推导默认的单张图片预留价格；或设置正数的 image.price_per_image_usd。",
           "live_tariff": "设置 Live 价格：正数的 ratio 与 completion_ratio；以音频回复的模型还需音频 prompt 与 completion 倍率。图像 prompt_ratio 可选，未设置时图像按音频输入价格计费。",
           "tariff_supplement": "设置该服务商要求的缓存价格：cached_input_ratio，并在需要时设置 cache_write_5m_ratio 和 cache_write_1h_ratio。",

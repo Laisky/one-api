@@ -139,6 +139,36 @@ export const ChannelSpecificConfig = ({ form, normalizedChannelType, defaultBase
                 </FormItem>
               )}
             />
+            <FormField
+              control={form.control}
+              name="config.azure_speech_endpoint"
+              render={({ field }) => (
+                <FormItem>
+                  <LabelWithHelp
+                    label={tr('azure.speech_endpoint.label', 'Azure Speech Endpoint (optional)')}
+                    help={tr(
+                      'azure.speech_endpoint.help',
+                      'Leave empty unless this resource also serves Azure Speech. When set, only models mapped to azure-speech-openai or azure-speech-openai-hd use Speech, with this channel\'s key; every other model keeps using deployments.'
+                    )}
+                  />
+                  <FormControl>
+                    <Input
+                      placeholder={tr('azure.speech_endpoint.placeholder', 'https://your-resource.cognitiveservices.azure.com')}
+                      className={errorClass('config.azure_speech_endpoint')}
+                      {...field}
+                      value={typeof field.value === 'string' ? field.value : ''}
+                    />
+                  </FormControl>
+                  <span className="text-xs text-muted-foreground">
+                    {tr(
+                      'azure.speech_endpoint.note',
+                      'A bare host is completed only for *.cognitiveservices.azure.com and *.tts.speech.microsoft.com; any other host needs the full synthesis URL over HTTPS. Each Speech model needs a character tariff in Model Configs.'
+                    )}
+                  </span>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
             <div className="p-3 bg-warning-muted border border-warning-border rounded-lg">
               <div className="flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 text-warning" />

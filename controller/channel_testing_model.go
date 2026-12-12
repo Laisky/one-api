@@ -14,6 +14,7 @@ import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -43,6 +44,13 @@ func chooseChannelTestModelWithContext(ctx context.Context, channel *model.Chann
 		return "", false, errChannelTestNotApplicable(
 			"channel exposes no chat-capable endpoint (%s) to health check",
 			chatSurfaceEndpointList())
+	}
+	if channel.Type == channeltype.Azure {
+		// A standalone Speech resource serves only audio/speech. It is skipped,
+		// never probed with chat and never auto-disabled; no paid TTS probe runs.
+		if cfg, _ := channel.LoadConfig(); azure.SpeechOnly(channel.Type, cfg.AzureSpeechEndpoint, channel.GetSupportedModelNames(), channel.GetModelMapping()) {
+			return "", false, errChannelTestNotApplicable("every model of this channel routes to Azure Speech, which a chat probe cannot test")
+		}
 	}
 
 	requestedModel = strings.TrimSpace(requestedModel)
@@ -269,6 +277,14 @@ func channelTestModelUsesChatFormat(channel *model.Channel, modelName string, ex
 	mappedName := mappedChannelTestModelName(channel, modelName)
 	if modelNameLooksNonChatFormat(modelName) || modelNameLooksNonChatFormat(mappedName) {
 		return false
+	}
+	// A model routed to Azure Speech is served only through audio/speech, so it
+	// is never a chat-probe target, even as an explicit or stored testing model.
+	// A channel whose every model routes there is skipped as not applicable.
+	if channel.Type == channeltype.Azure {
+		if cfg, _ := channel.LoadConfig(); azure.RoutesToSpeech(channel.Type, cfg.AzureSpeechEndpoint, mappedName) {
+			return false
+		}
 	}
 
 	if cfg, ok := lookupModelConfig(defaultPricing, mappedName); ok {

@@ -185,7 +185,7 @@ func TestResetChannelModelsToDefaultsPersistsRetainedModels(t *testing.T) {
 		ModelConfigs: resetTestString(`{"Priced":{"ratio":1,"completion_ratio":2}}`),
 	}
 	require.NoError(t, channel.Insert())
-	catalog := func(int) ChannelResetCatalog { return retentionTestCatalog(map[string]bool{"Priced": true}, nil) }
+	catalog := func(*Channel) ChannelResetCatalog { return retentionTestCatalog(map[string]bool{"Priced": true}, nil) }
 	_, err := ResetChannelModelsToDefaults(context.Background(), channel.Id, catalog)
 	require.NoError(t, err)
 	var stored Channel
@@ -202,7 +202,7 @@ func TestResetChannelModelsToDefaultsPersistsRetainedModels(t *testing.T) {
 	slices.Sort(keys)
 	require.Equal(t, []string{"default/Bar", "default/Foo", "default/Priced", "vip/Bar", "vip/Foo", "vip/Priced"}, keys)
 
-	failing := func(int) ChannelResetCatalog {
+	failing := func(*Channel) ChannelResetCatalog {
 		value := retentionTestCatalog(nil, nil)
 		value.Servable = func(context.Context, *Channel, map[string]string, map[string]ModelConfigLocal, []string) (map[string]bool, error) {
 			return nil, errors.New("readiness unavailable")

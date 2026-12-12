@@ -479,4 +479,10 @@ const (
 	// Set in: common/identity.BindBase, driven by middleware.RequestId.
 	// Read in: common/identity.Bind only.
 	BaseLogger = "base_logger"
+
+	// AudioOutcomeAmbiguous marks an audio attempt whose request was fully
+	// written to the provider before the transport failed. The provider may have
+	// processed and billed it, so the relay never replays it on another channel.
+	// Set in: relay/controller Azure Speech dispatch. Read in: controller.shouldRetry.
+	AudioOutcomeAmbiguous = "relay.audio_outcome_ambiguous"
 )

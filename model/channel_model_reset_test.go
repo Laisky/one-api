@@ -12,7 +12,7 @@ import (
 // resetTestCatalog supplies a deterministic provider catalog for persistence
 // tests. Parameters: the channel type is ignored. Returns: defaults Foo and Bar
 // with no extra known models.
-func resetTestCatalog(int) ChannelResetCatalog {
+func resetTestCatalog(*Channel) ChannelResetCatalog {
 	return ChannelResetCatalog{Defaults: []string{"Foo", "Bar"}}
 }
 

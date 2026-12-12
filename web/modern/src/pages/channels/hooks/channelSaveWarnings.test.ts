@@ -76,6 +76,58 @@ describe('getChannelMappingWarnings', () => {
   });
 });
 
+describe('getChannelMappingWarnings for a Speech-enabled Azure channel', () => {
+  const speechForm = (config: Record<string, unknown>) =>
+    buildForm({
+      models: ['gpt-4o', 'voice'],
+      model_mapping: '{"voice":"azure-speech-openai"}',
+      config: { auth_type: 'personal_access_token', api_format: 'chat_completion', ...config } as ChannelForm['config'],
+    });
+
+  it('knows the Speech targets only when the Azure channel has a Speech endpoint', () => {
+    const catalog = { 3: ['gpt-4o', 'tts-1'] };
+    expect(getChannelMappingWarnings(speechForm({ azure_speech_endpoint: ' https://res.cognitiveservices.azure.com ' }), catalog)).toEqual({
+      unreachableKeys: [],
+      unknownTargets: [],
+    });
+    expect(getChannelMappingWarnings(speechForm({}), catalog).unknownTargets).toEqual([{ source: 'voice', target: 'azure-speech-openai' }]);
+    expect(getChannelMappingWarnings(speechForm({ azure_speech_endpoint: '   ' }), catalog).unknownTargets).toEqual([
+      { source: 'voice', target: 'azure-speech-openai' },
+    ]);
+  });
+
+  it('still skips target checks when the provider catalog is unavailable', () => {
+    const form = buildForm({
+      models: ['chat', 'voice'],
+      model_mapping: '{"chat":"deployment-prod","voice":"azure-speech-openai"}',
+      config: {
+        auth_type: 'personal_access_token',
+        api_format: 'chat_completion',
+        azure_speech_endpoint: 'https://res.cognitiveservices.azure.com',
+      } as ChannelForm['config'],
+    });
+    expect(getChannelMappingWarnings(form, {})).toEqual({ unreachableKeys: [], unknownTargets: [] });
+  });
+
+  it('warns about a padded Speech target, which does not route to Speech', () => {
+    const form = buildForm({
+      models: ['gpt-4o', 'voice'],
+      model_mapping: '{"voice":" azure-speech-openai "}',
+      config: {
+        auth_type: 'personal_access_token',
+        api_format: 'chat_completion',
+        azure_speech_endpoint: 'https://res.cognitiveservices.azure.com',
+      } as ChannelForm['config'],
+    });
+    expect(getChannelMappingWarnings(form, { 3: ['gpt-4o', 'tts-1'] }).unknownTargets).toEqual([{ source: 'voice', target: 'azure-speech-openai' }]);
+  });
+
+  it('ignores a Speech endpoint on another channel type', () => {
+    const form = { ...speechForm({ azure_speech_endpoint: 'https://res.cognitiveservices.azure.com' }), type: 1 };
+    expect(getChannelMappingWarnings(form, { 1: ['gpt-4o'] }).unknownTargets).toEqual([{ source: 'voice', target: 'azure-speech-openai' }]);
+  });
+});
+
 describe('fetchChannelPricingGaps', () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
@@ -116,6 +168,29 @@ describe('fetchChannelPricingGaps', () => {
 
     await expect(fetchChannelPricingGaps(buildForm({ model_mapping: '', model_configs: '   ' }), payloadOptions)).resolves.toEqual([]);
     expect(mockApiPost.mock.calls[0][1]).toEqual({ type: 3, models: 'gpt-4o,cyber', model_mapping: null, model_configs: null });
+  });
+
+  it('sends only the trimmed Speech endpoint of a Speech-enabled Azure channel', async () => {
+    mockApiPost.mockResolvedValue({ data: { success: true, data: { gaps: [] } } });
+    const config = {
+      auth_type: 'personal_access_token',
+      api_format: 'chat_completion',
+      azure_speech_endpoint: ' https://res.cognitiveservices.azure.com ',
+      user_id: 'private-user-id',
+    } as ChannelForm['config'];
+
+    await fetchChannelPricingGaps(buildForm({ model_mapping: '', config }), { ...payloadOptions, watchConfig: config });
+    await fetchChannelPricingGaps(buildForm({ model_mapping: '', type: 1, config }), { ...payloadOptions, watchType: 1, watchConfig: config });
+
+    expect(mockApiPost.mock.calls[0][1]).toEqual({
+      type: 3,
+      models: 'gpt-4o,cyber',
+      model_mapping: null,
+      model_configs: null,
+      config: '{"azure_speech_endpoint":"https://res.cognitiveservices.azure.com"}',
+    });
+    expect(mockApiPost.mock.calls[1][1]).toEqual({ type: 1, models: 'gpt-4o,cyber', model_mapping: null, model_configs: null });
+    expect(JSON.stringify(mockApiPost.mock.calls)).not.toContain('private-user-id');
   });
 
   it('skips the request when the draft has no supported models or channel type', async () => {
@@ -317,6 +392,31 @@ describe('collectChannelSaveWarnings', () => {
     const warnings = await collectChannelSaveWarnings(draft, { baseline: loaded, modelsCatalog: catalog, payloadOptions });
 
     expect(warnings.pricingGaps).toEqual([remappedGap]);
+  });
+
+  it('when only the baseline check fails, treats every model as changed once the Speech endpoint changes', async () => {
+    const speechLoaded = buildForm({ models: ['gpt-4o', 'voice'], model_mapping: '{"voice": "azure-speech-openai"}' });
+    const config = { ...speechLoaded.config, azure_speech_endpoint: 'https://res.cognitiveservices.azure.com' } as ChannelForm['config'];
+    const draft = buildForm({ ...speechLoaded, config });
+    const speechGap = {
+      model: 'voice',
+      upstream_model: 'azure-speech-openai',
+      requirement: 'azure_speech_character_tariff',
+      message: 'model "azure-speech-openai" requires an Azure Speech character tariff in channel model_configs',
+    };
+    mockApiPost.mockImplementation(async (_url: string, body: unknown) => {
+      if ((body as { config?: string }).config === undefined) throw new Error('Network Error');
+      return { data: { success: true, message: '', data: { gaps: [speechGap] } } };
+    });
+
+    const warnings = await collectChannelSaveWarnings(draft, {
+      baseline: speechLoaded,
+      modelsCatalog: catalog,
+      payloadOptions: { ...payloadOptions, watchConfig: config },
+    });
+
+    expect(warnings.pricingGaps).toEqual([speechGap]);
+    expect(warnings.unknownTargets).toEqual([]);
   });
 
   it('fails open with no pricing gaps when the draft check fails', async () => {

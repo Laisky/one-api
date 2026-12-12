@@ -50,7 +50,7 @@ func TestDefaultChannelModelsNeedNoOperatorPricing(t *testing.T) {
 
 	// The full catalog is every adaptor's raw list (some adaptors build it
 	// from a map, so only membership is stable across calls), and each default
-	// list is exactly the zero-config servable subsequence of that catalog.
+	// list is the zero-config servable subsequence minus documented exclusions.
 	require.Len(t, channelId2Models, len(channelId2DefaultModels))
 	for _, channelType := range types {
 		catalog := channelId2Models[channelType]
@@ -62,8 +62,13 @@ func TestDefaultChannelModelsNeedNoOperatorPricing(t *testing.T) {
 				refused[gap.Model] = true
 			}
 		}
+		if channelType == channeltype.Azure {
+			for _, tc := range azureRetiringAudioCases {
+				refused[tc.model] = true
+			}
+		}
 		want := slices.DeleteFunc(slices.Clone(catalog), func(name string) bool { return refused[name] })
-		require.Equal(t, want, channelId2DefaultModels[channelType], "%s(%d) defaults must equal the zero-config servable catalog", channeltype.IdToName(channelType), channelType)
+		require.Equal(t, want, channelId2DefaultModels[channelType], "%s(%d) defaults must equal the recommended, zero-config servable catalog", channeltype.IdToName(channelType), channelType)
 	}
 
 	// Control: the filter is exercised. Known operator-priced models stay in

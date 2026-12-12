@@ -24,11 +24,13 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -51,6 +53,13 @@ func (a *Adaptor) Init(m *meta.Meta) {
 // (e.g. https://<resource>.services.ai.azure.com); the Claude surface lives under
 // the "/anthropic" path, derived here since the base URL is reused for both.
 func (a *Adaptor) GetRequestURL(m *meta.Meta) (string, error) {
+	// The audio relay dispatches Azure Speech itself. Refuse here too, so a
+	// Speech target on a Speech-enabled channel never reaches an Azure
+	// OpenAI/Foundry URL through another relay path. Channels without
+	// azure_speech_endpoint (every existing row) are unaffected.
+	if RoutesToSpeech(channeltype.Azure, m.Config.AzureSpeechEndpoint, m.ActualModelName) {
+		return "", adaptor.NewChannelCapabilityRefusal(errors.Errorf("model %s uses Azure Speech, which serves only audio/speech", m.ActualModelName))
+	}
 	if m.AzureTargetsAnthropic() {
 		return fmt.Sprintf("%s/anthropic/v1/messages", strings.TrimRight(m.BaseURL, "/")), nil
 	}
@@ -128,9 +137,19 @@ func (a *Adaptor) GetModelList() []string {
 	return ModelList
 }
 
-// GetDefaultModelPricing merges OpenAI and Anthropic pricing so the channel
-// pricing UI and global pricing fallback see both families' models.
+// GetDefaultModelPricing returns the channel's Foundry catalog, including
+// Azure-specific lifecycle guidance. It takes no parameters and returns a
+// fresh map without changing the pricing or shared fallback catalog.
 func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
+	merged := a.GetGlobalFallbackModelPricing()
+	applyAzureAudioLifecycle(merged)
+	return merged
+}
+
+// GetGlobalFallbackModelPricing returns the merged Foundry catalog without
+// native-only OpenAI IDs or Azure-only lifecycle text. It implements
+// adaptor.GlobalPricingContributor, takes no parameters and returns a fresh map.
+func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig {
 	merged := make(map[string]adaptor.ModelConfig)
 	// An initialized embedded adaptor already serves openai.InheritedModelRatios;
 	// filter again so an adaptor used before Init cannot advertise native-only IDs.
@@ -147,14 +166,6 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 		merged[k] = v
 	}
 	return merged
-}
-
-// GetGlobalFallbackModelPricing returns the merged Foundry catalog, so an Azure
-// adaptor never contributes the embedded OpenAI adaptor's native catalog to
-// the global fallback layer. It implements adaptor.GlobalPricingContributor,
-// takes no parameters and returns a fresh map.
-func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig {
-	return a.GetDefaultModelPricing()
 }
 
 func (a *Adaptor) GetModelRatio(modelName string) float64 {
