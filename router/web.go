@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/gin-contrib/gzip"
@@ -147,9 +148,33 @@ func SetWebRouter(router *gin.Engine, buildFS fs.FS) {
 			controller.RelayNotFound(c)
 			return
 		}
+		if (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) &&
+			isFrontendAssetPath(c.Request.URL.Path) {
+			c.Header("Cache-Control", "no-store")
+			c.Header("Link", "")
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
 		c.Header("Cache-Control", "no-cache")
 		serveDiscoveryData(c, "text/html; charset=utf-8", indexPageData)
 	})
+}
+
+// isFrontendAssetPath recognizes the Vite asset namespace and root-level
+// script/style chunks. Other dotted SPA paths still reach the app shell.
+func isFrontendAssetPath(requestPath string) bool {
+	if strings.HasPrefix(requestPath, "/assets/") {
+		return true
+	}
+	if path.Dir(requestPath) != "/" {
+		return false
+	}
+	switch path.Ext(requestPath) {
+	case ".js", ".mjs", ".css":
+		return true
+	default:
+		return false
+	}
 }
 
 // addAgentDiscoveryHeaders returns middleware that advertises machine-readable
