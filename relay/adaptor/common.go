@@ -22,8 +22,6 @@ import (
 
 const (
 	extraRequestHeaderPrefix = "X-"
-	// The latest shared HTTP response, owned by the request goroutine.
-	upstreamHTTPResponseKey  = "relay_upstream_http_response"
 	channelAPIKeyPlaceholder = "{{key}}"
 )
 
@@ -48,7 +46,7 @@ type RedirectPolicyAdaptor interface {
 // current request cancellation channel. Unknown, replaced, or context-rebound
 // readers fall back to explicit close-on-cancel for backward compatibility.
 func ResponseTransportOwnsCancellation(c *gin.Context, resp *http.Response) bool {
-	identity := matchUpstreamHTTPResponse(c, resp)
+	identity := matchUpstreamHTTPResponse(c, resp, false)
 	return identity != nil && identity.requestDone != nil && c.Request != nil &&
 		identity.requestDone == c.Request.Context().Done()
 }
@@ -59,7 +57,7 @@ func ResponseTransportOwnsCancellation(c *gin.Context, resp *http.Response) bool
 // Parameters: c is the active Gin context and resp is the original HTTP response.
 // Call only on the request goroutine. Returns nothing.
 func RecordUpstreamResponseCompleted(c *gin.Context, resp *http.Response) {
-	identity := matchUpstreamHTTPResponse(c, resp)
+	identity := matchUpstreamHTTPResponse(c, resp, true)
 	if identity == nil || identity.completed {
 		return
 	}
@@ -67,28 +65,35 @@ func RecordUpstreamResponseCompleted(c *gin.Context, resp *http.Response) {
 	tracing.RecordTraceTimestamp(c, model.TimestampUpstreamCompleted)
 }
 
-func matchUpstreamHTTPResponse(c *gin.Context, resp *http.Response) *upstreamHTTPResponse {
+func matchUpstreamHTTPResponse(c *gin.Context, resp *http.Response, forCompletion bool) *upstreamHTTPResponse {
 	if c == nil || resp == nil {
 		return nil
 	}
-	value, _ := c.Get(upstreamHTTPResponseKey)
+	value, _ := c.Get(ctxkey.UpstreamHTTPResponse)
 	identity, valid := value.(*upstreamHTTPResponse)
 	if !valid || identity == nil || identity.response != resp {
 		return nil
 	}
 
-	// Only known, transparent ReadCloser wrappers opt in through Unwrap.
+	// A transforming wrapper can expose completion provenance without
+	// delegating cancellation ownership. Unknown readers do neither.
 	// The bound keeps accidental wrapper cycles from trapping dispatch.
 	body := resp.Body
 	for i := 0; i < 16 && body != nil; i++ {
 		if reflect.ValueOf(body).Comparable() && body == identity.body {
 			return identity
 		}
-		wrapper, ok := body.(interface{ Unwrap() io.ReadCloser })
-		if !ok {
-			break
+		if wrapper, ok := body.(interface{ Unwrap() io.ReadCloser }); ok {
+			body = wrapper.Unwrap()
+			continue
 		}
-		body = wrapper.Unwrap()
+		if forCompletion {
+			if wrapper, ok := body.(interface{ UnwrapForCompletion() io.ReadCloser }); ok {
+				body = wrapper.UnwrapForCompletion()
+				continue
+			}
+		}
+		break
 	}
 	return nil
 }
@@ -318,7 +323,7 @@ func doRequestWithRedirectPolicy(c *gin.Context, req *http.Request, redirectPoli
 		localClient.CheckRedirect = redirectPolicy
 		httpClient = &localClient
 	}
-	c.Set(upstreamHTTPResponseKey, nil)
+	c.Set(ctxkey.UpstreamHTTPResponse, nil)
 	req, transportObservation := observeTransportRequest(req, httpClient.Transport)
 	resp, err := httpClient.Do(req)
 	transportObservation.complete(gmw.GetLogger(c), req.Context(), resp, err)
@@ -346,7 +351,7 @@ func doRequestWithRedirectPolicy(c *gin.Context, req *http.Request, redirectPoli
 		// context with a different Done channel that still propagates cancel.
 		identity.requestDone = req.Context().Done()
 	}
-	c.Set(upstreamHTTPResponseKey, identity)
+	c.Set(ctxkey.UpstreamHTTPResponse, identity)
 
 	// Client.Do returns when response headers are available, not when its
 	// streaming or buffered body has been consumed.

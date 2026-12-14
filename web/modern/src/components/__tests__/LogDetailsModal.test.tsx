@@ -190,7 +190,10 @@ describe('LogDetailsModal', () => {
     expect(screen.getByText(/ephemeral_5m/i)).toBeInTheDocument();
   });
 
-  it.each([false, true])('renders trace details with buffered body timing: %s', async (buffered) => {
+  it.each(['legacy', 'buffered', 'same millisecond', 'stream', 'zero body'] as const)('renders trace details with %s timing', async (scenario) => {
+    const buffered = scenario === 'buffered' || scenario === 'same millisecond' || scenario === 'zero body';
+    const firstClient = scenario === 'same millisecond' ? 1_750 : 1_900;
+    const bodyComplete = scenario === 'stream' ? 2000 : scenario === 'zero body' ? 1500 : 1750;
     const log: LogEntry = {
       uuid: LOG_UUID,
       user_uuid: USER_UUID,
@@ -227,15 +230,17 @@ describe('LogDetailsModal', () => {
           request_received: 1_700_100_000_000,
           request_forwarded: 1_700_100_000_050,
           first_upstream_response: 1_700_100_001_500,
-          first_client_response: 1_700_100_001_900,
-          ...(buffered && { upstream_completed: 1_700_100_001_750 }),
+          first_client_response: 1_700_100_000_000 + firstClient,
+          ...(scenario !== 'legacy' && { upstream_completed: 1_700_100_000_000 + bodyComplete }),
           request_completed: 1_700_100_002_200,
         },
         durations: {
           processing_time: 50,
           upstream_response_time: 1_450,
-          response_processing_time: 400,
-          ...(buffered && { upstream_body_time: 250, relay_after_upstream_time: 150 }),
+          response_processing_time: firstClient - 1500,
+          ...(scenario !== 'legacy' && { upstream_body_time: bodyComplete - 1500 }),
+          ...(buffered && { relay_after_upstream_time: firstClient - bodyComplete }),
+          ...(bodyComplete >= firstClient && { streaming_time: bodyComplete - firstClient }),
           total_time: 2_200,
         },
         log: {
@@ -263,12 +268,26 @@ describe('LogDetailsModal', () => {
     expect(screen.getByText('200')).toBeInTheDocument();
     expect(screen.getByText(/total request time/i)).toBeInTheDocument();
     expect(screen.getAllByText(/request received/i).length).toBeGreaterThan(0);
-    if (buffered) {
-      expect(screen.getByText('250ms')).toBeInTheDocument();
-      expect(screen.getByText('150ms')).toBeInTheDocument();
-      expect(screen.queryByText('400ms')).not.toBeInTheDocument();
-    } else {
-      expect(screen.getByText('400ms')).toBeInTheDocument();
+    switch (scenario) {
+      case 'buffered':
+        expect(screen.getByText('250ms')).toBeInTheDocument();
+        expect(screen.getByText('150ms')).toBeInTheDocument();
+        expect(screen.queryByText('400ms')).not.toBeInTheDocument();
+        break;
+      case 'same millisecond':
+        expect(screen.getByText('250ms')).toBeInTheDocument();
+        expect(screen.getByText('0ms')).toBeInTheDocument();
+        break;
+      case 'stream':
+        expect(screen.getByText('100ms')).toBeInTheDocument();
+        expect(screen.queryByText('500ms')).not.toBeInTheDocument();
+        break;
+      case 'zero body':
+        expect(screen.getByText('0ms')).toBeInTheDocument();
+        break;
+      case 'legacy':
+        expect(screen.getByText('400ms')).toBeInTheDocument();
+        break;
     }
   });
 

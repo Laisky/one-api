@@ -1,13 +1,16 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
+	stderrors "errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -15,7 +18,9 @@ import (
 	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/mistral"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
+	"github.com/Laisky/one-api/relay/meta"
 )
 
 // trailingRelayClose delays local cleanup without altering the bytes read.
@@ -23,23 +28,44 @@ type trailingRelayClose struct{ io.ReadCloser }
 
 func (body trailingRelayClose) Close() error {
 	time.Sleep(22 * time.Millisecond)
-	return body.ReadCloser.Close()
+	return errors.WithStack(body.ReadCloser.Close())
 }
 
 func (body trailingRelayClose) Unwrap() io.ReadCloser { return body.ReadCloser }
+
+type relayCloseResult struct {
+	io.Reader
+	err error
+}
+
+func (body relayCloseResult) Close() error { return body.err }
+
+func TestTrailingRelayClosePreservesCause(t *testing.T) {
+	cause := stderrors.New("upstream test cleanup failed")
+	err := (trailingRelayClose{relayCloseResult{err: cause}}).Close()
+	require.ErrorIs(t, err, cause)
+	require.NotSame(t, cause, err)
+	require.NoError(t, (trailingRelayClose{relayCloseResult{}}).Close())
+}
 
 // TestCompatibleRelayTraceSeparatesResponsePhases sends real loopback HTTP
 // responses through the shared dispatch and compatible response handlers, then
 // checks both the persisted trace and the request span.
 func TestCompatibleRelayTraceSeparatesResponsePhases(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		stream bool
-		cancel bool
+		name    string
+		stream  bool
+		cancel  bool
+		wrapped bool
+		replay  bool
 	}{
 		{name: "buffered"},
 		{name: "stream", stream: true},
 		{name: "canceled_stream", stream: true, cancel: true},
+		{name: "mistral_buffered", wrapped: true},
+		{name: "mistral_stream", stream: true, wrapped: true},
+		{name: "mistral_replay", wrapped: true, replay: true},
+		{name: "mistral_canceled_stream", stream: true, cancel: true, wrapped: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exporter := installInMemoryTracerProvider(t)
@@ -87,6 +113,28 @@ func TestCompatibleRelayTraceSeparatesResponsePhases(t *testing.T) {
 					close(releaseBody)
 				}
 
+				if tc.replay {
+					raw, err := io.ReadAll(response.Body)
+					require.NoError(t, err)
+					require.NoError(t, response.Body.Close())
+					response.Body = io.NopCloser(bytes.NewReader(raw))
+				}
+				if tc.wrapped {
+					usage, failure := (&mistral.Adaptor{}).DoResponse(c, response, &meta.Meta{
+						IsStream: tc.stream, PromptTokens: 3, ActualModelName: "mistral-small",
+					})
+					if tc.cancel {
+						require.NotNil(t, failure)
+						c.Status(http.StatusBadGateway)
+					} else {
+						require.Nil(t, failure)
+						require.NotNil(t, usage)
+						require.Equal(t, 3, usage.PromptTokens)
+						require.Equal(t, 1, usage.CompletionTokens)
+					}
+					require.False(t, adaptor.ResponseTransportOwnsCancellation(c, response), "Mistral must retain explicit wrapper cleanup")
+					return
+				}
 				if tc.stream {
 					failure, _ := openai_compatible.StreamHandler(c, response, 3, "deepseek-v4")
 					if tc.cancel {
@@ -126,7 +174,7 @@ func TestCompatibleRelayTraceSeparatesResponsePhases(t *testing.T) {
 					}
 				}
 			}
-			if tc.cancel {
+			if tc.cancel || tc.replay {
 				require.Nil(t, marks.UpstreamCompleted)
 				require.Nil(t, row.TsUpstreamCompleted)
 				require.Zero(t, completionEvents)

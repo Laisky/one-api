@@ -65,7 +65,7 @@ const TracingModal = ({ open, onClose, logId }) => {
   };
 
   const formatDuration = (milliseconds) => {
-    if (!milliseconds) return 'N/A';
+    if (milliseconds == null) return 'N/A';
     if (milliseconds < 1000) {
       return `${milliseconds}ms`;
     }
@@ -144,7 +144,9 @@ const TracingModal = ({ open, onClose, logId }) => {
         key: 'upstream_completed',
         title: '上游完成',
         timestamp: timestamps.upstream_completed,
-        duration: durations?.streaming_time ?? durations?.upstream_body_time,
+        duration: durations?.streaming_time === 0
+            ? durations?.upstream_body_time ?? 0
+            : durations?.streaming_time ?? durations?.upstream_body_time,
       });
     }
 
@@ -192,7 +194,7 @@ const TracingModal = ({ open, onClose, logId }) => {
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2">
-                      {event.duration ? formatDuration(event.duration) : '-'}
+                      {event.duration != null ? formatDuration(event.duration) : '-'}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -201,7 +203,7 @@ const TracingModal = ({ open, onClose, logId }) => {
           </Table>
         </TableContainer>
         
-        {durations?.total_time && (
+        {durations?.total_time != null && (
           <Box sx={{ mt: 2, p: 2, bgcolor: 'primary.light', borderRadius: 1 }}>
             <Typography variant="subtitle1" color="primary.contrastText">
               总请求时间: {formatDuration(durations.total_time)}

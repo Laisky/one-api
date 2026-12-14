@@ -203,6 +203,10 @@ func newThinkingBody(upstream io.ReadCloser, stream bool) *thinkingBody {
 	return body
 }
 
+// UnwrapForCompletion identifies the body that supplies these normalized bytes.
+// Cancellation still uses the wrapper's explicit, idempotent Close.
+func (b *thinkingBody) UnwrapForCompletion() io.ReadCloser { return b.upstream }
+
 // Close closes the original response and returns its close error idempotently.
 func (b *thinkingBody) Close() error {
 	b.closeOnce.Do(func() { b.closeErr = b.upstream.Close() })
