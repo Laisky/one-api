@@ -34,7 +34,7 @@
         "request_received": "收到请求",
         "request_received_desc": "网关收到初始请求",
         "upstream_completed": "上游完成",
-        "upstream_completed_desc": "上游响应完成 (流式)"
+        "upstream_completed_desc": "上游响应完成"
       },
       "flags": "标志",
       "identifiers": "标识符",

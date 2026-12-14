@@ -24,7 +24,7 @@ import (
 // ConvertOpenAIResponseToClaudeResponse converts an OpenAI-compatible response
 // (Chat Completions or Response API) into Claude Messages JSON http.Response.
 func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) (*http.Response, *relaymodel.ErrorWithStatusCode) {
-	body, err, closeErr := readAndCloseResponseBody(c, resp.Body)
+	body, err, closeErr := readAndCloseResponseBody(c, resp)
 	if err != nil {
 		return nil, ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
 	}

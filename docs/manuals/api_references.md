@@ -4869,8 +4869,18 @@ Returns the request trace associated with a specific log entry, resolved via the
 | `status` | integer | Final HTTP status. |
 | `created_at` / `updated_at` | integer | Trace row create/update time (ms epoch). |
 | `timestamps` | object | Milestone times: `request_received`, `request_forwarded`, `first_upstream_response`, `first_client_response`, `upstream_completed`, `request_completed`, plus optional `external_calls[]`. All fields are omitted when unset. |
-| `durations` | object | Computed gaps (ms), each present only when both endpoints exist: `processing_time`, `upstream_response_time`, `response_processing_time`, `streaming_time`, `total_time`. |
+| `durations` | object | Computed gaps (ms), present only when both endpoints exist and are in order: `processing_time`, `upstream_response_time`, `upstream_body_time`, `response_processing_time`, `relay_after_upstream_time`, `streaming_time`, `total_time`. |
 | `log` | object | `uuid`, `user_uuid`, `channel_uuid`, `username`, `content`, `type` of the source log. |
+
+For HTTP requests, `upstream_response_time` ends at response headers.
+`upstream_body_time` spans headers to observed body completion where the relay
+records it; it includes transit time and, for streams, can overlap relay
+processing and downstream writes. It is not provider compute time.
+`relay_after_upstream_time` spans body completion to the first client write
+when completion precedes that write (typically buffered responses).
+The existing `response_processing_time` still spans headers to first client
+write, and `streaming_time` is available only when the first client write does
+not follow body completion. Missing completion data is not reported as zero.
 
 ```json
 {
@@ -4895,6 +4905,7 @@ Returns the request trace associated with a specific log entry, resolved via the
     "durations": {
       "processing_time": 40,
       "upstream_response_time": 660,
+      "upstream_body_time": 600,
       "response_processing_time": 20,
       "streaming_time": 580,
       "total_time": 1320

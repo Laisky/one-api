@@ -190,7 +190,7 @@ describe('LogDetailsModal', () => {
     expect(screen.getByText(/ephemeral_5m/i)).toBeInTheDocument();
   });
 
-  it('fetches and renders tracing information when a trace ID is present', async () => {
+  it.each([false, true])('renders trace details with buffered body timing: %s', async (buffered) => {
     const log: LogEntry = {
       uuid: LOG_UUID,
       user_uuid: USER_UUID,
@@ -228,12 +228,14 @@ describe('LogDetailsModal', () => {
           request_forwarded: 1_700_100_000_050,
           first_upstream_response: 1_700_100_001_500,
           first_client_response: 1_700_100_001_900,
+          ...(buffered && { upstream_completed: 1_700_100_001_750 }),
           request_completed: 1_700_100_002_200,
         },
         durations: {
           processing_time: 50,
           upstream_response_time: 1_450,
           response_processing_time: 400,
+          ...(buffered && { upstream_body_time: 250, relay_after_upstream_time: 150 }),
           total_time: 2_200,
         },
         log: {
@@ -261,6 +263,13 @@ describe('LogDetailsModal', () => {
     expect(screen.getByText('200')).toBeInTheDocument();
     expect(screen.getByText(/total request time/i)).toBeInTheDocument();
     expect(screen.getAllByText(/request received/i).length).toBeGreaterThan(0);
+    if (buffered) {
+      expect(screen.getByText('250ms')).toBeInTheDocument();
+      expect(screen.getByText('150ms')).toBeInTheDocument();
+      expect(screen.queryByText('400ms')).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText('400ms')).toBeInTheDocument();
+    }
   });
 
   it('explains that an expected sampled or external trace is not retained locally', async () => {

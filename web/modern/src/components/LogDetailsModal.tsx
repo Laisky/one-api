@@ -165,7 +165,7 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
         title: t('logs.details.events.upstream_completed', 'Upstream Completed'),
         icon: CheckCircle,
         color: 'text-success',
-        description: t('logs.details.events.upstream_completed_desc', 'Upstream response completed (streaming)'),
+        description: t('logs.details.events.upstream_completed_desc', 'Upstream response completed'),
       },
       {
         key: 'request_completed' as keyof TraceTimestamps,
@@ -298,8 +298,8 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
         let duration: number | undefined;
         if (event.key === 'request_forwarded') duration = durations?.processing_time;
         else if (event.key === 'first_upstream_response') duration = durations?.upstream_response_time;
-        else if (event.key === 'first_client_response') duration = durations?.response_processing_time;
-        else if (event.key === 'upstream_completed') duration = durations?.streaming_time;
+        else if (event.key === 'first_client_response') duration = durations?.relay_after_upstream_time ?? durations?.response_processing_time;
+        else if (event.key === 'upstream_completed') duration = durations?.streaming_time ?? durations?.upstream_body_time;
 
         return {
           ...event,

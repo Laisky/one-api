@@ -135,7 +135,7 @@ const TracingModal = ({ open, onClose, logId }) => {
         key: 'client_response',
         title: '客户端首次响应',
         timestamp: timestamps.first_client_response,
-        duration: durations?.response_processing_time,
+        duration: durations?.relay_after_upstream_time ?? durations?.response_processing_time,
       });
     }
 
@@ -144,7 +144,7 @@ const TracingModal = ({ open, onClose, logId }) => {
         key: 'upstream_completed',
         title: '上游完成',
         timestamp: timestamps.upstream_completed,
-        duration: durations?.streaming_time,
+        duration: durations?.streaming_time ?? durations?.upstream_body_time,
       });
     }
 
@@ -156,6 +156,8 @@ const TracingModal = ({ open, onClose, logId }) => {
         duration: null,
       });
     }
+
+    timelineEvents.sort((left, right) => left.timestamp - right.timestamp);
 
     return (
       <Box sx={{ mt: 2 }}>

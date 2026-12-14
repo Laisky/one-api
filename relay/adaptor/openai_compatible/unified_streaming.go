@@ -18,6 +18,7 @@ import (
 	"github.com/Laisky/one-api/common/render"
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/streaming"
@@ -38,7 +39,7 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 			zap.Int("status_code", resp.StatusCode))
 
 		// Read response as potential error
-		responseBody, err, closeErr := readAndCloseResponseBody(c, resp.Body)
+		responseBody, err, closeErr := readAndCloseResponseBody(c, resp)
 		if err != nil {
 			return ErrorWrapper(err, "read_error_response_failed", http.StatusInternalServerError), nil
 		}
@@ -93,15 +94,15 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 	for {
 		line, err := lineReader.Next()
 		if err != nil {
-			if canceled := gmw.Ctx(c).Err(); canceled != nil {
+			canceled := gmw.Ctx(c).Err()
+			if canceled != nil {
 				// Only the native context-bound HTTP transport can positively
 				// attribute this terminal read to the caller's cancellation.
 				// DONE alone is insufficient: later output or a missing
 				// measured receipt still requires unsuccessful termination.
 				// Every cause must be cancellation: an independent joined
 				// error is never swallowed merely because it happened nearby.
-				if nativeTransportOwnsCancel && upstreamDone && receiptComplete &&
-					errkind.HasOnlyCause(err, canceled) {
+				if nativeTransportOwnsCancel && upstreamDone && receiptComplete && errkind.HasOnlyCause(err, canceled) {
 					break
 				}
 				// Before terminal completion, EOF from a canceled body is not
@@ -117,6 +118,9 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 				}
 			}
 			if errkind.HasOnlyCause(err, io.EOF) {
+				if canceled == nil {
+					adaptor.RecordUpstreamResponseCompleted(c, resp)
+				}
 				break
 			}
 

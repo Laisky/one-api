@@ -495,3 +495,22 @@ func TestTruncatedRecorderStillPersistsAValidTrace(t *testing.T) {
 	require.NotNil(t, timestamps.RequestCompleted)
 	require.Len(t, timestamps.ExternalCalls, 3)
 }
+
+// TestRecorderDoesNotAttributePriorResponseToRetry verifies that a second
+// dispatch replaces attempt milestones without dropping client or tool events.
+func TestRecorderDoesNotAttributePriorResponseToRetry(t *testing.T) {
+	rec := NewRecorder("trace-retry", "/v1/chat/completions", "POST", 0)
+	require.True(t, rec.Mark(model.TimestampRequestForwarded))
+	require.True(t, rec.Mark(model.TimestampFirstUpstreamResponse))
+	require.True(t, rec.Mark(model.TimestampUpstreamCompleted))
+	require.True(t, rec.Mark(model.TimestampFirstClientResponse))
+	rec.AppendExternalCall(model.TraceExternalCall{Source: "mcp", Tool: "test"})
+	require.True(t, rec.Mark(model.TimestampRequestForwarded))
+	ins, _, ok := rec.Finish()
+	require.True(t, ok)
+	require.NotNil(t, ins.Timestamps.RequestForwarded)
+	require.NotNil(t, ins.Timestamps.FirstClientResponse)
+	require.Nil(t, ins.Timestamps.FirstUpstreamResponse)
+	require.Nil(t, ins.Timestamps.UpstreamCompleted)
+	require.Len(t, ins.Timestamps.ExternalCalls, 1)
+}

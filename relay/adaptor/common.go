@@ -22,19 +22,19 @@ import (
 
 const (
 	extraRequestHeaderPrefix = "X-"
-	// This key is private to the relay request lifecycle; the recorded pointer
-	// proves which response came from the context-aware net/http transport.
-	nativeHTTPResponseKey    = "relay_native_http_transport_response"
+	// The latest shared HTTP response, owned by the request goroutine.
+	upstreamHTTPResponseKey  = "relay_upstream_http_response"
 	channelAPIKeyPlaceholder = "{{key}}"
 )
 
-// nativeHTTPResponseIdentity records both the returned transport-owned reader
-// and the cancellation channel that reached the native request. A response
-// pointer alone cannot prove ownership once another handler wraps the body.
-type nativeHTTPResponseIdentity struct {
+// upstreamHTTPResponse tracks the original transport reader separately from
+// any body the adaptor has since buffered, substituted, or replayed. A native
+// cancellation channel is present only when it matches this Gin request.
+type upstreamHTTPResponse struct {
 	response    *http.Response
 	body        io.ReadCloser
 	requestDone <-chan struct{}
+	completed   bool
 }
 
 // RedirectPolicyAdaptor optionally constrains redirects for one provider without
@@ -48,14 +48,33 @@ type RedirectPolicyAdaptor interface {
 // current request cancellation channel. Unknown, replaced, or context-rebound
 // readers fall back to explicit close-on-cancel for backward compatibility.
 func ResponseTransportOwnsCancellation(c *gin.Context, resp *http.Response) bool {
-	if c == nil || resp == nil || c.Request == nil {
-		return false
+	identity := matchUpstreamHTTPResponse(c, resp)
+	return identity != nil && identity.requestDone != nil && c.Request != nil &&
+		identity.requestDone == c.Request.Context().Done()
+}
+
+// RecordUpstreamResponseCompleted marks the end of the latest HTTP response
+// body once. The caller must have consumed the response or observed its
+// protocol's successful completion. Replayed bodies cannot replace the mark.
+// Parameters: c is the active Gin context and resp is the original HTTP response.
+// Call only on the request goroutine. Returns nothing.
+func RecordUpstreamResponseCompleted(c *gin.Context, resp *http.Response) {
+	identity := matchUpstreamHTTPResponse(c, resp)
+	if identity == nil || identity.completed {
+		return
 	}
-	value, ok := c.Get(nativeHTTPResponseKey)
-	identity, valid := value.(nativeHTTPResponseIdentity)
-	if !ok || !valid || identity.response != resp ||
-		identity.requestDone != c.Request.Context().Done() {
-		return false
+	identity.completed = true
+	tracing.RecordTraceTimestamp(c, model.TimestampUpstreamCompleted)
+}
+
+func matchUpstreamHTTPResponse(c *gin.Context, resp *http.Response) *upstreamHTTPResponse {
+	if c == nil || resp == nil {
+		return nil
+	}
+	value, _ := c.Get(upstreamHTTPResponseKey)
+	identity, valid := value.(*upstreamHTTPResponse)
+	if !valid || identity == nil || identity.response != resp {
+		return nil
 	}
 
 	// Only known, transparent ReadCloser wrappers opt in through Unwrap.
@@ -63,15 +82,15 @@ func ResponseTransportOwnsCancellation(c *gin.Context, resp *http.Response) bool
 	body := resp.Body
 	for i := 0; i < 16 && body != nil; i++ {
 		if reflect.ValueOf(body).Comparable() && body == identity.body {
-			return true
+			return identity
 		}
 		wrapper, ok := body.(interface{ Unwrap() io.ReadCloser })
 		if !ok {
-			return false
+			break
 		}
 		body = wrapper.Unwrap()
 	}
-	return false
+	return nil
 }
 
 // SetupCommonRequestHeader copies shared downstream headers into the upstream
@@ -299,6 +318,7 @@ func doRequestWithRedirectPolicy(c *gin.Context, req *http.Request, redirectPoli
 		localClient.CheckRedirect = redirectPolicy
 		httpClient = &localClient
 	}
+	c.Set(upstreamHTTPResponseKey, nil)
 	req, transportObservation := observeTransportRequest(req, httpClient.Transport)
 	resp, err := httpClient.Do(req)
 	transportObservation.complete(gmw.GetLogger(c), req.Context(), resp, err)
@@ -317,20 +337,19 @@ func doRequestWithRedirectPolicy(c *gin.Context, req *http.Request, redirectPoli
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
+	identity := &upstreamHTTPResponse{response: resp, body: resp.Body}
 	if _, native := transport.(*http.Transport); native && c.Request != nil &&
 		req.Context().Done() != nil &&
 		req.Context().Done() == c.Request.Context().Done() {
 		// Inspect the supplied outbound request, not resp.Request:
 		// http.Client.Timeout can wrap the latter in a derived deadline
 		// context with a different Done channel that still propagates cancel.
-		c.Set(nativeHTTPResponseKey, nativeHTTPResponseIdentity{
-			response:    resp,
-			body:        resp.Body,
-			requestDone: req.Context().Done(),
-		})
+		identity.requestDone = req.Context().Done()
 	}
+	c.Set(upstreamHTTPResponseKey, identity)
 
-	// Optionally: Record when first response is received from upstream (non-standard event)
+	// Client.Do returns when response headers are available, not when its
+	// streaming or buffered body has been consumed.
 	tracing.RecordTraceTimestamp(c, model.TimestampFirstUpstreamResponse)
 
 	if req.Body != nil {

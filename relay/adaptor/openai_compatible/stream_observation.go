@@ -57,6 +57,9 @@ type streamBodyOnce struct {
 	err  error
 }
 
+// Unwrap returns the reader this wrapper passes all reads through to.
+func (b *streamBodyOnce) Unwrap() io.ReadCloser { return b.ReadCloser }
+
 // Close closes the underlying provider transport exactly once.
 func (b *streamBodyOnce) Close() error {
 	b.once.Do(func() { b.err = b.ReadCloser.Close() })

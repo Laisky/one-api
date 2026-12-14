@@ -30,6 +30,8 @@ const durationsSchema = z.object({
   upstream_response_time: optionalNumber,
   response_processing_time: optionalNumber,
   streaming_time: optionalNumber,
+  upstream_body_time: optionalNumber,
+  relay_after_upstream_time: optionalNumber,
   total_time: optionalNumber,
 });
 const traceSchema = z.object({

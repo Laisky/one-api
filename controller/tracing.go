@@ -278,29 +278,24 @@ func traceLogFields(log *model.Log, extra ...zap.Field) []zap.Field {
 	return append(fields, extra...)
 }
 
-// calculateTraceDurations calculates durations between key timestamps
+// calculateTraceDurations reports measured intervals only. Body consumption
+// overlaps downstream writes on streams, but precedes the first write for
+// buffered replies. Historical traces may not have a body completion mark.
 func calculateTraceDurations(timestamps *model.TraceTimestamps) gin.H {
 	durations := gin.H{}
-
-	if timestamps.RequestReceived != nil && timestamps.RequestForwarded != nil {
-		durations["processing_time"] = *timestamps.RequestForwarded - *timestamps.RequestReceived
+	record := func(key string, start, end *int64) {
+		if start != nil && end != nil && *end >= *start {
+			durations[key] = *end - *start
+		}
 	}
 
-	if timestamps.RequestForwarded != nil && timestamps.FirstUpstreamResponse != nil {
-		durations["upstream_response_time"] = *timestamps.FirstUpstreamResponse - *timestamps.RequestForwarded
-	}
-
-	if timestamps.FirstUpstreamResponse != nil && timestamps.FirstClientResponse != nil {
-		durations["response_processing_time"] = *timestamps.FirstClientResponse - *timestamps.FirstUpstreamResponse
-	}
-
-	if timestamps.FirstClientResponse != nil && timestamps.UpstreamCompleted != nil {
-		durations["streaming_time"] = *timestamps.UpstreamCompleted - *timestamps.FirstClientResponse
-	}
-
-	if timestamps.RequestReceived != nil && timestamps.RequestCompleted != nil {
-		durations["total_time"] = *timestamps.RequestCompleted - *timestamps.RequestReceived
-	}
+	record("processing_time", timestamps.RequestReceived, timestamps.RequestForwarded)
+	record("upstream_response_time", timestamps.RequestForwarded, timestamps.FirstUpstreamResponse)
+	record("upstream_body_time", timestamps.FirstUpstreamResponse, timestamps.UpstreamCompleted)
+	record("response_processing_time", timestamps.FirstUpstreamResponse, timestamps.FirstClientResponse)
+	record("relay_after_upstream_time", timestamps.UpstreamCompleted, timestamps.FirstClientResponse)
+	record("streaming_time", timestamps.FirstClientResponse, timestamps.UpstreamCompleted)
+	record("total_time", timestamps.RequestReceived, timestamps.RequestCompleted)
 
 	return durations
 }

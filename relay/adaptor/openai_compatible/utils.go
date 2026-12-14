@@ -157,7 +157,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelN
 // EmbeddingHandler processes embedding responses from OpenAI-compatible APIs
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	logger := gmw.GetLogger(c)
-	responseBody, err, closeErr := readAndCloseResponseBody(c, resp.Body)
+	responseBody, err, closeErr := readAndCloseResponseBody(c, resp)
 	if err != nil {
 		return ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError), nil
 	}
@@ -247,7 +247,7 @@ func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStat
 // Handler processes non-streaming responses from OpenAI-compatible APIs
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	logger := gmw.GetLogger(c)
-	responseBody, err, closeErr := readAndCloseResponseBody(c, resp.Body)
+	responseBody, err, closeErr := readAndCloseResponseBody(c, resp)
 	if err != nil {
 		return ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError), nil
 	}
@@ -460,7 +460,7 @@ func StreamHandlerWithThinking(c *gin.Context, resp *http.Response, promptTokens
 // This handler uses high-performance string parsing to extract thinking content from Other provider responses
 func HandlerWithThinking(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	logger := gmw.GetLogger(c)
-	responseBody, err, closeErr := readAndCloseResponseBody(c, resp.Body)
+	responseBody, err, closeErr := readAndCloseResponseBody(c, resp)
 	if err != nil {
 		return ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError), nil
 	}
