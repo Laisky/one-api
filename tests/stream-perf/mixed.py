@@ -8,6 +8,7 @@ from functools import lru_cache
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -22,6 +23,7 @@ from run import Resources, api, fixture, free_port, sha256, usage_snapshot, wait
 CHAT = '/v1/chat/completions'
 RESPONSES = '/v1/responses'
 MODEL = 'gpt-4o-mini'
+MOCK_PACE_ENV = 'ONEAPI_MIXED_MOCK_PACE'
 TEXT = ('Hello', ' 世界', ' 👋')
 MODEL_WORDS = (' read each sample and plan the work; check every item before you write. '
                ' Return a short clear answer based only on the text. ')
@@ -72,6 +74,7 @@ class Mock(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     counts = {'requests': 0, 'active': 0, 'cancelled': 0}
     mutex = Lock()
+    pace = 0.0
 
     def log_message(self, *_):
         pass
@@ -123,10 +126,9 @@ class Mock(BaseHTTPRequestHandler):
 
             chunk(encode({**envelope, 'object': 'chat.completion.chunk',
                           'choices': [{'index': 0, 'delta': {'role': 'assistant'}, 'finish_reason': None}]}))
-            pause = float(os.environ.get('ONEAPI_MIXED_MOCK_PACE', '0'))
             for data in TEXT:
-                if pause:
-                    time.sleep(pause)
+                if self.pace:
+                    time.sleep(self.pace)
                 chunk(encode({**envelope, 'object': 'chat.completion.chunk',
                               'choices': [{'index': 0, 'delta': {'content': data}, 'finish_reason': None}]}))
             chunk(encode({**envelope, 'object': 'chat.completion.chunk',
@@ -143,14 +145,23 @@ class Mock(BaseHTTPRequestHandler):
                 self.counts['active'] -= 1
 
 
+def parse_mock_pace(raw):
+    pace = float(raw)
+    if not math.isfinite(pace) or pace < 0:
+        raise ValueError('mock pace must be finite and nonnegative')
+    return pace
+
+
 def serve_mock():
     p = argparse.ArgumentParser()
     p.add_argument('-mode', choices=['mock'], required=True)
     p.add_argument('-listen', required=True)
+    p.add_argument('--pace', default=os.environ.get(MOCK_PACE_ENV, '0'), type=parse_mock_pace)
     a = p.parse_args(sys.argv[2:])
     host, port = a.listen.split(':')
     if host != '127.0.0.1':
         raise ValueError('mixed workload mock must bind loopback')
+    Mock.pace = a.pace
     with ThreadingHTTPServer((host, int(port)), Mock) as server:
         server.serve_forever()
 
@@ -248,7 +259,8 @@ def run_trial(args, label, binary, repeat):
     num = args.requests
     pprof_port = free_port() if args.profile else None
     with fixture(args, binary, pprof_port=pprof_port,
-                 mock_command=[sys.executable, str(Path(__file__).resolve()), '--mock']) as f:
+                 mock_command=[sys.executable, str(Path(__file__).resolve()), '--mock',
+                               '--pace', str(args.mock_pace)]) as f:
         db = f['root'] / 'one-api.db'
         n0 = usage_snapshot(db)
         provider_count = api(f['mock_url'] + '/health')['requests']
@@ -303,6 +315,10 @@ def main():
     p.add_argument('--profile', action='store_true')
     p.add_argument('--debug-logs', action='store_true')
     args = p.parse_args()
+    try:
+        args.mock_pace = parse_mock_pace(os.environ.get(MOCK_PACE_ENV, '0'))
+    except ValueError as error:
+        p.error(f'{MOCK_PACE_ENV}: {error}')
     if not 1 <= args.concurrency <= 32 or not 4 <= args.requests <= 2000 or not 1 <= args.repeats <= 10:
         p.error('workload outside bounded local profile')
     if args.profile and (args.baseline or args.repeats != 1):
@@ -311,7 +327,7 @@ def main():
     manifest = {'cpu_affinity': sorted(os.sched_getaffinity(0)),
                 'weights': WEIGHTS, 'shapes': CASES, 'concurrency': args.concurrency,
                 'requests': args.requests, 'repeats': args.repeats,
-                'heavy': args.heavy, 'profile': args.profile}
+                'heavy': args.heavy, 'profile': args.profile, 'mock_pace_seconds': args.mock_pace}
     (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
     for repeat in range(1, args.repeats + 1):
         variants = [('candidate' if args.baseline else 'baseline', args.binary)]

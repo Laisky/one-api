@@ -133,6 +133,8 @@ def fixture(args: argparse.Namespace, binary: Path, *, gateway_procs: int = 2,
         raise ValueError('invalid fixture process CPU slots')
     if pprof_port is not None and not 1 <= pprof_port <= 65535:
         raise ValueError('invalid loopback pprof port')
+    # Interpret caller paths before launching children from the disposable directory.
+    binary, token_cache = binary.resolve(), args.token_cache.resolve()
     with tempfile.TemporaryDirectory(prefix='oneapi-stream-') as directory:
         root = Path(directory)
         admin, token, upstream = (secrets.token_hex(24) for _ in range(3))
@@ -154,7 +156,7 @@ def fixture(args: argparse.Namespace, binary: Path, *, gateway_procs: int = 2,
                 wait_ready(mock_url + '/health', mock)
                 environment = {**base_env, 'PORT': str(gateway_port), 'LISTEN_HOST': '127.0.0.1',
                                'GOMAXPROCS': str(gateway_procs), 'GIN_MODE': 'release',
-                               'SQLITE_PATH': str(root / 'one-api.db'), 'TIKTOKEN_CACHE_DIR': str(args.token_cache),
+                               'SQLITE_PATH': str(root / 'one-api.db'), 'TIKTOKEN_CACHE_DIR': str(token_cache),
                                'INITIAL_ROOT_ACCESS_TOKEN': admin, 'INITIAL_ROOT_TOKEN': token,
                                'GLOBAL_RELAY_RATE_LIMIT': '10000000', 'GLOBAL_API_RATE_LIMIT': '10000000'}
                 if pprof_port is not None:

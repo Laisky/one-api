@@ -30,7 +30,7 @@ Five independently warmed alternating pairs per cell, Go 1.27.5 on Linux/amd64, 
 | Long-stream gateway CPU per success | 34.08 ms | 29.67 ms | −16.4%, improved 5/5 |
 | Long-stream successful requests/s | 52.50 | 57.24 | +12.2%, improved 5/5 |
 
-Short Chat completion p95 was 50.89 to 51.37 ms (+1.6% paired). The mixed-script long cell was approximately flat, not evidence of a Unicode speedup. The Responses p95 was 47.78 to 49.54 ms with just four samples per run; no improvement is claimed. Unpaced max inter-content gap p95 increased by 0.05 ms in the mixed cell and 0.04 ms in the long cell. These sub-millisecond changes are retained in the evidence, not hidden by relative percentages. These are fixture results and not a production SLO or claims about a model provider.
+Short Chat completion p95 was 50.89 to 51.37 ms (+1.6% paired). The mixed-script long cell was approximately flat, not evidence of a Unicode speedup. The Responses p95 was 47.78 to 49.54 ms with just four samples per run; no improvement is claimed. Unpaced max inter-content gap p95 increased by 0.05 ms in the mixed cell and 0.04 ms in the long cell. These sub-millisecond changes are retained in the evidence, not hidden by relative percentages. These are fixture results and not a production SLO or claims about a model provider. Both reported rounds use the default unpaced mock; deliberately paced smoke tests are not part of these numbers.
 
 The adjacent [paired trial CSV](runs.csv) records each timing observation. Warm-up and correctness cases are excluded from reported timings.
 
