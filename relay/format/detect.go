@@ -135,82 +135,21 @@ func DetectFormat(body []byte) (APIFormat, error) {
 		return Unknown, errors.Wrap(err, "failed to parse request body for format detection")
 	}
 
-	// ==========================================================================
-	// Response API detection (high confidence)
-	// Response API uses "input" instead of "messages" - this is unambiguous
-	// ==========================================================================
-
-	// If we have "input" without "messages", this is definitely Response API
-	// Note: Response API's "input" is for the main content, not embeddings input
-	if len(probe.Input) > 0 && len(probe.Messages) == 0 {
-		return ResponseAPI, nil
-	}
-
-	// max_output_tokens without messages is Response API specific
-	if probe.MaxOutputTokens != nil && len(probe.Messages) == 0 {
-		return ResponseAPI, nil
-	}
-
-	// instructions without messages is Response API specific
-	if probe.Instructions != nil && len(probe.Messages) == 0 {
-		return ResponseAPI, nil
-	}
-
-	// State selectors are exclusive to the Responses API. A stateful request may
-	// omit input entirely — continuing a chain via previous_response_id, resuming
-	// a conversation, or running a prompt template — so these must be recognized
-	// even when no input/messages discriminator is present.
+	// A request without messages can still be a stateful Responses call.
 	if len(probe.Messages) == 0 {
-		if probe.PreviousResponseId != nil {
+		switch {
+		case len(probe.Input) > 0, probe.MaxOutputTokens != nil, probe.Instructions != nil,
+			probe.PreviousResponseId != nil, isNonEmptyJSONValue(probe.Conversation),
+			isResponseAPIPromptObject(probe.Prompt):
 			return ResponseAPI, nil
 		}
-		if isNonEmptyJSONValue(probe.Conversation) {
-			return ResponseAPI, nil
-		}
-		if isResponseAPIPromptObject(probe.Prompt) {
-			return ResponseAPI, nil
-		}
-	}
-
-	// ==========================================================================
-	// If no messages and no Response API indicators, we can't determine format
-	// ==========================================================================
-	if len(probe.Messages) == 0 {
 		return Unknown, nil
 	}
 
-	// ==========================================================================
-	// We have messages - check for Claude-EXCLUSIVE features
-	// IMPORTANT: Many fields overlap between Claude and ChatCompletion:
-	// - messages, model, max_tokens, temperature, top_p, stream, tools (with function type)
-	// - system field: Claude uses top-level, but some clients might send it incorrectly
-	//
-	// We only identify as Claude when we see features that CANNOT be ChatCompletion
-	// ==========================================================================
-
-	// Check for Claude-specific content blocks in messages
-	// tool_use, tool_result, thinking are EXCLUSIVE to Claude Messages API
-	if hasClaudeContentBlocks(probe.Messages) {
+	// Only Claude-exclusive content or tools override the current chat endpoint.
+	if hasClaudeContentBlocks(probe.Messages) || (len(probe.Tools) > 0 && isClaudeToolFormat(probe.Tools)) {
 		return ClaudeMessages, nil
 	}
-
-	// Check for Claude-specific tool format (input_schema at tool level)
-	// OpenAI tools use type="function" with nested function.parameters
-	// Claude tools use name + input_schema directly at tool level
-	if len(probe.Tools) > 0 && isClaudeToolFormat(probe.Tools) {
-		return ClaudeMessages, nil
-	}
-
-	// ==========================================================================
-	// AMBIGUOUS CASES - Return Unknown to preserve backward compatibility
-	// ==========================================================================
-	// The following could be either ChatCompletion or Claude Messages:
-	// - Simple messages array with role/content
-	// - messages + max_tokens
-	// - messages + system (some clients incorrectly send system as top-level)
-	// - messages + standard tools (type=function with function.parameters)
-	//
-	// We do NOT try to distinguish these - let the endpoint handle them as-is
 
 	return Unknown, nil
 }

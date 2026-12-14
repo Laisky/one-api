@@ -125,7 +125,8 @@ def driver_command(args: argparse.Namespace, url: str, output: Path, trial: str,
 
 @contextlib.contextmanager
 def fixture(args: argparse.Namespace, binary: Path, *, gateway_procs: int = 2,
-            auxiliary_procs: int = 2, pprof_port: int | None = None, client_procs: int | None = None):
+            auxiliary_procs: int = 2, pprof_port: int | None = None, client_procs: int | None = None,
+            mock_command: list[str] | None = None):
     """fixture provisions only temporary local state via real admin APIs and guarantees process cleanup."""
     client_slots = auxiliary_procs if client_procs is None else client_procs
     if any(type(slots) is not int or not 1 <= slots <= 64 for slots in (gateway_procs, auxiliary_procs, client_slots)):
@@ -145,7 +146,8 @@ def fixture(args: argparse.Namespace, binary: Path, *, gateway_procs: int = 2,
         children = []
         with (root / 'mock.log').open('w') as mock_log, (root / 'gateway.log').open('w') as gateway_log:
             try:
-                mock = subprocess.Popen([str(args.driver), '-mode', 'mock', '-listen', f'127.0.0.1:{mock_port}'],
+                mock_program = [str(args.driver)] if mock_command is None else mock_command
+                mock = subprocess.Popen([*mock_program, '-mode', 'mock', '-listen', f'127.0.0.1:{mock_port}'],
                                         cwd=root, env={**base_env, 'STREAM_PERF_UPSTREAM_TOKEN': upstream},
                                         stdout=mock_log, stderr=subprocess.STDOUT)
                 children.append(mock)

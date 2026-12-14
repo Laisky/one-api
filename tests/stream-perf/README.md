@@ -74,3 +74,5 @@ Accept an optimization only after correctness passes and repeated E2E measuremen
 ## Measured reference
 
 See [the September 24, 2026 experiment report](results/20260924/REPORT.md), the adjacent run-level CSV evidence and JSON manifest. The long-stream result is not a promise of higher throughput for short, paced streams. Hardware quotas, a single shared account, SQLite billing and run-to-run variability all matter. An unsuccessful subsequent optimization is deliberately excluded rather than hidden.
+
+The [December 14 log-shaped relay report](results/20261214-log-shaped/REPORT.md) covers buffered Chat, large streaming Chat, and the Chat-to-Responses bridge.

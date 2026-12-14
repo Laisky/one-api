@@ -1,11 +1,9 @@
 package tiktoken
 
 import (
-	"bytes"
 	"math"
 	"regexp"
 	"runtime"
-	"sort"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -13,14 +11,13 @@ import (
 )
 
 type CoreBPE struct {
-	canonicalOrdinary    *regexp.Regexp
+	canonicalOrdinary    *canonicalMatcher
 	encoder              map[string]int
 	decoder              map[int]string
 	specialTokensEncoder map[string]int
 	specialTokensDecoder map[int]string
 	tlRegex              *regexp2.Regexp
 	tlSpecialRegex       *regexp2.Regexp
-	sortedTokenBytes     [][]byte
 }
 
 // NewCoreBPE constructs the upstream core and selects an exact supported ordinary matcher.
@@ -53,14 +50,6 @@ func NewCoreBPE(encoder map[string]int, specialTokensEncoder map[string]int, pat
 		specialTokensDecoder[v] = k
 	}
 
-	sortedTokenBytes := make([][]byte, 0, len(encoder))
-	for k := range encoder {
-		sortedTokenBytes = append(sortedTokenBytes, []byte(k))
-	}
-	sort.Slice(sortedTokenBytes, func(i, j int) bool {
-		return bytes.Compare(sortedTokenBytes[i], sortedTokenBytes[j]) < 0
-	})
-
 	canonical := canonicalOrdinaryRegexp(pattern)
 	// A configured finite deadline is part of the original matcher contract.
 	// Test the captured instance timeout, not the mutable package default.
@@ -76,15 +65,13 @@ func NewCoreBPE(encoder map[string]int, specialTokensEncoder map[string]int, pat
 		specialTokensDecoder: specialTokensDecoder,
 		tlRegex:              regex,
 		tlSpecialRegex:       specialRegex,
-		sortedTokenBytes:     sortedTokenBytes,
 	}, nil
 }
 
-func (bp *CoreBPE) encodeNative(text string, allowedSpecial map[string]any) ([]int, int) {
+func (bp *CoreBPE) encodeNative(text string, allowedSpecial map[string]any) []int {
 	specialRegex := bp.tlSpecialRegex
 	regex := bp.tlRegex
 	ret := []int{}
-	lastPieceTokenLen := 0
 	textRunes := []rune(text)
 
 	start := 0
@@ -106,7 +93,7 @@ func (bp *CoreBPE) encodeNative(text string, allowedSpecial map[string]any) ([]i
 			}
 		}
 
-		end := len([]rune(text))
+		end := len(textRunes)
 		if nextSpecial != nil {
 			end = start + nextSpecial[0]
 		}
@@ -114,14 +101,7 @@ func (bp *CoreBPE) encodeNative(text string, allowedSpecial map[string]any) ([]i
 		// Okay, here we go, compare this logic to _encode_ordinary_native
 		for _, mat := range findRegex2AllStringMatchIndex(cutRunes(textRunes, start, end), regex) {
 			piece := cutRunes(textRunes, start+mat[0], start+mat[1])
-			if token, ok := bp.encoder[piece]; ok {
-				lastPieceTokenLen = 1
-				ret = append(ret, token)
-				continue
-			}
-			tokens := bytePairEncode([]byte(piece), bp.encoder)
-			lastPieceTokenLen = len(tokens)
-			ret = append(ret, tokens...)
+			ret = bp.appendOrdinaryPiece(ret, piece)
 		}
 
 		if nextSpecial != nil {
@@ -129,13 +109,12 @@ func (bp *CoreBPE) encodeNative(text string, allowedSpecial map[string]any) ([]i
 			token := bp.specialTokensEncoder[temp]
 			ret = append(ret, token)
 			start = start + nextSpecial[1]
-			lastPieceTokenLen = 0
 		} else {
 			break
 		}
 	}
 
-	return ret, lastPieceTokenLen
+	return ret
 }
 
 // encodeOrdinaryNative preserves full token IDs, using the canonical path only for a supported pattern.
@@ -143,18 +122,22 @@ func (bp *CoreBPE) encodeOrdinaryNative(text string) []int {
 	if bp.canonicalOrdinary != nil {
 		return bp.encodeCanonicalOrdinary(text, runtime.Gosched)
 	}
-	ret := []int{}
+	return bp.appendOrdinaryRegexp2([]int{}, text)
+}
+
+func (bp *CoreBPE) appendOrdinaryRegexp2(dst []int, text string) []int {
 	textRunes := []rune(text)
-	for _, mat := range findRegex2AllStringMatchIndex(text, bp.tlRegex) {
-		piece := cutRunes(textRunes, mat[0], mat[1])
-		if token, ok := bp.encoder[piece]; ok {
-			ret = append(ret, token)
-			continue
-		}
-		tokens := bytePairEncode([]byte(piece), bp.encoder)
-		ret = append(ret, tokens...)
+	for _, match := range findRegex2AllStringMatchIndex(text, bp.tlRegex) {
+		dst = bp.appendOrdinaryPiece(dst, cutRunes(textRunes, match[0], match[1]))
 	}
-	return ret
+	return dst
+}
+
+func (bp *CoreBPE) appendOrdinaryPiece(dst []int, piece string) []int {
+	if token, ok := bp.encoder[piece]; ok {
+		return append(dst, token)
+	}
+	return append(dst, bytePairEncode([]byte(piece), bp.encoder)...)
 }
 
 func (bpe *CoreBPE) decodeNative(tokens []int) []byte {
