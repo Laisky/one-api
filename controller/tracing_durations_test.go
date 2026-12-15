@@ -41,3 +41,18 @@ func TestTraceDurationsSeparateBodyAndRelay(t *testing.T) {
 		require.NotContains(t, durations, "relay_after_upstream_time")
 	})
 }
+
+func TestTraceDurationsOmitClientGapsBeforeCurrentAttempt(t *testing.T) {
+	received, client, sent, headers, body, finished := int64(100), int64(110), int64(120), int64(140), int64(150), int64(180)
+	stamps := &model.TraceTimestamps{
+		RequestReceived: &received, RequestForwarded: &sent, FirstUpstreamResponse: &headers,
+		FirstClientResponse: &client, UpstreamCompleted: &body, RequestCompleted: &finished,
+	}
+	durations := calculateTraceDurations(stamps)
+	require.Equal(t, int64(80), durations["total_time"])
+	require.Equal(t, int64(10), durations["upstream_body_time"])
+	require.Equal(t, &client, stamps.FirstClientResponse)
+	for _, key := range []string{"streaming_time", "response_processing_time", "relay_after_upstream_time"} {
+		require.NotContains(t, durations, key)
+	}
+}

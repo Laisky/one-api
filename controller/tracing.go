@@ -292,9 +292,18 @@ func calculateTraceDurations(timestamps *model.TraceTimestamps) gin.H {
 	record("processing_time", timestamps.RequestReceived, timestamps.RequestForwarded)
 	record("upstream_response_time", timestamps.RequestForwarded, timestamps.FirstUpstreamResponse)
 	record("upstream_body_time", timestamps.FirstUpstreamResponse, timestamps.UpstreamCompleted)
-	record("response_processing_time", timestamps.FirstUpstreamResponse, timestamps.FirstClientResponse)
-	record("relay_after_upstream_time", timestamps.UpstreamCompleted, timestamps.FirstClientResponse)
-	record("streaming_time", timestamps.FirstClientResponse, timestamps.UpstreamCompleted)
+	// The client timestamp is request-wide; upstream timestamps belong to the
+	// latest attempt. Older writers could record a staged status on an attempt
+	// that sent nothing. Preserve that mark in stored history, but don't use it
+	// to compute gaps across attempts (or before the upstream headers).
+	client := timestamps.FirstClientResponse
+	if client != nil &&
+		(timestamps.RequestForwarded == nil || *client >= *timestamps.RequestForwarded) &&
+		(timestamps.FirstUpstreamResponse == nil || *client >= *timestamps.FirstUpstreamResponse) {
+		record("response_processing_time", timestamps.FirstUpstreamResponse, client)
+		record("relay_after_upstream_time", timestamps.UpstreamCompleted, client)
+		record("streaming_time", client, timestamps.UpstreamCompleted)
+	}
 	record("total_time", timestamps.RequestReceived, timestamps.RequestCompleted)
 
 	return durations
