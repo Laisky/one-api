@@ -17,6 +17,7 @@ from threading import Lock, local
 import time
 from urllib.request import ProxyHandler, build_opener
 
+from mixed_observations import latency_sample_counts
 from run import Resources, api, fixture, free_port, sha256, usage_snapshot, wait_usage
 
 
@@ -34,6 +35,13 @@ CASES = {
     'chat-long-mixed-script': (CHAT, 148821, True),
     'responses-stream': (RESPONSES, 1689, True),
 }
+# Expected client counts for the synthetic fixtures. Keep these explicit and
+# independent of the response parser and the mock's wire-length calculation.
+EXPECTED_PROMPT = {'chat-short': 31, 'chat-medium': 696, 'chat-long-stream': 40227,
+                   'chat-long-mixed-script': 40227, 'responses-stream': 696}
+EXPECTED_OUTPUT = 8
+EXPECTED_TEXT = ''.join(TEXT)
+
 # The log source supplies sizes and route weights; script mix is a deliberate test control.
 WEIGHTS = {'chat-short': 68, 'chat-medium': 20, 'chat-long-stream': 8,
            'chat-long-mixed-script': 3, 'responses-stream': 1}
@@ -64,7 +72,7 @@ def request(case):
     text += ' ' * (remaining - len(text.encode()))
     supply(text)
     wire = encode(body)
-    assert len(wire) == size
+    require(len(wire) == size, f'{case}: fixture size {len(wire)} != {size}')
     return path, stream, wire
 
 
@@ -166,6 +174,130 @@ def serve_mock():
         server.serve_forever()
 
 
+class ValidationError(ValueError):
+    """A synthetic workload or measured reply violated the acceptance contract."""
+
+
+def require(condition, message):
+    # Never use assert for checks that determine whether results are published.
+    if not condition:
+        raise ValidationError(message)
+
+
+def validate_usage(case, usage, *, responses):
+    keys = ('input_tokens', 'output_tokens', 'total_tokens') if responses else (
+        'prompt_tokens', 'completion_tokens', 'total_tokens')
+    prompt = EXPECTED_PROMPT[case]
+    expected = (prompt, EXPECTED_OUTPUT, prompt + EXPECTED_OUTPUT)
+    counts = tuple(usage.get(key) for key in keys) if isinstance(usage, dict) else ()
+    require(len(counts) == len(expected)
+            and all(type(value) is int for value in counts) and counts == expected,
+            f'{case}: usage mismatch (expected {dict(zip(keys, expected))})')
+
+
+def json_object(case, payload):
+    try:
+        event = json.loads(payload)
+    except (ValueError, UnicodeError) as exc:
+        raise ValidationError(f'{case}: invalid response JSON') from exc
+    require(isinstance(event, dict), f'{case}: expected a JSON object')
+    return event
+
+
+def sse_data(case, response):
+    """Yield complete SSE data events, ignoring legal non-data fields and comments."""
+    parts = []
+    size = 0
+    for raw in iter(response.readline, b''):
+        line = raw.rstrip(b'\r\n')
+        if not line:
+            if parts:
+                yield b'\n'.join(parts)
+                parts.clear()
+                size = 0
+        elif line == b'data' or line.startswith(b'data:'):
+            data = line[5:] if line.startswith(b'data:') else b''
+            data = data.removeprefix(b' ')
+            size += len(data)
+            require(len(parts) < 1024 and size <= 1 << 20, f'{case}: SSE event too large')
+            parts.append(data)
+    require(not parts, f'{case}: unterminated SSE event')
+
+
+def stream_reply(case, path, response):
+    require(response.getheader('Content-Type', '').split(';', 1)[0].strip().lower()
+            == 'text/event-stream', f'{case}: expected text/event-stream')
+    content = []
+    first = last = None
+    max_gap = 0
+    stopped = usage_seen = completed = done = False
+
+    def record(delta):
+        nonlocal first, last, max_gap
+        require(isinstance(delta, str), f'{case}: invalid text delta')
+        if not delta:
+            return
+        now = time.perf_counter_ns()
+        if first is None:
+            first = now
+        else:
+            max_gap = max(max_gap, now - last)
+        last = now
+        content.append(delta)
+
+    for payload in sse_data(case, response):
+        require(not done, f'{case}: data after [DONE]')
+        if payload == b'[DONE]':
+            # The Responses bridge may add its own sentinel after completion.
+            require(completed if path == RESPONSES else usage_seen, f'{case}: early [DONE]')
+            done = True
+            continue
+        require(not completed, f'{case}: data after response.completed')
+        event = json_object(case, payload)
+        require(event.get('error') is None, f'{case}: in-band stream error')
+        if path == RESPONSES:
+            kind = event.get('type')
+            require(isinstance(kind, str) and kind.startswith('response.'),
+                    f'{case}: unexpected Responses event')
+            require(kind not in ('response.failed', 'response.incomplete', 'response.cancelled', 'response.error'),
+                    f'{case}: unsuccessful terminal event')
+            if kind == 'response.output_text.delta':
+                record(event.get('delta'))
+            result = event.get('response')
+            if kind == 'response.completed':
+                require(bool(content), f'{case}: completion before content')
+                require(isinstance(result, dict) and result.get('status') == 'completed',
+                        f'{case}: unsuccessful response.completed')
+                validate_usage(case, result.get('usage'), responses=True)
+                completed = True
+            elif isinstance(result, dict):
+                require(result.get('usage') is None, f'{case}: usage before completion')
+            continue
+
+        require(not usage_seen, f'{case}: expected [DONE] after Chat usage')
+        choices = event.get('choices')
+        require(isinstance(choices, list) and len(choices) <= 1, f'{case}: invalid Chat choices')
+        for choice in choices:
+            require(isinstance(choice, dict) and choice.get('index', 0) == 0, f'{case}: unexpected Chat choice')
+            delta = choice.get('delta')
+            require(isinstance(delta, dict), f'{case}: invalid Chat delta')
+            if delta.get('content') is not None:
+                require(not stopped, f'{case}: content after Chat stop')
+                record(delta['content'])
+            finish = choice.get('finish_reason')
+            if finish is not None:
+                require(finish == 'stop' and bool(content) and not stopped, f'{case}: unexpected Chat stop')
+                stopped = True
+        if event.get('usage') is not None:
+            require(stopped and not choices, f'{case}: expected final usage after Chat stop')
+            validate_usage(case, event['usage'], responses=False)
+            usage_seen = True
+
+    require(completed if path == RESPONSES else stopped and usage_seen and done,
+            f'{case}: incomplete stream')
+    return ''.join(content), first, max_gap
+
+
 def exercise(f, cases, concurrency, unauthorized=False):
     """Use real HTTP, requiring exact content, usage and termination."""
     port = int(f['url'].split(':')[2].split('/')[0])
@@ -185,54 +317,30 @@ def exercise(f, cases, concurrency, unauthorized=False):
         r = conn.getresponse()
         header = time.perf_counter_ns()
         if unauthorized:
-            assert r.status in (401, 403), (case, r.status)
+            require(r.status in (401, 403), f'{case}: unexpected authorization status {r.status}')
             r.read()
             return
         if r.status != 200:
             # Do not retain arbitrary error response text.
-            raise AssertionError((case, 'unexpected status', r.status, len(r.read())))
-        content = []
-        first = last = None
+            raise ValidationError(f'{case}: unexpected status {r.status} ({len(r.read())} response bytes)')
+        first = None
         max_gap = 0
-        finished = done = 0
-        usage = None
         if stream:
-            assert 'text/event-stream' in r.getheader('Content-Type', '')
-            for line in iter(r.readline, b''):
-                if not line.startswith(b'data:'):
-                    continue
-                payload = line[5:].strip()
-                if payload == b'[DONE]':
-                    done += 1
-                    continue
-                event = json.loads(payload)
-                if path == RESPONSES:
-                    delta = event.get('delta') if event.get('type') == 'response.output_text.delta' else None
-                    if event.get('type') == 'response.completed':
-                        finished += 1
-                        usage = event['response']['usage']['output_tokens']
-                else:
-                    ch = next(iter(event.get('choices', [])), {})
-                    delta = ch.get('delta', {}).get('content')
-                    finished += ch.get('finish_reason') == 'stop'
-                    if event.get('usage'):
-                        usage = event['usage']['completion_tokens']
-                if delta:
-                    now = time.perf_counter_ns()
-                    if first is None:
-                        first = now
-                    elif last is not None:
-                        max_gap = max(max_gap, now-last)
-                    last = now
-                    content.append(delta)
-            assert (finished, usage) == (1, 8), (case, finished, usage)
-            if path == CHAT:
-                assert done == 1, (case, done)
+            content, first, max_gap = stream_reply(case, path, r)
         else:
-            answer = json.loads(r.read())
-            assert answer['usage']['completion_tokens'] == 8
-            content = [answer['choices'][0]['message']['content']]
-        assert ''.join(content) == ''.join(TEXT), case
+            answer = json_object(case, r.read())
+            require(answer.get('error') is None, f'{case}: in-band response error')
+            validate_usage(case, answer.get('usage'), responses=False)
+            choices = answer.get('choices')
+            require(isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict),
+                    f'{case}: invalid Chat choices')
+            choice = choices[0]
+            require(choice.get('finish_reason') == 'stop' and choice.get('index', 0) == 0,
+                    f'{case}: unexpected Chat stop')
+            message = choice.get('message')
+            require(isinstance(message, dict), f'{case}: invalid Chat message')
+            content = message.get('content')
+        require(content == EXPECTED_TEXT, f'{case}: content mismatch')
         end = time.perf_counter_ns()
         return {'case': case, 'headers_ms': (header-t0)/1e6,
                 'first_content_ms': ((first-t0)/1e6 if first is not None else None),
@@ -265,8 +373,8 @@ def run_trial(args, label, binary, repeat):
         n0 = usage_snapshot(db)
         provider_count = api(f['mock_url'] + '/health')['requests']
         exercise(f, list(CASES), 1, unauthorized=True)
-        assert usage_snapshot(db) == n0
-        assert api(f['mock_url'] + '/health')['requests'] == provider_count, 'denials reached upstream'
+        require(usage_snapshot(db) == n0, 'denials changed billing')
+        require(api(f['mock_url'] + '/health')['requests'] == provider_count, 'denials reached upstream')
         exercise(f, list(CASES) * 2, 1)
         before = wait_usage(db, n0[1] + 2 * len(CASES))
         before_mock = api(f['mock_url'] + '/health')['requests']
@@ -286,13 +394,15 @@ def run_trial(args, label, binary, repeat):
                 rows = exercise(f, scenario(num, args.heavy), args.concurrency)
             reply_seconds = time.monotonic() - start
             after = wait_usage(db, before[1] + num)
-            assert after[0] > before[0], 'successful requests did not settle'
-            assert api(f['mock_url'] + '/health')['requests'] - before_mock == num, 'dispatch count mismatch'
+            require(after[0] > before[0] and after[1] - before[1] == num,
+                    'successful requests did not settle exactly once')
+            require(api(f['mock_url'] + '/health')['requests'] - before_mock == num, 'dispatch count mismatch')
         finally:
             sampling = resources.finish(num, time.monotonic() - start)
     report = {'label': label, 'repeat': repeat, 'sha256': sha256(binary),
               'billing': [after[0]-before[0], after[1]-before[1]],
-              'rps': num / reply_seconds, 'resources': sampling, 'samples': rows}
+              'rps': num / reply_seconds, 'resources': sampling,
+              'latency_sample_counts': latency_sample_counts(rows), 'samples': rows}
     output = args.output / f'{label}-{repeat}.json'
     output.write_text(json.dumps(report, indent=2) + '\n')
     print(label, repeat, 'verified', num, 'metered requests', flush=True)
@@ -336,7 +446,7 @@ def main():
         if repeat % 2:
             variants.reverse()
         trials = [run_trial(args, label, binary, repeat) for label, binary in variants]
-        assert all(t['billing'] == trials[0]['billing'] for t in trials), 'A/B billing differs'
+        require(all(t['billing'] == trials[0]['billing'] for t in trials), 'A/B billing differs')
     (args.output / 'complete').touch()
 
 
