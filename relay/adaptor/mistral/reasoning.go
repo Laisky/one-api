@@ -10,6 +10,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/common/errkind"
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/model"
@@ -263,7 +264,7 @@ func (b *thinkingBody) nextEvent() ([]byte, error) {
 	size := 0
 	for {
 		line, err := b.lines.Next()
-		if errors.Is(err, io.EOF) {
+		if errkind.HasOnlyCause(err, io.EOF) {
 			b.done = true
 			break
 		}
