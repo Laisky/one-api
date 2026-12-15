@@ -110,6 +110,10 @@ type receiptBody struct {
 	closed      bool
 }
 
+// UnwrapForCompletion exposes the observed body for completion tracing without
+// delegating cancellation ownership or bypassing receipt collection.
+func (b *receiptBody) UnwrapForCompletion() io.ReadCloser { return b.ReadCloser }
+
 // Read observes bytes returned by the wrapped body and preserves its read result.
 // Register before the blocking transport call so snapshot cannot certify stale
 // usage while a read is still in flight. Closing prevents any new transport read.
