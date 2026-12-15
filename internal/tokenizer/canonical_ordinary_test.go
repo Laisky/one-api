@@ -43,6 +43,13 @@ func canonicalCorpus() []string {
 		}
 		out = append(out, string(data))
 	}
+	for range 1024 {
+		data := make([]byte, rng.Intn(129))
+		for i := range data {
+			data[i] = byte(rng.Intn(utf8.RuneSelf))
+		}
+		out = append(out, string(data))
+	}
 	for range 2048 {
 		var text strings.Builder
 		for range rng.Intn(65) {
@@ -91,8 +98,9 @@ func TestCanonicalOrdinaryDifferential(t *testing.T) {
 					normalized = string([]rune(text))
 				}
 				pieces := []string{}
+				matcher := enc.bpe.canonicalOrdinary.forText(normalized)
 				for len(normalized) > 0 {
-					n := canonicalPieceLength(normalized, enc.bpe.canonicalOrdinary)
+					n := canonicalPieceLength(normalized, matcher)
 					require.Positivef(t, n, "case %d: %q", i, text)
 					pieces = append(pieces, normalized[:n])
 					normalized = normalized[n:]

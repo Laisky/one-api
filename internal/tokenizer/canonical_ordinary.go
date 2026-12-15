@@ -2,6 +2,7 @@ package tiktoken
 
 import (
 	"regexp"
+	"regexp/syntax"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -16,22 +17,59 @@ const canonicalO2Pattern = `[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\
 const canonicalSpace = `\x{0009}-\x{000D}\x{0020}\x{0085}\p{Z}`
 const canonicalYieldBytes = 4 * 1024
 
+type canonicalMatcher struct {
+	full, ascii *regexp.Regexp
+}
+
 var canonicalClRegexp = compileCanonicalOrdinary(canonicalClPattern)
 var canonicalO2Regexp = compileCanonicalOrdinary(canonicalO2Pattern)
 
 // compileCanonicalOrdinary compiles pinned alternatives, leaving whitespace lookahead to explicit code.
-func compileCanonicalOrdinary(pattern string) *regexp.Regexp {
+func compileCanonicalOrdinary(pattern string) *canonicalMatcher {
 	pattern = strings.TrimSuffix(pattern, `|\s+(?!\S)|\s+`)
 	// regexp2 lowercases runes for IgnoreCase. SimpleFold would additionally match
 	// U+017F (long s), so contractions must enumerate ASCII case variants instead.
 	pattern = strings.ReplaceAll(pattern, `(?i:'s|'t|'re|'ve|'m|'ll|'d)`, `(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])`)
 	pattern = strings.ReplaceAll(pattern, `[^\s\p{L}\p{N}]`, `[^`+canonicalSpace+`\p{L}\p{N}]`)
 	pattern = strings.ReplaceAll(pattern, `\s*`, `[`+canonicalSpace+`]*`)
-	return regexp.MustCompile(`^(?:` + pattern + `)`)
+	pattern = `^(?:` + pattern + `)`
+	ast, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		panic(err) // fixed, package-owned patterns, as with regexp.MustCompile
+	}
+	restrictASCIIClasses(ast)
+	return &canonicalMatcher{full: regexp.MustCompile(pattern), ascii: regexp.MustCompile(ast.String())}
+}
+
+// restrictASCIIClasses keeps the leftmost-first expression intact, but removes
+// rune ranges the regex engine never needs to search for an all-ASCII input.
+func restrictASCIIClasses(re *syntax.Regexp) {
+	if re.Op == syntax.OpCharClass {
+		ranges := re.Rune
+		for len(ranges) > 0 && ranges[len(ranges)-2] > unicode.MaxASCII {
+			ranges = ranges[:len(ranges)-2]
+		}
+		if len(ranges) > 0 {
+			ranges[len(ranges)-1] = min(ranges[len(ranges)-1], unicode.MaxASCII)
+		}
+		re.Rune = ranges
+	}
+	for _, sub := range re.Sub {
+		restrictASCIIClasses(sub)
+	}
+}
+
+func (m *canonicalMatcher) forText(text string) *regexp.Regexp {
+	for i := range len(text) {
+		if text[i] >= utf8.RuneSelf {
+			return m.full
+		}
+	}
+	return m.ascii
 }
 
 // canonicalOrdinaryRegexp selects a shared immutable matcher only for an exact supported core pattern.
-func canonicalOrdinaryRegexp(pattern string) *regexp.Regexp {
+func canonicalOrdinaryRegexp(pattern string) *canonicalMatcher {
 	switch pattern {
 	case canonicalClPattern:
 		return canonicalClRegexp
@@ -45,8 +83,8 @@ func canonicalOrdinaryRegexp(pattern string) *regexp.Regexp {
 // canonicalPieceLength returns the next original-pattern match's byte length in valid UTF-8 text.
 // Whitespace before a nonspace backtracks one rune when possible for \s+(?!\S).
 func canonicalPieceLength(text string, matcher *regexp.Regexp) int {
-	if match := matcher.FindStringIndex(text); match != nil {
-		return match[1]
+	if piece := matcher.FindString(text); piece != "" {
+		return len(piece)
 	}
 	end, lastStart := 0, 0
 	for end < len(text) {
@@ -66,33 +104,21 @@ func canonicalPieceLength(text string, matcher *regexp.Regexp) int {
 // The scheduling callback runs synchronously after a 4 KiB budget and only when
 // input remains; one large BPE piece is not subdivided or given a latency bound.
 func (bp *CoreBPE) encodeCanonicalOrdinary(text string, yield func()) []int {
-	if !utf8.ValidString(text) {
+	matcher := bp.canonicalOrdinary.forText(text)
+	if matcher == bp.canonicalOrdinary.full && !utf8.ValidString(text) {
 		// Match the upstream []rune conversion, including one replacement per invalid byte.
 		text = string([]rune(text))
 	}
 	ret := []int{}
 	budget := 0
 	for len(text) > 0 {
-		n := canonicalPieceLength(text, bp.canonicalOrdinary)
+		n := canonicalPieceLength(text, matcher)
 		if n == 0 {
 			// Defensive compatibility fallback. Canonical patterns cover every rune,
 			// but an unexpected unmatched input must retain upstream behavior.
-			for _, match := range findRegex2AllStringMatchIndex(text, bp.tlRegex) {
-				piece := cutRunes([]rune(text), match[0], match[1])
-				if token, ok := bp.encoder[piece]; ok {
-					ret = append(ret, token)
-				} else {
-					ret = append(ret, bytePairEncode([]byte(piece), bp.encoder)...)
-				}
-			}
-			return ret
+			return bp.appendOrdinaryRegexp2(ret, text)
 		}
-		piece := text[:n]
-		if token, ok := bp.encoder[piece]; ok {
-			ret = append(ret, token)
-		} else {
-			ret = append(ret, bytePairEncode([]byte(piece), bp.encoder)...)
-		}
+		ret = bp.appendOrdinaryPiece(ret, text[:n])
 		text = text[n:]
 		budget += n
 		if budget >= canonicalYieldBytes && len(text) != 0 {

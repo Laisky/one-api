@@ -125,13 +125,16 @@ def driver_command(args: argparse.Namespace, url: str, output: Path, trial: str,
 
 @contextlib.contextmanager
 def fixture(args: argparse.Namespace, binary: Path, *, gateway_procs: int = 2,
-            auxiliary_procs: int = 2, pprof_port: int | None = None, client_procs: int | None = None):
+            auxiliary_procs: int = 2, pprof_port: int | None = None, client_procs: int | None = None,
+            mock_command: list[str] | None = None):
     """fixture provisions only temporary local state via real admin APIs and guarantees process cleanup."""
     client_slots = auxiliary_procs if client_procs is None else client_procs
     if any(type(slots) is not int or not 1 <= slots <= 64 for slots in (gateway_procs, auxiliary_procs, client_slots)):
         raise ValueError('invalid fixture process CPU slots')
     if pprof_port is not None and not 1 <= pprof_port <= 65535:
         raise ValueError('invalid loopback pprof port')
+    # Interpret caller paths before launching children from the disposable directory.
+    binary, token_cache = binary.resolve(), args.token_cache.resolve()
     with tempfile.TemporaryDirectory(prefix='oneapi-stream-') as directory:
         root = Path(directory)
         admin, token, upstream = (secrets.token_hex(24) for _ in range(3))
@@ -145,14 +148,15 @@ def fixture(args: argparse.Namespace, binary: Path, *, gateway_procs: int = 2,
         children = []
         with (root / 'mock.log').open('w') as mock_log, (root / 'gateway.log').open('w') as gateway_log:
             try:
-                mock = subprocess.Popen([str(args.driver), '-mode', 'mock', '-listen', f'127.0.0.1:{mock_port}'],
+                mock_program = [str(args.driver)] if mock_command is None else mock_command
+                mock = subprocess.Popen([*mock_program, '-mode', 'mock', '-listen', f'127.0.0.1:{mock_port}'],
                                         cwd=root, env={**base_env, 'STREAM_PERF_UPSTREAM_TOKEN': upstream},
                                         stdout=mock_log, stderr=subprocess.STDOUT)
                 children.append(mock)
                 wait_ready(mock_url + '/health', mock)
                 environment = {**base_env, 'PORT': str(gateway_port), 'LISTEN_HOST': '127.0.0.1',
                                'GOMAXPROCS': str(gateway_procs), 'GIN_MODE': 'release',
-                               'SQLITE_PATH': str(root / 'one-api.db'), 'TIKTOKEN_CACHE_DIR': str(args.token_cache),
+                               'SQLITE_PATH': str(root / 'one-api.db'), 'TIKTOKEN_CACHE_DIR': str(token_cache),
                                'INITIAL_ROOT_ACCESS_TOKEN': admin, 'INITIAL_ROOT_TOKEN': token,
                                'GLOBAL_RELAY_RATE_LIMIT': '10000000', 'GLOBAL_API_RATE_LIMIT': '10000000'}
                 if pprof_port is not None:

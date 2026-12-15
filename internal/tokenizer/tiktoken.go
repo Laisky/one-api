@@ -79,8 +79,7 @@ func (t *Tiktoken) Encode(text string, allowedSpecial []string, disallowedSpecia
 		}
 	}
 
-	tokens, _ := t.bpe.encodeNative(text, allowedSpecialSet)
-	return tokens
+	return t.bpe.encodeNative(text, allowedSpecialSet)
 }
 
 func (t *Tiktoken) EncodeOrdinary(text string) []int {

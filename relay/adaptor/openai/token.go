@@ -32,12 +32,8 @@ import (
 const defaultEncodingName = "cl100k_base"
 
 // encoderByName caches one *tiktoken.Tiktoken per ENCODING name (not per model).
-// Models that share an encoding (e.g. gpt-3.5-turbo and gpt-4 both use
-// cl100k_base) therefore share a single CoreBPE instead of each building its own
-// (~7 MiB of decoder + sortedTokenBytes tables wasted per duplicate). Encoders
-// are loaded lazily on first use, so an encoding that is never requested (e.g.
-// o200k_base on a deployment that never serves gpt-4o-class models) is never
-// built and never occupies the heap.
+// Models sharing an encoding reuse one dictionary. Load nondefault encodings
+// only when first requested.
 var (
 	encoderMu     sync.RWMutex
 	encoderByName = make(map[string]*tiktoken.Tiktoken)

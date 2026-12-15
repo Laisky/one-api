@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 
@@ -11,10 +12,20 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/format"
 )
+
+// formatRedispatch carries a validated body over Gin's context reset.
+// Only the canonical destination may consume it.
+type formatRedispatch struct {
+	format format.APIFormat
+	body   []byte
+}
+
+type formatRedispatchKey struct{}
 
 // APIFormatAutoDetect returns a middleware that automatically detects the API format
 // of incoming requests and handles misrouted requests according to configuration.
@@ -52,8 +63,19 @@ func APIFormatAutoDetect(engine *gin.Engine) gin.HandlerFunc {
 			return
 		}
 
-		// Read the request body for format detection
-		bodyBytes, err := io.ReadAll(c.Request.Body)
+		if handoff, ok := c.Request.Context().Value(formatRedispatchKey{}).(*formatRedispatch); ok &&
+			handoff.format == expectedFormat {
+			body := handoff.body
+			*handoff = formatRedispatch{} // Consume once without discarding other request context values.
+			c.Set(ctxkey.KeyRequestBody, body)
+			c.Set(ctxkey.APIFormat, expectedFormat.String())
+			c.Request.Body = io.NopCloser(bytes.NewReader(body))
+			c.Next()
+			return
+		}
+
+		// Share the already bounded, decoded request bytes with routing and relay.
+		bodyBytes, err := common.GetRequestBody(c)
 		if err != nil {
 			var limitError *http.MaxBytesError
 			if errors.As(err, &limitError) || errors.Is(err, ErrRequestBodyTooLarge) {
@@ -65,7 +87,7 @@ func APIFormatAutoDetect(engine *gin.Engine) gin.HandlerFunc {
 		}
 
 		// Restore the body for subsequent handlers
-		c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+		c.Request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
 		// Empty body - let the actual handler deal with it
 		if len(bodyBytes) == 0 {
@@ -82,14 +104,11 @@ func APIFormatAutoDetect(engine *gin.Engine) gin.HandlerFunc {
 			return
 		}
 
-		if actualFormat != format.Unknown {
-			c.Set(ctxkey.APIFormat, actualFormat.String())
-		} else {
-			c.Set(ctxkey.APIFormat, expectedFormat.String())
+		if actualFormat == format.Unknown {
+			actualFormat = expectedFormat
 		}
-
-		// If format is unknown or matches expected, continue normally
-		if actualFormat == format.Unknown || actualFormat == expectedFormat {
+		c.Set(ctxkey.APIFormat, actualFormat.String())
+		if actualFormat == expectedFormat {
 			c.Next()
 			return
 		}
@@ -144,8 +163,7 @@ func handleTransparent(c *gin.Context, engine *gin.Engine, actualFormat format.A
 	// Rewrite the request path
 	c.Request.URL.Path = targetPath
 
-	// Ensure body is available for the new handler
-	c.Request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+	// The cached body and its reader are already ready for redispatch.
 	c.Request.ContentLength = int64(len(bodyBytes))
 	c.Request.Header.Del("Content-Length")
 	c.Request.TransferEncoding = nil
@@ -158,6 +176,10 @@ func handleTransparent(c *gin.Context, engine *gin.Engine, actualFormat format.A
 		zap.String("target_path", targetPath),
 		zap.String("format", actualFormat.String()),
 	)
+
+	// HandleContext clears Gin keys but preserves the request context.
+	handoff := &formatRedispatch{format: actualFormat, body: bodyBytes}
+	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), formatRedispatchKey{}, handoff))
 
 	// Re-dispatch to the engine to invoke the correct handler chain
 	engine.HandleContext(c)
