@@ -32,7 +32,7 @@ Five independently warmed alternating pairs per cell, Go 1.27.5 on Linux/amd64, 
 
 Short Chat completion p95 was 50.89 to 51.37 ms (+1.6% paired). The mixed-script long cell was approximately flat, not evidence of a Unicode speedup. The Responses p95 was 47.78 to 49.54 ms with just four samples per run; no improvement is claimed. Unpaced max inter-content gap p95 increased by 0.05 ms in the mixed cell and 0.04 ms in the long cell. These sub-millisecond changes are retained in the evidence, not hidden by relative percentages. These are fixture results and not a production SLO or claims about a model provider. Both reported rounds use the default unpaced mock; deliberately paced smoke tests are not part of these numbers.
 
-The adjacent [paired trial CSV](runs.csv) records each timing observation. Warm-up and correctness cases are excluded from reported timings.
+The adjacent [paired trial CSV](runs.csv) records each paired trial statistic. For latency rows, the sample count is the number of request-level observations across five runs **per version**. In both rounds, mixed completion uses all 2,000 timed requests; mixed first content and maximum inter-content gap each use the 240 streaming requests (48 per run). The all-stream heavy workload uses 600 observations for each latency metric. A measured zero gap counts as an observation; buffered replies do not contribute to either streaming metric. CPU, RSS and RPS rows show the workload size, not independent resource samples. Warm-up and correctness cases are excluded from reported timings. These are the original timings, not new measurements.
 
 ## Final candidate: remove unused tokenizer state
 
