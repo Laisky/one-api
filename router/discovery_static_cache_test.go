@@ -31,10 +31,11 @@ func TestDiscoveryStaticAssetCachePolicy(t *testing.T) {
 	build, ok := discoveryTestBuild(t).(fstest.MapFS)
 	require.True(t, ok)
 	assets := map[string][]byte{
-		"/assets/cache-policy.js":  []byte(`console.log("local cache fixture");`),
-		"/assets/cache-policy.css": []byte(`body { color: black; }`),
-		"/assets/cache-policy.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`),
-		"/cache-policy.ico":        []byte("local icon fixture"),
+		"/assets/cache-policy.js":      []byte(`console.log("local cache fixture");`),
+		"/assets/cache-policy.css":     []byte(`body { color: black; }`),
+		"/assets/cache-policy.svg":     []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`),
+		"/browser-app.cache-policy.js": []byte(`console.log("root Vite chunk");`),
+		"/cache-policy.ico":            []byte("local icon fixture"),
 	}
 	for endpoint, data := range assets {
 		build[path.Join("web/build/modern", endpoint)] = &fstest.MapFile{Data: data}
@@ -94,7 +95,7 @@ func TestDiscoveryStaticAssetCachePolicy(t *testing.T) {
 		for _, control := range []struct{ endpoint, accept string }{
 			{"/", "text/html"}, {"/", "text/markdown"}, {"/?mode=agent", "text/html"},
 			{"/llms.txt", "*/*"}, {"/openapi.json", "application/json"},
-			{"/.well-known/api-catalog", "application/linkset+json"}, {"/missing-cache-policy.js", "text/html"},
+			{"/.well-known/api-catalog", "application/linkset+json"}, {"/settings/missing-cache-policy.js", "text/html"},
 		} {
 			t.Run(origin+control.endpoint+control.accept, func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, control.endpoint, nil)
