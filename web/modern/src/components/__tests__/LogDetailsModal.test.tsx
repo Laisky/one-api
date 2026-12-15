@@ -275,8 +275,9 @@ describe('LogDetailsModal', () => {
         expect(screen.queryByText('400ms')).not.toBeInTheDocument();
         break;
       case 'same millisecond':
-        expect(screen.getByText('250ms')).toBeInTheDocument();
-        expect(screen.getByText('0ms')).toBeInTheDocument();
+        expect(screen.getAllByText(/^(Upstream Completed|First Client Response)$/i)
+          .map((label) => [label.textContent, label.parentElement?.textContent?.match(/\+\d+ms$/)?.[0]]))
+          .toEqual([['Upstream Completed', '+250ms'], ['First Client Response', '+0ms']]);
         break;
       case 'stream':
         expect(screen.getByText('100ms')).toBeInTheDocument();

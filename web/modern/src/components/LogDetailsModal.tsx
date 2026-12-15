@@ -153,19 +153,20 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
         color: 'text-primary',
         description: t('logs.details.events.first_upstream_response_desc', 'First response received from upstream'),
       },
-      {
-        key: 'first_client_response' as keyof TraceTimestamps,
-        title: t('logs.details.events.first_client_response', 'First Client Response'),
-        icon: Send,
-        color: 'text-warning',
-        description: t('logs.details.events.first_client_response_desc', 'First response sent to client'),
-      },
+      // Stable sort puts body completion first when timestamps tie.
       {
         key: 'upstream_completed' as keyof TraceTimestamps,
         title: t('logs.details.events.upstream_completed', 'Upstream Completed'),
         icon: CheckCircle,
         color: 'text-success',
         description: t('logs.details.events.upstream_completed_desc', 'Upstream response completed'),
+      },
+      {
+        key: 'first_client_response' as keyof TraceTimestamps,
+        title: t('logs.details.events.first_client_response', 'First Client Response'),
+        icon: Send,
+        color: 'text-warning',
+        description: t('logs.details.events.first_client_response_desc', 'First response sent to client'),
       },
       {
         key: 'request_completed' as keyof TraceTimestamps,

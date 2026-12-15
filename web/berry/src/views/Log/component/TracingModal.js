@@ -130,15 +130,7 @@ const TracingModal = ({ open, onClose, logId }) => {
       });
     }
 
-    if (timestamps.first_client_response) {
-      timelineEvents.push({
-        key: 'client_response',
-        title: '客户端首次响应',
-        timestamp: timestamps.first_client_response,
-        duration: durations?.relay_after_upstream_time ?? durations?.response_processing_time,
-      });
-    }
-
+    // Stable sort puts body completion first when timestamps tie.
     if (timestamps.upstream_completed) {
       timelineEvents.push({
         key: 'upstream_completed',
@@ -147,6 +139,15 @@ const TracingModal = ({ open, onClose, logId }) => {
         duration: durations?.streaming_time === 0
             ? durations?.upstream_body_time ?? 0
             : durations?.streaming_time ?? durations?.upstream_body_time,
+      });
+    }
+
+    if (timestamps.first_client_response) {
+      timelineEvents.push({
+        key: 'client_response',
+        title: '客户端首次响应',
+        timestamp: timestamps.first_client_response,
+        duration: durations?.relay_after_upstream_time ?? durations?.response_processing_time,
       });
     }
 
