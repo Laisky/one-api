@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 
@@ -16,6 +17,15 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/format"
 )
+
+// formatRedispatch carries a validated body over Gin's context reset.
+// Only the canonical destination may consume it.
+type formatRedispatch struct {
+	format format.APIFormat
+	body   []byte
+}
+
+type formatRedispatchKey struct{}
 
 // APIFormatAutoDetect returns a middleware that automatically detects the API format
 // of incoming requests and handles misrouted requests according to configuration.
@@ -49,6 +59,17 @@ func APIFormatAutoDetect(engine *gin.Engine) gin.HandlerFunc {
 		// retrieval and cancel, ...) are never rerouted onto a billed generation.
 		expectedFormat := format.FormatFromPath(path)
 		if expectedFormat == format.Unknown {
+			c.Next()
+			return
+		}
+
+		if handoff, ok := c.Request.Context().Value(formatRedispatchKey{}).(*formatRedispatch); ok &&
+			handoff.format == expectedFormat {
+			body := handoff.body
+			*handoff = formatRedispatch{} // Consume once without discarding other request context values.
+			c.Set(ctxkey.KeyRequestBody, body)
+			c.Set(ctxkey.APIFormat, expectedFormat.String())
+			c.Request.Body = io.NopCloser(bytes.NewReader(body))
 			c.Next()
 			return
 		}
@@ -155,6 +176,10 @@ func handleTransparent(c *gin.Context, engine *gin.Engine, actualFormat format.A
 		zap.String("target_path", targetPath),
 		zap.String("format", actualFormat.String()),
 	)
+
+	// HandleContext clears Gin keys but preserves the request context.
+	handoff := &formatRedispatch{format: actualFormat, body: bodyBytes}
+	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), formatRedispatchKey{}, handoff))
 
 	// Re-dispatch to the engine to invoke the correct handler chain
 	engine.HandleContext(c)
