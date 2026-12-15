@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Laisky/errors/v2"
+
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
@@ -24,7 +26,29 @@ type formatReadCounter struct {
 func (r formatReadCounter) Read(p []byte) (int, error) {
 	n, err := r.ReadCloser.Read(p)
 	*r.bytesRead += n
-	return n, err
+	if err == io.EOF {
+		return n, io.EOF
+	}
+	return n, errors.WithStack(err)
+}
+
+func TestFormatReadCounterKeepsLimitCauseAndPreservesEOF(t *testing.T) {
+	oversized := http.MaxBytesReader(httptest.NewRecorder(), io.NopCloser(strings.NewReader("ab")), 1)
+	var count int
+	r := formatReadCounter{oversized, &count}
+	n, err := r.Read(make([]byte, 2))
+	require.Equal(t, 1, n)
+	require.Equal(t, 1, count)
+
+	var sizeErr *http.MaxBytesError
+	require.ErrorAs(t, err, &sizeErr)
+	require.NotSame(t, sizeErr, err, "non-EOF failures should carry stack context")
+	require.EqualValues(t, 1, sizeErr.Limit)
+
+	r = formatReadCounter{io.NopCloser(strings.NewReader("")), &count}
+	n, err = r.Read(make([]byte, 1))
+	require.Zero(t, n)
+	require.Equal(t, io.EOF, err)
 }
 
 // TestAPIFormatSharesDecodedBody measures reads across the entire route chain.

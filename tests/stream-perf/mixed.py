@@ -380,6 +380,13 @@ def run_trial(args, label, binary, repeat):
         before_mock = api(f['mock_url'] + '/health')['requests']
         resources = Resources(f['pids'])
         start = time.monotonic()
+
+        def timed_workload():
+            cases = scenario(num, args.heavy)
+            started = time.monotonic()
+            samples = exercise(f, cases, args.concurrency)
+            return samples, time.monotonic() - started
+
         try:
             if pprof_port:
                 with ThreadPoolExecutor(max_workers=1) as observer:
@@ -388,11 +395,10 @@ def run_trial(args, label, binary, repeat):
                         with op.open(f['pprof_url'] + '/profile?seconds=5', timeout=12) as r:
                             (args.output / 'gateway.cpu').write_bytes(r.read(16 * 1024 * 1024))
                     pending = observer.submit(capture)
-                    rows = exercise(f, scenario(num, args.heavy), args.concurrency)
+                    rows, reply_seconds = timed_workload()
                     pending.result()
             else:
-                rows = exercise(f, scenario(num, args.heavy), args.concurrency)
-            reply_seconds = time.monotonic() - start
+                rows, reply_seconds = timed_workload()
             after = wait_usage(db, before[1] + num)
             require(after[0] > before[0] and after[1] - before[1] == num,
                     'successful requests did not settle exactly once')

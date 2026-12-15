@@ -90,6 +90,49 @@ def invoke(out, mode):
 
 
 class MixedValidationTest(unittest.TestCase):
+    def test_profile_wait_does_not_count_as_workload_time(self):
+        for profile in (False, True):
+            with self.subTest(profile=profile), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clock = [0.0]
+
+                calls = iter((False, False, True))
+
+                def exercise_workload(*_a, **_k):
+                    if not next(calls):
+                        return None
+                    clock[0] += 0.25
+                    return [{'total_ms': 1, 'first_content_ms': None, 'max_content_gap_ms': None}] * 4
+
+                class Observer:
+                    def result(self):
+                        clock[0] += 5.0
+                        self.capture()
+
+                    def submit(self, callback):
+                        self.capture = callback
+                        return self
+
+                f = {'root': root, 'mock_url': 'http://local', 'pprof_url': 'http://local',
+                     'pids': []}
+                args = SimpleNamespace(requests=4, profile=profile, mock_pace=0, output=root,
+                                       heavy=False, concurrency=1)
+                with (patch.object(mixed, 'fixture', return_value=nullcontext(f)),
+                      patch.object(mixed, 'usage_snapshot', return_value=(0, 0)),
+                      patch.object(mixed, 'api', side_effect=[{'requests': n} for n in (0, 0, 10, 14)]),
+                      patch.object(mixed, 'exercise', side_effect=exercise_workload),
+                      patch.object(mixed, 'wait_usage', side_effect=[(10, 10), (14, 14)]),
+                      patch.object(mixed, 'Resources', return_value=SimpleNamespace(finish=lambda *_: {})),
+                      patch.object(mixed, 'sha256', return_value='fixture'),
+                      patch.object(mixed, 'free_port', return_value=1),
+                      patch.object(mixed, 'ThreadPoolExecutor', return_value=nullcontext(Observer())),
+                      patch.object(mixed, 'build_opener', return_value=SimpleNamespace(
+                          open=lambda *_a, **_k: BytesIO(b'profile'))),
+                      patch.object(mixed.time, 'monotonic', side_effect=lambda: clock[0])):
+                    result = mixed.run_trial(args, 'candidate', Path('fixture'), 1)
+                self.assertEqual((root / 'gateway.cpu').exists(), profile)
+                self.assertEqual(result['rps'], 16.0)
+
     def test_publication_checks_in_all_python_modes(self):
         commands = [([], None), (['-O'], None), ([], '1')]
         reasons = {'billing': 'A/B billing differs', 'content': 'content mismatch',
