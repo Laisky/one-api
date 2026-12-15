@@ -38,13 +38,18 @@ type relayCloseResult struct {
 	err error
 }
 
-func (body relayCloseResult) Close() error { return body.err }
+func (body relayCloseResult) Close() error { return errors.WithStack(body.err) }
 
 func TestTrailingRelayClosePreservesCause(t *testing.T) {
 	cause := stderrors.New("upstream test cleanup failed")
 	err := (trailingRelayClose{relayCloseResult{err: cause}}).Close()
 	require.ErrorIs(t, err, cause)
-	require.NotSame(t, cause, err)
+	// The first unwrap must still be wrapped: otherwise all the stack
+	// context came from the fixture, not from trailingRelayClose.Close.
+	fixtureErr := stderrors.Unwrap(err)
+	require.ErrorIs(t, fixtureErr, cause)
+	require.NotSame(t, cause, fixtureErr)
+	require.Same(t, cause, stderrors.Unwrap(fixtureErr))
 	require.NoError(t, (trailingRelayClose{relayCloseResult{}}).Close())
 }
 
