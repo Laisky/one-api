@@ -1,7 +1,11 @@
 # Pinned tokenizer implementation
 
 This package copies `github.com/pkoukk/tiktoken-go` v0.1.8, MIT licensed.
-`tiktoken.go` and `LICENSE` are unchanged. `encoding.go` and `load.go`
+`LICENSE` is byte-for-byte unchanged. `tiktoken.go` uses the local stack-aware
+error constructor when no encoding matches a model and consumes only the
+tokens returned by the private `encodeNative` method. That method no longer
+computes or returns the unused last-piece token count.
+`encoding.go` and `load.go`
 add error stacks at external loader, file, HTTP, cache, and parsing boundaries;
 their error messages and unwrap causes remain unchanged.
 `bpe.go` preserves the upstream merge algorithm; the post-integration
@@ -9,11 +13,14 @@ their error messages and unwrap causes remain unchanged.
 allocation dimension before `int` addition, with boundary tests requiring no
 huge allocations. It adds no smaller request-size limit or memory bound and
 must not be described as making arbitrarily large BPE inputs safe.
-`core_bpe.go` adds exact-pattern ordinary dispatch and the finite-timeout guard.
-Special-token encoding, decoding, dictionary ranks and the byte-pair merge
-sequence are unchanged. `canonical_ordinary.go` adds Unicode-aware canonical
-pre-tokenization with synchronous cooperative scheduling after at least 4 KiB
-between complete pieces. It neither bounds a large single-piece merge nor
+`core_bpe.go` adds exact-pattern ordinary dispatch and the finite-timeout guard,
+shares piece encoding between paths, and omits the unused sorted copy of the
+token dictionary. Special-token behavior, decoding, dictionary ranks and the
+byte-pair merge sequence are unchanged. `canonical_ordinary.go` provides a
+Unicode-aware canonical matcher and an ASCII-only specialization derived from
+the same pinned cl100k and o200k patterns. It selects the narrower matcher only
+for all-ASCII text. Canonical pre-tokenization offers synchronous cooperative
+scheduling after at least 4 KiB between complete pieces. It neither bounds a large single-piece merge nor
 promises a scheduling deadline.
 
 The original dependency remains in go.mod as an independent test oracle. No
