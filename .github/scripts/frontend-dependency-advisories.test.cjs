@@ -169,3 +169,20 @@ test(`${theme}: jsdom's undici rejects a tampered body pinned with an uppercase 
     }
   });
 });
+
+// Check every installed copy, including nested versions hidden by Yarn's hoisting.
+test(`${theme}: installed semver copies are patched and preserve normal range semantics (GHSA-rfgr-cjwv-66j6)`, () => {
+  const install = path.resolve(__dirname, '../../web', theme, 'node_modules');
+  const copies = [...installedPackages(install)].filter(([, manifest]) => manifest.name === 'semver');
+  assert.ok(copies.length > 0, 'Expected semver in the frontend development toolchain');
+  for (const [dir, { version }] of copies) {
+    const semver = require(dir);
+    const minimum = { 5: '5.7.3', 6: '6.3.2', 7: '7.8.6' }[semver.major(version)];
+    assert.ok(minimum ? semver.gte(version, minimum) : semver.major(version) > 7,
+      `Expected a patched semver release, found ${version}`);
+    assert.equal(semver.satisfies('1.4.2', '^1.2.0'), true);
+    assert.equal(semver.satisfies('2.0.0', '^1.2.0'), false);
+    assert.equal(semver.satisfies('1.5.0-rc.1', '^1.2.0'), false);
+    assert.equal(semver.maxSatisfying(['1.2.0', '1.4.2', '2.0.0'], '^1.2.0'), '1.4.2');
+  }
+});
