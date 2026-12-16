@@ -116,7 +116,8 @@ CREATE INDEX idx_logs_trace_id ON logs(trace_id);
 
 **Response Handling** (`middleware/tracing.go`):
 
-- Custom response writer captures first client response
+- The custom writer marks the first non-empty client payload. Staged status codes and header-only flushes do not mark a payload. Header-only replies still have a status and total request time.
+- Client-relative durations are omitted if a historical client mark predates the latest upstream dispatch or headers; the stored timestamps and tool calls are unchanged.
 - Final completion and status recording
 
 #### Logging Integration (`model/log.go`)

@@ -464,3 +464,55 @@ if (theme === 'berry') {
     } finally { await page.unmount(); }
   });
 }
+
+// Run the same real-modal timing contract in both independently built themes.
+for (const [name, firstWrite, completed, durations, expected] of [
+  ['legacy trace', 1900, null, { response_processing_time: 400 }, [['客户端首次响应', '400ms']]],
+  ['missing measurement', 1900, 1750, {}, [['上游完成', '-'], ['客户端首次响应', '-']]],
+  ['same millisecond', 1750, 1750, {
+    response_processing_time: 250, relay_after_upstream_time: 0, streaming_time: 0, upstream_body_time: 250,
+  }, [['上游完成', '250ms'], ['客户端首次响应', '0ms']]],
+  ['zero body', 1900, 1500, { relay_after_upstream_time: 400, upstream_body_time: 0 }, [['上游完成', '0ms'], ['客户端首次响应', '400ms']]],
+  ['stream tail', 1750, 1900, { response_processing_time: 250, streaming_time: 150, upstream_body_time: 400 }, [['客户端首次响应', '250ms'], ['上游完成', '150ms']]],
+]) {
+  test(`${theme}: trace modal renders ${name}`, async () => {
+    const epoch = 1700100000000;
+    const { API, requests } = createTransport(() => ({
+      success: true,
+      data: {
+        url: '/v1/chat/completions',
+        method: 'POST',
+        status: 200,
+        timestamps: {
+          first_upstream_response: epoch + 1500,
+          first_client_response: epoch + firstWrite,
+          ...(completed != null && { upstream_completed: epoch + completed }),
+        },
+        durations,
+      },
+    }));
+    const helpers = { timestamp2string: String, renderQuota: String, showError: assert.fail };
+    const Modal = theme === 'air'
+      ? loadModule('web/air/src/components/TracingModal.js', {
+        'web/air/src/helpers/index.js': { API, ...helpers },
+        'web/air/src/helpers/utils.js': helpers,
+      }).default
+      : loadModule('web/berry/src/views/Log/component/TracingModal.js', {
+        'web/berry/src/utils/api.js': { API },
+        'web/berry/src/utils/common.js': helpers,
+      }).default;
+    const view = await mount(React.createElement(Modal, {
+      logId: 'log-test',
+      ...(theme === 'air' ? { visible: true, onCancel: () => {} } : { open: true, onClose: () => {} }),
+    }));
+    try {
+      assert.equal(requests[0]?.path, '/api/trace/log/log-test');
+      const timings = [...document.querySelectorAll('tr')]
+        .filter(row => ['客户端首次响应', '上游完成'].includes(row.cells[0]?.textContent.trim()))
+        .map(row => [row.cells[0].textContent.trim(), row.cells[2].textContent.trim()]);
+      assert.deepEqual(timings, expected);
+    } finally {
+      await view.unmount();
+    }
+  });
+}

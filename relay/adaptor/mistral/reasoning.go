@@ -10,6 +10,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/common/errkind"
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/model"
@@ -203,6 +204,10 @@ func newThinkingBody(upstream io.ReadCloser, stream bool) *thinkingBody {
 	return body
 }
 
+// UnwrapForCompletion identifies the body that supplies these normalized bytes.
+// Cancellation still uses the wrapper's explicit, idempotent Close.
+func (b *thinkingBody) UnwrapForCompletion() io.ReadCloser { return b.upstream }
+
 // Close closes the original response and returns its close error idempotently.
 func (b *thinkingBody) Close() error {
 	b.closeOnce.Do(func() { b.closeErr = b.upstream.Close() })
@@ -259,7 +264,7 @@ func (b *thinkingBody) nextEvent() ([]byte, error) {
 	size := 0
 	for {
 		line, err := b.lines.Next()
-		if errors.Is(err, io.EOF) {
+		if errkind.HasOnlyCause(err, io.EOF) {
 			b.done = true
 			break
 		}

@@ -65,9 +65,9 @@ type TraceExternalCall struct {
 type TraceTimestamps struct {
 	RequestReceived       *int64              `json:"request_received,omitempty"`        // When request was received
 	RequestForwarded      *int64              `json:"request_forwarded,omitempty"`       // When request was forwarded to upstream
-	FirstUpstreamResponse *int64              `json:"first_upstream_response,omitempty"` // When first response received from upstream
+	FirstUpstreamResponse *int64              `json:"first_upstream_response,omitempty"` // HTTP response headers, or first upstream protocol event
 	FirstClientResponse   *int64              `json:"first_client_response,omitempty"`   // When first response sent to client
-	UpstreamCompleted     *int64              `json:"upstream_completed,omitempty"`      // When upstream response completed (for streaming)
+	UpstreamCompleted     *int64              `json:"upstream_completed,omitempty"`      // When upstream response consumption ended, if observed
 	RequestCompleted      *int64              `json:"request_completed,omitempty"`       // When entire request completed
 	ExternalCalls         []TraceExternalCall `json:"external_calls,omitempty"`          // External calls performed during the request
 }
@@ -182,6 +182,9 @@ func UpdateTraceTimestamp(ctx *gin.Context, traceId, timestampKey string) error 
 	switch timestampKey {
 	case TimestampRequestForwarded:
 		timestamps.RequestForwarded = &now
+		// The response milestones describe only the current upstream attempt.
+		timestamps.FirstUpstreamResponse = nil
+		timestamps.UpstreamCompleted = nil
 	case TimestampFirstUpstreamResponse:
 		timestamps.FirstUpstreamResponse = &now
 	case TimestampFirstClientResponse:
@@ -211,6 +214,10 @@ func UpdateTraceTimestamp(ctx *gin.Context, traceId, timestampKey string) error 
 	if traceTimestampColumnsAvailable(db) {
 		if column := timestampColumnName(timestampKey); column != "" {
 			updates[column] = now
+		}
+		if timestampKey == TimestampRequestForwarded {
+			updates[timestampColumnName(TimestampFirstUpstreamResponse)] = nil
+			updates[timestampColumnName(TimestampUpstreamCompleted)] = nil
 		}
 	}
 

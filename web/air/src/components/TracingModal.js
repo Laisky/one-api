@@ -39,7 +39,7 @@ const TracingModal = ({ visible, onCancel, logId }) => {
   };
 
   const formatDuration = (milliseconds) => {
-    if (!milliseconds) return 'N/A';
+    if (milliseconds == null) return 'N/A';
     if (milliseconds < 1000) {
       return `${milliseconds}ms`;
     }
@@ -104,21 +104,24 @@ const TracingModal = ({ visible, onCancel, logId }) => {
       });
     }
 
-    if (timestamps.first_client_response) {
-      timelineEvents.push({
-        key: 'client_response',
-        title: '客户端首次响应',
-        timestamp: timestamps.first_client_response,
-        duration: durations?.response_processing_time,
-      });
-    }
-
+    // Stable sort puts body completion first when timestamps tie.
     if (timestamps.upstream_completed) {
       timelineEvents.push({
         key: 'upstream_completed',
         title: '上游完成',
         timestamp: timestamps.upstream_completed,
-        duration: durations?.streaming_time,
+        duration: durations?.streaming_time === 0
+            ? durations?.upstream_body_time ?? 0
+            : durations?.streaming_time ?? durations?.upstream_body_time,
+      });
+    }
+
+    if (timestamps.first_client_response) {
+      timelineEvents.push({
+        key: 'client_response',
+        title: '客户端首次响应',
+        timestamp: timestamps.first_client_response,
+        duration: durations?.relay_after_upstream_time ?? durations?.response_processing_time,
       });
     }
 
@@ -130,6 +133,8 @@ const TracingModal = ({ visible, onCancel, logId }) => {
         duration: null,
       });
     }
+
+    timelineEvents.sort((left, right) => left.timestamp - right.timestamp);
 
     const columns = [
       {
@@ -156,7 +161,7 @@ const TracingModal = ({ visible, onCancel, logId }) => {
         dataIndex: 'duration',
         key: 'duration',
         render: (duration) => (
-          <Text>{duration ? formatDuration(duration) : '-'}</Text>
+          <Text>{duration != null ? formatDuration(duration) : '-'}</Text>
         ),
       },
     ];
@@ -175,7 +180,7 @@ const TracingModal = ({ visible, onCancel, logId }) => {
           size="small"
         />
 
-        {durations?.total_time && (
+        {durations?.total_time != null && (
           <div style={{ marginTop: 16, padding: 12, backgroundColor: '#e6f7ff', borderRadius: 6 }}>
             <Text strong style={{ color: '#1890ff' }}>
               总请求时间: {formatDuration(durations.total_time)}

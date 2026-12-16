@@ -174,6 +174,9 @@ func (r *Recorder) Mark(key string) bool {
 		r.timestamps.RequestReceived = &now
 	case model.TimestampRequestForwarded:
 		r.timestamps.RequestForwarded = &now
+		// The response milestones describe only the current upstream attempt.
+		r.timestamps.FirstUpstreamResponse = nil
+		r.timestamps.UpstreamCompleted = nil
 	case model.TimestampFirstUpstreamResponse:
 		r.timestamps.FirstUpstreamResponse = &now
 	case model.TimestampFirstClientResponse:

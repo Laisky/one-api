@@ -75,7 +75,7 @@ const DetailItem = ({ label, value }: { label: string; value: ReactNode }) => (
 );
 
 const formatDuration = (milliseconds?: number): string => {
-  if (!milliseconds) return 'N/A';
+  if (milliseconds == null) return 'N/A';
   if (milliseconds < 1000) {
     return `${milliseconds}ms`;
   }
@@ -153,19 +153,20 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
         color: 'text-primary',
         description: t('logs.details.events.first_upstream_response_desc', 'First response received from upstream'),
       },
+      // Stable sort puts body completion first when timestamps tie.
+      {
+        key: 'upstream_completed' as keyof TraceTimestamps,
+        title: t('logs.details.events.upstream_completed', 'Upstream Completed'),
+        icon: CheckCircle,
+        color: 'text-success',
+        description: t('logs.details.events.upstream_completed_desc', 'Upstream response completed'),
+      },
       {
         key: 'first_client_response' as keyof TraceTimestamps,
         title: t('logs.details.events.first_client_response', 'First Client Response'),
         icon: Send,
         color: 'text-warning',
         description: t('logs.details.events.first_client_response_desc', 'First response sent to client'),
-      },
-      {
-        key: 'upstream_completed' as keyof TraceTimestamps,
-        title: t('logs.details.events.upstream_completed', 'Upstream Completed'),
-        icon: CheckCircle,
-        color: 'text-success',
-        description: t('logs.details.events.upstream_completed_desc', 'Upstream response completed (streaming)'),
       },
       {
         key: 'request_completed' as keyof TraceTimestamps,
@@ -298,8 +299,10 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
         let duration: number | undefined;
         if (event.key === 'request_forwarded') duration = durations?.processing_time;
         else if (event.key === 'first_upstream_response') duration = durations?.upstream_response_time;
-        else if (event.key === 'first_client_response') duration = durations?.response_processing_time;
-        else if (event.key === 'upstream_completed') duration = durations?.streaming_time;
+        else if (event.key === 'first_client_response') duration = durations?.relay_after_upstream_time ?? durations?.response_processing_time;
+        else if (event.key === 'upstream_completed') duration = durations?.streaming_time === 0
+            ? durations?.upstream_body_time ?? 0
+            : durations?.streaming_time ?? durations?.upstream_body_time;
 
         return {
           ...event,
@@ -375,7 +378,7 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
                       className="font-mono text-xs text-muted-foreground"
                       fallback="N/A"
                     />
-                    {duration && (
+                    {duration != null && (
                       <Badge variant="outline" className="text-xs">
                         +{formatDuration(duration)}
                       </Badge>
@@ -389,7 +392,7 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
           })}
         </div>
 
-        {durations?.total_time && (
+        {durations?.total_time != null && (
           <div className="flex items-center gap-2 border rounded-lg bg-primary/5 border-primary/20 px-4 py-3">
             <Zap className="h-4 w-4 text-primary" />
             <span className="text-sm font-semibold">{t('logs.details.total_time', 'Total Request Time')}:</span>

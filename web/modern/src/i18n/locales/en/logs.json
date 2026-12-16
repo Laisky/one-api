@@ -34,7 +34,7 @@
         "request_received": "Request Received",
         "request_received_desc": "Initial request received by the gateway",
         "upstream_completed": "Upstream Completed",
-        "upstream_completed_desc": "Upstream response completed (streaming)"
+        "upstream_completed_desc": "Upstream response completed"
       },
       "flags": "Flags",
       "identifiers": "Identifiers",

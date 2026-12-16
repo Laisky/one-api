@@ -161,6 +161,20 @@ func TestNewCodeReadsRowsWrittenByOldBinary(t *testing.T) {
 	require.NotNil(t, after.UpstreamCompleted)
 	require.NotNil(t, after.RequestCompleted, "updating one mark must not drop the others")
 	require.Len(t, after.ExternalCalls, 1, "updating one mark must not drop external calls")
+	require.NoError(t, UpdateTraceTimestamp(nil, legacy.TraceId, TimestampFirstUpstreamResponse))
+	require.NoError(t, UpdateTraceTimestamp(nil, legacy.TraceId, TimestampRequestForwarded))
+
+	var retried Trace
+	require.NoError(t, DB.Where("trace_id = ?", legacy.TraceId).First(&retried).Error)
+	require.Nil(t, retried.TsFirstUpstreamResponse)
+	require.Nil(t, retried.TsUpstreamCompleted)
+	afterRetry, err := retried.GetTraceTimestamps()
+	require.NoError(t, err)
+	require.Nil(t, afterRetry.FirstUpstreamResponse)
+	require.Nil(t, afterRetry.UpstreamCompleted)
+	require.NotNil(t, afterRetry.RequestCompleted)
+	require.Len(t, afterRetry.ExternalCalls, 1)
+
 }
 
 // TestTraceWritesSucceedOnUnmigratedSchema verifies a node whose traces table

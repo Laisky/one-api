@@ -33,7 +33,7 @@ func TracingMiddleware() gin.HandlerFunc {
 		writer := &tracingResponseWriter{
 			ResponseWriter: c.Writer,
 			context:        c,
-			firstWrite:     true,
+			firstPayload:   true,
 		}
 		c.Writer = writer
 
@@ -109,21 +109,18 @@ func failureKindForStatus(status int) tracing.FailureKind {
 // tracingResponseWriter wraps gin.ResponseWriter to capture first response timing
 type tracingResponseWriter struct {
 	gin.ResponseWriter
-	context    *gin.Context
-	firstWrite bool
+	context      *gin.Context
+	firstPayload bool
 }
 
-// noteFirstWrite records the first client response instant exactly once.
-//
-// Parameters: none.
-//
-// Return values: none.
-func (w *tracingResponseWriter) noteFirstWrite() {
-	if !w.firstWrite {
+// notePayload records the first non-empty client write exactly once. A status
+// staged by Gin is not committed output, and a header-only flush is not payload.
+// A response that sends no body has no first-payload timestamp.
+func (w *tracingResponseWriter) notePayload(n int) {
+	if !w.firstPayload || n <= 0 {
 		return
 	}
-	w.firstWrite = false
-	// Record when we first start sending response to client
+	w.firstPayload = false
 	tracing.RecordTraceTimestamp(w.context, model.TimestampFirstClientResponse)
 }
 
@@ -147,22 +144,24 @@ func (w *tracingResponseWriter) noteLateErrorStatus(statusCode int) {
 	tracing.RecordTraceFailure(w.context, failureKindForStatus(statusCode))
 }
 
-// Write captures the first write to record when we start sending response to client
+// Write records the first non-empty client payload without changing how the
+// underlying writer commits the response.
 func (w *tracingResponseWriter) Write(data []byte) (int, error) {
-	w.noteFirstWrite()
-	return w.ResponseWriter.Write(data)
+	n, err := w.ResponseWriter.Write(data)
+	w.notePayload(n)
+	return n, errors.WithStack(err)
 }
 
-// WriteHeader captures the first header write, and an error status that arrives
-// too late to reach the client.
+// WriteHeader preserves late error reporting without recording staged status as
+// a client write. Neither staging nor flushing headers implies a payload.
 func (w *tracingResponseWriter) WriteHeader(statusCode int) {
 	w.noteLateErrorStatus(statusCode)
-	w.noteFirstWrite()
 	w.ResponseWriter.WriteHeader(statusCode)
 }
 
-// WriteString captures the first string write
+// WriteString records the first non-empty client payload written as a string.
 func (w *tracingResponseWriter) WriteString(s string) (int, error) {
-	w.noteFirstWrite()
-	return w.ResponseWriter.WriteString(s)
+	n, err := w.ResponseWriter.WriteString(s)
+	w.notePayload(n)
+	return n, errors.WithStack(err)
 }

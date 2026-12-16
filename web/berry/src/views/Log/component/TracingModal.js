@@ -65,7 +65,7 @@ const TracingModal = ({ open, onClose, logId }) => {
   };
 
   const formatDuration = (milliseconds) => {
-    if (!milliseconds) return 'N/A';
+    if (milliseconds == null) return 'N/A';
     if (milliseconds < 1000) {
       return `${milliseconds}ms`;
     }
@@ -130,21 +130,24 @@ const TracingModal = ({ open, onClose, logId }) => {
       });
     }
 
-    if (timestamps.first_client_response) {
-      timelineEvents.push({
-        key: 'client_response',
-        title: '客户端首次响应',
-        timestamp: timestamps.first_client_response,
-        duration: durations?.response_processing_time,
-      });
-    }
-
+    // Stable sort puts body completion first when timestamps tie.
     if (timestamps.upstream_completed) {
       timelineEvents.push({
         key: 'upstream_completed',
         title: '上游完成',
         timestamp: timestamps.upstream_completed,
-        duration: durations?.streaming_time,
+        duration: durations?.streaming_time === 0
+            ? durations?.upstream_body_time ?? 0
+            : durations?.streaming_time ?? durations?.upstream_body_time,
+      });
+    }
+
+    if (timestamps.first_client_response) {
+      timelineEvents.push({
+        key: 'client_response',
+        title: '客户端首次响应',
+        timestamp: timestamps.first_client_response,
+        duration: durations?.relay_after_upstream_time ?? durations?.response_processing_time,
       });
     }
 
@@ -156,6 +159,8 @@ const TracingModal = ({ open, onClose, logId }) => {
         duration: null,
       });
     }
+
+    timelineEvents.sort((left, right) => left.timestamp - right.timestamp);
 
     return (
       <Box sx={{ mt: 2 }}>
@@ -190,7 +195,7 @@ const TracingModal = ({ open, onClose, logId }) => {
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2">
-                      {event.duration ? formatDuration(event.duration) : '-'}
+                      {event.duration != null ? formatDuration(event.duration) : '-'}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -199,7 +204,7 @@ const TracingModal = ({ open, onClose, logId }) => {
           </Table>
         </TableContainer>
         
-        {durations?.total_time && (
+        {durations?.total_time != null && (
           <Box sx={{ mt: 2, p: 2, bgcolor: 'primary.light', borderRadius: 1 }}>
             <Typography variant="subtitle1" color="primary.contrastText">
               总请求时间: {formatDuration(durations.total_time)}

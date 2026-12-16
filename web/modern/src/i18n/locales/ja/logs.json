@@ -34,7 +34,7 @@
         "request_received": "リクエスト受信",
         "request_received_desc": "ゲートウェイが初期リクエストを受信しました",
         "upstream_completed": "アップストリーム完了",
-        "upstream_completed_desc": "アップストリームレスポンスが完了しました (ストリーミング)"
+        "upstream_completed_desc": "アップストリームレスポンスが完了しました"
       },
       "flags": "フラグ",
       "identifiers": "識別子",

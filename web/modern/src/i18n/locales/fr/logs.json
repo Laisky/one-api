@@ -34,7 +34,7 @@
         "request_received": "Requête reçue",
         "request_received_desc": "Requête initiale reçue par la passerelle",
         "upstream_completed": "Amont terminé",
-        "upstream_completed_desc": "Réponse en amont terminée (streaming)"
+        "upstream_completed_desc": "Réponse en amont terminée"
       },
       "flags": "Drapeaux",
       "identifiers": "Identifiants",

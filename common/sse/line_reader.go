@@ -59,8 +59,9 @@ func (l Line) Text() string {
 
 // LineReader reads SSE lines without relying on bufio.Scanner token limits.
 type LineReader struct {
-	reader      *bufio.Reader
-	activeLarge *largeDataReader
+	reader         *bufio.Reader
+	activeLarge    *largeDataReader
+	payloadReadErr error
 }
 
 // NewLineReader creates a LineReader for the provided reader and buffer size.
@@ -78,10 +79,18 @@ func NewLineReader(r io.Reader, bufSize int) *LineReader {
 
 // Next reads the next logical SSE line. It returns io.EOF when the upstream
 // reader is exhausted. If the previous oversized data line was not fully
-// consumed, Next discards its remaining bytes before advancing.
+// consumed, Next discards its remaining bytes before advancing. A transport
+// error observed while reading Line.Large is also reported by Next, even if
+// the consumer treated its decoder error as a malformed frame.
 func (r *LineReader) Next() (Line, error) {
+	if err := r.payloadReadErr; err != nil {
+		r.payloadReadErr = nil
+		return Line{}, errors.Wrap(err, "read previous oversized SSE payload")
+	}
 	if r.activeLarge != nil {
 		if err := r.activeLarge.Discard(); err != nil {
+			// This call already reports the failure; do not report it again.
+			r.payloadReadErr = nil
 			return Line{}, errors.Wrap(err, "discard oversized SSE line")
 		}
 	}
@@ -161,6 +170,8 @@ func (r *largeDataReader) Read(p []byte) (int, error) {
 				return 0, io.EOF
 			}
 
+			// Retain transport failure separately from any decoder error.
+			r.owner.payloadReadErr = err
 			r.finish()
 			return 0, errors.Wrap(err, "fill pending sse buffer")
 		}

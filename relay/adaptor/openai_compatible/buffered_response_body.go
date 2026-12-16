@@ -2,6 +2,7 @@ package openai_compatible
 
 import (
 	"io"
+	"net/http"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -9,13 +10,14 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/errkind"
+	"github.com/Laisky/one-api/relay/adaptor"
 )
 
 // readAndCloseResponseBody reads and closes a buffered upstream body exactly once.
 //
 // Parameters:
 //   - c: the request context used for reporting a secondary cleanup failure.
-//   - body: the upstream response body whose ownership transfers to this function.
+//   - resp: the upstream response whose body ownership transfers here.
 //
 // Return values:
 //   - []byte: bytes received, including a prefix when reading fails.
@@ -24,9 +26,12 @@ import (
 //
 // A failed read takes precedence over a failed Close, preserving cancellation and
 // transport causes for the caller's existing error and health policies.
-func readAndCloseResponseBody(c *gin.Context, body io.ReadCloser) ([]byte, error, error) {
-	responseBody, readErr := io.ReadAll(body)
-	closeErr := body.Close()
+func readAndCloseResponseBody(c *gin.Context, resp *http.Response) ([]byte, error, error) {
+	responseBody, readErr := io.ReadAll(resp.Body)
+	if readErr == nil && gmw.Ctx(c).Err() == nil {
+		adaptor.RecordUpstreamResponseCompleted(c, resp)
+	}
+	closeErr := resp.Body.Close()
 	if readErr != nil {
 		if closeErr != nil {
 			logger := gmw.GetLogger(c)

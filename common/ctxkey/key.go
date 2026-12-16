@@ -19,6 +19,10 @@ const (
 	// Note: the literal value is "X-Oneapi-Request-Id" for consistency with header naming.
 	RequestId = "X-Oneapi-Request-Id"
 
+	// UpstreamHTTPResponse records the latest HTTP response body's provenance.
+	// Set and read by relay/adaptor on the request goroutine.
+	UpstreamHTTPResponse = "relay_upstream_http_response"
+
 	// Username is the authenticated username (only for session/admin panels & metrics labeling).
 	// Set in: middleware/auth (session branch).
 	// Read in: e.g. controller/prometheus for user metrics labels.

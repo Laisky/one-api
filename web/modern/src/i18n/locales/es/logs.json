@@ -34,7 +34,7 @@
         "request_received": "Solicitud recibida",
         "request_received_desc": "Solicitud inicial recibida por la puerta de enlace",
         "upstream_completed": "Upstream completado",
-        "upstream_completed_desc": "Respuesta upstream completada (streaming)"
+        "upstream_completed_desc": "Respuesta upstream completada"
       },
       "flags": "Banderas",
       "identifiers": "Identificadores",
