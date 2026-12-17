@@ -79,7 +79,8 @@ const StatisticalBarChart = ({ isLoading, chartDatas, statisticsMetric, onMetric
             </Grid>
             <Grid item xs={12}>
               {updatedChartData.series ? (
-                <Chart {...updatedChartData} />
+                // The wrapper can skip formatter-only option changes between units.
+                <Chart key={statisticsMetric} {...updatedChartData} />
               ) : (
                 <Box
                   sx={{

@@ -1,3 +1,4 @@
+import { emailField } from 'utils/email-validation';
 import { showError as reportUIError } from '../../../utils/common';
 import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
@@ -23,7 +24,7 @@ import useRegister from "hooks/useRegister";
 import { API } from "utils/api";
 
 const validationSchema = Yup.object().shape({
-  email: Yup.string().email("请输入正确的邮箱地址").required("邮箱不能为空"),
+  email: emailField("请输入正确的邮箱地址").required("邮箱不能为空"),
   email_verification_code: Yup.string().required("验证码不能为空"),
 });
 
