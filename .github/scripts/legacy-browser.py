@@ -130,7 +130,7 @@ def exercise(browser, base: str, server, theme: str, evidence: Path, mode: str) 
     try:
         addresses = ['a+b@example.test']
         if theme == 'berry':
-            addresses += ['alice@bücher.example', 'françois@example.test']
+            addresses += ['first-last@example.test', 'alice@bücher.example', 'françois@example.test']
         for address in addresses:
             server.reset_calls = 0
             server.reset_emails = []
