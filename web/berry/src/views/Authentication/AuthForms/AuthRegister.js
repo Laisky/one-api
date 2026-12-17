@@ -1,3 +1,4 @@
+import { emailField } from 'utils/email-validation';
 import { showError as reportUIError } from '../../../utils/common';
 import { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
@@ -112,7 +113,7 @@ const RegisterForm = ({ ...others }) => {
           confirmPassword: Yup.string()
             .required('确认密码是必填项')
             .oneOf([Yup.ref('password'), null], '两次输入的密码不一致'),
-          email: showEmailVerification ? Yup.string().email('必须是有效的Email地址').max(255).required('Email是必填项') : Yup.mixed(),
+          email: showEmailVerification ? emailField('必须是有效的Email地址').max(255).required('Email是必填项') : Yup.mixed(),
           verification_code: showEmailVerification ? Yup.string().max(255).required('验证码是必填项') : Yup.mixed()
         })}
         onSubmit={(...uiArgs) => (async (values, { setErrors, setStatus, setSubmitting }) => {

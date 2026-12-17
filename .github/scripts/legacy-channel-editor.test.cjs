@@ -508,3 +508,25 @@ if (theme === 'berry') {
     }
   });
 }
+
+if (theme === 'berry') {
+  test('Berry user validation requires credentials, group, and nonnegative quota only on create', async () => {
+    const { validationSchema } = loadModule('web/berry/src/views/User/component/editModalValidation.js');
+    const input = { username: 'fixture-user', password: '', group: '', quota: -1 };
+    await assert.rejects(validationSchema.validate({ ...input, is_edit: false }, { abortEarly: false }),
+      error => {
+        assert.deepEqual(error.inner.map(issue => issue.path).sort(), ['group', 'password', 'quota']);
+        return true;
+      });
+    await validationSchema.validate({ ...input, is_edit: true });
+    await validationSchema.validate({ ...input, is_edit: false, password: 'fixture-value', group: 'default', quota: 0 });
+  });
+
+  test('Berry redemption validation requires a positive count only on create', async () => {
+    const { validationSchema } = loadModule('web/berry/src/views/Redemption/component/editModalValidation.js');
+    const input = { name: 'Fixture', quota: 1, count: 0 };
+    await assert.rejects(validationSchema.validate({ ...input, is_edit: false }), { path: 'count' });
+    await validationSchema.validate({ ...input, is_edit: true });
+    await validationSchema.validate({ ...input, is_edit: false, count: 1 });
+  });
+}

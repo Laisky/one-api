@@ -1,3 +1,4 @@
+import { emailField } from 'utils/email-validation';
 import { showError as reportUIError } from '../../../utils/common';
 import { useState, useEffect } from "react";
 import { useSelector } from "react-redux";
@@ -100,8 +101,7 @@ const ForgetPasswordForm = ({ ...others }) => {
             email: "",
           }}
           validationSchema={Yup.object().shape({
-            email: Yup.string()
-              .email("必须是有效的Email地址")
+            email: emailField("必须是有效的Email地址")
               .max(255)
               .required("Email是必填项"),
           })}

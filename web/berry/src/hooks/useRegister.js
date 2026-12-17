@@ -25,7 +25,7 @@ const useRegister = () => {
 
   const sendVerificationCode = async (email, turnstile) => {
     try {
-      const res = await API.get(`/api/verification?email=${email}&turnstile=${turnstile}`);
+      const res = await API.get('/api/verification', { params: { email, turnstile } });
       const { success, message } = res.data;
       if (success) {
         showSuccess('验证码发送成功，请检查你的邮箱！');

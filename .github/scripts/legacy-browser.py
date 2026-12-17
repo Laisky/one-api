@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 import functools
 import json
 import os
@@ -40,12 +41,20 @@ class FixtureHandler(SimpleHTTPRequestHandler):
             status = 200
             data: object = []
             if parsed.path == '/api/status':
-                data = SITE
+                data = {**SITE, 'email_verification': getattr(self.server, 'verify_email', False)}
             elif parsed.path == '/api/user/self':
                 data = USER
+            elif parsed.path == '/api/verification':
+                self.server.verification_emails.append(parse_qs(parsed.query).get('email'))
+            elif parsed.path == '/api/user/dashboard':
+                data = [] if self.server.dashboard_empty else [
+                    {'Day': date.today().isoformat(), 'ModelName': model, 'RequestCount': count,
+                     'Quota': count * 250000, 'PromptTokens': count * 100, 'CompletionTokens': count * 50}
+                    for model, count in [('fixture-alpha', 4), ('fixture-beta', 2)]
+                ]
             elif parsed.path == '/api/reset_password':
                 self.server.reset_calls += 1
-                assert parse_qs(parsed.query).get('email') == ['a+b@example.test']
+                self.server.reset_emails.append(parse_qs(parsed.query).get('email'))
                 status = 500 if self.server.reset_calls == 1 else 200
             elif parsed.path in ('/api/token/', '/api/token/search'):
                 self.server.token_calls += 1
@@ -67,7 +76,17 @@ class FixtureHandler(SimpleHTTPRequestHandler):
 
 
     def do_POST(self) -> None:
-        """do_POST accepts only the local user-creation fixture and injects one failure."""
+        """do_POST accepts local email binding and failure-injectable user creation."""
+        parsed = urlsplit(self.path)
+        if parsed.path == '/api/oauth/email/bind':
+            self.server.bound_emails.append(parse_qs(parsed.query))
+            payload = b'{"success":true,"message":"","data":{}}'
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         size = int(self.headers.get('Content-Length', '0'))
         assert 0 < size < 4096, 'The fixture accepts only bounded JSON payloads'
         data = json.loads(self.rfile.read(size))
@@ -104,21 +123,50 @@ def exercise(browser, base: str, server, theme: str, evidence: Path, mode: str) 
     server.token_calls = 0
     server.token_fail = True
     server.user_calls = 0
+    server.verification_emails = []
+    server.bound_emails = []
+    server.dashboard_empty = False
+    server.verify_email = False
     try:
-        page.goto(base + '/reset', wait_until='networkidle', timeout=60000)
-        email = page.locator('input[name="email"]')
-        expect(email).to_be_visible(timeout=30000)
-        email.fill('a+b@example.test')
-        submit = page.get_by_role('button', name='提交', exact=True)
-        with page.expect_response(lambda response: urlsplit(response.url).path == '/api/reset_password'):
+        addresses = ['a+b@example.test']
+        if theme == 'berry':
+            addresses += ['first-last@example.test', 'alice@bücher.example', 'françois@example.test']
+        for address in addresses:
+            server.reset_calls = 0
+            server.reset_emails = []
+            page.goto(base + '/reset', wait_until='networkidle', timeout=60000)
+            email = page.locator('input[name="email"]')
+            expect(email).to_be_visible(timeout=30000)
+            email.fill(address)
+            submit = page.get_by_role('button', name='提交', exact=True)
+            with page.expect_response(lambda response: urlsplit(response.url).path == '/api/reset_password', timeout=8000):
+                submit.click()
+            expect(submit).to_be_enabled(timeout=10000)
+            expect(email).to_have_value(address)
+            assert server.reset_calls == 1, 'Failed form request must reach the local API exactly once'
             submit.click()
-        expect(submit).to_be_enabled(timeout=10000)
-        expect(email).to_have_value('a+b@example.test')
-        assert server.reset_calls == 1, 'Failed form request must reach the local API exactly once'
-        submit.click()
-        page.wait_for_function("document.body.innerText.includes('重置邮件发送成功')")
-        assert server.reset_calls == 2, 'The failed form must support a successful retry'
+            page.wait_for_function("document.body.innerText.includes('重置邮件发送成功')")
+            assert server.reset_calls == 2, 'The failed form must support a successful retry'
+            assert server.reset_emails == [[address], [address]], 'Email must survive the request unchanged'
         page.screenshot(path=str(evidence / f'{theme}-{mode}-reset.png'), full_page=True)
+
+        if theme == 'berry':
+            for invalid_address in ['alice@example', 'a..b@example.test']:
+                page.goto(base + '/reset', wait_until='networkidle', timeout=60000)
+                page.locator('input[name="email"]').fill(invalid_address)
+                page.get_by_role('button', name='提交', exact=True).click()
+                expect(page.get_by_text('必须是有效的Email地址', exact=True)).to_be_visible()
+            assert server.reset_calls == 2, 'Invalid addresses must not reach reset'
+
+            server.verify_email = True
+            page.goto(base + '/register', wait_until='networkidle', timeout=60000)
+            for address in ['a+b@example.test', 'françois@bücher.example']:
+                page.locator('input[name="email"]').fill(address)
+                # Each explicit send is tested from a fresh page, independent of cooldown.
+                with page.expect_response(lambda response: urlsplit(response.url).path == '/api/verification'):
+                    page.get_by_role('button', name='发送验证码', exact=True).click()
+                page.reload(wait_until='networkidle')
+            assert server.verification_emails == [['a+b@example.test'], ['françois@bücher.example']]
 
         context.add_init_script('localStorage.setItem("user", ' + json.dumps(json.dumps(USER)) + ');')
         route = '/token' if theme == 'air' else '/panel/token'
@@ -154,6 +202,34 @@ def exercise(browser, base: str, server, theme: str, evidence: Path, mode: str) 
             page.wait_for_function("document.body.innerText.includes('用户账户创建成功')")
             assert server.user_calls == 2, 'The failed UI event must support an explicit successful retry'
             page.screenshot(path=str(evidence / f'{theme}-{mode}-user-create.png'), full_page=True)
+        if theme == 'berry':
+            page.goto(base + '/panel/profile', wait_until='networkidle', timeout=60000)
+            page.get_by_role('button', name='绑定邮箱', exact=True).click()
+            dialog = page.get_by_role('dialog')
+            dialog.locator('input[name="email"]').fill('françois+tag@bücher.example')
+            dialog.locator('input[name="email_verification_code"]').fill('123456')
+            with page.expect_response(lambda response: urlsplit(response.url).path == '/api/oauth/email/bind'):
+                dialog.get_by_role('button', name='提交', exact=True).click()
+            expect(dialog).to_have_count(0)
+            assert server.bound_emails == [{'email': ['françois+tag@bücher.example'], 'code': ['123456']}]
+
+            page.goto(base + '/panel/dashboard', wait_until='networkidle', timeout=60000)
+            expect(page.locator('.apexcharts-canvas')).to_have_count(4)
+            expect(page.get_by_text('fixture-alpha', exact=True).first).to_be_visible()
+            expect(page.get_by_text('fixture-beta', exact=True).first).to_be_visible()
+            for metric in ['请求', '令牌', '费用']:
+                page.get_by_role('combobox').last.click()
+                page.get_by_role('option', name=metric, exact=True).click()
+                expect(page.get_by_role('heading', name=f'统计 - {metric}')).to_be_visible()
+                expect(page.locator('.apexcharts-canvas')).to_have_count(4)
+                bar = page.locator('.apexcharts-bar-series path.apexcharts-bar-area[j="6"]').first
+                bar.hover()
+                values = page.locator('.apexcharts-canvas').last.locator('.apexcharts-tooltip.apexcharts-active .apexcharts-tooltip-text-y-value:visible')
+                expect(values.first).to_have_text(re.compile(r'^\$' if metric == '费用' else r'^\d'))
+            server.dashboard_empty = True
+            page.get_by_role('button', name='Refresh', exact=True).click()
+            expect(page.get_by_text('fixture-alpha', exact=True)).to_have_count(0)
+            expect(page.get_by_text('fixture-beta', exact=True)).to_have_count(0)
         assert not errors, f'Unexpected page errors in {theme}/{mode}: {errors}'
     except Exception:
         page.screenshot(path=str(evidence / f'{theme}-{mode}-failure.png'), full_page=True)
