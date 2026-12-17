@@ -1,6 +1,6 @@
 import { showError as reportUIError } from '../../../utils/common';
 import PropTypes from 'prop-types';
-import * as Yup from 'yup';
+import { validationSchema } from './editModalValidation';
 import { Formik } from 'formik';
 import { useTheme } from '@mui/material/styles';
 import { useState, useEffect } from 'react';
@@ -22,17 +22,6 @@ import {
 
 import { renderQuotaWithPrompt, showSuccess, showError, downloadTextAsFile } from 'utils/common';
 import { API } from 'utils/api';
-
-const validationSchema = Yup.object().shape({
-  is_edit: Yup.boolean(),
-  name: Yup.string().required('名称 不能为空'),
-  quota: Yup.number().min(0, '必须大于等于0'),
-  count: Yup.number().when('is_edit', {
-    is: false,
-    then: Yup.number().min(1, '必须大于等于1'),
-    otherwise: Yup.number()
-  })
-});
 
 const originInputs = {
   is_edit: false,

@@ -11,9 +11,12 @@ const { JSDOM } = require('jsdom');
 const dom = new JSDOM('<!doctype html><div></div>', { url: 'https://oneapi.laisky.com/?token=synthetic-private#prompt' });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
+globalThis.addEventListener = dom.window.addEventListener.bind(dom.window);
+globalThis.removeEventListener = dom.window.removeEventListener.bind(dom.window);
 for (const name of ['Element', 'HTMLElement', 'Event', 'CustomEvent', 'ErrorEvent', 'EventTarget']) globalThis[name] = dom.window[name];
 const Sentry = require('@sentry/react');
 const theme = path.basename(process.cwd());
+const expectedSDKVersion = require('./package.json').dependencies['@sentry/react'];
 const settings = { dsn: 'https://0123456789abcdef0123456789abcdef@o123.ingest.sentry.io/456', environment: 'production' };
 const release = 'one-api-' + theme + '@sha256:' + 'a'.repeat(64);
 const debugID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -27,6 +30,11 @@ function clearScope(scope) {
   scope.setUser(null);
   scope.clearBreadcrumbs();
   scope.clearAttachments();
+}
+
+/** dispatchBrowserError sends the same DOM error event that a browser delivers to the SDK. */
+function dispatchBrowserError(error, filename, lineno, colno) {
+  dom.window.dispatchEvent(new dom.window.ErrorEvent('error', { message: error.message, error, filename, lineno, colno }));
 }
 
 /** offline creates a real SDK client with memory transport for a test callback and closes its scope afterward. */
@@ -89,7 +97,8 @@ function offline(run) {
 test(
   'actual SDK11 retains ordinary messages, full lazy/vendor stacks, component stacks, context and Debug IDs',
   offline(async ({ reporter, events, options }) => {
-    assert.equal(Sentry.SDK_VERSION, '11.7.0');
+    assert.match(expectedSDKVersion, /^11\.\d+\.\d+$/);
+    assert.equal(Sentry.SDK_VERSION, expectedSDKVersion);
     assert.equal(reporter.enabled, true);
     const client = Sentry.getClient();
     client.addEventProcessor((event) => ({
@@ -236,11 +245,9 @@ test(
   'actual SDK11 captures global errors and escaped expected response errors with safe diagnostics',
   offline(async ({ events, envelopes }) => {
     const ordinary = new RangeError('Unexpected dashboard range');
-    assert.equal(typeof globalThis.onerror, 'function');
-    globalThis.onerror(ordinary.message, 'https://oneapi.laisky.com/assets/settings-Abcd1234.js', 5, 2, ordinary);
+    dispatchBrowserError(ordinary, 'https://oneapi.laisky.com/assets/settings-Abcd1234.js', 5, 2);
     const expected = privateResponseError('synthetic-private-server-body', 'Channel request failed (HTTP 403)');
-    assert.equal(typeof globalThis.onunhandledrejection, 'function');
-    globalThis.onunhandledrejection({ reason: expected });
+    dom.window.dispatchEvent(new dom.window.PromiseRejectionEvent('unhandledrejection', { promise: Promise.resolve(), reason: expected }));
     await Sentry.flush(1000);
     assert.equal(events().length, 2);
     const wire = JSON.stringify(events());
@@ -329,7 +336,7 @@ test(
               callback();
             } catch (error) {
               nativeEnabled.push(error);
-              globalThis.onerror(error.message, 'https://oneapi.laisky.com/assets/index-Abcd1234.js', 1, 1, error);
+              dispatchBrowserError(error, 'https://oneapi.laisky.com/assets/index-Abcd1234.js', 1, 1);
             }
           });
         },
