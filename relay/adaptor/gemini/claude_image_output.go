@@ -26,11 +26,11 @@ type claudeImageTextBlock struct {
 }
 
 // mapGeminiFinishReason maps a Gemini finishReason to a Claude stop_reason:
-// MAX_TOKENS is max_tokens, safety-style blocks are refusal, and STOP or any
+// MAX_TOKENS and CONTINUATION are max_tokens, safety blocks are refusal, and any
 // other reason is end_turn (callers promote function-call turns to tool_use).
 func mapGeminiFinishReason(reason string) string {
 	switch reason {
-	case "MAX_TOKENS":
+	case "MAX_TOKENS", "CONTINUATION":
 		return "max_tokens"
 	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY":
 		return "refusal"

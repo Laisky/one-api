@@ -76,14 +76,11 @@ func convertRequest(ctx context.Context, textRequest model.GeneralOpenAIRequest,
 		GenerationConfig: ChatGenerationConfig{
 			Temperature:        textRequest.Temperature,
 			TopP:               textRequest.TopP,
-			MaxOutputTokens:    textRequest.MaxTokens,
+			MaxOutputTokens:    textRequest.ExplicitMaxOutputTokens(),
 			ResponseModalities: geminiOpenaiCompatible.GetModelModalities(textRequest.Model),
 		},
 	}
 
-	if textRequest.MaxCompletionTokens != nil {
-		geminiRequest.GenerationConfig.MaxOutputTokens = *textRequest.MaxCompletionTokens
-	}
 	if geminiRequest.GenerationConfig.MaxOutputTokens == 0 {
 		geminiRequest.GenerationConfig.MaxOutputTokens = textRequest.FallbackMaxTokens()
 	}

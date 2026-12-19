@@ -17,6 +17,15 @@ func configureNativeGeneration(out *ChatRequest, request model.GeneralOpenAIRequ
 	if !geminiOpenaiCompatible.IsGemini4Model(request.Model) {
 		return configureNanoBananaThinking(out, request)
 	}
+	if geminiOpenaiCompatible.IsGeminiHeliumModel(request.Model) {
+		limit := out.GenerationConfig.MaxOutputTokens
+		if cap := geminiOpenaiCompatible.GeminiHeliumForegroundOutputLimit; limit < 0 || limit > cap {
+			return errors.Errorf("foreground output limit is %d tokens; long decoding is unsupported", cap)
+		}
+		if request.N != nil && *request.N > 1 {
+			return errors.New("Gemini Helium supports one candidate")
+		}
+	}
 	if request.Thinking != nil {
 		return errors.New("Gemini 4 requires reasoning effort levels; thinking budgets and provider-specific thinking controls are unsupported")
 	}

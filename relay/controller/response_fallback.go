@@ -159,14 +159,17 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		})
 	}
 
-	if err := tooling.ValidateResponseBuiltinToolsWithExclusions(responseAPIRequest, meta, channelRecord, requestAdaptor, mcpToolNames); err != nil {
-		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
-	}
-	// The original Responses declarations may be priced even if their Chat
-	// conversion omits hosted tool types.
+	// Include original Responses tool declarations that Chat conversion omits.
 	responseToolRequests := tooling.CollectResponseBuiltins(responseAPIRequest)
 	for name := range mcpToolNames {
 		delete(responseToolRequests, name)
+	}
+	_, responseRequestedSearch := responseToolRequests["web_search"]
+	if err := applyGoogleChatAdmission(meta, chatRequest, responseRequestedSearch); err != nil {
+		return wrapConvertRequestError(err)
+	}
+	if err := tooling.ValidateResponseBuiltinToolsWithExclusions(responseAPIRequest, meta, channelRecord, requestAdaptor, mcpToolNames); err != nil {
+		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
 	if len(responseToolRequests) > 0 {
 		quotes, quoteErr := tooling.BuiltinToolQuotes(gmw.Ctx(c), responseAPIRequest.Model, meta, channelRecord, requestAdaptor, responseToolRequests)

@@ -66,7 +66,7 @@ type passthroughMergeStats struct {
 // mergeControlledPassthroughJSON merges allowlisted passthrough fields from the
 // raw request into an updated payload without letting nested extra_body override
 // explicit top-level request fields.
-func mergeControlledPassthroughJSON(original, updated []byte, allowUnknown bool) ([]byte, passthroughMergeStats, bool, error) {
+func mergeControlledPassthroughJSON(original, updated []byte, allowUnknown bool, omit ...string) ([]byte, passthroughMergeStats, bool, error) {
 	var stats passthroughMergeStats
 
 	if len(updated) == 0 {
@@ -170,6 +170,13 @@ func mergeControlledPassthroughJSON(original, updated []byte, allowUnknown bool)
 		changed = true
 	}
 
+	for _, key := range omit {
+		if _, exists := updatedMap[key]; exists {
+			delete(updatedMap, key)
+			stats.UnsupportedParametersRemoved++
+			changed = true
+		}
+	}
 	if !changed {
 		return updated, stats, false, nil
 	}

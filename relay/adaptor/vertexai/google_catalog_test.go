@@ -29,6 +29,8 @@ func TestVertexGoogleNativeControls(t *testing.T) {
 		tokens             int
 		invalid            bool
 	}{
+		{"gemini-helium", "minimal", "MINIMAL", true, 32768, false},
+		{"gemini-helium", "high", "", false, 65537, true},
 		{"gemini-4-neon", "", "HIGH", false, 32768, false},
 		{"gemini-4-neon", "xhigh", "XHIGH", true, 32768, false},
 		{"gemini-4-neon", "minimal", "", false, 100, true},
@@ -110,7 +112,7 @@ func TestVertexGoogleRejectBudgetAndHonorCompletionLimit(t *testing.T) {
 // TestVertexNewTariffForegroundBoundaries prevents omitted and alternate token
 // controls from bypassing the qualified 32K paid-usage boundary. Parameter t asserts.
 func TestVertexNewTariffForegroundBoundaries(t *testing.T) {
-	for _, name := range []string{"gemini-4-neon", argonCyberModel} {
+	for _, name := range []string{"gemini-4-neon", argonCyberModel, geminiOpenaiCompatible.GeminiHeliumModel} {
 		for _, stream := range []bool{false, true} {
 			converted := &nativegemini.ChatRequest{}
 			require.NoError(t, configureVertexGoogleRequest(name, &model.GeneralOpenAIRequest{Stream: stream}, converted))
@@ -230,4 +232,38 @@ func TestVertexFlashCyberSamplingPreserved(t *testing.T) {
 	cfg := VertexGoogleModelConfigs()["gemini-3.8-flash-cyber"]
 	require.Contains(t, cfg.SupportedSamplingParameters, "temperature")
 	require.Contains(t, cfg.SupportedSamplingParameters, "top_p")
+}
+
+// TestVertexHeliumDefaultReasoning checks explicit defaults through both public effort fields.
+func TestVertexHeliumDefaultReasoning(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		flat, nested *string
+		want         string
+	}{
+		{"omitted", nil, nil, "HIGH"},
+		{"flat", new("default"), nil, "HIGH"},
+		{"nested", nil, new("default"), "HIGH"},
+		{"normalized", new(" DEFAULT "), new("default"), "HIGH"},
+		{"minimal", new("minimal"), nil, "MINIMAL"},
+		{"conflict", new("default"), new("minimal"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Set(ctxkey.Meta, &meta.Meta{ActualModelName: geminiOpenaiCompatible.GeminiHeliumModel})
+			req := &model.GeneralOpenAIRequest{Model: "client-alias", Messages: []model.Message{{Role: "user", Content: "Hello"}}, ReasoningEffort: tc.flat}
+			if tc.nested != nil {
+				req.Reasoning = &model.OpenAIResponseReasoning{Effort: tc.nested}
+			}
+			result, err := (&Adaptor{}).ConvertRequest(c, relaymode.ChatCompletions, req)
+			if tc.want == "" {
+				require.ErrorContains(t, err, "conflicting reasoning effort")
+				return
+			}
+			require.NoError(t, err)
+			native := result.(*nativegemini.ChatRequest)
+			require.NotNil(t, native.GenerationConfig.ThinkingConfig)
+			require.Equal(t, tc.want, native.GenerationConfig.ThinkingConfig.ThinkingLevel)
+		})
+	}
 }

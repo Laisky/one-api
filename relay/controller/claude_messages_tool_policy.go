@@ -58,9 +58,9 @@ func resetClaudeToolAttemptState(c *gin.Context) {
 // client-executed tools pass unchanged; unknown typed tools fail closed unless
 // the channel explicitly prices that exact type. On success it records the
 // conservative paid-tool allowance for the reservation. Parameters: c is the
-// request context and meta the mapped request metadata. Returns: a 400 error
+// request context, meta the mapped metadata and localTools the resolved MCP replacements. Returns: a 400 error
 // when a capability is not admitted.
-func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta) *relaymodel.ErrorWithStatusCode {
+func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, localTools map[string]struct{}) *relaymodel.ErrorWithStatusCode {
 	resetClaudeToolAttemptState(c)
 	raw, err := common.GetRequestBody(c)
 	if err != nil {
@@ -74,6 +74,12 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta) *relaymodel.Er
 		return nil
 	}
 
+	// The raw declaration survives Claude lowering even when conversion
+	// cannot represent it. A local replacement is not a hosted search.
+	_, localSearch := localTools["web_search"]
+	if err := validateHeliumHostedSearch(meta, uses["web_search"] > 0 && !localSearch); err != nil {
+		return wrapConvertRequestError(err)
+	}
 	requested := make(map[string]struct{}, len(uses))
 	for name := range uses {
 		requested[name] = struct{}{}

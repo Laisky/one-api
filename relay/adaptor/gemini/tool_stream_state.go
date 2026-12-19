@@ -63,7 +63,7 @@ func geminiChatFinishReason(reason string, hasTools bool) string {
 			return "tool_calls"
 		}
 		return "stop"
-	case "MAX_TOKENS":
+	case "MAX_TOKENS", "CONTINUATION":
 		return "length"
 	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
 		return "content_filter"
