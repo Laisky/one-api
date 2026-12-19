@@ -13,9 +13,12 @@ var gemini4ModelRatios = map[string]adaptor.ModelConfig{
 	"gemini-4-carbon":   gemini4CarbonConfig(),
 	"gemini-4-hydrogen": gemini4HydrogenConfig(),
 	"gemini-4-neon":     gemini4NeonConfig(),
+	GeminiHeliumModel:   geminiHeliumConfig(),
 }
 
 const (
+	// GeminiHeliumModel is the stable Gemini Helium upstream model ID.
+	GeminiHeliumModel = "gemini-helium"
 	// Gemini4CarbonModel is the stable Gemini 4 Carbon upstream model ID.
 	Gemini4CarbonModel = "gemini-4-carbon"
 	// Gemini4HydrogenModel is the stable Gemini 4 Hydrogen upstream model ID.
@@ -93,7 +96,7 @@ func gemini4ArgonCarbonDefaults(name, windowName string) adaptor.ModelConfig {
 // model, matching case-insensitively without extending the contract to unknown IDs.
 func IsGemini4Model(model string) bool {
 	switch strings.ToLower(model) {
-	case "gemini-4-argon", Gemini4CarbonModel, Gemini4HydrogenModel, Gemini4NeonModel:
+	case "gemini-4-argon", Gemini4CarbonModel, Gemini4HydrogenModel, Gemini4NeonModel, GeminiHeliumModel:
 		return true
 	default:
 		return false
@@ -162,5 +165,29 @@ func gemini4NeonConfig() adaptor.ModelConfig {
 			"65,536-token synchronous output limit for streaming and non-streaming. Caching is implicit only. " +
 			"Long decode requires continuation and is not advertised by this relay. " +
 			"Text output only; no image generation, audio generation, or Live API.",
+	}
+}
+
+// geminiHeliumConfig returns the standard Gemini API tariff and foreground
+// generation metadata verified December 18, 2026. Helium shares Hydrogen's
+// token tariff but exposes an additional minimal reasoning level.
+// https://aistudio.google.com/docs/pricing#gemini-helium
+// https://aistudio.google.com/docs/changelog#12-18-2026
+func geminiHeliumConfig() adaptor.ModelConfig {
+	return adaptor.ModelConfig{
+		Ratio:                       1.50 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.50 / 1.50,
+		CachedInputRatio:            0.075 * ratio.MilliTokensUsd,
+		ContextLength:               1_048_576,
+		MaxOutputTokens:             65_536,
+		InputModalities:             []string{"text", "image", "audio", "video", "file"},
+		OutputModalities:            []string{"text"},
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "web_search", "reasoning"},
+		SupportedSamplingParameters: []string{"max_tokens"},
+		SupportedReasoningEfforts:   []string{"minimal", "low", "medium", "high", "xhigh"},
+		DefaultReasoningEffort:      "high",
+		Description: "Gemini Helium stable reasoning model. Shared 1,048,576-token input/thinking/output context; " +
+			"65,536-token foreground output limit, with minimal through xhigh thinking. " +
+			"Text output only; long decode, image generation, audio generation, and Live API are not advertised by this relay.",
 	}
 }

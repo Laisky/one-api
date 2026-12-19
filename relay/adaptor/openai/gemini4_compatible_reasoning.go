@@ -37,10 +37,10 @@ func applyGemini4CompatibleReasoning(modelName string, request *model.GeneralOpe
 			continue
 		}
 		normalized := strings.ToLower(strings.TrimSpace(*requested))
-		// Google's OpenAI-compatible transport maps minimal to low for Gemini 4,
-		// although native thinkingLevel does not accept minimal.
+		// Preserve the existing minimal-to-low compatibility alias on older
+		// models; Helium has a distinct native minimal level.
 		// https://aistudio.google.com/docs/openai#thinking
-		if normalized == "minimal" {
+		if normalized == "minimal" && normalizedModelName(modelName) != geminiOpenaiCompatible.GeminiHeliumModel {
 			normalized = "low"
 		}
 		if normalized == "default" {

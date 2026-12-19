@@ -29,6 +29,8 @@ func TestVertexGoogleNativeControls(t *testing.T) {
 		tokens             int
 		invalid            bool
 	}{
+		{"gemini-helium", "minimal", "MINIMAL", true, 65536, false},
+		{"gemini-helium", "high", "", false, 65537, true},
 		{"gemini-4-neon", "", "HIGH", false, 32768, false},
 		{"gemini-4-neon", "xhigh", "XHIGH", true, 32768, false},
 		{"gemini-4-neon", "minimal", "", false, 100, true},

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Laisky/one-api/relay/adaptor"
 	nativegemini "github.com/Laisky/one-api/relay/adaptor/gemini"
+	"github.com/Laisky/one-api/relay/adaptor/geminiOpenaiCompatible"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -32,6 +33,7 @@ func VertexGoogleModelConfigs() map[string]adaptor.ModelConfig {
 		def, note             string
 	}{
 		{"gemini-4-neon", 3, 15, .15, 32768, []string{"low", "medium", "high", "xhigh"}, "high", "GA for verified enterprise customers in global, us and eu. Global Standard pricing; regional tariffs require an override. Relay foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented. Provider segments support 65,536; continuation and background execution are not implemented."},
+		{geminiOpenaiCompatible.GeminiHeliumModel, 1.5, 7.5, .075, 65536, []string{"minimal", "low", "medium", "high", "xhigh"}, "high", "Global Standard pricing. Foreground GenerateContent only; continuation and background execution are not implemented."},
 		{"gemini-4-hydrogen", 1.5, 7.5, .075, 65536, []string{"low", "medium", "high", "xhigh"}, "high", "GA short-term availability. Global, us and eu. Foreground GenerateContent only; continuation and background execution are not implemented."},
 		{"gemini-4-carbon", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "medium", "Verified enterprise customers in select regions only. Standard gross tariff; promotional credits are not deducted. Foreground only."},
 		{"gemini-4-carbon-cyber-permissive", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "high", "Fairwind allowlist required; global and us only. Computer use is unavailable. Foreground only."},
@@ -61,7 +63,8 @@ func VertexGoogleModelConfigs() map[string]adaptor.ModelConfig {
 // Gemini 3+ uses levels: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking.
 func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIRequest, converted any) error {
 	name = strings.ToLower(name)
-	xhighModel := name == "gemini-4-hydrogen" || name == "gemini-4-neon"
+	helium := name == geminiOpenaiCompatible.GeminiHeliumModel
+	xhighModel := helium || name == "gemini-4-hydrogen" || name == "gemini-4-neon"
 	four := xhighModel || name == "gemini-4-carbon" || name == "gemini-4-carbon-cyber-permissive" || name == "gemini-4-argon-cyber-permissive"
 	if !four && name != "gemini-3.8-flash-cyber" {
 		return nil
@@ -86,7 +89,7 @@ func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIReque
 	if request.ReasoningEffort != nil {
 		level = strings.ToUpper(*request.ReasoningEffort)
 	}
-	if level != "LOW" && level != "MEDIUM" && level != "HIGH" && !(xhighModel && level == "XHIGH") {
+	if level != "LOW" && level != "MEDIUM" && level != "HIGH" && !(xhighModel && level == "XHIGH") && !(helium && level == "MINIMAL") {
 		return errors.Errorf("unsupported reasoning_effort %q for %s", level, name)
 	}
 	limit := 65536

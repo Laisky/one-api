@@ -2,6 +2,8 @@ package vertexai
 
 import (
 	"slices"
+
+	"github.com/Laisky/one-api/relay/adaptor/geminiOpenaiCompatible"
 )
 
 // vertexSuggestedModels is the Vertex-owned, documentation-checked suggestion
@@ -12,6 +14,7 @@ var vertexSuggestedModels = []string{
 	// Native generateContent: active, deprecated-but-served, and public preview.
 	"gemini-4-neon",
 	"gemini-4-hydrogen",
+	geminiOpenaiCompatible.GeminiHeliumModel,
 	"gemini-4-argon",
 	"gemini-3.8-flash",
 	"gemini-3.7-flash",
