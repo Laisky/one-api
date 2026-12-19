@@ -71,13 +71,10 @@ func (r *mcpToolRegistry) rebuildRequestTools(request *relaymodel.GeneralOpenAIR
 		return nil
 	}
 	updated := make([]relaymodel.Tool, 0, len(r.originalTools))
-	for _, tool := range r.originalTools {
-		typeKey := strings.ToLower(strings.TrimSpace(tool.Type))
-		if typeKey == "" || typeKey == "function" || typeKey == "mcp" {
-			updated = append(updated, tool)
-			continue
-		}
-		name := r.toolNameByType[typeKey]
+	// Several discovered tools have type "function". Only replace slots the
+	// planner owns, even if a caller function has a similar name or type.
+	for i, tool := range r.originalTools {
+		name := r.toolNameByIndex[i]
 		if name == "" {
 			updated = append(updated, tool)
 			continue

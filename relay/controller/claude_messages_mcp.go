@@ -21,6 +21,7 @@ import (
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/tooling"
 )
 
 // buildClaudeToolsForMCP converts Claude tool definitions into OpenAI-style tools for MCP matching.
@@ -159,15 +160,11 @@ func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessa
 			return nil, openai.ErrorWrapper(err, "tool_search_mcp_inject_failed", http.StatusInternalServerError)
 		}
 		if registry != nil && len(registry.candidatesByName) != 0 {
-			if !c.GetBool(ctxkey.ClaudeDirectPassthrough) {
-				// The local catalog replaces discovery on a converted route.
-				// Keep its function definitions, not the hosted discovery tool.
-				request.Tools = slices.DeleteFunc(request.Tools, func(tool relaymodel.ClaudeTool) bool {
-					return isToolSearchType(strings.ToLower(strings.TrimSpace(tool.Type)))
-				})
+			if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
+				plan.toolSearch = registry
+				return plan, nil
 			}
-			plan.toolSearch = registry
-			return plan, nil
+			return planConvertedClaudeDiscovery(c, meta, request, registry)
 		}
 	}
 	registry, names, converted, err := detectClaudeMCPTools(c, meta, request, provider)
@@ -176,4 +173,42 @@ func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessa
 	}
 	plan.registry, plan.names, plan.request = registry, names, converted
 	return plan, nil
+}
+
+// planConvertedClaudeDiscovery replaces discovery with eager functions for the
+// selected Chat adaptor. It keeps only authorized catalog slots under gateway
+// ownership and returns a plan for the ordinary Chat MCP executor.
+func planConvertedClaudeDiscovery(c *gin.Context, meta *metalib.Meta, request *ClaudeMessagesRequest, registry *mcpToolRegistry) (*claudeMCPRoutePlan, *relaymodel.ErrorWithStatusCode) {
+	request.Tools = slices.DeleteFunc(request.Tools, func(tool relaymodel.ClaudeTool) bool {
+		return isToolSearchType(strings.ToLower(strings.TrimSpace(tool.Type))) ||
+			(tool.TrustedDeferredLoading && !registry.isMCPTool(tool.Name))
+	})
+	registry.toolNameByIndex = make(map[int]string, len(registry.candidatesByName))
+	for i := range request.Tools {
+		tool := &request.Tools[i]
+		if !tool.TrustedDeferredLoading {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(tool.Name))
+		registry.toolNameByIndex[i] = name
+		// Use the selected server's schema even when several servers offer
+		// the same name. Converted providers charge for the eager schema.
+		fn, err := buildFunctionToolFromMCP(registry.candidatesByName[name][0])
+		if err != nil {
+			return nil, openai.ErrorWrapper(errors.Wrap(err, "build discovered MCP function"), "mcp_tool_registry_failed", http.StatusBadRequest)
+		}
+		*tool = relaymodel.ClaudeTool{Name: fn.Function.Name, Description: fn.Function.Description, InputSchema: fn.Function.Parameters}
+	}
+	chat, err := convertClaudeMCPChatRequest(c, meta, request)
+	if err != nil {
+		return nil, wrapConvertRequestError(err)
+	}
+	if len(chat.Tools) != len(request.Tools) {
+		return nil, wrapConvertRequestError(errors.New("validation failed: conversion did not retain the MCP catalog"))
+	}
+	registry.originalTools = slices.Clone(chat.Tools)
+	return &claudeMCPRoutePlan{
+		registry: registry, request: chat,
+		names: map[string]struct{}{tooling.BuiltinToolSearch: {}},
+	}, nil
 }

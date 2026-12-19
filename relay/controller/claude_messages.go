@@ -182,9 +182,9 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if planErr != nil {
 		return planErr
 	}
-	if mcpPlan.toolSearch != nil {
-		// Deferred MCP tools were injected by planning; quote and validate
-		// the converted payload that will actually be used by the loop.
+	if mcpPlan.toolSearch != nil || (mcpPlan.registry != nil && hasToolSearchInClaudeRequest(&originalToolSearchQuote)) {
+		// Refresh provider validation and media estimation after catalog
+		// expansion. Only native Claude may defer the injected schemas.
 		convertedRequest, err = adaptorInstance.ConvertClaudeRequest(c, claudeRequest)
 		if err != nil {
 			return wrapConvertRequestError(err)

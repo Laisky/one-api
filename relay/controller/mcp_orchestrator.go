@@ -34,7 +34,7 @@ type mcpToolRegistry struct {
 	candidatesByName map[string][]mcp.ToolCandidate
 	requestHeaders   map[string]map[string]string
 	originalTools    []relaymodel.Tool
-	toolNameByType   map[string]string
+	toolNameByIndex  map[int]string
 	selectedIndex    map[string]int
 }
 
@@ -151,13 +151,13 @@ func expandMCPBuiltinsInChatRequest(c *gin.Context, meta *metalib.Meta, channelR
 		candidatesByName: make(map[string][]mcp.ToolCandidate),
 		requestHeaders:   make(map[string]map[string]string),
 		originalTools:    append([]relaymodel.Tool(nil), request.Tools...),
-		toolNameByType:   make(map[string]string),
+		toolNameByIndex:  make(map[int]string),
 		selectedIndex:    make(map[string]int),
 	}
 	mcpNames := make(map[string]struct{})
 	updatedTools := make([]relaymodel.Tool, 0, len(request.Tools))
 
-	for _, tool := range request.Tools {
+	for i, tool := range request.Tools {
 		switch strings.ToLower(strings.TrimSpace(tool.Type)) {
 		case "function", "":
 			if tool.Function != nil {
@@ -178,10 +178,7 @@ func expandMCPBuiltinsInChatRequest(c *gin.Context, meta *metalib.Meta, channelR
 					mcpNames[builtin] = struct{}{}
 				}
 				registry.candidatesByName[name] = requested.Candidates
-				normalizedType := strings.ToLower(strings.TrimSpace(tool.Type))
-				if normalizedType != "" {
-					registry.toolNameByType[normalizedType] = name
-				}
+				registry.toolNameByIndex[i] = name
 				registry.selectedIndex[name] = 0
 				updatedTools = append(updatedTools, functionTool)
 				paramKeys := []string{}
@@ -369,71 +366,41 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 	pricingAdaptor := resolvePricingAdaptor(meta)
 	modelRatio := pricing.ResolveModelRatioAt(request.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-	ratio := modelRatio * groupRatio
-	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(request.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	tiered := promptCacheContractFor(meta, request.Model).completeAdmission(tierConfig)
-
 	var accumulated *relaymodel.Usage
 	var incrementalCharged int64
 	executedToolCalls := make(map[string]struct{})
 	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{Counts: map[string]int{}, CostByTool: map[string]int64{}}}
 
 	for round := 0; round < maxRounds; round++ {
-		var prepared []byte
-		var roundQuota int64
-		if tiered {
-			var preparationErr *relaymodel.ErrorWithStatusCode
-			prepared, preparationErr = prepareMCPChatRound(c, meta, adaptorInstance, request)
-			if preparationErr != nil {
-				return nil, accumulated, summary, incrementalCharged, preparationErr
+		prepared, preparationErr := prepareMCPChatRound(c, meta, adaptorInstance, request)
+		if preparationErr != nil {
+			return nil, accumulated, summary, incrementalCharged, preparationErr
+		}
+		quoted := preparedChatQuotaRequest(c, request)
+		count := 1
+		if quoted.N != nil {
+			count = *quoted.N
+		}
+		var promptTokens int
+		converted, _ := c.Get(ctxkey.ConvertedRequest)
+		if _, ok := converted.(*anthropic.Request); ok {
+			// Anthropic rebuilds Chat history and tools for a single completion.
+			var native ClaudeMessagesRequest
+			if err := json.Unmarshal(prepared, &native); err != nil {
+				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(errors.Wrap(err, "parse prepared MCP Claude prompt"), "invalid_mcp_tier_quote", 400)
 			}
-			quoted := preparedChatQuotaRequest(c, request)
-			maxOutput := quoted.MaxTokens
-			if quoted.MaxCompletionTokens != nil && *quoted.MaxCompletionTokens > 0 {
-				maxOutput = *quoted.MaxCompletionTokens
-			}
-			count := 1
-			if quoted.N != nil {
-				count = *quoted.N
-			}
-			var promptTokens int
-			// Anthropic rebuilds Chat history and tools. Count that exact payload,
-			// including injected tool results, and its single returned completion.
-			converted, _ := c.Get(ctxkey.ConvertedRequest)
-			if _, ok := converted.(*anthropic.Request); ok {
-				var native ClaudeMessagesRequest
-				if err := json.Unmarshal(prepared, &native); err != nil {
-					return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(errors.Wrap(err, "parse prepared MCP Claude prompt"), "invalid_mcp_tier_quote", 400)
-				}
-				var err error
-				promptTokens, err = getClaudeMessagesPromptTokens(gmw.Ctx(c), &native)
-				if err != nil {
-					return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(err, "invalid_mcp_tier_quote", 400)
-				}
-				count = 1
-			} else {
-				promptTokens = getPromptTokens(gmw.Ctx(c), request, meta.Mode)
-			}
-			quote, totalQuote, quoteErr := quoteMCPTierRoundQuota(c, meta, request.Model, promptTokens, maxOutput, count, prepared, accumulated)
-			if quoteErr != nil {
-				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(quoteErr, "invalid_mcp_tier_quote", 400)
-			}
-			credit := int64(0)
-			if round == 0 {
-				credit = basePreConsumedQuota
-			}
-			var reservationErr *relaymodel.ErrorWithStatusCode
-			roundQuota, reservationErr = reserveMCPTierRoundQuota(c, meta, quote, totalQuote, basePreConsumedQuota, incrementalCharged, credit)
-			if reservationErr != nil {
-				return nil, accumulated, summary, incrementalCharged, reservationErr
-			}
-		} else {
-			promptTokens := getPromptTokens(gmw.Ctx(c), request, meta.Mode)
 			var err error
-			roundQuota, err = preConsumeMCPRoundQuota(c, meta, request, promptTokens, ratio)
+			promptTokens, err = getClaudeMessagesPromptTokens(gmw.Ctx(c), &native)
 			if err != nil {
-				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(err, "pre_consume_mcp_round_failed", 403)
+				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(err, "invalid_mcp_tier_quote", 400)
 			}
+			count = 1
+		} else {
+			promptTokens = getPromptTokens(gmw.Ctx(c), request, meta.Mode)
+		}
+		roundQuota, reservationErr := fundMCPRound(c, meta, request.Model, promptTokens, quoted.ExplicitMaxOutputTokens(), count, prepared, accumulated, basePreConsumedQuota, incrementalCharged, round)
+		if reservationErr != nil {
+			return nil, accumulated, summary, incrementalCharged, reservationErr
 		}
 		if roundQuota > 0 {
 			incrementalCharged += roundQuota
@@ -539,18 +506,10 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 	if len(preparedBody) > 0 && len(preparedBody[0]) > 0 {
 		jsonData = preparedBody[0]
 	} else {
-		scopeChatRequestForDestination(c, meta, request)
-		convertedRequest, err := adaptorInstance.ConvertRequest(c, meta.Mode, request)
-		if err != nil {
-			return nil, nil, openai.ErrorWrapper(err, "convert_request_failed", 500)
-		}
-		convertedRequest = sanitizeConvertedChatFields(convertedRequest)
-		jsonData, err = json.Marshal(convertedRequest)
-		if err != nil {
-			return nil, nil, openai.ErrorWrapper(err, "marshal_converted_request_failed", 500)
-		}
-		if jsonData, err = applyClientPromptCacheOptions(c, meta, jsonData); err != nil {
-			return nil, nil, wrapConvertRequestError(err)
+		var prepErr *relaymodel.ErrorWithStatusCode
+		jsonData, prepErr = prepareMCPChatRound(c, meta, adaptorInstance, request)
+		if prepErr != nil {
+			return nil, nil, prepErr
 		}
 	}
 	resp, err := adaptorInstance.DoRequest(c, meta, strings.NewReader(string(jsonData)))
@@ -698,7 +657,7 @@ func executeMCPToolCalls(c *gin.Context, registry *mcpToolRegistry, calls []rela
 	return results, nil
 }
 
-// prepareMCPChatRound converts and serializes one tiered Chat round before its
+// prepareMCPChatRound converts and serializes one Chat round before its
 // allowance is reserved. Parameters: c stores the actual converted output limit,
 // meta selects the provider, adaptorInstance performs the conversion, and request
 // is the canonical round. Returns: exact provider bytes or a preparation error;

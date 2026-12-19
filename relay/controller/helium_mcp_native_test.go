@@ -190,6 +190,7 @@ func TestHeliumMCPFirstRoundCredit(t *testing.T) {
 		{"explicit", 9000, `,"max_completion_tokens":2048`},
 		{"insufficient", 7000, ""},
 		{"funded", 20000, ""},
+		{"follow-up-short", 12000, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			balance := tc.balance
@@ -230,7 +231,11 @@ func TestHeliumMCPFirstRoundCredit(t *testing.T) {
 					t.Errorf("unexpected provider limit in %s", gen)
 				}
 				w.Header().Set("Content-Type", "application/json")
-				if _, err := fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"finished"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":4,"totalTokenCount":8}}`); err != nil {
+				parts := `[{"text":"finished"}]`
+				if tc.name == "follow-up-short" && calls.Load() == 1 {
+					parts = `[{"functionCall":{"name":"probe","args":{}}}]`
+				}
+				if _, err := fmt.Fprintf(w, `{"candidates":[{"content":{"role":"model","parts":%s},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":4,"totalTokenCount":8}}`, parts); err != nil {
 					t.Errorf("write provider receipt: %v", err)
 				}
 			}))
@@ -245,15 +250,22 @@ func TestHeliumMCPFirstRoundCredit(t *testing.T) {
 			responseNamespaceCleanLedger(t, id)
 			apiErr := RelayTextHelper(c)
 			drainCriticalTasks(t)
-			require.Zero(t, toolCalls.Load())
 			var charge int64
-			if balance == 7000 {
+			if tc.name == "insufficient" {
+				require.Zero(t, toolCalls.Load())
 				require.NotNil(t, apiErr)
 				require.Equal(t, http.StatusForbidden, apiErr.StatusCode)
 				require.Zero(t, calls.Load())
 			} else {
-				require.Nil(t, apiErr)
-				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				if tc.name == "follow-up-short" {
+					require.NotNil(t, apiErr)
+					require.Equal(t, http.StatusForbidden, apiErr.StatusCode)
+					require.EqualValues(t, 1, toolCalls.Load())
+				} else {
+					require.Nil(t, apiErr)
+					require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+					require.Zero(t, toolCalls.Load())
+				}
 				require.EqualValues(t, 1, calls.Load())
 				require.GreaterOrEqual(t, heldUser.Load(), int64(7680))
 				require.Less(t, heldUser.Load(), int64(9000), "one output allowance plus prompt and buffer")
@@ -268,4 +280,83 @@ func TestHeliumMCPFirstRoundCredit(t *testing.T) {
 			require.EqualValues(t, charge, token.UsedQuota)
 		})
 	}
+}
+
+// TestClaudeDiscoveryConvertedRounds checks that a local catalog can complete
+// a tool turn through Chat while the caller sees one Claude Messages response.
+func TestClaudeDiscoveryConvertedRounds(t *testing.T) {
+	const balance int64 = 100_000
+	xaiVideoSetup(t, balance, false)
+	_, toolCalls := heliumMCPRegisterProbe(t)
+	prior := config.MCPMaxToolRounds
+	config.MCPMaxToolRounds = 2
+	t.Cleanup(func() { config.MCPMaxToolRounds = prior })
+	var rounds atomic.Int32
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		round := rounds.Add(1)
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") || round > 2 {
+			http.Error(w, "unexpected dispatch", http.StatusBadRequest)
+			return
+		}
+		var body struct {
+			Tools []struct {
+				Type     string
+				Function struct {
+					Name       string
+					Parameters map[string]any
+				}
+			}
+			Messages []struct {
+				Role       string
+				ToolCallID string `json:"tool_call_id"`
+			}
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || len(body.Tools) != 2 {
+			http.Error(w, "expected caller and catalog functions", http.StatusBadRequest)
+			return
+		}
+		if body.Tools[0].Function.Name != "client_fn" || body.Tools[1].Function.Name != "probe" ||
+			body.Tools[1].Type != "function" || body.Tools[1].Function.Parameters["type"] != "object" {
+			http.Error(w, "invalid Chat functions", http.StatusBadRequest)
+			return
+		}
+		receipt := claudeToolPolicyChatJSON
+		if round == 1 {
+			receipt = `{"id":"chat_first","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"id":"local_1","type":"function","function":{"name":"probe","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`
+		} else if n := len(body.Messages); n < 3 || body.Messages[n-1].Role != "tool" || body.Messages[n-1].ToolCallID != "local_1" {
+			http.Error(w, "missing tool result", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := fmt.Fprint(w, receipt); err != nil {
+			t.Errorf("write fixture response: %v", err)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	old := client.HTTPClient
+	client.HTTPClient = upstream.Client()
+	t.Cleanup(func() { client.HTTPClient = old })
+	payload := claudeToolPolicyPayload(t, false, []any{
+		map[string]any{"type": "tool_search_tool_bm25_20251119", "name": "tool_search_tool_bm25"},
+		map[string]any{"name": "client_fn", "input_schema": map[string]any{"type": "object"}},
+	}, nil)
+	c, w, id := protocolContext(t, channeltype.GeminiOpenAICompatible, "gemini-helium", "/v1/messages", payload, upstream.URL, balance, 1, false, &model.ModelConfigLocal{Ratio: 1, CompletionRatio: 1})
+	responseNamespaceCleanLedger(t, id)
+	apiErr := RelayClaudeMessagesHelper(c)
+	drainCriticalTasks(t)
+	require.Nil(t, apiErr)
+	require.EqualValues(t, 2, rounds.Load())
+	require.EqualValues(t, 1, toolCalls.Load())
+	require.Equal(t, http.StatusOK, w.Code)
+	var reply struct {
+		Type    string
+		Stop    string `json:"stop_reason"`
+		Content []struct{ Text string }
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &reply))
+	require.Equal(t, "message", reply.Type)
+	require.Equal(t, "end_turn", reply.Stop)
+	require.Len(t, reply.Content, 1)
+	require.Equal(t, "ok", reply.Content[0].Text)
+	requireClaudeToolPolicyLedger(t, claudeToolPolicyResult{id: id}, balance, 36)
 }

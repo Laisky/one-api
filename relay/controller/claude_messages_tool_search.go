@@ -22,35 +22,11 @@ import (
 	"github.com/Laisky/one-api/relay/mcp"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
-// claudeToolSearchMCPRegistry holds MCP tool candidates discovered during tool search injection.
-type claudeToolSearchMCPRegistry struct {
-	candidatesByName map[string][]mcp.ToolCandidate
-	requestHeaders   map[string]map[string]string
-	selectedIndex    map[string]int
-}
-
-// isMCPTool reports whether the registry has candidates for the given tool name.
-func (r *claudeToolSearchMCPRegistry) isMCPTool(name string) bool {
-	if r == nil {
-		return false
-	}
-	_, ok := r.candidatesByName[strings.ToLower(strings.TrimSpace(name))]
-	return ok
-}
-
-// selectedCandidateIndex returns the selected candidate index for a tool.
-func (r *claudeToolSearchMCPRegistry) selectedCandidateIndex(name string) int {
-	if r == nil || name == "" {
-		return 0
-	}
-	if idx, ok := r.selectedIndex[name]; ok {
-		return idx
-	}
-	return 0
-}
+// claudeToolSearchMCPRegistry shares candidate ownership and fallback selection
+// with Chat while native Messages keeps its own deferred wire format.
+type claudeToolSearchMCPRegistry = mcpToolRegistry
 
 // hasToolSearchInClaudeRequest checks if the Claude request contains tool search tools.
 func hasToolSearchInClaudeRequest(request *ClaudeMessagesRequest) bool {
@@ -240,15 +216,6 @@ func executeClaudeToolSearchMCPLoop(
 		maxRounds = 10
 	}
 
-	channelModelRatio, _ := getChannelRatios(c)
-	channelModelConfigs := getChannelModelConfigs(c)
-	pricingAdaptor := resolvePricingAdaptor(meta)
-	modelRatio := pricing.ResolveModelRatioAt(request.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-	ratio := modelRatio * groupRatio
-	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(request.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	tiered := promptCacheContractFor(meta, request.Model).completeAdmission(tierConfig)
-
 	var accumulated *relaymodel.Usage
 	var incrementalCharged int64
 	executedToolCalls := make(map[string]struct{})
@@ -272,38 +239,16 @@ func executeClaudeToolSearchMCPLoop(
 			return nil, accumulated, summary, incrementalCharged,
 				openai.ErrorWrapper(quoteErr, "invalid_claude_prompt_quote", 400)
 		}
-		var roundQuota int64
-		if tiered {
-			if len(prepared) == 0 {
-				var marshalErr error
-				prepared, marshalErr = json.Marshal(request)
-				if marshalErr != nil {
-					return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(marshalErr, "marshal_claude_request_failed", 500)
-				}
+		if len(prepared) == 0 {
+			var marshalErr error
+			prepared, marshalErr = json.Marshal(request)
+			if marshalErr != nil {
+				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(marshalErr, "marshal_claude_request_failed", 500)
 			}
-			quote, totalQuote, tierErr := quoteMCPTierRoundQuota(c, meta, request.Model, promptTokens, request.MaxTokens, 1, prepared, accumulated)
-			if tierErr != nil {
-				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(tierErr, "invalid_mcp_tier_quote", 400)
-			}
-			credit := int64(0)
-			if round == 0 {
-				credit = preConsumedQuota
-			}
-			var reservationErr *relaymodel.ErrorWithStatusCode
-			roundQuota, reservationErr = reserveMCPTierRoundQuota(c, meta, quote, totalQuote, preConsumedQuota, incrementalCharged, credit)
-			if reservationErr != nil {
-				return nil, accumulated, summary, incrementalCharged, reservationErr
-			}
-		} else {
-			roundQuota, quoteErr = checkedClaudeQuotaEstimate(promptTokens, 0, ratio, 1)
-			if quoteErr != nil {
-				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(quoteErr, "invalid_claude_quota_quote", 400)
-			}
-			if roundQuota > 0 {
-				if err := preConsumeQuotaForMCPRound(c, meta, roundQuota); err != nil {
-					return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(err, "pre_consume_tool_search_round_failed", 403)
-				}
-			}
+		}
+		roundQuota, reservationErr := fundMCPRound(c, meta, request.Model, promptTokens, request.MaxTokens, 1, prepared, accumulated, preConsumedQuota, incrementalCharged, round)
+		if reservationErr != nil {
+			return nil, accumulated, summary, incrementalCharged, reservationErr
 		}
 		incrementalCharged += roundQuota
 
@@ -618,26 +563,6 @@ func buildClaudeToolResultMessage(resp *anthropic.Response, results map[string]s
 			Content: toolResults,
 		},
 	}
-}
-
-// preConsumeQuotaForMCPRound pre-consumes quota for an MCP round in the tool search loop.
-func preConsumeQuotaForMCPRound(c *gin.Context, meta *metalib.Meta, quota int64) error {
-	if quota <= 0 {
-		return nil
-	}
-	ctx := gmw.Ctx(c)
-	userQuota, err := model.CacheGetUserQuota(ctx, meta.UserId)
-	if err != nil {
-		return errors.Wrap(err, "get user quota for MCP round")
-	}
-	if userQuota-quota < 0 {
-		return errors.New("user quota is not enough")
-	}
-	if err := model.PreConsumeTokenQuota(ctx, meta.TokenId, quota); err != nil {
-		return errors.Wrap(err, "pre-consume token quota for MCP round")
-	}
-	syncUserQuotaCacheAfterPreConsume(ctx, meta.UserId, quota, "claude_mcp_round_preconsume")
-	return nil
 }
 
 // marshalStringJSON marshals a string to JSON format.

@@ -264,7 +264,8 @@ func TestApplyMCPToolCostDelta_NoChange(t *testing.T) {
 func TestEstimateMCPRoundPreConsumeQuota(t *testing.T) {
 	maxTokens := 120
 	request := &relaymodel.GeneralOpenAIRequest{MaxTokens: maxTokens}
-	quota := estimateMCPRoundPreConsumeQuota(request, 80, 2.0)
+	quota, err := estimateMCPRoundPreConsumeQuota(80, request.ExplicitMaxOutputTokens(), 1, 2, 2, 1)
+	require.NoError(t, err)
 	require.Equal(t, int64((80+maxTokens)*2), quota)
 }
 
@@ -272,7 +273,8 @@ func TestEstimateMCPRoundPreConsumeQuota(t *testing.T) {
 func TestEstimateMCPRoundPreConsumeQuota_UsesMaxCompletionTokens(t *testing.T) {
 	maxCompletion := 64
 	request := &relaymodel.GeneralOpenAIRequest{MaxTokens: 120, MaxCompletionTokens: &maxCompletion}
-	quota := estimateMCPRoundPreConsumeQuota(request, 10, 1.5)
+	quota, err := estimateMCPRoundPreConsumeQuota(10, request.ExplicitMaxOutputTokens(), 1, 1.5, 1.5, 1)
+	require.NoError(t, err)
 	require.Equal(t, int64(float64(10+maxCompletion)*1.5), quota)
 }
 
@@ -290,9 +292,9 @@ func TestMCPToolRegistry_RebuildRequestTools_UsesSelectedSchema(t *testing.T) {
 				{ResolvedTool: mcp.ResolvedTool{Tool: toolB}},
 			},
 		},
-		originalTools:  []relaymodel.Tool{{Type: "web_fetch"}},
-		toolNameByType: map[string]string{"web_fetch": "web_fetch"},
-		selectedIndex:  map[string]int{"web_fetch": 1},
+		originalTools:   []relaymodel.Tool{{Type: "web_fetch"}},
+		toolNameByIndex: map[int]string{0: "web_fetch"},
+		selectedIndex:   map[string]int{"web_fetch": 1},
 	}
 	request := &relaymodel.GeneralOpenAIRequest{Tools: []relaymodel.Tool{{Type: "web_fetch"}}}
 
