@@ -38,6 +38,7 @@ func TestHeliumRelayContract(t *testing.T) {
 		initial                          int64
 		checkSampling, captureHold       bool
 		expectSampling, expectFunction   bool
+		hostedSearchPrice                bool
 	}
 	var cases []testCase
 	// An explicit query is still needed on providers that read only the
@@ -160,6 +161,10 @@ func TestHeliumRelayContract(t *testing.T) {
 		testCase{name: "compatible/output-config-alone", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:{%q:%q}", "output_config", "effort", "minimal"), effort: "minimal"},
 		testCase{name: "compatible/output-config-explicit-conflict", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:{%q:%q},%q:%q", "output_config", "effort", "minimal", "reasoning_effort", "high"), reject: true},
 	)
+	for _, stream := range []bool{false, true} {
+		cases = append(cases, testCase{name: fmt.Sprintf("claude-priced-hosted-search/stream=%t", stream), path: "/v1/messages", model: "alias", channel: channeltype.Gemini, stream: stream, reject: true, hostedSearchPrice: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:%q,%q:1}]", "max_tokens", "tools", "type", "web_search_20250305", "name", "web_search", "max_uses")})
+	}
+	cases = append(cases, testCase{name: "claude-priced-function-only", path: "/v1/messages", model: "alias", channel: channeltype.Gemini, hostedSearchPrice: true, expectFunction: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:{%q:%q}}]", "max_tokens", "tools", "name", "lookup", "input_schema", "type", "object")})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			startBalance := balance
@@ -256,6 +261,12 @@ func TestHeliumRelayContract(t *testing.T) {
 			}
 			c, w, id := protocolContext(t, tc.channel, actual, path, body, server.URL, startBalance, 1, false, nil)
 			responseNamespaceCleanLedger(t, id)
+			if tc.hostedSearchPrice {
+				channel := c.MustGet(ctxkey.ChannelModel).(*dbmodel.Channel)
+				require.NoError(t, channel.SetToolingConfig(&dbmodel.ChannelToolingConfig{
+					Whitelist: []string{"web_search"}, Pricing: map[string]dbmodel.ToolPricingLocal{"web_search": {QuotaPerCall: 17}},
+				}))
+			}
 			if tc.channel == channeltype.VertextAI {
 				c.Set(ctxkey.Config, dbmodel.ChannelConfig{VertexAIProjectID: providerMatrixVertexProject})
 				key := fmt.Sprintf("vertexai-token-%d", fallbackChannelID)

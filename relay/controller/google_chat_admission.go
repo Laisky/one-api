@@ -35,12 +35,25 @@ func applyGoogleChatAdmission(meta *metalib.Meta, request *relaymodel.GeneralOpe
 		}
 		request.ServiceTier = stringPtr(standard)
 	}
-	if geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName) &&
-		(meta.ChannelType == channeltype.Gemini || requiresHeliumCompatibleConversion(meta)) {
-		_, chatSearch := tooling.CollectChatBuiltins(request)["web_search"]
-		if responseSearch || chatSearch {
-			return adaptor.UnbillableRequestControl(errors.Errorf("web_search is not supported by the %s relay on this channel", meta.ActualModelName))
-		}
+	if !responseSearch && !heliumHostedSearchUnsupported(meta) {
+		return nil
+	}
+	_, chatSearch := tooling.CollectChatBuiltins(request)["web_search"]
+	return validateHeliumHostedSearch(meta, responseSearch || chatSearch)
+}
+
+// heliumHostedSearchUnsupported identifies the routes without a hosted-search
+// wire representation. A channel tariff does not add that capability.
+func heliumHostedSearchUnsupported(meta *metalib.Meta) bool {
+	return requiresHeliumCompatibleConversion(meta) || (meta.ChannelType == channeltype.Gemini &&
+		geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName))
+}
+
+// validateHeliumHostedSearch runs after any local tool replacement and before
+// tool pricing/reservation, independently of the incoming API format.
+func validateHeliumHostedSearch(meta *metalib.Meta, requested bool) error {
+	if requested && heliumHostedSearchUnsupported(meta) {
+		return adaptor.UnbillableRequestControl(errors.Errorf("web_search is not supported by the %s relay on this channel", meta.ActualModelName))
 	}
 	return nil
 }
