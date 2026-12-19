@@ -18,6 +18,7 @@ import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/channeltype"
+	metalib "github.com/Laisky/one-api/relay/meta"
 )
 
 // TestHeliumMCPNativeRelay checks provider and tool calls and settlement for each native finish reason.
@@ -29,6 +30,8 @@ func TestHeliumMCPNativeRelay(t *testing.T) {
 	}{
 		{"developer/minimal", "/v1/messages", `"max_tokens":128,"messages":[{"role":"user","content":"Hi"}],"output_config":{"effort":"minimal"}`, "STOP", "MINIMAL", channeltype.Gemini, 2},
 		{"vertex/minimal", "/v1/messages", `"max_tokens":128,"messages":[{"role":"user","content":"Hi"}],"output_config":{"effort":"minimal"}`, "STOP", "MINIMAL", channeltype.VertextAI, 2},
+		{"developer/discovery", "/v1/messages", `"max_tokens":128,"messages":[{"role":"user","content":"Hi"}],"output_config":{"effort":"minimal"}`, "STOP", "MINIMAL", channeltype.Gemini, 2},
+		{"vertex/discovery", "/v1/messages", `"max_tokens":128,"messages":[{"role":"user","content":"Hi"}],"output_config":{"effort":"minimal"}`, "STOP", "MINIMAL", channeltype.VertextAI, 2},
 		{"chat/continuation", "/v1/chat/completions", `"max_completion_tokens":128,"messages":[{"role":"user","content":"Hi"}]`, "CONTINUATION", "", channeltype.Gemini, 1},
 		{"responses/continuation", "/v1/responses", `"max_output_tokens":128,"input":"Hi","store":false`, "CONTINUATION", "", channeltype.Gemini, 1},
 		{"messages/continuation", "/v1/messages", `"max_tokens":128,"messages":[{"role":"user","content":"Hi"}],"output_config":{"effort":"minimal"}`, "CONTINUATION", "", channeltype.Gemini, 1},
@@ -46,6 +49,7 @@ func TestHeliumMCPNativeRelay(t *testing.T) {
 			t.Cleanup(func() { config.MCPMaxToolRounds = priorRounds })
 			toolAlias, toolCalls := heliumMCPRegisterProbe(t)
 
+			discovery := strings.HasSuffix(tc.name, "/discovery")
 			var providerCalls atomic.Int32
 			wire := make(chan map[string]json.RawMessage, 2)
 			provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,19 +63,30 @@ func TestHeliumMCPNativeRelay(t *testing.T) {
 					http.Error(w, "unexpected extra provider round", http.StatusBadRequest)
 					return
 				}
+				if discovery {
+					tools := string(body["tools"])
+					if !strings.Contains(tools, `"probe"`) || strings.Contains(tools, "tool_search") || strings.Contains(tools, "defer_loading") || strings.Contains(tools, "input_schema") {
+						t.Error("native request must contain the local function without Claude discovery fields")
+					}
+				}
 				wire <- body
 				parts, finish := `[{"text":"finished"}]`, "STOP"
 				if round == 1 {
 					parts, finish = `[{"functionCall":{"name":"probe","args":{}}}]`, tc.finish
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = fmt.Fprintf(w, `{"candidates":[{"content":{"role":"model","parts":%s},"finishReason":%q}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"totalTokenCount":5}}`, parts, finish)
+				if _, err := fmt.Fprintf(w, `{"candidates":[{"content":{"role":"model","parts":%s},"finishReason":%q}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"totalTokenCount":5}}`, parts, finish); err != nil {
+					t.Errorf("write native receipt: %v", err)
+				}
 			}))
 			t.Cleanup(provider.Close)
 			oldClient := client.HTTPClient
 			client.HTTPClient = provider.Client()
 			t.Cleanup(func() { client.HTTPClient = oldClient })
 			body := `{"model":"alias","tools":[{"type":` + fmt.Sprintf("%q", toolAlias) + `,"name":"probe"}],` + tc.fields + `}`
+			if discovery {
+				body = `{"model":"alias","tools":[{"type":"tool_search_tool_regex_20251119","name":"tool_search_tool_regex"}],` + tc.fields + `}`
+			}
 			c, w, id := protocolContext(t, tc.channel, "gemini-helium", tc.path, body, provider.URL, balance, 1, false, &model.ModelConfigLocal{Ratio: 1, CompletionRatio: 1})
 			channel := c.MustGet(ctxkey.ChannelModel).(*model.Channel)
 			require.NoError(t, channel.SetToolingConfig(&model.ChannelToolingConfig{Pricing: map[string]model.ToolPricingLocal{toolAlias: {}}}))
@@ -269,6 +284,10 @@ func TestHeliumMCPFirstRoundCredit(t *testing.T) {
 				require.EqualValues(t, 1, calls.Load())
 				require.GreaterOrEqual(t, heldUser.Load(), int64(7680))
 				require.Less(t, heldUser.Load(), int64(9000), "one output allowance plus prompt and buffer")
+				// One opening hold covers the counted prompt and 500-token buffer
+				// at 0.75, plus 2,048 output tokens at 3.75.
+				prompt := metalib.GetByContext(c).PromptTokens
+				require.EqualValues(t, (prompt+500)*3/4+7680, heldUser.Load())
 				require.Equal(t, heldUser.Load(), heldToken.Load())
 				charge = 18 // Four input tokens at 0.75 and four output tokens at 3.75.
 				require.EqualValues(t, charge, requestCostQuota(t, id))
