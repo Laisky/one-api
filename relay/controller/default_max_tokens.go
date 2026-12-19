@@ -3,8 +3,6 @@ package controller
 import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/geminiOpenaiCompatible"
-	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -23,24 +21,13 @@ func stampDefaultMaxTokens(meta *metalib.Meta, request *relaymodel.GeneralOpenAI
 		return
 	}
 	request.DefaultMaxTokens = pricing.DefaultMaxOutputTokens(request.Model, configs, provider, meta.StartTime)
-	if !geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName) {
-		return
-	}
-	switch meta.ChannelType {
-	case channeltype.Gemini, channeltype.GeminiOpenAICompatible, channeltype.VertextAI:
-	default:
-		return
-	}
-	if request.ExplicitMaxOutputTokens() != 0 {
+	limit := heliumForegroundOutputLimit(meta)
+	if limit == 0 || request.ExplicitMaxOutputTokens() != 0 {
 		return
 	}
 
 	// On this foreground route the provider's implicit maximum is billable.
 	// Materialize it before Responses fallback reserves or starts its tracker.
-	limit := geminiOpenaiCompatible.GeminiHeliumForegroundOutputLimit
-	if meta.ChannelType == channeltype.VertextAI {
-		limit = geminiOpenaiCompatible.GeminiHeliumVertexForegroundOutputLimit
-	}
 	resolved := request.FallbackMaxTokens()
 	if resolved <= 0 || resolved > limit {
 		resolved = limit

@@ -20,10 +20,45 @@ func requiresHeliumCompatibleConversion(meta *metalib.Meta) bool {
 		geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName)
 }
 
+// heliumForegroundOutputLimit returns the active route cap, or zero for other routes.
+func heliumForegroundOutputLimit(meta *metalib.Meta) int {
+	if !geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName) {
+		return 0
+	}
+	switch meta.ChannelType {
+	case channeltype.Gemini, channeltype.GeminiOpenAICompatible:
+		return geminiOpenaiCompatible.GeminiHeliumForegroundOutputLimit
+	case channeltype.VertextAI:
+		return geminiOpenaiCompatible.GeminiHeliumVertexForegroundOutputLimit
+	default:
+		return 0
+	}
+}
+
+// validateHeliumGeneration applies the same foreground contract before quoting
+// Chat, Responses fallback, and Claude Messages on the mapped route.
+func validateHeliumGeneration(meta *metalib.Meta, outputLimit int, candidates *int) error {
+	cap := heliumForegroundOutputLimit(meta)
+	if cap == 0 {
+		return nil
+	}
+	if outputLimit < 0 || outputLimit > cap {
+		return adaptor.UnbillableRequestControl(errors.Errorf("%s foreground output limit is %d tokens; long decoding is unsupported", meta.ActualModelName, cap))
+	}
+	if candidates != nil && *candidates > 1 {
+		return adaptor.UnbillableRequestControl(errors.Errorf("%s supports one candidate", meta.ActualModelName))
+	}
+	return nil
+}
+
 // applyGoogleChatAdmission enforces the mapped provider contract before quota
 // reservation in both Chat and Responses fallback. responseSearch retains a
 // search declaration from Responses if Chat conversion could not represent it.
 func applyGoogleChatAdmission(meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest, responseSearch bool) error {
+	outputLimit := request.ExplicitMaxOutputTokens()
+	if err := validateHeliumGeneration(meta, outputLimit, request.N); err != nil {
+		return errors.WithStack(err)
+	}
 	if requiresHeliumCompatibleConversion(meta) {
 		const standard = "standard"
 		if request.ServiceTier != nil {
@@ -45,8 +80,7 @@ func applyGoogleChatAdmission(meta *metalib.Meta, request *relaymodel.GeneralOpe
 // heliumHostedSearchUnsupported identifies the routes without a hosted-search
 // wire representation. A channel tariff does not add that capability.
 func heliumHostedSearchUnsupported(meta *metalib.Meta) bool {
-	return requiresHeliumCompatibleConversion(meta) || (meta.ChannelType == channeltype.Gemini &&
-		geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName))
+	return heliumForegroundOutputLimit(meta) != 0
 }
 
 // validateHeliumHostedSearch runs after any local tool replacement and before

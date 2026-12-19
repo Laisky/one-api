@@ -114,6 +114,10 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return tariffErr
 	}
 
+	if limitErr := validateHeliumGeneration(meta, claudeRequest.MaxTokens, nil); limitErr != nil {
+		return wrapConvertRequestError(limitErr)
+	}
+
 	claudeRequest.CompatibilityModel = anthropic.CompatibilityModel(c, claudeRequest.Model)
 	if anthropic.IsClaudeSonnet55(claudeRequest.CompatibilityModel) {
 		raw, bodyErr := common.GetRequestBody(c)

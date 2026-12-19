@@ -20,6 +20,7 @@ import (
 	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/channeltype"
+	"github.com/Laisky/one-api/relay/state"
 )
 
 // TestHeliumRelayContract exercises the HTTP handlers against a loopback upstream
@@ -38,7 +39,8 @@ func TestHeliumRelayContract(t *testing.T) {
 		initial                          int64
 		checkSampling, captureHold       bool
 		expectSampling, expectFunction   bool
-		hostedSearchPrice                bool
+		hostedSearchPrice, stateEnabled  bool
+		denyField                        string
 	}
 	var cases []testCase
 	// An explicit query is still needed on providers that read only the
@@ -140,7 +142,7 @@ func TestHeliumRelayContract(t *testing.T) {
 			key := fmt.Sprintf("/stream=%t", stream)
 			hold, ok := holds["allowance/explicit/v1/responses"+key]
 			if ok {
-				for _, name := range []string{"allowance/default/v1/responses", "allowance/default/v1/chat/completions", "allowance/explicit/v1/chat/completions"} {
+				for _, name := range []string{"allowance/zero/v1/responses", "allowance/default/v1/responses", "allowance/default/v1/chat/completions", "allowance/explicit/v1/chat/completions"} {
 					if actual, present := holds[name+key]; present {
 						require.Equal(t, hold, actual, name+key)
 					}
@@ -165,6 +167,52 @@ func TestHeliumRelayContract(t *testing.T) {
 		cases = append(cases, testCase{name: fmt.Sprintf("claude-priced-hosted-search/stream=%t", stream), path: "/v1/messages", model: "alias", channel: channeltype.Gemini, stream: stream, reject: true, hostedSearchPrice: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:%q,%q:1}]", "max_tokens", "tools", "type", "web_search_20250305", "name", "web_search", "max_uses")})
 	}
 	cases = append(cases, testCase{name: "claude-priced-function-only", path: "/v1/messages", model: "alias", channel: channeltype.Gemini, hostedSearchPrice: true, expectFunction: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:{%q:%q}}]", "max_tokens", "tools", "name", "lookup", "input_schema", "type", "object")})
+
+	for _, stream := range []bool{false, true} {
+		for _, enabled := range []bool{false, true} {
+			for _, limit := range []int{-1, -100} {
+				cases = append(cases, testCase{name: fmt.Sprintf("negative-responses/%d/state=%t/stream=%t", limit, enabled, stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, initial: 2000, stateEnabled: enabled, reject: true, denyStatus: http.StatusBadRequest, denyField: "max_output_tokens", extra: fmt.Sprintf(",%q:%d", "max_output_tokens", limit)})
+			}
+		}
+		for _, path := range []string{"/v1/chat/completions", "/v1/responses", "/v1/messages"} {
+			fields := []string{"max_tokens"}
+			switch path {
+			case "/v1/chat/completions":
+				fields = append(fields, "max_completion_tokens")
+			case "/v1/responses":
+				fields = []string{"max_output_tokens"}
+			}
+			for _, field := range fields {
+				for _, ch := range []int{channeltype.GeminiOpenAICompatible, channeltype.VertextAI} {
+					cap := 65536
+					if ch == channeltype.VertextAI {
+						cap = 32768
+					}
+					for _, limit := range []int{cap, cap + 1} {
+						cases = append(cases, testCase{name: fmt.Sprintf("mapped-limit/%d%s/%s/%d/stream=%t", ch, path, field, limit, stream), channel: ch, path: path, model: "alias", stream: stream, reject: limit > cap, limit: limit, denyStatus: http.StatusBadRequest, extra: fmt.Sprintf(",%q:%d", field, limit)})
+					}
+				}
+			}
+			searchByProtocol := map[string]string{
+				"/v1/chat/completions": fmt.Sprintf(",%q:{}", "web_search_options"),
+				"/v1/responses":        fmt.Sprintf(",%q:[%s]", "tools", search),
+				"/v1/messages":         ",\"max_tokens\":128,\"tools\":[{\"type\":\"web_search_20250305\",\"name\":\"web_search\",\"max_uses\":1}]",
+			}
+			cases = append(cases, testCase{name: fmt.Sprintf("vertex-priced-search%s/stream=%t", path, stream), path: path, model: "alias", channel: channeltype.VertextAI, stream: stream, hostedSearchPrice: true, reject: true, denyStatus: http.StatusBadRequest, extra: searchByProtocol[path]})
+		}
+		for _, n := range []int{1, 2} {
+			cases = append(cases, testCase{name: fmt.Sprintf("compatible-candidates/%d/stream=%t", n, stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, reject: n > 1, denyStatus: http.StatusBadRequest, extra: fmt.Sprintf(",%q:%d,%q:128", "n", n, "max_completion_tokens")})
+		}
+		cases = append(cases,
+			testCase{name: fmt.Sprintf("compatible-zero/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":16,\"max_completion_tokens\":0", limit: 16},
+			testCase{name: fmt.Sprintf("compatible-zero-legacy-out-of-range/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":65537,\"max_completion_tokens\":0", reject: true, denyStatus: http.StatusBadRequest},
+			testCase{name: fmt.Sprintf("compatible-conflicting-limits/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":64,\"max_completion_tokens\":16", reject: true, denyStatus: http.StatusBadRequest},
+			testCase{name: fmt.Sprintf("allowance/explicit-short/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, initial: 2000, extra: ",\"max_output_tokens\":2048", reject: true, denyStatus: http.StatusForbidden},
+			testCase{name: fmt.Sprintf("allowance/zero/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, extra: ",\"max_output_tokens\":0", limit: 2048, captureHold: true},
+			testCase{name: fmt.Sprintf("allowance/zero-short/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, initial: 2000, extra: ",\"max_output_tokens\":0", reject: true, denyStatus: http.StatusForbidden},
+			testCase{name: fmt.Sprintf("vertex-priced-function/stream=%t", stream), path: "/v1/messages", channel: channeltype.VertextAI, model: "alias", stream: stream, hostedSearchPrice: true, expectFunction: true, extra: ",\"max_tokens\":128,\"tools\":[{\"name\":\"lookup\",\"input_schema\":{\"type\":\"object\"}}]"},
+		)
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			startBalance := balance
@@ -172,6 +220,10 @@ func TestHeliumRelayContract(t *testing.T) {
 				startBalance = tc.initial
 			}
 			xaiVideoSetup(t, startBalance, false)
+			if tc.stateEnabled {
+				state.SetForTest(state.NewMemoryStore(state.DefaultLimits()))
+				t.Cleanup(func() { state.SetForTest(nil) })
+			}
 			previousEnforce := config.EnforceIncludeUsage
 			config.EnforceIncludeUsage = tc.enforce
 			t.Cleanup(func() { config.EnforceIncludeUsage = previousEnforce })
@@ -283,6 +335,9 @@ func TestHeliumRelayContract(t *testing.T) {
 				require.EqualValues(t, startBalance, token.RemainQuota)
 				require.Zero(t, token.UsedQuota)
 				require.NotNil(t, apiErr)
+				if tc.denyField != "" {
+					require.Contains(t, apiErr.Message, tc.denyField)
+				}
 				if tc.denyStatus != 0 {
 					require.Equal(t, tc.denyStatus, apiErr.StatusCode, apiErr.Message)
 				} else {

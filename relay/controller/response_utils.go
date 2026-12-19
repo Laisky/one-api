@@ -64,6 +64,9 @@ func getAndValidateResponseAPIRequest(c *gin.Context) (*openai.ResponseAPIReques
 	if err := common.UnmarshalBodyReusable(c, responseAPIRequest); err != nil {
 		return nil, errors.Wrap(err, "unmarshal Response API request")
 	}
+	if responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens < 0 {
+		return nil, errors.New("max_output_tokens must not be negative")
+	}
 	if responseAPIRequest.Background != nil && *responseAPIRequest.Background {
 		return nil, errors.WithStack(openai.ErrResponseBackgroundUnsupported)
 	}
