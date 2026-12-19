@@ -73,24 +73,14 @@ func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIReque
 	if !ok || request == nil {
 		return nil
 	}
-	if request.Thinking != nil {
-		return errors.Errorf("%s requires reasoning_effort levels; thinking budgets and provider-specific thinking controls are unsupported", name)
-	}
-	level := "MEDIUM"
-	if xhighModel || name == "gemini-4-carbon-cyber-permissive" || name == "gemini-4-argon-cyber-permissive" {
-		level = "HIGH"
-	}
-	if request.ReasoningEffort != nil && request.Reasoning != nil && request.Reasoning.Effort != nil && !strings.EqualFold(*request.ReasoningEffort, *request.Reasoning.Effort) {
-		return errors.New("conflicting reasoning_effort and reasoning.effort")
-	}
-	if request.ReasoningEffort == nil && request.Reasoning != nil && request.Reasoning.Effort != nil {
-		level = strings.ToUpper(*request.Reasoning.Effort)
-	}
-	if request.ReasoningEffort != nil {
-		level = strings.ToUpper(*request.ReasoningEffort)
-	}
-	if level != "LOW" && level != "MEDIUM" && level != "HIGH" && !(xhighModel && level == "XHIGH") && !(helium && level == "MINIMAL") {
-		return errors.Errorf("unsupported reasoning_effort %q for %s", level, name)
+	// Helium's native converter already validates and normalizes the requested
+	// effort. Reuse that result instead of interpreting the raw inputs twice.
+	if !helium {
+		level, err := resolveLegacyVertexThinking(name, xhighModel, request)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		native.GenerationConfig.ThinkingConfig = &nativegemini.ThinkingConfig{ThinkingLevel: level}
 	}
 	limit := 65536
 	cappedAt32K := name == "gemini-4-neon" || name == argonCyberModel
@@ -108,11 +98,35 @@ func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIReque
 	if four && request.N != nil && *request.N > 1 {
 		return errors.Errorf("%s supports one candidate", name)
 	}
-	native.GenerationConfig.ThinkingConfig = &nativegemini.ThinkingConfig{ThinkingLevel: level}
 	if four {
 		native.GenerationConfig.Temperature = nil
 		native.GenerationConfig.TopP = nil
 		native.GenerationConfig.TopK = 0
 	}
 	return nil
+}
+
+// resolveLegacyVertexThinking retains the existing Vertex effort rules for
+// previously registered models. The request is read only.
+func resolveLegacyVertexThinking(name string, xhighModel bool, request *model.GeneralOpenAIRequest) (string, error) {
+	if request.Thinking != nil {
+		return "", errors.Errorf("%s requires reasoning_effort levels; thinking budgets and provider-specific thinking controls are unsupported", name)
+	}
+	level := "MEDIUM"
+	if xhighModel || name == "gemini-4-carbon-cyber-permissive" || name == "gemini-4-argon-cyber-permissive" {
+		level = "HIGH"
+	}
+	if request.ReasoningEffort != nil && request.Reasoning != nil && request.Reasoning.Effort != nil && !strings.EqualFold(*request.ReasoningEffort, *request.Reasoning.Effort) {
+		return "", errors.New("conflicting reasoning_effort and reasoning.effort")
+	}
+	if request.ReasoningEffort == nil && request.Reasoning != nil && request.Reasoning.Effort != nil {
+		level = strings.ToUpper(*request.Reasoning.Effort)
+	}
+	if request.ReasoningEffort != nil {
+		level = strings.ToUpper(*request.ReasoningEffort)
+	}
+	if level != "LOW" && level != "MEDIUM" && level != "HIGH" && !(xhighModel && level == "XHIGH") {
+		return "", errors.Errorf("unsupported reasoning_effort %q for %s", level, name)
+	}
+	return level, nil
 }
