@@ -49,6 +49,10 @@ func TestSecurityDeferredToolNativeToConvertedRetry(t *testing.T) {
 				if !bytes.Contains(body, []byte("synthetic schema content")) {
 					t.Error("catalog schema was not dispatched")
 				}
+				discovery := bytes.Contains(body, []byte(`"type":"tool_search_tool_regex_20251119"`))
+				if discovery != (call == 1) {
+					t.Errorf("discovery declaration should only reach the native attempt; attempt %d", call)
+				}
 				w.Header().Set("Content-Type", "application/json")
 				payload := `{"id":"retry-catalog","type":"message","role":"assistant","model":"claude-sonnet-4","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":7}}`
 				if call == 1 {

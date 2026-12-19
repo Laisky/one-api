@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -145,19 +146,26 @@ type claudeMCPRoutePlan struct {
 }
 
 // planClaudeMCPRoute performs the same MCP discovery formerly done only after
-// quota reservation. Claude-native Tool Search takes precedence over the Chat
-// MCP loop; ordinary MCP aliases select Chat before pricing and admission.
+// quota reservation. A locally populated Tool Search catalog takes precedence
+// over ordinary MCP aliases; non-native routes receive the catalog eagerly.
 func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessagesRequest, provider adaptor.Adaptor) (*claudeMCPRoutePlan, *relaymodel.ErrorWithStatusCode) {
 	plan := &claudeMCPRoutePlan{}
 	if request == nil || len(request.Tools) == 0 {
 		return plan, nil
 	}
-	if c.GetBool(ctxkey.ClaudeDirectPassthrough) && hasToolSearchInClaudeRequest(request) && !meta.IsStream {
+	if hasToolSearchInClaudeRequest(request) && !meta.IsStream {
 		registry, err := injectDeferredMCPToolsForToolSearch(c, request)
 		if err != nil {
 			return nil, openai.ErrorWrapper(err, "tool_search_mcp_inject_failed", http.StatusInternalServerError)
 		}
-		if registry != nil {
+		if registry != nil && len(registry.candidatesByName) != 0 {
+			if !c.GetBool(ctxkey.ClaudeDirectPassthrough) {
+				// The local catalog replaces discovery on a converted route.
+				// Keep its function definitions, not the hosted discovery tool.
+				request.Tools = slices.DeleteFunc(request.Tools, func(tool relaymodel.ClaudeTool) bool {
+					return isToolSearchType(strings.ToLower(strings.TrimSpace(tool.Type)))
+				})
+			}
 			plan.toolSearch = registry
 			return plan, nil
 		}

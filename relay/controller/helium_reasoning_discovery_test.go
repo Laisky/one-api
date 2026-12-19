@@ -117,7 +117,7 @@ func TestClaudeDiscoveryLocalReplacement(t *testing.T) {
 	const toolType = "tool_search_tool_regex_20251119"
 	result := runClaudeToolPolicyCase(t, balance, claudeToolPolicyCase{
 		channel: channeltype.GeminiOpenAICompatible, actual: "gemini-helium",
-		contentType: "application/json", response: claudeToolPolicyChatJSON,
+		contentType: "application/json", response: `{"id":"local-discovery","type":"message","role":"assistant","model":"gemini-helium","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":7}}`,
 		payload: claudeToolPolicyPayload(t, false, []any{map[string]any{"type": toolType, "name": "tool_search_tool_regex"}}, nil),
 		tooling: &model.ChannelToolingConfig{Pricing: map[string]model.ToolPricingLocal{"tool_search": {}}},
 		prepare: func(_ *gin.Context) {
@@ -133,8 +133,9 @@ func TestClaudeDiscoveryLocalReplacement(t *testing.T) {
 	require.EqualValues(t, 1, result.calls)
 	wire, err := json.Marshal(result.bodies[0]["tools"])
 	require.NoError(t, err)
-	require.Contains(t, string(wire), `"type":"function"`)
+	require.Contains(t, string(wire), `"input_schema"`)
 	require.Contains(t, string(wire), toolType)
+	require.NotContains(t, string(wire), `"type":"`+toolType+`"`)
 	require.NotContains(t, string(wire), "web_search")
 	requireClaudeToolPolicyLedger(t, result, balance, 18)
 }

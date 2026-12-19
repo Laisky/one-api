@@ -118,7 +118,7 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 // claudeDiscoverySupported checks the selected execution route, not its tariff.
 func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
 	if plan.request == nil {
-		return c.GetBool(ctxkey.ClaudeDirectPassthrough)
+		return c.GetBool(ctxkey.ClaudeDirectPassthrough) || plan.toolSearch != nil
 	}
 	if _, local := plan.names[tooling.BuiltinToolSearch]; !local {
 		return false
