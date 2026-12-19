@@ -13,8 +13,11 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
+	"github.com/Laisky/one-api/relay/adaptor/vertexai"
+	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -67,19 +70,33 @@ func detectClaudeMCPTools(c *gin.Context, meta *metalib.Meta, request *ClaudeMes
 		return nil, nil, nil, errors.Wrap(regErr, "expand MCP builtins in probe request")
 	}
 
-	convertedAny, err := openai_compatible.ConvertClaudeRequest(c, request)
+	converted, err := convertClaudeMCPChatRequest(c, meta, request)
 	if err != nil {
-		return nil, nil, nil, errors.Wrap(err, "convert Claude request to OpenAI format")
-	}
-	converted, ok := convertedAny.(*relaymodel.GeneralOpenAIRequest)
-	if !ok {
-		return nil, nil, nil, errors.New("converted Claude request is not OpenAI request")
+		return nil, nil, nil, errors.Wrap(err, "convert Claude request for MCP chat")
 	}
 	registry, mcpToolNames, regErr = expandMCPBuiltinsInChatRequest(c, meta, channelRecord, adaptorInstance, converted)
 	if regErr != nil || registry == nil {
 		return nil, nil, nil, errors.Wrap(regErr, "expand MCP builtins in converted request")
 	}
 	return registry, mcpToolNames, converted, nil
+}
+
+// convertClaudeMCPChatRequest retains the controls understood by the actual
+// provider that will execute the internal Chat rounds.
+func convertClaudeMCPChatRequest(c *gin.Context, meta *metalib.Meta, request *ClaudeMessagesRequest) (*relaymodel.GeneralOpenAIRequest, error) {
+	if meta.ChannelType == channeltype.Gemini ||
+		(meta.ChannelType == channeltype.VertextAI && vertexai.UsesNativeGemini(meta.ActualModelName)) {
+		return gemini.ConvertClaudeToNativeChatForMCP(c, request)
+	}
+	converted, err := openai_compatible.ConvertClaudeRequest(c, request)
+	if err != nil {
+		return nil, errors.Wrap(err, "convert Claude request to OpenAI format")
+	}
+	chat, ok := converted.(*relaymodel.GeneralOpenAIRequest)
+	if !ok || chat == nil {
+		return nil, errors.New("converted Claude request is not OpenAI request")
+	}
+	return chat, nil
 }
 
 // renderClaudeMessagesFromChatResponse converts an OpenAI chat response into Claude Messages JSON output.

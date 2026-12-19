@@ -470,6 +470,12 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 		if !ok || len(choice.Message.ToolCalls) == 0 {
 			return response, accumulated, summary, incrementalCharged, nil
 		}
+		// An incomplete turn may still carry a syntactically complete tool call.
+		// Return the original choice and its usage without running that call.
+		switch strings.ToLower(strings.TrimSpace(choice.FinishReason)) {
+		case "length", "max_tokens", "max_output_tokens", "content_filter", "refusal":
+			return response, accumulated, summary, incrementalCharged, nil
+		}
 
 		callNames := make([]string, 0, len(choice.Message.ToolCalls))
 		unmatched := make([]string, 0)
