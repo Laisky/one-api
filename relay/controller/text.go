@@ -111,6 +111,9 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 
 	ratio := modelRatio * groupRatio
+	if err := applyGoogleChatAdmission(meta, textRequest, false); err != nil {
+		return wrapConvertRequestError(err)
+	}
 	if err := tooling.ValidateChatBuiltinTools(c, textRequest, meta, channelRecord, requestAdaptor); err != nil {
 		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
@@ -518,7 +521,10 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 		!openai.ShouldForceResponseAPI(meta) &&
 		// Provider-native embedding bodies (Doubao multimodal) are built by
 		// ConvertRequest; the OpenAI bytes would reach the wrong schema.
-		!openai.RequiresNativeEmbeddingBody(meta) {
+		!openai.RequiresNativeEmbeddingBody(meta) &&
+		// Helium's compatible wire body requires provider normalization even
+		// when the gateway does not request explicit stream usage.
+		!requiresHeliumCompatibleConversion(meta) {
 		c.Set(ctxkey.ConvertedRequest, textRequest)
 		// Decide on decoded root keys, never on byte substrings: a JSON escape
 		// or case-folded spelling of extra_body (or of any typed field) must

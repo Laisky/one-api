@@ -168,6 +168,11 @@ func gemini4NeonConfig() adaptor.ModelConfig {
 	}
 }
 
+// IsGeminiHeliumModel matches the resolved stable Gemini Developer model ID.
+func IsGeminiHeliumModel(model string) bool {
+	return strings.EqualFold(strings.TrimSpace(model), GeminiHeliumModel)
+}
+
 // geminiHeliumConfig returns the standard Gemini API tariff and foreground
 // generation metadata verified December 18, 2026. Helium shares Hydrogen's
 // token tariff but exposes an additional minimal reasoning level.

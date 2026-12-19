@@ -3,6 +3,7 @@ package geminiOpenaiCompatible
 import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
+	"slices"
 	"strings"
 )
 
@@ -176,6 +177,10 @@ func geminiNanoBanana21Config() adaptor.ModelConfig {
 
 // NativeGeminiModelConfig returns transport-specific discovery metadata without changing shared pricing.
 func NativeGeminiModelConfig(modelName string, cfg adaptor.ModelConfig) adaptor.ModelConfig {
+	if IsGeminiHeliumModel(modelName) {
+		cfg.SupportedFeatures = slices.DeleteFunc(slices.Clone(cfg.SupportedFeatures), func(feature string) bool { return feature == "web_search" })
+		return cfg
+	}
 	if !IsGeminiNanoBanana21Model(modelName) {
 		return cfg
 	}

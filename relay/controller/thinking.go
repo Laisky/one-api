@@ -257,6 +257,10 @@ func ensureReasoningEffort(c *gin.Context, request *relaymodel.GeneralOpenAIRequ
 		return
 	}
 
+	if request.Reasoning != nil && request.Reasoning.Effort != nil && strings.TrimSpace(*request.Reasoning.Effort) != "" {
+		return
+	}
+
 	requested := strings.TrimSpace(c.Query("reasoning_effort"))
 	desired := queryReasoningEffort(meta, modelName, requested)
 	if desired == "" {

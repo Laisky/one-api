@@ -29,7 +29,7 @@ func TestVertexGoogleNativeControls(t *testing.T) {
 		tokens             int
 		invalid            bool
 	}{
-		{"gemini-helium", "minimal", "MINIMAL", true, 65536, false},
+		{"gemini-helium", "minimal", "MINIMAL", true, 32768, false},
 		{"gemini-helium", "high", "", false, 65537, true},
 		{"gemini-4-neon", "", "HIGH", false, 32768, false},
 		{"gemini-4-neon", "xhigh", "XHIGH", true, 32768, false},
@@ -112,7 +112,7 @@ func TestVertexGoogleRejectBudgetAndHonorCompletionLimit(t *testing.T) {
 // TestVertexNewTariffForegroundBoundaries prevents omitted and alternate token
 // controls from bypassing the qualified 32K paid-usage boundary. Parameter t asserts.
 func TestVertexNewTariffForegroundBoundaries(t *testing.T) {
-	for _, name := range []string{"gemini-4-neon", argonCyberModel} {
+	for _, name := range []string{"gemini-4-neon", argonCyberModel, geminiOpenaiCompatible.GeminiHeliumModel} {
 		for _, stream := range []bool{false, true} {
 			converted := &nativegemini.ChatRequest{}
 			require.NoError(t, configureVertexGoogleRequest(name, &model.GeneralOpenAIRequest{Stream: stream}, converted))

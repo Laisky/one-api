@@ -171,15 +171,19 @@ func (a *Adaptor) DefaultToolingConfig() channelhelper.ChannelToolConfig {
 // and Gemini 2.5 and earlier at $35/1K queries. The tooling-policy builder prefers
 // this over DefaultToolingConfig when present.
 func (a *Adaptor) DefaultToolingConfigForModel(model string) channelhelper.ChannelToolConfig {
+	if geminiOpenaiCompatible.IsGeminiHeliumModel(model) {
+		return channelhelper.ChannelToolConfig{}
+	}
 	return geminiOpenaiCompatible.GeminiToolingDefaultsForModel(model)
 }
 
 // Pricing methods - Gemini adapter manages its own model pricing
 func (a *Adaptor) GetDefaultModelPricing() map[string]channelhelper.ModelConfig {
 	pricing := maps.Clone(ModelRatios)
-	name := geminiOpenaiCompatible.GeminiNanoBanana21Model
-	if cfg, ok := pricing[name]; ok {
-		pricing[name] = geminiOpenaiCompatible.NativeGeminiModelConfig(name, cfg)
+	for _, name := range []string{geminiOpenaiCompatible.GeminiNanoBanana21Model, geminiOpenaiCompatible.GeminiHeliumModel} {
+		if cfg, ok := pricing[name]; ok {
+			pricing[name] = geminiOpenaiCompatible.NativeGeminiModelConfig(name, cfg)
+		}
 	}
 	return pricing
 }

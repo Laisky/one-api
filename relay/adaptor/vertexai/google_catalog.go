@@ -17,6 +17,10 @@ var vertexGoogleModels = []string{"gemini-4-neon", "gemini-4-hydrogen", "gemini-
 // argonCyberModel identifies the published Vertex-only Argon cybersecurity variant.
 const argonCyberModel = "gemini-4-argon-cyber-permissive"
 
+// vertexReceiptedOutputLimit is the foreground limit until paid usage on longer
+// failed requests can be retrieved and reconciled.
+const vertexReceiptedOutputLimit = 32_768
+
 // VertexGoogleModelConfigs returns independently owned global standard tariffs and metadata.
 // Sources verified 2026-11-22: https://cloud.google.com/model-garden/pricing
 // and https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-hydrogen.
@@ -33,7 +37,7 @@ func VertexGoogleModelConfigs() map[string]adaptor.ModelConfig {
 		def, note             string
 	}{
 		{"gemini-4-neon", 3, 15, .15, 32768, []string{"low", "medium", "high", "xhigh"}, "high", "GA for verified enterprise customers in global, us and eu. Global Standard pricing; regional tariffs require an override. Relay foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented. Provider segments support 65,536; continuation and background execution are not implemented."},
-		{geminiOpenaiCompatible.GeminiHeliumModel, 1.5, 7.5, .075, 65536, []string{"minimal", "low", "medium", "high", "xhigh"}, "high", "Global Standard pricing. Foreground GenerateContent only; continuation and background execution are not implemented."},
+		{geminiOpenaiCompatible.GeminiHeliumModel, 1.5, 7.5, .075, vertexReceiptedOutputLimit, []string{"minimal", "low", "medium", "high", "xhigh"}, "high", "Global Standard pricing. Foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented."},
 		{"gemini-4-hydrogen", 1.5, 7.5, .075, 65536, []string{"low", "medium", "high", "xhigh"}, "high", "GA short-term availability. Global, us and eu. Foreground GenerateContent only; continuation and background execution are not implemented."},
 		{"gemini-4-carbon", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "medium", "Verified enterprise customers in select regions only. Standard gross tariff; promotional credits are not deducted. Foreground only."},
 		{"gemini-4-carbon-cyber-permissive", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "high", "Fairwind allowlist required; global and us only. Computer use is unavailable. Foreground only."},
@@ -83,20 +87,25 @@ func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIReque
 		native.GenerationConfig.ThinkingConfig = &nativegemini.ThinkingConfig{ThinkingLevel: level}
 	}
 	limit := 65536
-	cappedAt32K := name == "gemini-4-neon" || name == argonCyberModel
+	cappedAt32K := helium || name == "gemini-4-neon" || name == argonCyberModel
 	if cappedAt32K || (four && !xhighModel && !request.Stream) {
-		limit = 32768
+		limit = vertexReceiptedOutputLimit
 	}
-	if cappedAt32K && native.GenerationConfig.MaxOutputTokens == 0 {
+	explicitLimit := request.MaxTokens
+	if request.MaxCompletionTokens != nil {
+		explicitLimit = *request.MaxCompletionTokens
+	}
+	if cappedAt32K && explicitLimit == 0 &&
+		(native.GenerationConfig.MaxOutputTokens == 0 || native.GenerationConfig.MaxOutputTokens > limit) {
 		// An omitted upstream limit permits 64K and the paid-failure contract
 		// above 32K, which this foreground relay cannot settle yet.
 		native.GenerationConfig.MaxOutputTokens = limit
 	}
 	if native.GenerationConfig.MaxOutputTokens < 0 || native.GenerationConfig.MaxOutputTokens > limit {
-		return errors.Errorf("%s foreground output limit is %d tokens; long decoding is unsupported", name, limit)
+		return errors.Errorf("validation failed: %s foreground output limit is %d tokens; long decoding is unsupported", name, limit)
 	}
 	if four && request.N != nil && *request.N > 1 {
-		return errors.Errorf("%s supports one candidate", name)
+		return errors.Errorf("validation failed: %s supports one candidate", name)
 	}
 	if four {
 		native.GenerationConfig.Temperature = nil
