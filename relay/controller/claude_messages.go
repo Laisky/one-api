@@ -194,7 +194,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		planned.IsStream = false
 		admissionMeta = &planned
 	}
-	if admissionErr := admitClaudeMessagesTools(c, admissionMeta, mcpPlan.names); admissionErr != nil {
+	if admissionErr := admitClaudeMessagesTools(c, admissionMeta, mcpPlan); admissionErr != nil {
 		return admissionErr
 	}
 	// Conversion can introduce additional built-ins, so check both the

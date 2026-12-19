@@ -135,7 +135,7 @@ func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessa
 	if request == nil || len(request.Tools) == 0 {
 		return plan, nil
 	}
-	if hasToolSearchInClaudeRequest(request) && !meta.IsStream {
+	if c.GetBool(ctxkey.ClaudeDirectPassthrough) && hasToolSearchInClaudeRequest(request) && !meta.IsStream {
 		registry, err := injectDeferredMCPToolsForToolSearch(c, request)
 		if err != nil {
 			return nil, openai.ErrorWrapper(err, "tool_search_mcp_inject_failed", http.StatusInternalServerError)

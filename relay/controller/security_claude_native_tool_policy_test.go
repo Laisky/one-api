@@ -192,6 +192,7 @@ func runClaudeToolPolicyCase(t *testing.T, balance int64, tc claudeToolPolicyCas
 	if tc.prepare != nil {
 		tc.prepare(c)
 	}
+	responseNamespaceCleanLedger(t, id)
 	apiErr := RelayClaudeMessagesHelper(c)
 	drainCriticalTasks(t)
 	result := claudeToolPolicyResult{apiErr: apiErr, calls: calls.Load(), id: id, c: c, w: w}
@@ -280,7 +281,7 @@ func TestSecurityClaudeNativeToolPolicyAdmission(t *testing.T) {
 			channel: channeltype.OpenAI, actual: "claude-sonnet-4", contentType: "application/json", response: claudeToolPolicyChatJSON,
 			payload: claudeToolPolicyPayload(t, false, []any{map[string]any{"type": "web_fetch_20250910", "name": "web_fetch"}}, nil),
 		}},
-		{name: "converted_tool_search_becomes_unlisted_search", run: claudeToolPolicyCase{
+		{name: "converted_tool_search_requires_native_or_local_support", run: claudeToolPolicyCase{
 			channel: channeltype.OpenAI, actual: "claude-sonnet-4", contentType: "application/json", response: claudeToolPolicyChatJSON,
 			payload: claudeToolPolicyPayload(t, false, []any{map[string]any{"type": "tool_search_tool_regex_20251119", "name": "tool_search_tool_regex"}}, nil),
 			tooling: &model.ChannelToolingConfig{Whitelist: []string{"tool_search"}},

@@ -522,9 +522,7 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 		// Provider-native embedding bodies (Doubao multimodal) are built by
 		// ConvertRequest; the OpenAI bytes would reach the wrong schema.
 		!openai.RequiresNativeEmbeddingBody(meta) &&
-		// Helium's compatible wire body requires provider normalization even
-		// when the gateway does not request explicit stream usage.
-		!requiresHeliumCompatibleConversion(meta) {
+		!requiresGeminiCompatibleChatConversion(meta, textRequest) {
 		c.Set(ctxkey.ConvertedRequest, textRequest)
 		// Decide on decoded root keys, never on byte substrings: a JSON escape
 		// or case-folded spelling of extra_body (or of any typed field) must

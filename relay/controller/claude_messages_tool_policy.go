@@ -58,9 +58,9 @@ func resetClaudeToolAttemptState(c *gin.Context) {
 // client-executed tools pass unchanged; unknown typed tools fail closed unless
 // the channel explicitly prices that exact type. On success it records the
 // conservative paid-tool allowance for the reservation. Parameters: c is the
-// request context, meta the mapped metadata and localTools the resolved MCP replacements. Returns: a 400 error
+// request context, meta the mapped metadata, and plan the resolved MCP route. Returns: a 400 error
 // when a capability is not admitted.
-func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, localTools map[string]struct{}) *relaymodel.ErrorWithStatusCode {
+func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMCPRoutePlan) *relaymodel.ErrorWithStatusCode {
 	resetClaudeToolAttemptState(c)
 	raw, err := common.GetRequestBody(c)
 	if err != nil {
@@ -76,7 +76,10 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, localTools map
 
 	// The raw declaration survives Claude lowering even when conversion
 	// cannot represent it. A local replacement is not a hosted search.
-	_, localSearch := localTools["web_search"]
+	if uses[tooling.BuiltinToolSearch] > 0 && !claudeDiscoverySupported(c, plan) {
+		return wrapConvertRequestError(errors.New("validation failed: Claude tool_search requires a native Claude transport or a configured local replacement"))
+	}
+	_, localSearch := plan.names[tooling.BuiltinWebSearch]
 	if err := validateHeliumHostedSearch(meta, uses["web_search"] > 0 && !localSearch); err != nil {
 		return wrapConvertRequestError(err)
 	}
@@ -110,6 +113,24 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, localTools map
 		zap.Int64("tool_allowance_quota", allowance),
 	)
 	return nil
+}
+
+// claudeDiscoverySupported checks the selected execution route, not its tariff.
+func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
+	if plan.request == nil {
+		return c.GetBool(ctxkey.ClaudeDirectPassthrough)
+	}
+	if _, local := plan.names[tooling.BuiltinToolSearch]; !local {
+		return false
+	}
+	// One matched alias must not authorize another discovery declaration
+	// that survives the actual provider-bound MCP Chat request.
+	for _, tool := range plan.request.Tools {
+		if tooling.NormalizeBuiltinType(tool.Type) == tooling.BuiltinToolSearch {
+			return false
+		}
+	}
+	return true
 }
 
 // collectClaudeServerCapabilities classifies every capability requested by a
@@ -281,9 +302,8 @@ func withClaudeToolAllowance(c *gin.Context, quote int64) int64 {
 }
 
 // admitConvertedClaudeBuiltins re-applies the shared Chat or Responses
-// validator to a converted upstream request before dispatch, because adaptor
-// conversion can introduce built-ins (for example Tool Search mapped to web
-// search). Native passthrough is already covered by admitClaudeMessagesTools.
+// validator to a converted upstream request before dispatch. Native
+// passthrough is already covered by admitClaudeMessagesTools.
 // Parameters: c is the request context, meta the request metadata, converted
 // the request the adaptor will send and provider its adaptor. Returns: a 400
 // error when the converted request uses a capability the channel disallows.

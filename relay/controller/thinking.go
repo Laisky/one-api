@@ -301,6 +301,16 @@ func geminiUsesNestedReasoningEffort(meta *metalib.Meta, modelName string) bool 
 	}
 }
 
+// requiresGeminiCompatibleChatConversion reports when the compatible wire
+// needs conversion despite eligibility for raw Chat passthrough. The mapped
+// model selects the contract; Gemini 4 nested controls require flattening.
+func requiresGeminiCompatibleChatConversion(meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest) bool {
+	return requiresHeliumCompatibleConversion(meta) ||
+		(meta.ChannelType == channeltype.GeminiOpenAICompatible &&
+			geminiUsesNestedReasoningEffort(meta, meta.ActualModelName) &&
+			(request.Reasoning != nil || len(request.OutputConfig) != 0))
+}
+
 // hasGeminiOutputEffort detects a provided control without validating it;
 // the provider converter owns validation, including null and conflicting inputs.
 func hasGeminiOutputEffort(raw json.RawMessage) bool {
