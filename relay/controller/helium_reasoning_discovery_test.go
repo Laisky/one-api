@@ -117,9 +117,9 @@ func TestClaudeDiscoveryLocalReplacement(t *testing.T) {
 	const toolType = "tool_search_tool_regex_20251119"
 	result := runClaudeToolPolicyCase(t, balance, claudeToolPolicyCase{
 		channel: channeltype.GeminiOpenAICompatible, actual: "gemini-helium",
-		contentType: "application/json", response: `{"id":"local-discovery","type":"message","role":"assistant","model":"gemini-helium","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":7}}`,
+		contentType: "application/json", response: claudeToolPolicyChatJSON,
 		payload: claudeToolPolicyPayload(t, false, []any{map[string]any{"type": toolType, "name": "tool_search_tool_regex"}}, nil),
-		tooling: &model.ChannelToolingConfig{Pricing: map[string]model.ToolPricingLocal{"tool_search": {}}},
+		tooling: &model.ChannelToolingConfig{Whitelist: []string{"tool_search"}, Pricing: map[string]model.ToolPricingLocal{"tool_search": {}}},
 		prepare: func(_ *gin.Context) {
 			server := &model.MCPServer{Name: "local-discovery", Status: model.MCPServerStatusEnabled, BaseURL: "http://127.0.0.1:1", ToolWhitelist: model.JSONStringSlice{toolType}}
 			require.NoError(t, model.DB.Create(server).Error)
@@ -133,7 +133,20 @@ func TestClaudeDiscoveryLocalReplacement(t *testing.T) {
 	require.EqualValues(t, 1, result.calls)
 	wire, err := json.Marshal(result.bodies[0]["tools"])
 	require.NoError(t, err)
-	require.Contains(t, string(wire), `"input_schema"`)
+	require.NotContains(t, string(wire), `"input_schema"`)
+	require.NotContains(t, string(wire), `"defer_loading"`)
+	var tools []struct {
+		Type     string `json:"type"`
+		Function struct {
+			Name       string         `json:"name"`
+			Parameters map[string]any `json:"parameters"`
+		} `json:"function"`
+	}
+	require.NoError(t, json.Unmarshal(wire, &tools))
+	require.Len(t, tools, 1)
+	require.Equal(t, "function", tools[0].Type)
+	require.Equal(t, toolType, tools[0].Function.Name)
+	require.Equal(t, "object", tools[0].Function.Parameters["type"])
 	require.Contains(t, string(wire), toolType)
 	require.NotContains(t, string(wire), `"type":"`+toolType+`"`)
 	require.NotContains(t, string(wire), "web_search")

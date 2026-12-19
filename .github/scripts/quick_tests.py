@@ -37,7 +37,17 @@ SELECTIONS = {
 
 
 BILLING_SMOKE = {
-    "relay/controller": ("TestAzureSpeechMigrationHTTP",),
+    "relay/controller": (
+        "TestAzureSpeechMigrationHTTP",
+        "TestHeliumMCPFirstRoundCredit",
+        "TestClaudeDiscoveryLocalReplacement",
+        "TestSecurityDeferredToolNativeToConvertedRetry",
+        "TestClaudeDiscoveryIsNotHostedWebSearch",
+        "TestHeliumMCPNativeRelay",
+        "TestSecurityMCPFollowupTierReservation",
+        "TestSecurityDeferredToolCatalogHTTP",
+        "TestSecurityClaudeNativeToolPolicyTrustedToolSearchLoop",
+    ),
     "controller": (
         "TestGeminiLiveTextTierAdmissionRefusesShortBalance",
         "TestGeminiLiveTextTierSettlement",
@@ -155,6 +165,16 @@ def run_go(go, arguments, output, label, deadline):
     (output / f"{label}.receipt.json").write_text(json.dumps(receipt, indent=2) + "\n",
                                                  encoding="utf-8")
     if result.returncode:
+        # Surface failing loopback assertions while retaining the full CI artifact.
+        for line in result.stdout.splitlines():
+            if not line.startswith("{"):
+                continue
+            event = json.loads(line)
+            name = event.get("Test", "")
+            if event.get("Action") == "fail" or (name and name.split("/")[0] in BILLING_SMOKE["relay/controller"] and
+                    event.get("Action") == "output" and event.get("Output", "").startswith(("    ", "\t"))):
+                print(name, event.get("Output", "")[:800].strip())
+        print(result.stderr[-1500:])
         raise ValueError(f"{label} exited {result.returncode}; see {output}")
     return parse_events(result.stdout), receipt
 
