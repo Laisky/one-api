@@ -581,7 +581,11 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 	// open models use this chat envelope too; native Gemini/Claude payloads do not.
 	if _, isChatPayload := convertedRequest.(*relaymodel.GeneralOpenAIRequest); isChatPayload && (meta.APIType == apitype.OpenAI || meta.APIType == apitype.Azure || meta.APIType == apitype.VertexAI) {
 		allowUnknown := meta.ChannelType == channeltype.OpenAI && !config.EnforceIncludeUsage && !systemPromptReset
-		if merged, stats, changed, mergeErr := mergeControlledPassthroughJSON(originalBody, jsonData, allowUnknown); mergeErr == nil {
+		var omit []string
+		if meta.ChannelType == channeltype.GeminiOpenAICompatible && geminiUsesNestedReasoningEffort(meta, meta.ActualModelName) {
+			omit = []string{"temperature", "top_p", "top_k"}
+		}
+		if merged, stats, changed, mergeErr := mergeControlledPassthroughJSON(originalBody, jsonData, allowUnknown, omit...); mergeErr == nil {
 			jsonData = merged
 			if config.DebugEnabled && changed && hasPassthroughDiagnostics(stats) {
 				lg.Debug("merged chat request passthrough fields",

@@ -91,10 +91,7 @@ func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIReque
 	if cappedAt32K || (four && !xhighModel && !request.Stream) {
 		limit = vertexReceiptedOutputLimit
 	}
-	explicitLimit := request.MaxTokens
-	if request.MaxCompletionTokens != nil {
-		explicitLimit = *request.MaxCompletionTokens
-	}
+	explicitLimit := request.ExplicitMaxOutputTokens()
 	if cappedAt32K && explicitLimit == 0 &&
 		(native.GenerationConfig.MaxOutputTokens == 0 || native.GenerationConfig.MaxOutputTokens > limit) {
 		// An omitted upstream limit permits 64K and the paid-failure contract

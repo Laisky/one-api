@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"strings"
 
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -263,6 +264,11 @@ func ensureReasoningEffort(c *gin.Context, request *relaymodel.GeneralOpenAIRequ
 		return
 	}
 
+	if meta != nil && meta.ChannelType == channeltype.GeminiOpenAICompatible &&
+		geminiUsesNestedReasoningEffort(meta, modelName) && hasGeminiOutputEffort(request.OutputConfig) {
+		return
+	}
+
 	requested := strings.TrimSpace(c.Query("reasoning_effort"))
 	desired := queryReasoningEffort(meta, modelName, requested)
 	if desired == "" {
@@ -295,6 +301,18 @@ func geminiUsesNestedReasoningEffort(meta *metalib.Meta, modelName string) bool 
 	}
 }
 
+// hasGeminiOutputEffort detects a provided control without validating it;
+// the provider converter owns validation, including null and conflicting inputs.
+func hasGeminiOutputEffort(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var cfg struct {
+		Effort *string
+	}
+	return json.Unmarshal(raw, &cfg) == nil && cfg.Effort != nil && strings.TrimSpace(*cfg.Effort) != ""
+}
+
 // ensureIncludeReasoning guarantees OpenRouter requests opt into reasoning payloads.
 func ensureIncludeReasoning(meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest) {
 	if meta == nil || meta.ChannelType != channeltype.OpenRouter {
@@ -315,7 +333,8 @@ func ensureResponseReasoning(c *gin.Context, request *openaipayload.ResponseAPIR
 	if request.Reasoning != nil && request.Reasoning.Effort != nil {
 		existing = strings.TrimSpace(*request.Reasoning.Effort)
 	}
-	if existing != "" {
+	if existing != "" || (meta != nil && meta.ChannelType == channeltype.GeminiOpenAICompatible &&
+		geminiUsesNestedReasoningEffort(meta, modelName) && hasGeminiOutputEffort(request.OutputConfig)) {
 		return
 	}
 

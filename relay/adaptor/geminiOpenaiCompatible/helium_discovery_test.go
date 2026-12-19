@@ -20,7 +20,7 @@ func TestHeliumChannelDiscovery(t *testing.T) {
 	vertex := (&vertexai.Adaptor{}).GetDefaultModelPricing()[name]
 	require.NotContains(t, dev.SupportedFeatures, "web_search")
 	require.Empty(t, native.DefaultToolingConfigForModel(name).Pricing)
-	require.Contains(t, chat.SupportedFeatures, "web_search")
+	require.NotContains(t, chat.SupportedFeatures, "web_search")
 	require.Contains(t, compatible.GeminiToolingDefaultsForModel(name).Pricing, "web_search")
 	require.EqualValues(t, 65536, chat.MaxOutputTokens)
 	require.EqualValues(t, 65536, dev.MaxOutputTokens)

@@ -19,6 +19,10 @@ var gemini4ModelRatios = map[string]adaptor.ModelConfig{
 const (
 	// GeminiHeliumModel is the stable Gemini Helium upstream model ID.
 	GeminiHeliumModel = "gemini-helium"
+	// GeminiHeliumForegroundOutputLimit is the Developer API's single-hop ceiling.
+	GeminiHeliumForegroundOutputLimit = 65_536
+	// GeminiHeliumVertexForegroundOutputLimit avoids Vertex's paid long-output path.
+	GeminiHeliumVertexForegroundOutputLimit = 32_768
 	// Gemini4CarbonModel is the stable Gemini 4 Carbon upstream model ID.
 	Gemini4CarbonModel = "gemini-4-carbon"
 	// Gemini4HydrogenModel is the stable Gemini 4 Hydrogen upstream model ID.
@@ -184,10 +188,10 @@ func geminiHeliumConfig() adaptor.ModelConfig {
 		CompletionRatio:             7.50 / 1.50,
 		CachedInputRatio:            0.075 * ratio.MilliTokensUsd,
 		ContextLength:               1_048_576,
-		MaxOutputTokens:             65_536,
+		MaxOutputTokens:             GeminiHeliumForegroundOutputLimit,
 		InputModalities:             []string{"text", "image", "audio", "video", "file"},
 		OutputModalities:            []string{"text"},
-		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "web_search", "reasoning"},
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
 		SupportedSamplingParameters: []string{"max_tokens"},
 		SupportedReasoningEfforts:   []string{"minimal", "low", "medium", "high", "xhigh"},
 		DefaultReasoningEffort:      "high",

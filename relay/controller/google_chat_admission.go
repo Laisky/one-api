@@ -35,11 +35,11 @@ func applyGoogleChatAdmission(meta *metalib.Meta, request *relaymodel.GeneralOpe
 		}
 		request.ServiceTier = stringPtr(standard)
 	}
-	if meta.ChannelType == channeltype.Gemini &&
-		geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName) {
+	if geminiOpenaiCompatible.IsGeminiHeliumModel(meta.ActualModelName) &&
+		(meta.ChannelType == channeltype.Gemini || requiresHeliumCompatibleConversion(meta)) {
 		_, chatSearch := tooling.CollectChatBuiltins(request)["web_search"]
 		if responseSearch || chatSearch {
-			return adaptor.UnbillableRequestControl(errors.Errorf("web_search is not supported by the native %s relay", meta.ActualModelName))
+			return adaptor.UnbillableRequestControl(errors.Errorf("web_search is not supported by the %s relay on this channel", meta.ActualModelName))
 		}
 	}
 	return nil

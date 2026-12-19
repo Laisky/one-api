@@ -14,3 +14,13 @@ func (r *GeneralOpenAIRequest) FallbackMaxTokens() int {
 	}
 	return config.DefaultMaxToken
 }
+
+// ExplicitMaxOutputTokens returns the caller's nonzero Chat limit, preferring
+// max_completion_tokens. Zero means unspecified. Negative values are retained
+// so callers that validate the limit do not accidentally turn them into defaults.
+func (r *GeneralOpenAIRequest) ExplicitMaxOutputTokens() int {
+	if r.MaxCompletionTokens != nil && *r.MaxCompletionTokens != 0 {
+		return *r.MaxCompletionTokens
+	}
+	return r.MaxTokens
+}
