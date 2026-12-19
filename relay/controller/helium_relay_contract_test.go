@@ -37,6 +37,16 @@ func TestHeliumRelayContract(t *testing.T) {
 		limit                            int
 	}
 	var cases []testCase
+	// An explicit query is still needed on providers that read only the
+	// flat field; Gemini must not turn a query default into a conflicting
+	// second body control.
+	cases = append(cases,
+		testCase{name: "deepseek/nested-with-query", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", extra: `,"reasoning":{"effort":"low"}`, effort: "low"},
+		testCase{name: "deepseek/query-only", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", effort: "low"},
+		testCase{name: "deepseek/explicit-flat", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", extra: `,"reasoning_effort":"max"`, effort: "max"},
+		testCase{name: "hydrogen/nested-with-query", channel: channeltype.GeminiOpenAICompatible, model: "alias", actual: "gemini-4-hydrogen", path: "/v1/chat/completions?thinking=true&reasoning_effort=high", extra: `,"reasoning":{"effort":"minimal"}`, effort: "low", enforce: true},
+	)
+
 	for _, enforce := range []bool{false, true} {
 		for _, path := range []string{"/v1/chat/completions", "/v1/responses"} {
 			for _, tier := range []string{"", "standard", "default", "priority", "flex"} {
@@ -96,7 +106,7 @@ func TestHeliumRelayContract(t *testing.T) {
 			t.Cleanup(func() { config.DefaultMaxToken = previousMax })
 			var calls atomic.Int32
 			bodies := make(chan map[string]any, 1)
-			native := tc.channel != channeltype.GeminiOpenAICompatible
+			native := tc.channel == channeltype.Gemini || tc.channel == channeltype.VertextAI
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if calls.Add(1) != 1 {
 					http.Error(w, "unexpected retry", http.StatusBadRequest)
@@ -179,8 +189,10 @@ func TestHeliumRelayContract(t *testing.T) {
 			}
 			if tc.effort != "" && !native {
 				require.Equal(t, tc.effort, wire["reasoning_effort"])
-				require.NotContains(t, wire, "reasoning")
-				require.NotContains(t, wire, "temperature")
+				if tc.channel == channeltype.GeminiOpenAICompatible {
+					require.NotContains(t, wire, "reasoning")
+					require.NotContains(t, wire, "temperature")
+				}
 			}
 			if tc.name == "function-only" {
 				require.Contains(t, wire, "tools")

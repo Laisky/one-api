@@ -7,6 +7,7 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/relay/adaptor/geminiOpenaiCompatible"
 	openaipayload "github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -257,7 +258,8 @@ func ensureReasoningEffort(c *gin.Context, request *relaymodel.GeneralOpenAIRequ
 		return
 	}
 
-	if request.Reasoning != nil && request.Reasoning.Effort != nil && strings.TrimSpace(*request.Reasoning.Effort) != "" {
+	if request.Reasoning != nil && request.Reasoning.Effort != nil && strings.TrimSpace(*request.Reasoning.Effort) != "" &&
+		geminiUsesNestedReasoningEffort(meta, modelName) {
 		return
 	}
 
@@ -275,6 +277,21 @@ func ensureReasoningEffort(c *gin.Context, request *relaymodel.GeneralOpenAIRequ
 			zap.Bool("from_query", requested != ""),
 			zap.String("requested_effort", requested),
 		)
+	}
+}
+
+// geminiUsesNestedReasoningEffort reports whether the mapped Gemini 4 request
+// can use its nested value without a flat query default. These converters
+// validate both fields, so a default in the flat field can cause a conflict.
+func geminiUsesNestedReasoningEffort(meta *metalib.Meta, modelName string) bool {
+	if meta == nil {
+		return false
+	}
+	switch meta.ChannelType {
+	case channeltype.Gemini, channeltype.GeminiOpenAICompatible, channeltype.VertextAI:
+		return geminiOpenaiCompatible.IsGemini4Model(modelName)
+	default:
+		return false
 	}
 }
 
