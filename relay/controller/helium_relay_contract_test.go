@@ -213,6 +213,22 @@ func TestHeliumRelayContract(t *testing.T) {
 			testCase{name: fmt.Sprintf("vertex-priced-function/stream=%t", stream), path: "/v1/messages", channel: channeltype.VertextAI, model: "alias", stream: stream, hostedSearchPrice: true, expectFunction: true, extra: ",\"max_tokens\":128,\"tools\":[{\"name\":\"lookup\",\"input_schema\":{\"type\":\"object\"}}]"},
 		)
 	}
+	for _, ch := range []int{channeltype.Gemini, channeltype.GeminiOpenAICompatible, channeltype.VertextAI} {
+		cases = append(cases, testCase{
+			name: fmt.Sprintf("negative-candidates/%d", ch), channel: ch, model: "alias",
+			extra: `,"n":-1,"max_completion_tokens":128`, reject: true, denyStatus: http.StatusBadRequest,
+		})
+		for _, kind := range []string{"web_search", "web_search_preview", "web_search_2025_08_26", "web_search_preview_2025_03_11"} {
+			for _, stream := range []bool{false, true} {
+				cases = append(cases, testCase{
+					name: fmt.Sprintf("versioned-search/%d/%s/stream=%t", ch, kind, stream),
+					path: "/v1/responses", model: "alias", channel: ch, stream: stream,
+					extra:  fmt.Sprintf(",%q:[{%q:%q}]", "tools", "type", kind),
+					reject: true, denyStatus: http.StatusBadRequest, denyField: "web_search",
+				})
+			}
+		}
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			startBalance := balance

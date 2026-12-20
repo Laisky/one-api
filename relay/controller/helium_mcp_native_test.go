@@ -72,7 +72,7 @@ func TestHeliumMCPNativeRelay(t *testing.T) {
 				wire <- body
 				parts, finish := `[{"text":"finished"}]`, "STOP"
 				if round == 1 {
-					parts, finish = `[{"functionCall":{"name":"probe","args":{}}}]`, tc.finish
+					parts, finish = `[{"functionCall":{"id":"provider_probe_1","name":"probe","args":{}}}]`, tc.finish
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if _, err := fmt.Fprintf(w, `{"candidates":[{"content":{"role":"model","parts":%s},"finishReason":%q}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"totalTokenCount":5}}`, parts, finish); err != nil {
@@ -115,6 +115,30 @@ func TestHeliumMCPNativeRelay(t *testing.T) {
 			if tc.effort != "" {
 				for round := int32(1); round <= tc.wantRounds; round++ {
 					payload := <-wire
+					if round == 2 {
+						var turns []struct {
+							Role  string
+							Parts []struct {
+								FunctionResponse *struct {
+									ID       string
+									Name     string
+									Response json.RawMessage
+								}
+							}
+						}
+						require.NoError(t, json.Unmarshal(payload["contents"], &turns))
+						require.NotEmpty(t, turns)
+						last := turns[len(turns)-1]
+						require.Equal(t, "user", last.Role)
+						require.Len(t, last.Parts, 1)
+						result := last.Parts[0].FunctionResponse
+						require.NotNil(t, result, "round two needs a native functionResponse")
+						require.Equal(t, "probe", result.Name)
+						require.Contains(t, string(result.Response), "local result")
+						if tc.channel == channeltype.Gemini {
+							require.Equal(t, "provider_probe_1", result.ID)
+						}
+					}
 					gen := payload["generationConfig"]
 					if len(gen) == 0 {
 						gen = payload["generation_config"]
@@ -154,11 +178,23 @@ func TestHeliumMCPNativeRelay(t *testing.T) {
 // heliumMCPRegisterProbe returns the local tool alias and invocation counter for t.
 func heliumMCPRegisterProbe(t *testing.T) (string, *atomic.Int32) {
 	t.Helper()
+	return heliumMCPRegisterNamedProbe(t, "probe", nil)
+}
+
+// heliumMCPRegisterNamedProbe registers a named local tool for t and returns its
+// alias and call counter. When provided, recordID receives the exact JSON token.
+func heliumMCPRegisterNamedProbe(t *testing.T, toolName string, recordID *atomic.Value) (string, *atomic.Int32) {
+	t.Helper()
 	var toolCalls atomic.Int32
 	toolServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var rpc struct {
 			ID     any    `json:"id"`
 			Method string `json:"method"`
+			Params struct {
+				Arguments struct {
+					ID json.RawMessage `json:"id"`
+				} `json:"arguments"`
+			} `json:"params"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&rpc); err != nil {
 			http.Error(w, "invalid local MCP request", http.StatusBadRequest)
@@ -174,6 +210,9 @@ func heliumMCPRegisterProbe(t *testing.T) (string, *atomic.Int32) {
 			result = map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "gemini-schema-probe", "version": "1"}}
 		case "tools/call":
 			toolCalls.Add(1)
+			if recordID != nil {
+				recordID.Store(string(rpc.Params.Arguments.ID))
+			}
 			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "local result"}}}
 		default:
 			http.Error(w, "unexpected local MCP method", http.StatusBadRequest)
@@ -185,13 +224,16 @@ func heliumMCPRegisterProbe(t *testing.T) (string, *atomic.Int32) {
 		}
 	}))
 	t.Cleanup(toolServer.Close)
-	stored := &model.MCPServer{Name: "gemini4-claude-mcp", Status: model.MCPServerStatusEnabled, BaseURL: toolServer.URL, ToolWhitelist: model.JSONStringSlice{"probe"}}
+	stored := &model.MCPServer{Name: "gemini4-claude-mcp", Status: model.MCPServerStatusEnabled, BaseURL: toolServer.URL, ToolWhitelist: model.JSONStringSlice{toolName}}
 	require.NoError(t, model.DB.Create(stored).Error)
 	t.Cleanup(func() { require.NoError(t, model.DB.Delete(stored).Error) })
-	tool := &model.MCPTool{ServerId: stored.Id, Name: "probe", Status: 1, InputSchema: `{"type":"object","properties":{}}`}
+	tool := &model.MCPTool{ServerId: stored.Id, Name: toolName, Status: 1, InputSchema: `{"type":"object","properties":{}}`}
+	if recordID != nil {
+		tool.InputSchema = `{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`
+	}
 	require.NoError(t, model.DB.Create(tool).Error)
 	t.Cleanup(func() { require.NoError(t, model.DB.Delete(tool).Error) })
-	return "gemini4-claude-mcp.probe", &toolCalls
+	return "gemini4-claude-mcp." + toolName, &toolCalls
 }
 
 // TestHeliumMCPFirstRoundCredit checks the default output cap with finite balances.
@@ -306,7 +348,8 @@ func TestHeliumMCPFirstRoundCredit(t *testing.T) {
 func TestClaudeDiscoveryConvertedRounds(t *testing.T) {
 	const balance int64 = 100_000
 	xaiVideoSetup(t, balance, false)
-	_, toolCalls := heliumMCPRegisterProbe(t)
+	var recordID atomic.Value
+	_, toolCalls := heliumMCPRegisterNamedProbe(t, "probe", &recordID)
 	prior := config.MCPMaxToolRounds
 	config.MCPMaxToolRounds = 2
 	t.Cleanup(func() { config.MCPMaxToolRounds = prior })
@@ -341,7 +384,7 @@ func TestClaudeDiscoveryConvertedRounds(t *testing.T) {
 		}
 		receipt := claudeToolPolicyChatJSON
 		if round == 1 {
-			receipt = `{"id":"chat_first","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"id":"local_1","type":"function","function":{"name":"probe","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`
+			receipt = `{"id":"chat_first","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"id":"local_1","type":"function","function":{"name":"probe","arguments":"{\"id\":9007199254740993}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`
 		} else if n := len(body.Messages); n < 3 || body.Messages[n-1].Role != "tool" || body.Messages[n-1].ToolCallID != "local_1" {
 			http.Error(w, "missing tool result", http.StatusBadRequest)
 			return
@@ -366,6 +409,7 @@ func TestClaudeDiscoveryConvertedRounds(t *testing.T) {
 	require.Nil(t, apiErr)
 	require.EqualValues(t, 2, rounds.Load())
 	require.EqualValues(t, 1, toolCalls.Load())
+	require.Equal(t, "9007199254740993", recordID.Load(), "MCP must receive the exact ID emitted by the provider")
 	require.Equal(t, http.StatusOK, w.Code)
 	var reply struct {
 		Type    string

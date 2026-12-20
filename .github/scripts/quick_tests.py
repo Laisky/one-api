@@ -40,6 +40,10 @@ BILLING_SMOKE = {
     "relay/controller": (
         "TestAzureSpeechMigrationHTTP",
         "TestHeliumMCPFirstRoundCredit",
+        "TestHeliumRelayContract",
+        "TestGeminiCompatibleChatNestedEffortWire",
+        "TestClaudeDiscoveryOwnership",
+        "TestHeliumMCPMediaReplayAdmission",
         "TestClaudeDiscoveryLocalReplacement",
         "TestClaudeDiscoveryConvertedRounds",
         "TestSecurityDeferredToolNativeToConvertedRetry",
@@ -165,6 +169,14 @@ def run_go(go, arguments, output, label, deadline):
     (output / f"{label}.receipt.json").write_text(json.dumps(receipt, indent=2) + "\n",
                                                  encoding="utf-8")
     if result.returncode:
+        # Report failed case names in CI. Keep raw fixture output in the evidence archive.
+        for line in result.stdout.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict) and event.get("Action") == "fail" and event.get("Test"):
+                print(f"FAILED {event.get('Package')} {event['Test']}")
         raise ValueError(f"{label} exited {result.returncode}; see {output}")
     return parse_events(result.stdout), receipt
 
