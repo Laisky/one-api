@@ -45,7 +45,7 @@ func validateHeliumGeneration(meta *metalib.Meta, outputLimit int, candidates *i
 	if outputLimit < 0 || outputLimit > cap {
 		return adaptor.UnbillableRequestControl(errors.Errorf("%s foreground output limit is %d tokens; long decoding is unsupported", meta.ActualModelName, cap))
 	}
-	if candidates != nil && *candidates > 1 {
+	if !geminiOpenaiCompatible.ValidHeliumCandidateCount(candidates) {
 		return adaptor.UnbillableRequestControl(errors.Errorf("%s supports one candidate", meta.ActualModelName))
 	}
 	return nil

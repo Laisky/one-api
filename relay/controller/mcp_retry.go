@@ -92,6 +92,10 @@ func (r *mcpToolRegistry) rebuildRequestTools(request *relaymodel.GeneralOpenAIR
 		if err != nil {
 			return errors.Wrap(err, "build function tool from MCP")
 		}
+		if r.discoveryNames != nil && tool.Function != nil {
+			// A schema retry changes the server, not the declared wire identity.
+			functionTool.Function.Name = tool.Function.Name
+		}
 		updated = append(updated, functionTool)
 	}
 	request.Tools = updated

@@ -177,6 +177,12 @@ func IsGeminiHeliumModel(model string) bool {
 	return strings.EqualFold(strings.TrimSpace(model), GeminiHeliumModel)
 }
 
+// ValidHeliumCandidateCount accepts one completion or the legacy omitted/zero
+// default. It checks n before a converter can discard the original control.
+func ValidHeliumCandidateCount(n *int) bool {
+	return n == nil || *n == 0 || *n == 1
+}
+
 // geminiHeliumConfig returns the standard Gemini API tariff and foreground
 // generation metadata verified December 18, 2026. Helium shares Hydrogen's
 // token tariff but exposes an additional minimal reasoning level.

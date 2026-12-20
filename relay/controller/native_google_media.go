@@ -82,19 +82,35 @@ func estimateNativeGooglePromptUsage(c *gin.Context, meta *metalib.Meta, request
 	if ok && prepared != nil {
 		c.Set(nativeGooglePreparedKey, nativeGooglePrepared{request, prepared, meta.ActualModelName, meta.ChannelId, meta.APIType})
 	}
-	if !ok || !gemini.HasExtendedMedia(prepared) {
+	return countPreparedGoogleMedia(c, meta, converted, provider)
+}
+
+// countPreparedGoogleMedia measures the converted native prompt for admission or
+// an MCP dispatch through provider. Other payloads keep their existing estimate.
+// A counting error blocks this dispatch without invalidating completed rounds.
+func countPreparedGoogleMedia(c *gin.Context, meta *metalib.Meta, converted any, provider adaptor.Adaptor) (*relaymodel.Usage, bool, *relaymodel.ErrorWithStatusCode) {
+	prepared, ok := converted.(*gemini.ChatRequest)
+	if !ok || !isNativeGoogleChannel(meta) || !gemini.HasExtendedMedia(prepared) {
 		return nil, false, nil
 	}
 	usage, err := gemini.CountNativeChatTokens(c, meta, prepared, provider)
 	if err != nil {
-		status := http.StatusBadGateway
-		if shouldTreatConvertRequestErrorAsBadRequest(err) {
-			status = http.StatusBadRequest
-		}
-		return nil, true, openai.ErrorWrapper(err, "native_media_prompt_count_failed", status)
+		return nil, true, openai.ErrorWrapper(err, "native_media_prompt_count_failed", nativeGooglePromptErrorStatus(meta, prepared, err))
 	}
 	c.Set(nativeGoogleMediaUsageKey, usage)
 	return usage, true, nil
+}
+
+// measuredGooglePrompt returns the native count for the current dispatch if it
+// matches the prompt being quoted. Other providers use their own accounting.
+func measuredGooglePrompt(c *gin.Context, meta *metalib.Meta, promptTokens int) *relaymodel.Usage {
+	if isNativeGoogleChannel(meta) {
+		raw, _ := c.Get(nativeGoogleMediaUsageKey)
+		if usage, ok := raw.(*relaymodel.Usage); ok && usage != nil && usage.PromptTokens == promptTokens {
+			return usage
+		}
+	}
+	return nil
 }
 
 // preparedClaudePromptTokensForChannel brings Claude's native Google route under
@@ -150,4 +166,29 @@ func applyNativeGoogleUsageEvidence(c *gin.Context, usage *relaymodel.Usage) {
 			usage.BillingEstimateReason = "gemini_audio_usage_missing_modality_receipt"
 		}
 	}
+}
+
+// mergeNativeGoogleAudio combines two independent receipts for settlement and
+// tier admission. A missing cache breakdown on either round stays unknown.
+func mergeNativeGoogleAudio(left, right *relaymodel.NativeGoogleAudioUsage) (*relaymodel.NativeGoogleAudioUsage, error) {
+	if left == nil && right == nil {
+		return nil, nil
+	}
+	total := &relaymodel.NativeGoogleAudioUsage{CachedKnown: true}
+	for _, receipt := range []*relaymodel.NativeGoogleAudioUsage{left, right} {
+		if receipt == nil {
+			continue
+		}
+		var err error
+		total.Tokens, err = checkedMCPUsageSum(total.Tokens, receipt.Tokens, "native_audio")
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		total.CachedTokens, err = checkedMCPUsageSum(total.CachedTokens, receipt.CachedTokens, "native_audio_cached")
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		total.CachedKnown = total.CachedKnown && receipt.CachedKnown
+	}
+	return total, nil
 }

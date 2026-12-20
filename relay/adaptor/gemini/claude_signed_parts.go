@@ -12,14 +12,13 @@ import (
 )
 
 // appendClaudeNativeBlocks projects text and function-call Parts without combining signed boundaries.
-// Parameters: blocks is the ordered output and part is one native provider Part. Returns the appended blocks.
-func appendClaudeNativeBlocks(blocks []model.ClaudeContent, part Part) []model.ClaudeContent {
+// Parameters: c selects the native route, blocks is the ordered output and part is one provider Part. Returns the appended blocks.
+func appendClaudeNativeBlocks(c *gin.Context, blocks []model.ClaudeContent, part Part) []model.ClaudeContent {
 	metadata := geminiPartExtraContent(part, 0, false)
 	if part.FunctionCall != nil {
-		// Malformed arguments are kept as {"INVALID_JSON": ...}; this helper has
-		// no request context, so it does not log them.
+		// Preserve malformed arguments in the same form as the buffered response.
 		input, _ := openai_compatible.ClaudeToolInputFromArguments(part.FunctionCall.Arguments)
-		return append(blocks, model.ClaudeContent{Type: "tool_use", ID: claudeGeminiToolID(), Name: part.FunctionCall.FunctionName, Input: input, ExtraContent: metadata})
+		return append(blocks, model.ClaudeContent{Type: "tool_use", ID: claudeGeminiToolID(c, part.FunctionCall), Name: part.FunctionCall.FunctionName, Input: input, ExtraContent: metadata})
 	}
 	if part.Text != "" || (metadata != nil && part.InlineData == nil && part.FileData == nil) {
 		blocks = append(blocks, model.ClaudeContent{Type: "text", Text: part.Text, ExtraContent: metadata})

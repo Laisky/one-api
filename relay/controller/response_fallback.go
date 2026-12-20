@@ -43,6 +43,16 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		return stateErr
 	}
 	responseAPIRequest = hydrated
+	// Only the fallback copy is canonicalized. Preserve native Responses
+	// spellings and the persisted request across retries on other channels.
+	if heliumHostedSearchUnsupported(meta) {
+		for i, tool := range responseAPIRequest.Tools {
+			switch strings.ToLower(strings.TrimSpace(tool.Type)) {
+			case "web_search_2025_08_26", "web_search_preview_2025_03_11":
+				responseAPIRequest.Tools[i].Type = tooling.BuiltinWebSearch
+			}
+		}
+	}
 	// Conversion and both renderers share the catalog admission validated.
 	c.Set(ctxkey.ResponseFallbackToolCatalog, toolCatalog)
 

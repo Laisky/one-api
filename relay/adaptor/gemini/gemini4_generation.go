@@ -22,7 +22,7 @@ func configureNativeGeneration(out *ChatRequest, request model.GeneralOpenAIRequ
 		if cap := geminiOpenaiCompatible.GeminiHeliumForegroundOutputLimit; limit < 0 || limit > cap {
 			return errors.Errorf("foreground output limit is %d tokens; long decoding is unsupported", cap)
 		}
-		if request.N != nil && *request.N > 1 {
+		if !geminiOpenaiCompatible.ValidHeliumCandidateCount(request.N) {
 			return errors.New("Gemini Helium supports one candidate")
 		}
 	}

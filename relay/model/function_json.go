@@ -7,17 +7,19 @@ import (
 )
 
 // UnmarshalJSON retains exact parameter-schema numbers while preserving the
-// existing argument-number and reused-receiver merge behavior of Function.
+// argument shape and reused-receiver merge behavior of Function.
 func (f *Function) UnmarshalJSON(data []byte) error {
 	type wireFunction Function
 	raw := struct {
 		wireFunction
-		Parameters json.RawMessage `json:"parameters"`
-	}{wireFunction: wireFunction(*f)}
+		Parameters json.RawMessage   `json:"parameters"`
+		Arguments  ToolArgumentValue `json:"arguments"`
+	}{wireFunction: wireFunction(*f), Arguments: ToolArgumentValue{Value: f.Arguments}}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return errors.Wrap(err, "decode function")
 	}
 	decoded := Function(raw.wireFunction)
+	decoded.Arguments = raw.Arguments.Value
 	if len(raw.Parameters) > 0 {
 		var parameters any
 		if err := DecodeSchemaJSON(raw.Parameters, &parameters); err != nil {

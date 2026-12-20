@@ -464,11 +464,17 @@ func extractClaudeToolResultContent(content any) string {
 func normalizeClaudeToolChoice(choice any) any {
 	switch src := choice.(type) {
 	case map[string]any:
-		cloned := make(map[string]any, len(src))
-		maps.Copy(cloned, src)
-
-		typeVal, _ := cloned["type"].(string)
-		switch strings.ToLower(typeVal) {
+		typeVal, _ := src["type"].(string)
+		kind := strings.ToLower(strings.TrimSpace(typeVal))
+		// Chat uses strings for modes. An object is a named function choice.
+		switch kind {
+		case "none", "auto", "required":
+			return kind
+		case "any":
+			return "required"
+		}
+		cloned := maps.Clone(src)
+		switch kind {
 		case "tool":
 			name, _ := cloned["name"].(string)
 			var fn map[string]any

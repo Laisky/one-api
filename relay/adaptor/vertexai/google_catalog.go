@@ -37,7 +37,7 @@ func VertexGoogleModelConfigs() map[string]adaptor.ModelConfig {
 		def, note             string
 	}{
 		{"gemini-4-neon", 3, 15, .15, 32768, []string{"low", "medium", "high", "xhigh"}, "high", "GA for verified enterprise customers in global, us and eu. Global Standard pricing; regional tariffs require an override. Relay foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented. Provider segments support 65,536; continuation and background execution are not implemented."},
-		{geminiOpenaiCompatible.GeminiHeliumModel, 1.5, 7.5, .075, vertexReceiptedOutputLimit, []string{"minimal", "low", "medium", "high", "xhigh"}, "high", "Global Standard pricing. Foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented."},
+		{geminiOpenaiCompatible.GeminiHeliumModel, 1.5, 7.5, .075, geminiOpenaiCompatible.GeminiHeliumVertexForegroundOutputLimit, []string{"minimal", "low", "medium", "high", "xhigh"}, "high", "Global Standard pricing. Foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented."},
 		{"gemini-4-hydrogen", 1.5, 7.5, .075, 65536, []string{"low", "medium", "high", "xhigh"}, "high", "GA short-term availability. Global, us and eu. Foreground GenerateContent only; continuation and background execution are not implemented."},
 		{"gemini-4-carbon", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "medium", "Verified enterprise customers in select regions only. Standard gross tariff; promotional credits are not deducted. Foreground only."},
 		{"gemini-4-carbon-cyber-permissive", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "high", "Fairwind allowlist required; global and us only. Computer use is unavailable. Foreground only."},
@@ -88,7 +88,9 @@ func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIReque
 	}
 	limit := 65536
 	cappedAt32K := helium || name == "gemini-4-neon" || name == argonCyberModel
-	if cappedAt32K || (four && !xhighModel && !request.Stream) {
+	if helium {
+		limit = geminiOpenaiCompatible.GeminiHeliumVertexForegroundOutputLimit
+	} else if cappedAt32K || (four && !xhighModel && !request.Stream) {
 		limit = vertexReceiptedOutputLimit
 	}
 	explicitLimit := request.ExplicitMaxOutputTokens()
@@ -101,7 +103,8 @@ func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIReque
 	if native.GenerationConfig.MaxOutputTokens < 0 || native.GenerationConfig.MaxOutputTokens > limit {
 		return errors.Errorf("validation failed: %s foreground output limit is %d tokens; long decoding is unsupported", name, limit)
 	}
-	if four && request.N != nil && *request.N > 1 {
+	// Shared native conversion has already validated Helium candidates.
+	if !helium && four && request.N != nil && *request.N > 1 {
 		return errors.Errorf("validation failed: %s supports one candidate", name)
 	}
 	if four {

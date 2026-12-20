@@ -70,6 +70,20 @@ func applyCollisionSuffix(base, original string) string {
 	return base + suffix
 }
 
+// ReserveClaudeToolNames reserves already valid function names in the expanded
+// source catalog before conversion. Pass the original declarations, never an
+// already sanitized request. A new local slot can also displace a provisional
+// alias from the first, unexpanded conversion.
+func ReserveClaudeToolNames(c *gin.Context, tools []model.ClaudeTool) {
+	names, _ := getOrInitToolNameMap(c)
+	for _, tool := range tools {
+		if name, changed := SanitizeToolName(tool.Name); name != "" && !changed {
+			names[name] = name
+		}
+	}
+	c.Set(ctxkey.ToolNameSanitizeMap, names)
+}
+
 // SanitizeRequestToolNames rewrites tool/function identifiers across a chat
 // completion request so the payload passes DeepSeek's regex validator. The
 // reverse map (sanitized → original) is stashed on c under

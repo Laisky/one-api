@@ -91,6 +91,8 @@ func TestClaudeDiscoveryOwnership(t *testing.T) {
 			drainCriticalTasks(t)
 			if tc.disabled {
 				require.Zero(t, localCalls.Load(), "tool_choice none must prohibit local execution")
+				require.NotNil(t, apiErr)
+				require.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
 				require.EqualValues(t, 1, rounds.Load())
 				require.EqualValues(t, 5, requestCostQuota(t, id))
 				require.Equal(t, balance-5, reloadUserQuota(t))

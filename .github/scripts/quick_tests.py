@@ -37,12 +37,33 @@ SELECTIONS = {
 
 
 BILLING_SMOKE = {
+    "relay/adaptor/gemini": (
+        "TestGeminiDeveloperToolHistory",
+        "TestGeminiDeveloperToolIDs",
+        "TestGeminiDeveloperLegacyHistory",
+        "TestConvertRequestSurvivesMalformedToolCalls",
+    ),
+    "relay/adaptor/vertexai/gemini": (
+        "TestVertexContinuationNativeResponses",
+        "TestVertexContinuationRejectsInvalidHistory",
+        "TestVertexToolHistoryPositionBinding",
+    ),
+    "relay/adaptor/openai_compatible": (
+        "TestConvertClaudeRequest_ToOpenAI",
+        "TestConvertClaudeRequest_PreservesToolSearchIdentity",
+    ),
+    "relay/adaptor/geminiOpenaiCompatible": ("TestHeliumChannelDiscovery",),
     "relay/controller": (
         "TestAzureSpeechMigrationHTTP",
         "TestHeliumMCPFirstRoundCredit",
         "TestHeliumRelayContract",
         "TestGeminiCompatibleChatNestedEffortWire",
         "TestClaudeDiscoveryOwnership",
+        "TestConvertedClaudeDiscoveryContract",
+        "TestMCPArgumentPrecision",
+        "TestDeferredMCPStoredNumericSchema",
+        "TestMCPNativeGoogleAudioReceipts",
+        "TestSecurityMCPTierCumulativeQuote",
         "TestHeliumMCPMediaReplayAdmission",
         "TestClaudeDiscoveryLocalReplacement",
         "TestClaudeDiscoveryConvertedRounds",
@@ -175,7 +196,13 @@ def run_go(go, arguments, output, label, deadline):
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(event, dict) and event.get("Action") == "fail" and event.get("Test"):
+            if not isinstance(event, dict):
+                continue
+            if event.get("Action") == "output":
+                site = re.search(r"([a-zA-Z0-9_]+_test\.go:[0-9]+)", event.get("Output", ""))
+                if site:
+                    print(f"Test location {event.get('Test')} {site.group(1)}")
+            if event.get("Action") == "fail" and event.get("Test"):
                 print(f"FAILED {event.get('Package')} {event['Test']}")
         raise ValueError(f"{label} exited {result.returncode}; see {output}")
     return parse_events(result.stdout), receipt

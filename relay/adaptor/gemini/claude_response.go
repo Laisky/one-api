@@ -24,9 +24,12 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// claudeGeminiToolID generates a Claude-style tool_use id for a Gemini
-// function call, which carries no call id of its own.
-func claudeGeminiToolID() string {
+// claudeGeminiToolID preserves the Developer call ID for native replay. It
+// generates a Claude tool_use ID for Vertex and older calls without an ID.
+func claudeGeminiToolID(c *gin.Context, call *FunctionCall) string {
+	if call.ID != "" && !geminiVertexPartPositions(c) {
+		return call.ID
+	}
 	return "toolu_" + random.GetRandomString(29)
 }
 
@@ -113,7 +116,7 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 				}
 				claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{
 					Type:         "tool_use",
-					ID:           claudeGeminiToolID(),
+					ID:           claudeGeminiToolID(c, part.FunctionCall),
 					Name:         part.FunctionCall.FunctionName,
 					Input:        openai_compatible.ClaudeToolInput(c, part.FunctionCall.FunctionName, part.FunctionCall.Arguments),
 					ExtraContent: model.GooglePartMetadata(part.ThoughtSignature, part.Thought),
@@ -192,6 +195,7 @@ func geminiClaudeUsageReceipt(prompt, completion, cached int) *model.Usage {
 
 // claudeGeminiToolUse is one Gemini function call awaiting rendering.
 type claudeGeminiToolUse struct {
+	id   string
 	name string
 	// input is the normalized tool_use input; args is the upstream argument
 	// JSON, which the output-token estimate counts.
@@ -317,7 +321,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 			if part.ThoughtSignature != "" || part.Thought {
 				hasNativeMetadata = true
 			}
-			nativeBlocks = appendClaudeNativeBlocks(nativeBlocks, part)
+			nativeBlocks = appendClaudeNativeBlocks(c, nativeBlocks, part)
 			if part.Text != "" {
 				textBuilder.WriteString(part.Text)
 				if nanoOutput {
@@ -344,7 +348,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 				// The streamed block carries the input the buffered conversion
 				// renders, so both paths treat odd args identically.
 				input := openai_compatible.ClaudeToolInput(c, part.FunctionCall.FunctionName, part.FunctionCall.Arguments)
-				toolUses = append(toolUses, claudeGeminiToolUse{name: part.FunctionCall.FunctionName, input: string(input), args: argStr, extraContent: model.GooglePartMetadata(part.ThoughtSignature, part.Thought)})
+				toolUses = append(toolUses, claudeGeminiToolUse{id: nativeBlocks[len(nativeBlocks)-1].ID, name: part.FunctionCall.FunctionName, input: string(input), args: argStr, extraContent: model.GooglePartMetadata(part.ThoughtSignature, part.Thought)})
 			}
 		}
 	}
@@ -391,7 +395,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 			em.StopBlock(index)
 		}
 		for _, tool := range toolUses {
-			index := em.StartBlock(model.ClaudeContent{Type: "tool_use", ID: claudeGeminiToolID(), Name: tool.name, ExtraContent: tool.extraContent})
+			index := em.StartBlock(model.ClaudeContent{Type: "tool_use", ID: tool.id, Name: tool.name, ExtraContent: tool.extraContent})
 			em.InputJSONDelta(index, tool.input)
 			em.StopBlock(index)
 		}

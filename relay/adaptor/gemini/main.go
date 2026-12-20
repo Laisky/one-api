@@ -360,13 +360,10 @@ func convertRequest(ctx context.Context, textRequest model.GeneralOpenAIRequest,
 			shouldAddDummyModelMessage = true
 			content.Role = "user"
 		}
-		// Handle tool responses - convert to user role with function response format
+		// Keep one placeholder per source message until native history
+		// binds all corresponding function results in the restored call order.
 		if content.Role == "tool" {
-			// Tool responses in OpenAI are converted to user messages in Gemini
-			// with the function response content
 			content.Role = "user"
-			// Keep the original content as text, as Gemini expects function responses
-			// to be handled in a different format than OpenAI
 		}
 
 		geminiRequest.Contents = append(geminiRequest.Contents, content)

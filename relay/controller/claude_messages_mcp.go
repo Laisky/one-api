@@ -14,6 +14,7 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -199,16 +200,63 @@ func planConvertedClaudeDiscovery(c *gin.Context, meta *metalib.Meta, request *C
 		}
 		*tool = relaymodel.ClaudeTool{Name: fn.Function.Name, Description: fn.Function.Description, InputSchema: fn.Function.Parameters}
 	}
+	toolnamesafe.ReserveClaudeToolNames(c, request.Tools)
 	chat, err := convertClaudeMCPChatRequest(c, meta, request)
 	if err != nil {
 		return nil, wrapConvertRequestError(err)
 	}
-	if len(chat.Tools) != len(request.Tools) {
-		return nil, wrapConvertRequestError(errors.New("validation failed: conversion did not retain the MCP catalog"))
+	if err := registry.bindDiscoveryNames(c, request, chat); err != nil {
+		return nil, wrapConvertRequestError(err)
 	}
 	registry.originalTools = slices.Clone(chat.Tools)
 	return &claudeMCPRoutePlan{
 		registry: registry, request: chat,
 		names: map[string]struct{}{tooling.BuiltinToolSearch: {}},
 	}, nil
+}
+
+// bindDiscoveryNames binds only eligible local slots from source to the actual
+// Chat declarations. It rejects ambiguous or missing targets before funding.
+// Some adaptors restore the name before the loop, others return the wire name.
+func (r *mcpToolRegistry) bindDiscoveryNames(c *gin.Context, source *ClaudeMessagesRequest, chat *relaymodel.GeneralOpenAIRequest) error {
+	if len(chat.Tools) != len(source.Tools) {
+		return errors.New("validation failed: conversion did not retain the MCP catalog")
+	}
+	r.discoveryNames = make(map[string]string, 2*len(r.toolNameByIndex))
+	if chat.ToolChoice == "none" {
+		return nil
+	}
+	var target string
+	if choice, named := source.ToolChoice.(map[string]any); named && chat.ToolChoice != "auto" && chat.ToolChoice != "required" {
+		target, _ = choice["name"].(string)
+		if fn, ok := choice["function"].(map[string]any); ok {
+			target, _ = fn["name"].(string)
+		}
+		if target == "" {
+			return errors.New("validation failed: invalid tool_choice for converted discovery")
+		}
+	}
+	found := target == ""
+	for i, tool := range chat.Tools {
+		if tool.Function == nil {
+			continue
+		}
+		wire := tool.Function.Name
+		original := source.Tools[i].Name
+		if wire == "" || toolnamesafe.RestoreToolName(c, wire) != original {
+			return errors.New("validation failed: ambiguous converted discovery function name")
+		}
+		if target != "" && original != target {
+			continue
+		}
+		found = true
+		if _, owned := r.toolNameByIndex[i]; owned {
+			r.discoveryNames[wire] = original
+			r.discoveryNames[original] = original
+		}
+	}
+	if !found {
+		return errors.New("validation failed: tool_choice targets a function unavailable after discovery conversion")
+	}
+	return nil
 }

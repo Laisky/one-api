@@ -36,6 +36,19 @@ type mcpToolRegistry struct {
 	originalTools    []relaymodel.Tool
 	toolNameByIndex  map[int]string
 	selectedIndex    map[string]int
+	// discoveryNames binds provider and restored spellings to the same local
+	// tool. A non-nil map restricts execution to the planned discovery slots.
+	discoveryNames map[string]string
+}
+
+// catalogName returns the original local name for a returned call. Only
+// converted discovery can rename a slot or restrict it through tool_choice.
+func (r *mcpToolRegistry) catalogName(name string) string {
+	name = strings.TrimSpace(name)
+	if r.discoveryNames != nil {
+		return r.discoveryNames[name]
+	}
+	return name
 }
 
 // isMCPTool reports whether the registry has a candidate list for the tool name.
@@ -43,7 +56,7 @@ func (r *mcpToolRegistry) isMCPTool(name string) bool {
 	if r == nil {
 		return false
 	}
-	_, ok := r.candidatesByName[strings.ToLower(strings.TrimSpace(name))]
+	_, ok := r.candidatesByName[strings.ToLower(r.catalogName(name))]
 	return ok
 }
 
@@ -395,6 +408,12 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(err, "invalid_mcp_tier_quote", 400)
 			}
 			count = 1
+		} else if measured, handled, apiErr := countPreparedGoogleMedia(c, meta, converted, adaptorInstance); handled {
+			if apiErr != nil {
+				return nil, accumulated, summary, incrementalCharged, apiErr
+			}
+			promptTokens = measured.PromptTokens
+			meta.PromptTokens = promptTokens
 		} else {
 			promptTokens = getPromptTokens(gmw.Ctx(c), request, meta.Mode)
 		}
@@ -408,6 +427,11 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 		}
 
 		response, usage, respErr := doChatRequestOnce(c, meta, adaptorInstance, request, prepared)
+		if isNativeGoogleChannel(meta) {
+			// Check each receipt before merging. A later complete audio receipt
+			// must not hide a missing modality breakdown in an earlier round.
+			applyNativeGoogleUsageEvidence(c, usage)
+		}
 		if respErr != nil {
 			if usage != nil {
 				// Accepted work owns this round's reservation even when its receipt fails.
@@ -458,6 +482,9 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 		}
 		lg.Debug("mcp tool calls received", zap.Strings("tool_calls", callNames), zap.Strings("unmatched_tools", unmatched))
 
+		if request.ToolChoice == "none" {
+			return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(errors.New("provider returned a tool call with tool_choice none"), "invalid_upstream_response", 502)
+		}
 		if !allMCPToolCalls(choice.Message.ToolCalls, registry) {
 			lg.Debug("skipping mcp execution due to non-mcp tool calls")
 			return response, accumulated, summary, incrementalCharged, nil
@@ -493,6 +520,11 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 			return response, accumulated, summary, incrementalCharged, nil
 		}
 		request.Messages = append(request.Messages, results...)
+		if registry.discoveryNames != nil {
+			// The first successful round fulfilled the forced choice. Requiring
+			// another call would prevent the model from answering.
+			request.ToolChoice = nil
+		}
 		lg.Debug("mcp tool round completed", zap.Int("round", round+1))
 	}
 
@@ -626,7 +658,7 @@ func executeMCPToolCalls(c *gin.Context, registry *mcpToolRegistry, calls []rela
 			}
 			executed[callID] = struct{}{}
 		}
-		name := strings.TrimSpace(call.Function.Name)
+		name := registry.catalogName(call.Function.Name)
 		nameKey := strings.ToLower(name)
 		candidates := registry.candidatesByName[nameKey]
 		if len(candidates) == 0 {

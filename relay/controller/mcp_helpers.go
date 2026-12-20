@@ -46,35 +46,36 @@ func buildFunctionToolFromMCP(candidate mcp.ToolCandidate) (relaymodel.Tool, err
 	}, nil
 }
 
-// parseToolArguments converts tool arguments into a JSON object.
+// parseToolArguments accepts provider objects or encoded objects. It returns
+// the same numeric values to schema validation and the MCP transport.
 func parseToolArguments(raw any) (map[string]any, error) {
-	if raw == nil {
-		return map[string]any{}, nil
-	}
+	var payload []byte
 	switch v := raw.(type) {
+	case nil:
+		return map[string]any{}, nil
 	case map[string]any:
 		return v, nil
 	case string:
-		trimmed := strings.TrimSpace(v)
-		if trimmed == "" {
+		if strings.TrimSpace(v) == "" {
 			return map[string]any{}, nil
 		}
-		var parsed map[string]any
-		if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
-			return nil, errors.Wrap(err, "unmarshal string argument to map")
-		}
-		return parsed, nil
+		payload = []byte(v)
 	default:
-		payload, err := json.Marshal(v)
+		encoded, err := json.Marshal(v)
 		if err != nil {
-			return nil, errors.Wrap(err, "marshal argument to json")
+			return nil, errors.Wrap(err, "marshal tool arguments")
 		}
-		var parsed map[string]any
-		if err := json.Unmarshal(payload, &parsed); err != nil {
-			return nil, errors.Wrap(err, "unmarshal argument payload to map")
-		}
-		return parsed, nil
+		payload = encoded
 	}
+	var parsed relaymodel.ToolArgumentValue
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		return nil, errors.Wrap(err, "unmarshal tool arguments")
+	}
+	object, ok := parsed.Value.(map[string]any)
+	if !ok && parsed.Value != nil {
+		return nil, errors.New("tool arguments must be a JSON object")
+	}
+	return object, nil
 }
 
 // buildToolResultMessage converts the model-visible portion of result into a
@@ -185,9 +186,16 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 	if err != nil {
 		return nil, err
 	}
+	merged.NativeGoogleAudio, err = mergeNativeGoogleAudio(left.NativeGoogleAudio, right.NativeGoogleAudio)
+	if err != nil {
+		return nil, errors.Wrap(err, "aggregate native audio usage")
+	}
 	if details != nil {
 		owned := *details
 		owned.CachedTokens = cached
+		if merged.NativeGoogleAudio != nil {
+			owned.AudioTokens = merged.NativeGoogleAudio.Tokens
+		}
 		merged.PromptTokensDetails = &owned
 	}
 	if base == nil {
@@ -223,10 +231,18 @@ func fundMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, promptTo
 	} else {
 		inputRatios, completionRatios := getChannelRatios(c)
 		group := c.GetFloat64(ctxkey.ChannelRatio)
-		rate := pricing.ResolveModelRatioAt(modelName, configs, inputRatios, provider, meta.StartTime) * group
+		modelRatio := pricing.ResolveModelRatioAt(modelName, configs, inputRatios, provider, meta.StartTime)
+		rate := modelRatio * group
 		promptRate := quotautil.FlatAdmissionPromptRate(rate, group, cfg)
 		completion := pricing.ResolveCompletionRatioAt(modelName, configs, completionRatios, provider, meta.StartTime)
 		quote, err = estimateMCPRoundPreConsumeQuota(promptTokens, maxOutput, count, rate, promptRate, completion)
+		if measured := measuredGooglePrompt(c, meta, promptTokens); err == nil && measured != nil {
+			quote = withMediaPromptQuota(quote, quotautil.ComputeInput{
+				Usage: measured, ModelName: modelName, ModelRatio: modelRatio, GroupRatio: group,
+				ChannelModelRatio: inputRatios, ChannelCompletionRatio: completionRatios,
+				ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: meta.StartTime,
+			})
+		}
 		total = quote
 	}
 	if err != nil {
@@ -493,6 +509,9 @@ func quoteMCPTierRoundQuota(c *gin.Context, meta *metalib.Meta, modelName string
 		ChannelModelConfigs: configs, ChannelCompletionRatio: channelCompletionRatio,
 		PricingAdaptor: provider, RequestTime: meta.StartTime,
 	}
+	if measured := measuredGooglePrompt(c, meta, promptTokens); measured != nil {
+		input.Usage = measured
+	}
 	options := promptCacheContractFor(meta, modelName).admissionOptions(write5m, write1h, count)
 	roundQuote, _, err := quotautil.EstimateTierAdmission(input, maxOutput, 0, options)
 	if err != nil || accumulated == nil {
@@ -539,6 +558,10 @@ func quoteMCPTierRoundQuota(c *gin.Context, meta *metalib.Meta, modelName string
 	}
 	usage := *accumulated
 	usage.PromptTokens += promptTokens
+	usage.NativeGoogleAudio, err = mergeNativeGoogleAudio(usage.NativeGoogleAudio, input.Usage.NativeGoogleAudio)
+	if err != nil {
+		return 0, 0, errors.Wrap(err, "aggregate native audio allowance")
+	}
 	input.Usage = &usage
 	options.OutputCount = 1
 	totalQuote, _, err := quotautil.EstimateTierAdmission(input, accumulated.CompletionTokens+maxOutput*count, 0, options)

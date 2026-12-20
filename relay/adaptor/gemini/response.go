@@ -57,6 +57,15 @@ type ChatPromptFeedback struct {
 	SafetyRatings []ChatSafetyRating `json:"safetyRatings"`
 }
 
+// chatToolID returns the Developer ID for this call or a distinct Chat ID for
+// Vertex and older responses without IDs. The request context selects Vertex.
+func (call *FunctionCall) chatToolID(c *gin.Context) string {
+	if call.ID != "" && !geminiVertexPartPositions(c) {
+		return call.ID
+	}
+	return "call_" + random.GetUUID()
+}
+
 // getToolCalls extracts function call tool information from a Gemini chat candidate.
 // It processes all parts that contain function calls and returns them as OpenAI-compatible tool calls.
 // Returns an empty slice if no function calls are present or if the candidate has no parts.
@@ -84,7 +93,7 @@ func getToolCalls(c *gin.Context, candidate *ChatCandidate) []model.Tool {
 		}
 		toolCall := model.Tool{
 			ExtraContent: geminiPartExtraContent(part, partIndex, geminiBufferedPartPositions(c, candidate)),
-			Id:           fmt.Sprintf("call_%s", random.GetUUID()),
+			Id:           part.FunctionCall.chatToolID(c),
 			Type:         "function",
 			Function: &model.Function{
 				Arguments: string(argsBytes),
@@ -119,7 +128,7 @@ func getStreamingToolCalls(c *gin.Context, candidate *ChatCandidate) []model.Too
 		index := nextGeminiCompleteToolIndex(c, candidate.Index)
 		toolCall := model.Tool{
 			ExtraContent: geminiPartExtraContent(part, partIndex, false),
-			Id:           fmt.Sprintf("call_%s", random.GetUUID()),
+			Id:           part.FunctionCall.chatToolID(c),
 			Type:         "function",
 			Function: &model.Function{
 				Arguments: string(argsBytes),

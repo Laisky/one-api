@@ -79,6 +79,9 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		if err != nil {
 			return nil, errors.Wrap(err, "convert native Gemini request")
 		}
+		if err := developerHistory.configureToolHistory(geminiRequest, request, nativeEffectiveModel(c, request.Model)); err != nil {
+			return nil, errors.Wrap(err, "configure Gemini function history")
+		}
 		return geminiRequest, nil
 	}
 }

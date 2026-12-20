@@ -81,14 +81,16 @@ type FileData struct {
 }
 
 type FunctionCall struct {
+	ID           string          `json:"id,omitempty"`
 	PartialArgs  json.RawMessage `json:"partialArgs,omitempty"`
 	WillContinue *bool           `json:"willContinue,omitempty"`
 	FunctionName string          `json:"name"`
 	Arguments    any             `json:"args"`
 }
 
-// FunctionResponse carries a correlated Vertex v1 tool result as a JSON object.
+// FunctionResponse carries a correlated native tool result as a JSON object.
 type FunctionResponse struct {
+	ID       string         `json:"id,omitempty"`
 	Name     string         `json:"name"`
 	Response map[string]any `json:"response"`
 }
