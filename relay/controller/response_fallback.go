@@ -274,16 +274,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		applyOutputAudioCharges(c, &usage, meta)
 		applyOutputVideoCharges(c, &usage, meta)
 		tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
-		if mcpSummary != nil && mcpSummary.summary != nil {
-			var existing *model.ToolUsageSummary
-			if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
-				if summary, ok := raw.(*model.ToolUsageSummary); ok {
-					existing = summary
-				}
-			}
-			merged := mergeToolUsageSummaries(existing, mcpSummary.summary)
-			c.Set(ctxkey.ToolInvocationSummary, merged)
-		}
+		recordMCPSummary(c, mcpSummary)
 
 		if execErr == nil {
 			choices := make([]openai_compatible.TextResponseChoice, 0, len(response.Choices))

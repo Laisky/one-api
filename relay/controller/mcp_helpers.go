@@ -435,6 +435,17 @@ func splitMCPToolName(name string) (string, string) {
 	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
 }
 
+// recordMCPSummary adds completed local invocations to the request's provider
+// charges. Chat, Responses and both Messages loops share this settlement step.
+func recordMCPSummary(c *gin.Context, summary *mcpExecutionSummary) {
+	if summary == nil || summary.summary == nil {
+		return
+	}
+	raw, _ := c.Get(ctxkey.ToolInvocationSummary)
+	existing, _ := raw.(*model.ToolUsageSummary)
+	c.Set(ctxkey.ToolInvocationSummary, mergeToolUsageSummaries(existing, summary.summary))
+}
+
 // mergeToolUsageSummaries merges MCP summary into existing summary when available.
 func mergeToolUsageSummaries(existing *model.ToolUsageSummary, addition *model.ToolUsageSummary) *model.ToolUsageSummary {
 	if existing == nil {

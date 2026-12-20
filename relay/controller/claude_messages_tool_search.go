@@ -63,14 +63,7 @@ func injectDeferredMCPToolsForToolSearch(c *gin.Context, request *ClaudeMessages
 		return nil, errors.Wrap(err, "get relay user from context")
 	}
 
-	channelRecord := func() *model.Channel {
-		if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
-			if channel, ok := channelModel.(*model.Channel); ok {
-				return channel
-			}
-		}
-		return nil
-	}()
+	channelRecord := claudeChannelRecord(c)
 	channelBlacklist, err := loadChannelMCPBlacklist(channelRecord)
 	if err != nil {
 		return nil, errors.Wrap(err, "load channel mcp blacklist")
@@ -447,13 +440,6 @@ func executeClaudeMCPToolCalls(
 	lg := gmw.GetLogger(c)
 	results := make(map[string]string, len(calls))
 
-	// Build a temporary mcpToolRegistry for callMCPToolWithFallback compatibility
-	compatRegistry := &mcpToolRegistry{
-		candidatesByName: registry.candidatesByName,
-		requestHeaders:   registry.requestHeaders,
-		selectedIndex:    registry.selectedIndex,
-	}
-
 	for _, call := range calls {
 		callID := strings.TrimSpace(call.ID)
 		if callID != "" {
@@ -471,7 +457,7 @@ func executeClaudeMCPToolCalls(
 		}
 
 		startIndex := registry.selectedCandidateIndex(nameKey)
-		selected, result, err := callMCPToolWithFallback(c, compatRegistry, nameKey, call.Input, candidates, startIndex, []string{callID})
+		selected, result, err := callMCPToolWithFallback(c, registry, nameKey, call.Input, candidates, startIndex, []string{callID})
 		if err != nil {
 			results[callID] = `{"error": ` + marshalStringJSON(err.Error()) + `}`
 			lg.Warn("MCP tool call failed in tool search loop",

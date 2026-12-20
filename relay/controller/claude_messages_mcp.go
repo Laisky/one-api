@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
@@ -22,6 +21,7 @@ import (
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 	"github.com/Laisky/one-api/relay/tooling"
 )
 
@@ -58,14 +58,7 @@ func detectClaudeMCPTools(c *gin.Context, meta *metalib.Meta, request *ClaudeMes
 	if request == nil {
 		return nil, nil, nil, nil
 	}
-	channelRecord := func() *model.Channel {
-		if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
-			if channel, ok := channelModel.(*model.Channel); ok {
-				return channel
-			}
-		}
-		return nil
-	}()
+	channelRecord := claudeChannelRecord(c)
 
 	probe := &relaymodel.GeneralOpenAIRequest{Model: request.Model, Tools: buildClaudeToolsForMCP(request)}
 	registry, mcpToolNames, regErr := expandMCPBuiltinsInChatRequest(c, meta, channelRecord, adaptorInstance, probe)
@@ -145,6 +138,27 @@ type claudeMCPRoutePlan struct {
 	registry   *mcpToolRegistry
 	names      map[string]struct{}
 	request    *relaymodel.GeneralOpenAIRequest
+}
+
+// runChat executes the converted Messages plan using the opening hold. Only
+// intermediate rounds use Chat mode. Restore the downstream flags before
+// rendering or settling any result, including a failure with accepted usage.
+func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold int64) (*openai.TextResponse, *relaymodel.Usage, *mcpExecutionSummary, int64, *relaymodel.ErrorWithStatusCode) {
+	plan.request.ToolChoice = normalizeChatToolChoiceForMCP(plan.request.ToolChoice, plan.names)
+	plan.request.Stream = false
+	mode := meta.Mode
+	native, conversion := c.GetBool(ctxkey.ClaudeMessagesNative), c.GetBool(ctxkey.ClaudeMessagesConversion)
+	defer func() {
+		meta.Mode = mode
+		c.Set(ctxkey.ClaudeMessagesNative, native)
+		c.Set(ctxkey.ClaudeMessagesConversion, conversion)
+		metalib.Set2Context(c, meta)
+	}()
+	// Converted MCP has always returned a single buffered Messages reply.
+	meta.Mode, meta.IsStream = relaymode.ChatCompletions, false
+	c.Set(ctxkey.ClaudeMessagesNative, false)
+	c.Set(ctxkey.ClaudeMessagesConversion, false)
+	return executeChatMCPToolLoop(c, meta, plan.request, plan.registry, hold)
 }
 
 // planClaudeMCPRoute performs the same MCP discovery formerly done only after

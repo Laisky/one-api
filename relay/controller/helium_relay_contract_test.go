@@ -23,34 +23,63 @@ import (
 	"github.com/Laisky/one-api/relay/state"
 )
 
-// TestHeliumRelayContract exercises the HTTP handlers against a loopback upstream
-// and observes provider payloads and the persisted quota ledger.
-func TestHeliumRelayContract(t *testing.T) {
-	const helium = "gemini-helium"
-	const balance int64 = 1_000_000
+// heliumTestCase describes a client request, its mapped channel and its observable outcome.
+type heliumTestCase struct {
+	name, path, model, actual, extra string
+	channel                          int
+	enforce, reject, stream          bool
+	effort, tier, finish             string
+	limit, defaultLimit, denyStatus  int
+	initial                          int64
+	checkSampling, captureHold       bool
+	expectSampling, expectFunction   bool
+	hostedSearchPrice, stateEnabled  bool
+	denyField                        string
+}
+
+// heliumAdmissionCases returns the candidate boundary and dated search cases
+// shared across the three mapped channels, with and without streaming.
+func heliumAdmissionCases() []heliumTestCase {
+	var cases []heliumTestCase
+	for _, ch := range []int{channeltype.Gemini, channeltype.GeminiOpenAICompatible, channeltype.VertextAI} {
+		for _, stream := range []bool{false, true} {
+			for _, n := range []int{-1, 0} {
+				cases = append(cases, heliumTestCase{
+					name:    fmt.Sprintf("candidate-boundary/%d/n=%d/stream=%t", ch, n, stream),
+					channel: ch, model: "alias", stream: stream,
+					extra:  fmt.Sprintf(`,"n":%d,"max_completion_tokens":128`, n),
+					reject: n < 0, denyStatus: http.StatusBadRequest,
+				})
+			}
+		}
+		for _, kind := range []string{"web_search", "web_search_preview", "web_search_2025_08_26", "web_search_preview_2025_03_11"} {
+			for _, stream := range []bool{false, true} {
+				cases = append(cases, heliumTestCase{
+					name: fmt.Sprintf("versioned-search/%d/%s/stream=%t", ch, kind, stream),
+					path: "/v1/responses", model: "alias", channel: ch, stream: stream,
+					extra:  fmt.Sprintf(",%q:[{%q:%q}]", "tools", "type", kind),
+					reject: true, denyStatus: http.StatusBadRequest, denyField: "web_search",
+				})
+			}
+		}
+	}
+	return cases
+}
+
+// heliumProtocolCases returns the protocol, reasoning, quota and conversion
+// expectations for the given stable model name and its mapped aliases.
+func heliumProtocolCases(helium string) []heliumTestCase {
 	const fn = `{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}`
 	const search = `{"type":"web_search"}`
-	type testCase struct {
-		name, path, model, actual, extra string
-		channel                          int
-		enforce, reject, stream          bool
-		effort, tier, finish             string
-		limit, defaultLimit, denyStatus  int
-		initial                          int64
-		checkSampling, captureHold       bool
-		expectSampling, expectFunction   bool
-		hostedSearchPrice, stateEnabled  bool
-		denyField                        string
-	}
-	var cases []testCase
+	var cases []heliumTestCase
 	// An explicit query is still needed on providers that read only the
 	// flat field; Gemini must not turn a query default into a conflicting
 	// second body control.
 	cases = append(cases,
-		testCase{name: "deepseek/nested-with-query", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", extra: `,"reasoning":{"effort":"low"}`, effort: "low"},
-		testCase{name: "deepseek/query-only", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", effort: "low"},
-		testCase{name: "deepseek/explicit-flat", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", extra: `,"reasoning_effort":"max"`, effort: "max"},
-		testCase{name: "hydrogen/nested-with-query", channel: channeltype.GeminiOpenAICompatible, model: "alias", actual: "gemini-4-hydrogen", path: "/v1/chat/completions?thinking=true&reasoning_effort=high", extra: `,"reasoning":{"effort":"minimal"}`, effort: "low", enforce: true},
+		heliumTestCase{name: "deepseek/nested-with-query", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", extra: `,"reasoning":{"effort":"low"}`, effort: "low"},
+		heliumTestCase{name: "deepseek/query-only", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", effort: "low"},
+		heliumTestCase{name: "deepseek/explicit-flat", channel: channeltype.DeepSeek, model: "alias", actual: "deepseek-v4-flash", path: "/v1/chat/completions?thinking=true&reasoning_effort=low", extra: `,"reasoning_effort":"max"`, effort: "max"},
+		heliumTestCase{name: "hydrogen/nested-with-query", channel: channeltype.GeminiOpenAICompatible, model: "alias", actual: "gemini-4-hydrogen", path: "/v1/chat/completions?thinking=true&reasoning_effort=high", extra: `,"reasoning":{"effort":"minimal"}`, effort: "low", enforce: true},
 	)
 
 	for _, enforce := range []bool{false, true} {
@@ -60,17 +89,17 @@ func TestHeliumRelayContract(t *testing.T) {
 				if tier != "" {
 					extra = `,"service_tier":"` + tier + `"`
 				}
-				cases = append(cases, testCase{name: fmt.Sprintf("tier/%s/%s/enforce=%t", path, tier, enforce), path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: extra, tier: "standard", reject: tier == "priority" || tier == "flex"})
+				cases = append(cases, heliumTestCase{name: fmt.Sprintf("tier/%s/%s/enforce=%t", path, tier, enforce), path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: extra, tier: "standard", reject: tier == "priority" || tier == "flex"})
 			}
 		}
 		cases = append(cases,
-			testCase{name: fmt.Sprintf("legacy-tier/enforce=%t", enforce), model: "alias", actual: "gemini-2.5-flash", channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"service_tier":"flex"`, tier: "flex"},
-			testCase{name: fmt.Sprintf("legacy-reasoning/enforce=%t", enforce), model: "alias", actual: "gemini-4-hydrogen", channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"reasoning":{"effort":"minimal"},"temperature":0.4`, effort: "low"},
-			testCase{name: fmt.Sprintf("flat-reasoning/enforce=%t", enforce), channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"reasoning_effort":"minimal"`, effort: "minimal"},
-			testCase{name: fmt.Sprintf("direct-reject-tier/enforce=%t", enforce), channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"service_tier":"priority"`, reject: true},
+			heliumTestCase{name: fmt.Sprintf("legacy-tier/enforce=%t", enforce), model: "alias", actual: "gemini-2.5-flash", channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"service_tier":"flex"`, tier: "flex"},
+			heliumTestCase{name: fmt.Sprintf("legacy-reasoning/enforce=%t", enforce), model: "alias", actual: "gemini-4-hydrogen", channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"reasoning":{"effort":"minimal"},"temperature":0.4`, effort: "low"},
+			heliumTestCase{name: fmt.Sprintf("flat-reasoning/enforce=%t", enforce), channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"reasoning_effort":"minimal"`, effort: "minimal"},
+			heliumTestCase{name: fmt.Sprintf("direct-reject-tier/enforce=%t", enforce), channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"service_tier":"priority"`, reject: true},
 		)
 		for _, model := range []string{helium, "alias"} {
-			cases = append(cases, testCase{name: fmt.Sprintf("normalize/%s/enforce=%t", model, enforce), model: model, channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"reasoning":{"effort":"minimal"},"temperature":0.4`, effort: "minimal"})
+			cases = append(cases, heliumTestCase{name: fmt.Sprintf("normalize/%s/enforce=%t", model, enforce), model: model, channel: channeltype.GeminiOpenAICompatible, enforce: enforce, extra: `,"reasoning":{"effort":"minimal"},"temperature":0.4`, effort: "minimal"})
 		}
 	}
 	for _, tc := range []struct{ name, extra string }{
@@ -78,34 +107,33 @@ func TestHeliumRelayContract(t *testing.T) {
 		{"search-options", `,"web_search_options":{}`},
 		{"search-and-function", `,"tools":[` + fn + `,` + search + `]`},
 	} {
-		cases = append(cases, testCase{name: tc.name, model: "alias", channel: channeltype.Gemini, extra: tc.extra, reject: true})
+		cases = append(cases, heliumTestCase{name: tc.name, model: "alias", channel: channeltype.Gemini, extra: tc.extra, reject: true})
 	}
-	cases = append(cases, testCase{name: "function-only", channel: channeltype.Gemini, extra: `,"tools":[` + fn + `]`}, testCase{name: "developer-cap", channel: channeltype.Gemini, extra: `,"max_completion_tokens":65536`, limit: 65536})
+	cases = append(cases, heliumTestCase{name: "function-only", channel: channeltype.Gemini, extra: `,"tools":[` + fn + `]`}, heliumTestCase{name: "developer-cap", channel: channeltype.Gemini, extra: `,"max_completion_tokens":65536`, limit: 65536})
 	for _, channel := range []int{channeltype.Gemini, channeltype.VertextAI, channeltype.GeminiOpenAICompatible} {
 		for _, model := range []string{helium, "alias"} {
 			for _, query := range []string{"", "?thinking=true"} {
-				cases = append(cases, testCase{name: fmt.Sprintf("reasoning/%d/%s/%s", channel, model, query), path: "/v1/responses" + query, model: model, channel: channel, extra: `,"reasoning":{"effort":"minimal"}`, effort: "minimal"})
+				cases = append(cases, heliumTestCase{name: fmt.Sprintf("reasoning/%d/%s/%s", channel, model, query), path: "/v1/responses" + query, model: model, channel: channel, extra: `,"reasoning":{"effort":"minimal"}`, effort: "minimal"})
 			}
 		}
-		cases = append(cases, testCase{name: fmt.Sprintf("reasoning-default/%d", channel), path: "/v1/responses?thinking=true", channel: channel, effort: "high"}, testCase{name: fmt.Sprintf("reasoning-conflict/%d", channel), channel: channel, extra: `,"reasoning_effort":"low","reasoning":{"effort":"minimal"}`, reject: true})
+		cases = append(cases, heliumTestCase{name: fmt.Sprintf("reasoning-default/%d", channel), path: "/v1/responses?thinking=true", channel: channel, effort: "high"}, heliumTestCase{name: fmt.Sprintf("reasoning-conflict/%d", channel), channel: channel, extra: `,"reasoning_effort":"low","reasoning":{"effort":"minimal"}`, reject: true})
 	}
 	cases = append(cases,
-		testCase{name: "vertex/xhigh", channel: channeltype.VertextAI, extra: `,"reasoning_effort":"xhigh","max_tokens":32768`, effort: "xhigh", limit: 32768},
-		testCase{name: "responses/native-search", channel: channeltype.Gemini, path: "/v1/responses", model: "alias", extra: `,"tools":[` + search + `]`, reject: true},
+		heliumTestCase{name: "vertex/xhigh", channel: channeltype.VertextAI, extra: `,"reasoning_effort":"xhigh","max_tokens":32768`, effort: "xhigh", limit: 32768},
+		heliumTestCase{name: "responses/native-search", channel: channeltype.Gemini, path: "/v1/responses", model: "alias", extra: `,"tools":[` + search + `]`, reject: true},
 	)
 	for _, stream := range []bool{false, true} {
 		for _, field := range []string{"max_tokens", "max_completion_tokens"} {
 			for _, limit := range []int{32768, 32769, 65536, 65537} {
-				cases = append(cases, testCase{name: fmt.Sprintf("vertex/%s/%d/stream=%t", field, limit, stream), channel: channeltype.VertextAI, extra: fmt.Sprintf(",%q:%d", field, limit), limit: limit, stream: stream, reject: limit > 32768})
+				cases = append(cases, heliumTestCase{name: fmt.Sprintf("vertex/%s/%d/stream=%t", field, limit, stream), channel: channeltype.VertextAI, extra: fmt.Sprintf(",%q:%d", field, limit), limit: limit, stream: stream, reject: limit > 32768})
 			}
 		}
-		cases = append(cases, testCase{name: fmt.Sprintf("vertex/default/stream=%t", stream), channel: channeltype.VertextAI, stream: stream, limit: 32768}, testCase{name: fmt.Sprintf("vertex/candidates/stream=%t", stream), channel: channeltype.VertextAI, stream: stream, extra: `,"n":2`, reject: true})
+		cases = append(cases, heliumTestCase{name: fmt.Sprintf("vertex/default/stream=%t", stream), channel: channeltype.VertextAI, stream: stream, limit: 32768}, heliumTestCase{name: fmt.Sprintf("vertex/candidates/stream=%t", stream), channel: channeltype.VertextAI, stream: stream, extra: `,"n":2`, reject: true})
 	}
-	holds := make(map[string][2]int64)
 	for _, stream := range []bool{false, true} {
 		suffix := fmt.Sprintf("/stream=%t", stream)
 		for _, finish := range []string{"CONTINUATION", "CONTINUATION_EMPTY"} {
-			cases = append(cases, testCase{name: "native-claude/" + finish + suffix, path: "/v1/messages", channel: channeltype.Gemini, stream: stream, finish: finish, extra: fmt.Sprintf(",%q:128", "max_tokens")})
+			cases = append(cases, heliumTestCase{name: "native-claude/" + finish + suffix, path: "/v1/messages", channel: channeltype.Gemini, stream: stream, finish: finish, extra: fmt.Sprintf(",%q:128", "max_tokens")})
 		}
 		for _, path := range []string{"/v1/chat/completions", "/v1/responses"} {
 			field := "max_completion_tokens"
@@ -113,65 +141,52 @@ func TestHeliumRelayContract(t *testing.T) {
 				field = "max_output_tokens"
 			}
 			for _, limit := range []int{65535, 65536, 65537} {
-				cases = append(cases, testCase{name: fmt.Sprintf("native-limit%s/%d%s", path, limit, suffix), path: path, model: "alias", channel: channeltype.Gemini, stream: stream, extra: fmt.Sprintf(",%q:%d", field, limit), limit: limit, reject: limit > 65536})
+				cases = append(cases, heliumTestCase{name: fmt.Sprintf("native-limit%s/%d%s", path, limit, suffix), path: path, model: "alias", channel: channeltype.Gemini, stream: stream, extra: fmt.Sprintf(",%q:%d", field, limit), limit: limit, reject: limit > 65536})
 			}
 			cases = append(cases,
-				testCase{name: "native-continuation" + path + suffix, path: path, channel: channeltype.Gemini, stream: stream, finish: "CONTINUATION"},
-				testCase{name: "native-empty-continuation" + path + suffix, path: path, channel: channeltype.Gemini, stream: stream, finish: "CONTINUATION_EMPTY"},
-				testCase{name: "output-config" + path + suffix, path: path + "?thinking=true", channel: channeltype.GeminiOpenAICompatible, stream: stream, extra: fmt.Sprintf(",%q:{%q:%q}", "output_config", "effort", "minimal"), effort: "minimal"},
-				testCase{name: "allowance/default" + path + suffix, path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, limit: 2048, captureHold: true},
-				testCase{name: "allowance/explicit" + path + suffix, path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, limit: 2048, captureHold: true, extra: fmt.Sprintf(",%q:2048", field)},
-				testCase{name: "allowance/short" + path + suffix, path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, initial: 2000, reject: true, denyStatus: http.StatusForbidden},
+				heliumTestCase{name: "native-continuation" + path + suffix, path: path, channel: channeltype.Gemini, stream: stream, finish: "CONTINUATION"},
+				heliumTestCase{name: "native-empty-continuation" + path + suffix, path: path, channel: channeltype.Gemini, stream: stream, finish: "CONTINUATION_EMPTY"},
+				heliumTestCase{name: "output-config" + path + suffix, path: path + "?thinking=true", channel: channeltype.GeminiOpenAICompatible, stream: stream, extra: fmt.Sprintf(",%q:{%q:%q}", "output_config", "effort", "minimal"), effort: "minimal"},
+				heliumTestCase{name: "allowance/default" + path + suffix, path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, limit: 2048, captureHold: true},
+				heliumTestCase{name: "allowance/explicit" + path + suffix, path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, limit: 2048, captureHold: true, extra: fmt.Sprintf(",%q:2048", field)},
+				heliumTestCase{name: "allowance/short" + path + suffix, path: path, model: "alias", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, initial: 2000, reject: true, denyStatus: http.StatusForbidden},
 			)
 		}
 		for _, ch := range []int{channeltype.Gemini, channeltype.VertextAI} {
-			cases = append(cases, testCase{name: fmt.Sprintf("zero/%d%s", ch, suffix), channel: ch, stream: stream, extra: fmt.Sprintf(",%q:16,%q:0", "max_tokens", "max_completion_tokens"), limit: 16})
+			cases = append(cases, heliumTestCase{name: fmt.Sprintf("zero/%d%s", ch, suffix), channel: ch, stream: stream, extra: fmt.Sprintf(",%q:16,%q:0", "max_tokens", "max_completion_tokens"), limit: 16})
 		}
-		cases = append(cases, testCase{name: "native-candidates" + suffix, channel: channeltype.Gemini, stream: stream, extra: fmt.Sprintf(",%q:2", "n"), reject: true})
+		cases = append(cases, heliumTestCase{name: "native-candidates" + suffix, channel: channeltype.Gemini, stream: stream, extra: fmt.Sprintf(",%q:2", "n"), reject: true})
 	}
 	for _, top := range []string{fmt.Sprintf(",%q:7", "top_k"), fmt.Sprintf(",%q:{%q:9}", "extra_body", "top_k")} {
 		for _, alias := range []string{helium, "alias"} {
 			for _, enforce := range []bool{true, false} {
-				cases = append(cases, testCase{name: fmt.Sprintf("sampling/%s/%t/%s", alias, enforce, top), model: alias, channel: channeltype.GeminiOpenAICompatible, enforce: enforce, checkSampling: true, extra: top + fmt.Sprintf(",%q:0.5,%q:0.6", "temperature", "top_p")})
+				cases = append(cases, heliumTestCase{name: fmt.Sprintf("sampling/%s/%t/%s", alias, enforce, top), model: alias, channel: channeltype.GeminiOpenAICompatible, enforce: enforce, checkSampling: true, extra: top + fmt.Sprintf(",%q:0.5,%q:0.6", "temperature", "top_p")})
 			}
 		}
 	}
-	cases = append(cases, testCase{name: "responses/compatible-search", path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:[%s]", "tools", search), reject: true})
-	t.Cleanup(func() {
-		for _, stream := range []bool{false, true} {
-			key := fmt.Sprintf("/stream=%t", stream)
-			hold, ok := holds["allowance/explicit/v1/responses"+key]
-			if ok {
-				for _, name := range []string{"allowance/zero/v1/responses", "allowance/default/v1/responses", "allowance/default/v1/chat/completions", "allowance/explicit/v1/chat/completions"} {
-					if actual, present := holds[name+key]; present {
-						require.Equal(t, hold, actual, name+key)
-					}
-				}
-			}
-		}
-	})
+	cases = append(cases, heliumTestCase{name: "responses/compatible-search", path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:[%s]", "tools", search), reject: true})
 	for _, effort := range []string{"high", "max"} {
-		cases = append(cases, testCase{name: "astra/matched-" + effort, channel: channeltype.OpenAI, model: "alias", actual: "gpt-6.3-astra", path: "/v1/chat/completions?thinking=true&reasoning_effort=" + effort, effort: effort, extra: fmt.Sprintf(",%q:{%q:%q},%q:64", "reasoning", "effort", effort, "max_completion_tokens")})
+		cases = append(cases, heliumTestCase{name: "astra/matched-" + effort, channel: channeltype.OpenAI, model: "alias", actual: "gpt-6.3-astra", path: "/v1/chat/completions?thinking=true&reasoning_effort=" + effort, effort: effort, extra: fmt.Sprintf(",%q:{%q:%q},%q:64", "reasoning", "effort", effort, "max_completion_tokens")})
 	}
 	responseFunction := fmt.Sprintf("{%q:%q,%q:%q,%q:{%q:%q}}", "type", "function", "name", "lookup", "parameters", "type", "object")
 	cases = append(cases,
-		testCase{name: "responses/compatible-function-only", path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, expectFunction: true, extra: fmt.Sprintf(",%q:[%s]", "tools", responseFunction)},
-		testCase{name: "responses/compatible-search-and-function", path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:[%s,%s]", "tools", search, responseFunction), reject: true},
-		testCase{name: "sampling/other-provider", model: "alias", actual: "provider/custom-model", channel: channeltype.OpenAICompatible, extra: fmt.Sprintf(",%q:7,%q:{%q:3}", "top_k", "extra_body", "min_tokens"), expectSampling: true},
-		testCase{name: "native-limit/max_tokens", channel: channeltype.Gemini, extra: fmt.Sprintf(",%q:65537", "max_tokens"), reject: true},
-		testCase{name: "native-candidates/n=1", channel: channeltype.Gemini, extra: fmt.Sprintf(",%q:1", "n")},
-		testCase{name: "compatible/output-config-alone", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:{%q:%q}", "output_config", "effort", "minimal"), effort: "minimal"},
-		testCase{name: "compatible/output-config-explicit-conflict", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:{%q:%q},%q:%q", "output_config", "effort", "minimal", "reasoning_effort", "high"), reject: true},
+		heliumTestCase{name: "responses/compatible-function-only", path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, expectFunction: true, extra: fmt.Sprintf(",%q:[%s]", "tools", responseFunction)},
+		heliumTestCase{name: "responses/compatible-search-and-function", path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:[%s,%s]", "tools", search, responseFunction), reject: true},
+		heliumTestCase{name: "sampling/other-provider", model: "alias", actual: "provider/custom-model", channel: channeltype.OpenAICompatible, extra: fmt.Sprintf(",%q:7,%q:{%q:3}", "top_k", "extra_body", "min_tokens"), expectSampling: true},
+		heliumTestCase{name: "native-limit/max_tokens", channel: channeltype.Gemini, extra: fmt.Sprintf(",%q:65537", "max_tokens"), reject: true},
+		heliumTestCase{name: "native-candidates/n=1", channel: channeltype.Gemini, extra: fmt.Sprintf(",%q:1", "n")},
+		heliumTestCase{name: "compatible/output-config-alone", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:{%q:%q}", "output_config", "effort", "minimal"), effort: "minimal"},
+		heliumTestCase{name: "compatible/output-config-explicit-conflict", channel: channeltype.GeminiOpenAICompatible, extra: fmt.Sprintf(",%q:{%q:%q},%q:%q", "output_config", "effort", "minimal", "reasoning_effort", "high"), reject: true},
 	)
 	for _, stream := range []bool{false, true} {
-		cases = append(cases, testCase{name: fmt.Sprintf("claude-priced-hosted-search/stream=%t", stream), path: "/v1/messages", model: "alias", channel: channeltype.Gemini, stream: stream, reject: true, hostedSearchPrice: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:%q,%q:1}]", "max_tokens", "tools", "type", "web_search_20250305", "name", "web_search", "max_uses")})
+		cases = append(cases, heliumTestCase{name: fmt.Sprintf("claude-priced-hosted-search/stream=%t", stream), path: "/v1/messages", model: "alias", channel: channeltype.Gemini, stream: stream, reject: true, hostedSearchPrice: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:%q,%q:1}]", "max_tokens", "tools", "type", "web_search_20250305", "name", "web_search", "max_uses")})
 	}
-	cases = append(cases, testCase{name: "claude-priced-function-only", path: "/v1/messages", model: "alias", channel: channeltype.Gemini, hostedSearchPrice: true, expectFunction: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:{%q:%q}}]", "max_tokens", "tools", "name", "lookup", "input_schema", "type", "object")})
+	cases = append(cases, heliumTestCase{name: "claude-priced-function-only", path: "/v1/messages", model: "alias", channel: channeltype.Gemini, hostedSearchPrice: true, expectFunction: true, extra: fmt.Sprintf(",%q:128,%q:[{%q:%q,%q:{%q:%q}}]", "max_tokens", "tools", "name", "lookup", "input_schema", "type", "object")})
 
 	for _, stream := range []bool{false, true} {
 		for _, enabled := range []bool{false, true} {
 			for _, limit := range []int{-1, -100} {
-				cases = append(cases, testCase{name: fmt.Sprintf("negative-responses/%d/state=%t/stream=%t", limit, enabled, stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, initial: 2000, stateEnabled: enabled, reject: true, denyStatus: http.StatusBadRequest, denyField: "max_output_tokens", extra: fmt.Sprintf(",%q:%d", "max_output_tokens", limit)})
+				cases = append(cases, heliumTestCase{name: fmt.Sprintf("negative-responses/%d/state=%t/stream=%t", limit, enabled, stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, stream: stream, defaultLimit: 2048, initial: 2000, stateEnabled: enabled, reject: true, denyStatus: http.StatusBadRequest, denyField: "max_output_tokens", extra: fmt.Sprintf(",%q:%d", "max_output_tokens", limit)})
 			}
 		}
 		for _, path := range []string{"/v1/chat/completions", "/v1/responses", "/v1/messages"} {
@@ -189,7 +204,7 @@ func TestHeliumRelayContract(t *testing.T) {
 						cap = 32768
 					}
 					for _, limit := range []int{cap, cap + 1} {
-						cases = append(cases, testCase{name: fmt.Sprintf("mapped-limit/%d%s/%s/%d/stream=%t", ch, path, field, limit, stream), channel: ch, path: path, model: "alias", stream: stream, reject: limit > cap, limit: limit, denyStatus: http.StatusBadRequest, extra: fmt.Sprintf(",%q:%d", field, limit)})
+						cases = append(cases, heliumTestCase{name: fmt.Sprintf("mapped-limit/%d%s/%s/%d/stream=%t", ch, path, field, limit, stream), channel: ch, path: path, model: "alias", stream: stream, reject: limit > cap, limit: limit, denyStatus: http.StatusBadRequest, extra: fmt.Sprintf(",%q:%d", field, limit)})
 					}
 				}
 			}
@@ -198,37 +213,44 @@ func TestHeliumRelayContract(t *testing.T) {
 				"/v1/responses":        fmt.Sprintf(",%q:[%s]", "tools", search),
 				"/v1/messages":         ",\"max_tokens\":128,\"tools\":[{\"type\":\"web_search_20250305\",\"name\":\"web_search\",\"max_uses\":1}]",
 			}
-			cases = append(cases, testCase{name: fmt.Sprintf("vertex-priced-search%s/stream=%t", path, stream), path: path, model: "alias", channel: channeltype.VertextAI, stream: stream, hostedSearchPrice: true, reject: true, denyStatus: http.StatusBadRequest, extra: searchByProtocol[path]})
+			cases = append(cases, heliumTestCase{name: fmt.Sprintf("vertex-priced-search%s/stream=%t", path, stream), path: path, model: "alias", channel: channeltype.VertextAI, stream: stream, hostedSearchPrice: true, reject: true, denyStatus: http.StatusBadRequest, extra: searchByProtocol[path]})
 		}
 		for _, n := range []int{1, 2} {
-			cases = append(cases, testCase{name: fmt.Sprintf("compatible-candidates/%d/stream=%t", n, stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, reject: n > 1, denyStatus: http.StatusBadRequest, extra: fmt.Sprintf(",%q:%d,%q:128", "n", n, "max_completion_tokens")})
+			cases = append(cases, heliumTestCase{name: fmt.Sprintf("compatible-candidates/%d/stream=%t", n, stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, reject: n > 1, denyStatus: http.StatusBadRequest, extra: fmt.Sprintf(",%q:%d,%q:128", "n", n, "max_completion_tokens")})
 		}
 		cases = append(cases,
-			testCase{name: fmt.Sprintf("compatible-zero/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":16,\"max_completion_tokens\":0", limit: 16},
-			testCase{name: fmt.Sprintf("compatible-zero-legacy-out-of-range/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":65537,\"max_completion_tokens\":0", reject: true, denyStatus: http.StatusBadRequest},
-			testCase{name: fmt.Sprintf("compatible-conflicting-limits/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":64,\"max_completion_tokens\":16", reject: true, denyStatus: http.StatusBadRequest},
-			testCase{name: fmt.Sprintf("allowance/explicit-short/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, initial: 2000, extra: ",\"max_output_tokens\":2048", reject: true, denyStatus: http.StatusForbidden},
-			testCase{name: fmt.Sprintf("allowance/zero/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, extra: ",\"max_output_tokens\":0", limit: 2048, captureHold: true},
-			testCase{name: fmt.Sprintf("allowance/zero-short/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, initial: 2000, extra: ",\"max_output_tokens\":0", reject: true, denyStatus: http.StatusForbidden},
-			testCase{name: fmt.Sprintf("vertex-priced-function/stream=%t", stream), path: "/v1/messages", channel: channeltype.VertextAI, model: "alias", stream: stream, hostedSearchPrice: true, expectFunction: true, extra: ",\"max_tokens\":128,\"tools\":[{\"name\":\"lookup\",\"input_schema\":{\"type\":\"object\"}}]"},
+			heliumTestCase{name: fmt.Sprintf("compatible-zero/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":16,\"max_completion_tokens\":0", limit: 16},
+			heliumTestCase{name: fmt.Sprintf("compatible-zero-legacy-out-of-range/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":65537,\"max_completion_tokens\":0", reject: true, denyStatus: http.StatusBadRequest},
+			heliumTestCase{name: fmt.Sprintf("compatible-conflicting-limits/stream=%t", stream), channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, extra: ",\"max_tokens\":64,\"max_completion_tokens\":16", reject: true, denyStatus: http.StatusBadRequest},
+			heliumTestCase{name: fmt.Sprintf("allowance/explicit-short/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, initial: 2000, extra: ",\"max_output_tokens\":2048", reject: true, denyStatus: http.StatusForbidden},
+			heliumTestCase{name: fmt.Sprintf("allowance/zero/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, extra: ",\"max_output_tokens\":0", limit: 2048, captureHold: true},
+			heliumTestCase{name: fmt.Sprintf("allowance/zero-short/v1/responses/stream=%t", stream), path: "/v1/responses", channel: channeltype.GeminiOpenAICompatible, model: "alias", stream: stream, defaultLimit: 2048, initial: 2000, extra: ",\"max_output_tokens\":0", reject: true, denyStatus: http.StatusForbidden},
+			heliumTestCase{name: fmt.Sprintf("vertex-priced-function/stream=%t", stream), path: "/v1/messages", channel: channeltype.VertextAI, model: "alias", stream: stream, hostedSearchPrice: true, expectFunction: true, extra: ",\"max_tokens\":128,\"tools\":[{\"name\":\"lookup\",\"input_schema\":{\"type\":\"object\"}}]"},
 		)
 	}
-	for _, ch := range []int{channeltype.Gemini, channeltype.GeminiOpenAICompatible, channeltype.VertextAI} {
-		cases = append(cases, testCase{
-			name: fmt.Sprintf("negative-candidates/%d", ch), channel: ch, model: "alias",
-			extra: `,"n":-1,"max_completion_tokens":128`, reject: true, denyStatus: http.StatusBadRequest,
-		})
-		for _, kind := range []string{"web_search", "web_search_preview", "web_search_2025_08_26", "web_search_preview_2025_03_11"} {
-			for _, stream := range []bool{false, true} {
-				cases = append(cases, testCase{
-					name: fmt.Sprintf("versioned-search/%d/%s/stream=%t", ch, kind, stream),
-					path: "/v1/responses", model: "alias", channel: ch, stream: stream,
-					extra:  fmt.Sprintf(",%q:[{%q:%q}]", "tools", "type", kind),
-					reject: true, denyStatus: http.StatusBadRequest, denyField: "web_search",
-				})
+	return cases
+}
+
+// TestHeliumRelayContract exercises the HTTP handlers against a loopback upstream
+// and observes provider payloads and the persisted quota ledger.
+func TestHeliumRelayContract(t *testing.T) {
+	const helium = "gemini-helium"
+	const balance int64 = 1_000_000
+	holds := make(map[string][2]int64)
+	t.Cleanup(func() {
+		for _, stream := range []bool{false, true} {
+			key := fmt.Sprintf("/stream=%t", stream)
+			hold, ok := holds["allowance/explicit/v1/responses"+key]
+			if ok {
+				for _, name := range []string{"allowance/zero/v1/responses", "allowance/default/v1/responses", "allowance/default/v1/chat/completions", "allowance/explicit/v1/chat/completions"} {
+					if actual, present := holds[name+key]; present {
+						require.Equal(t, hold, actual, name+key)
+					}
+				}
 			}
 		}
-	}
+	})
+	cases := append(heliumProtocolCases(helium), heliumAdmissionCases()...)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			startBalance := balance
