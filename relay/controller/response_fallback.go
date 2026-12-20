@@ -43,6 +43,16 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		return stateErr
 	}
 	responseAPIRequest = hydrated
+	// Only the fallback copy is canonicalized. Preserve native Responses
+	// spellings and the persisted request across retries on other channels.
+	if heliumHostedSearchUnsupported(meta) {
+		for i, tool := range responseAPIRequest.Tools {
+			switch strings.ToLower(strings.TrimSpace(tool.Type)) {
+			case "web_search_2025_08_26", "web_search_preview_2025_03_11":
+				responseAPIRequest.Tools[i].Type = tooling.BuiltinWebSearch
+			}
+		}
+	}
 	// Conversion and both renderers share the catalog admission validated.
 	c.Set(ctxkey.ResponseFallbackToolCatalog, toolCatalog)
 
@@ -159,14 +169,17 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		})
 	}
 
-	if err := tooling.ValidateResponseBuiltinToolsWithExclusions(responseAPIRequest, meta, channelRecord, requestAdaptor, mcpToolNames); err != nil {
-		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
-	}
-	// The original Responses declarations may be priced even if their Chat
-	// conversion omits hosted tool types.
+	// Include original Responses tool declarations that Chat conversion omits.
 	responseToolRequests := tooling.CollectResponseBuiltins(responseAPIRequest)
 	for name := range mcpToolNames {
 		delete(responseToolRequests, name)
+	}
+	_, responseRequestedSearch := responseToolRequests["web_search"]
+	if err := applyGoogleChatAdmission(meta, chatRequest, responseRequestedSearch); err != nil {
+		return wrapConvertRequestError(err)
+	}
+	if err := tooling.ValidateResponseBuiltinToolsWithExclusions(responseAPIRequest, meta, channelRecord, requestAdaptor, mcpToolNames); err != nil {
+		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
 	if len(responseToolRequests) > 0 {
 		quotes, quoteErr := tooling.BuiltinToolQuotes(gmw.Ctx(c), responseAPIRequest.Model, meta, channelRecord, requestAdaptor, responseToolRequests)
@@ -261,16 +274,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		applyOutputAudioCharges(c, &usage, meta)
 		applyOutputVideoCharges(c, &usage, meta)
 		tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
-		if mcpSummary != nil && mcpSummary.summary != nil {
-			var existing *model.ToolUsageSummary
-			if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
-				if summary, ok := raw.(*model.ToolUsageSummary); ok {
-					existing = summary
-				}
-			}
-			merged := mergeToolUsageSummaries(existing, mcpSummary.summary)
-			c.Set(ctxkey.ToolInvocationSummary, merged)
-		}
+		recordMCPSummary(c, mcpSummary)
 
 		if execErr == nil {
 			choices := make([]openai_compatible.TextResponseChoice, 0, len(response.Choices))

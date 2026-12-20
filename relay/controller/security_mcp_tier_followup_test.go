@@ -377,7 +377,7 @@ func TestSecurityMCPTierCumulativeQuote(t *testing.T) {
 	require.Error(t, err)
 	_, _, err = quoteMCPTierRoundQuota(c, nil, name, 1, 1, 1, nil, nil)
 	require.Error(t, err)
-	_, apiErr := reserveMCPTierRoundQuota(nil, nil, 1, 1, math.MaxInt64, 1, 0)
+	_, apiErr := reserveMCPRoundQuota(nil, nil, 1, 1, math.MaxInt64, 1, 0)
 	require.NotNil(t, apiErr)
 	require.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 }

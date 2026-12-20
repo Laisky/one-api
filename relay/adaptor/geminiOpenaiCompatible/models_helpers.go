@@ -255,6 +255,7 @@ var geminiWebSearchModels = map[string]struct{}{
 	"gemini-4-carbon":                        {},
 	"gemini-4-hydrogen":                      {},
 	"gemini-4-neon":                          {},
+	GeminiHeliumModel:                        {},
 }
 
 var (
@@ -352,9 +353,12 @@ func shouldOmitResponseModalities(model string) bool {
 	return false
 }
 
-// GeminiVersion returns the numeric Gemini version parsed from the model name along with a success flag.
-// When the model name does not match the expected pattern, the flag is false.
+// GeminiVersion returns the Gemini capability generation and whether it is known.
+// Numbered IDs use their version prefix; verified named IDs can declare theirs explicitly.
 func GeminiVersion(model string) (float64, bool) {
+	if strings.EqualFold(model, GeminiHeliumModel) {
+		return 4, true
+	}
 	if model == "" {
 		return 0, false
 	}

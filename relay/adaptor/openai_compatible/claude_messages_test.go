@@ -420,7 +420,7 @@ func TestConvertClaudeRequest_ToolNotPromoted(t *testing.T) {
 	assert.Equal(t, 2048, *converted.MaxCompletionTokens)
 }
 
-func TestConvertClaudeRequest_ToolSearchBuiltinMappedToWebSearch(t *testing.T) {
+func TestConvertClaudeRequest_PreservesToolSearchIdentity(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
@@ -445,7 +445,7 @@ func TestConvertClaudeRequest_ToolSearchBuiltinMappedToWebSearch(t *testing.T) {
 	converted, ok := convertedAny.(*relaymodel.GeneralOpenAIRequest)
 	require.True(t, ok)
 	require.Len(t, converted.Tools, 1)
-	assert.Equal(t, "web_search", converted.Tools[0].Type)
+	assert.Equal(t, "tool_search_tool_regex_20251119", converted.Tools[0].Type)
 }
 
 func TestConvertClaudeRequest_StructuredToolNotPromotedWithServerToolUse(t *testing.T) {

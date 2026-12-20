@@ -13,6 +13,16 @@ import (
 // ConvertClaudeToNativeChat shares the lossless content lowering between Gemini
 // Developer API and Vertex. The source request remains owned by the caller.
 func ConvertClaudeToNativeChat(c *gin.Context, request *model.ClaudeRequest) (*model.GeneralOpenAIRequest, error) {
+	return convertClaudeToNativeChat(c, request, false)
+}
+
+// ConvertClaudeToNativeChatForMCP retains native media and reasoning controls
+// while leaving tools available for the controller's MCP expansion and execution.
+func ConvertClaudeToNativeChatForMCP(c *gin.Context, request *model.ClaudeRequest) (*model.GeneralOpenAIRequest, error) {
+	return convertClaudeToNativeChat(c, request, true)
+}
+
+func convertClaudeToNativeChat(c *gin.Context, request *model.ClaudeRequest, retainTools bool) (*model.GeneralOpenAIRequest, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
@@ -25,7 +35,7 @@ func ConvertClaudeToNativeChat(c *gin.Context, request *model.ClaudeRequest) (*m
 		return nil, errors.New("invalid Claude conversion")
 	}
 	chat.ResponseFormat = claudeStructuredResponseFormat(request)
-	if chat.ResponseFormat != nil {
+	if chat.ResponseFormat != nil && !retainTools {
 		chat.Tools, chat.ToolChoice = nil, nil
 	}
 	if len(request.OutputConfig) > 0 && string(request.OutputConfig) != "null" {

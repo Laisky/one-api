@@ -29,8 +29,36 @@ repository-wide qualification; use the manual qualification in
 | Text/cache pricing | `TestModelsDisplayTokenTariffsMatchRelayCharge`, `TestModelsDisplayCacheWritesMatchRelayCharge`, `TestModelsDisplayOmittedCacheWritePricesMatchRelayCharge`, `TestTierAdmissionCacheBudget` | Admission math and display/relay agreement, not every cache TTL and provider receipt-shape combination. |
 | Embeddings, media, per-call tariffs | `TestModelsDisplayEmbeddingMatchesRelayCharge`, `TestModelsDisplayMediaTariffsMatchRelayCharge`, `TestModelsDisplayRerankTariffsMatchRelayCharge`, `TestEstimateEmbeddingAdmissionUsesEffectiveWindowTariff` | Representative provider and override paths, not every model/endpoint combination. |
 | Forwarding, funding, closing and reconciliation | `TestGeminiLiveTextTierSettlement`, `TestGeminiLiveTextTierTopUp`, `TestGeminiLiveModalityTransitionsFundBeforeDispatch`, `TestGeminiLiveNewModalityRefusedBeforeDispatch`, `TestGeminiLiveIncompleteTariffSettlement`, `TestGeminiLiveBudgetDelayedDuplicateReceiptSettlesOnce` | Real loopback WebSockets and SQLite, with middleware outputs seeded by the harness; not an external provider or production ingress test. The tier tests use file-backed SQLite. Other HTTP/streaming behavior is covered by the relay suite, not by this smoke. |
+| MCP discovery and round funding | `TestClaudeDiscoveryConvertedRounds`, `TestSecurityDeferredToolNativeToConvertedRetry`, `TestHeliumMCPFirstRoundCredit`, `TestHeliumMCPNativeRelay` | Check the selected provider format, local call count and finite balances. A 9,000-unit balance funds one 2,048-token Helium allowance. At 12,000 units a second full allowance must fail before dispatch, leaving only the first receipt's 18-unit charge. |
+| Converted Claude discovery | `TestClaudeDiscoveryOwnership`, `TestConvertedClaudeDiscoveryContract`, `TestMCPArgumentPrecision` | A disabled tool cannot run. A rewritten name still selects its own server after a schema retry. Compare large IDs as raw integer tokens at the MCP server. |
+| Native Google tool history | `TestGeminiDeveloperToolHistory`, `TestVertexContinuationNativeResponses`, `TestHeliumMCPNativeRelay` | Check signed parallel calls, IDs, native function results, incomplete turns and final charges. Developer and Vertex have separate wire expectations. |
+| Media on later rounds | `TestHeliumMCPMediaReplayAdmission`, `TestMCPNativeGoogleAudioReceipts` | Reuse the opening count for the same prepared prompt. Recount when history or the tool schema changes. If the second count fails or either balance is short, keep the first receipt and stop before generation two. |
+| Google admission | `TestHeliumRelayContract`, `TestGeminiCompatibleChatNestedEffortWire` | Verify mapped limits, reasoning, service tier, search declarations, stream modes and zero spend on invalid inputs. |
 | Free groups, finite/unlimited tokens and concurrency | `TestTierAdmissionFreeGroupNeedsNoOutputBound`, `TestGeminiLiveBudgetPreservesFreeGroups`, `TestGeminiLiveBudgetUnlimitedTokenUsesUserBalance`, `TestGeminiLiveBoundedImageConcurrentSessionsCannotOversubscribe` | Selected quota boundaries; database backends and full race qualification remain separate. |
 | Customer-visible prices | `TestGetModelsDisplayVertexLiveTierPrices`, `TestGetModelsDisplayWindowTiersMatchBilling`, `TestModelsDisplayAliasPricingMatchesRelayCharge`, and the display/relay tests above | Parity for those fixtures, not a claim about every quote or operator readiness surface. |
+
+### Compatibility and rollout for Gemini Helium
+
+The Developer API routes cap foreground output at 65,536 tokens. Vertex uses
+32,768 until the relay can recover paid long-output receipts. Compatible Chat
+and Responses use the Standard tariff. Omitting an output limit selects the
+configured default within that cap. The first reservation can therefore reject
+a short balance with HTTP 403 before generation. Responses clients using a
+negative `max_output_tokens` sentinel must omit that field instead. Helium Chat
+accepts omitted, zero and one for `n` and rejects other counts.
+
+Direct Claude can defer tool discovery. Converted non-streaming discovery
+sends eligible local schemas in the prompt, so catalog size affects input
+tokens. Hosted search without a local replacement returns HTTP 400 on
+Helium, including the dated OpenAI search types. A provider returning a
+completed tool call after `tool_choice: {"type":"none"}` receives no local
+execution. The client receives HTTP 502 and accepted usage remains billable.
+
+The media fixture uses 10,000 input tokens and two output tokens per receipt
+at one quota unit per token. An owner or token with 15,000 units funds one
+generation and pays 10,002. When both hold 40,000 units, two generations cost
+20,004. A failed second count retains only 10,002. Verify both balances, the
+request-cost row and a single local call. No database migration is required.
 
 ### Vertex Live text-output regression
 

@@ -114,6 +114,10 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return tariffErr
 	}
 
+	if limitErr := validateHeliumGeneration(meta, claudeRequest.MaxTokens, nil); limitErr != nil {
+		return wrapConvertRequestError(limitErr)
+	}
+
 	claudeRequest.CompatibilityModel = anthropic.CompatibilityModel(c, claudeRequest.Model)
 	if anthropic.IsClaudeSonnet55(claudeRequest.CompatibilityModel) {
 		raw, bodyErr := common.GetRequestBody(c)
@@ -178,9 +182,9 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if planErr != nil {
 		return planErr
 	}
-	if mcpPlan.toolSearch != nil {
-		// Deferred MCP tools were injected by planning; quote and validate
-		// the converted payload that will actually be used by the loop.
+	if mcpPlan.toolSearch != nil || (mcpPlan.registry != nil && hasToolSearchInClaudeRequest(&originalToolSearchQuote)) {
+		// Refresh provider validation and media estimation after catalog
+		// expansion. Only native Claude may defer the injected schemas.
 		convertedRequest, err = adaptorInstance.ConvertClaudeRequest(c, claudeRequest)
 		if err != nil {
 			return wrapConvertRequestError(err)
@@ -194,7 +198,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		planned.IsStream = false
 		admissionMeta = &planned
 	}
-	if admissionErr := admitClaudeMessagesTools(c, admissionMeta); admissionErr != nil {
+	if admissionErr := admitClaudeMessagesTools(c, admissionMeta, mcpPlan); admissionErr != nil {
 		return admissionErr
 	}
 	// Conversion can introduce additional built-ins, so check both the
@@ -272,16 +276,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "tool_search_mcp_loop_failed")
 			return execErr
 		}
-		if mcpSummary != nil && mcpSummary.summary != nil {
-			var existing *model.ToolUsageSummary
-			if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
-				if summary, ok := raw.(*model.ToolUsageSummary); ok {
-					existing = summary
-				}
-			}
-			merged := mergeToolUsageSummaries(existing, mcpSummary.summary)
-			c.Set(ctxkey.ToolInvocationSummary, merged)
-		}
+		recordMCPSummary(c, mcpSummary)
 		usage = mcpUsage
 		mcpIncrementalCharged = incrementalCharged
 		respErr = execErr
@@ -297,28 +292,8 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 
 	// The registry and actual endpoint were selected before tool admission.
-	if mcpRegistry := mcpPlan.registry; mcpRegistry != nil {
-		mcpToolNames, mcpReq := mcpPlan.names, mcpPlan.request
-		mcpReq.ToolChoice = normalizeChatToolChoiceForMCP(mcpReq.ToolChoice, mcpToolNames)
-		if mcpReq.Stream {
-			mcpReq.Stream = false
-			meta.IsStream = false
-		}
-		// Internal rounds consume Chat responses; only the final result is
-		// converted to Claude. Run before ordinary dispatch to avoid paid work
-		// outside the loop and suppress intermediate Claude conversion.
-		downstreamMode := meta.Mode
-		downstreamNative := c.GetBool(ctxkey.ClaudeMessagesNative)
-		downstreamConversion := c.GetBool(ctxkey.ClaudeMessagesConversion)
-		meta.Mode = relaymode.ChatCompletions
-		meta.IsStream = false
-		c.Set(ctxkey.ClaudeMessagesNative, false)
-		c.Set(ctxkey.ClaudeMessagesConversion, false)
-		response, mcpUsage, mcpSummary, incrementalCharged, execErr := executeChatMCPToolLoop(c, meta, mcpReq, mcpRegistry, preConsumedQuota)
-		meta.Mode = downstreamMode
-		c.Set(ctxkey.ClaudeMessagesNative, downstreamNative)
-		c.Set(ctxkey.ClaudeMessagesConversion, downstreamConversion)
-		metalib.Set2Context(c, meta)
+	if mcpPlan.registry != nil {
+		response, mcpUsage, mcpSummary, incrementalCharged, execErr := mcpPlan.runChat(c, meta, preConsumedQuota)
 		if execErr != nil && mcpUsage == nil {
 			if refundClaudeAdmission(c, execErr, preConsumedQuota, c.GetInt(ctxkey.TokenId)) {
 				return execErr
@@ -326,16 +301,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "mcp_tool_loop_failed")
 			return execErr
 		}
-		if mcpSummary != nil && mcpSummary.summary != nil {
-			var existing *model.ToolUsageSummary
-			if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
-				if summary, ok := raw.(*model.ToolUsageSummary); ok {
-					existing = summary
-				}
-			}
-			merged := mergeToolUsageSummaries(existing, mcpSummary.summary)
-			c.Set(ctxkey.ToolInvocationSummary, merged)
-		}
+		recordMCPSummary(c, mcpSummary)
 		usage = mcpUsage
 		mcpIncrementalCharged = incrementalCharged
 		respErr = execErr

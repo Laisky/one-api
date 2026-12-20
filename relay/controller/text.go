@@ -111,6 +111,9 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 
 	ratio := modelRatio * groupRatio
+	if err := applyGoogleChatAdmission(meta, textRequest, false); err != nil {
+		return wrapConvertRequestError(err)
+	}
 	if err := tooling.ValidateChatBuiltinTools(c, textRequest, meta, channelRecord, requestAdaptor); err != nil {
 		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
@@ -196,16 +199,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		applyOutputAudioCharges(c, &usage, meta)
 		applyOutputVideoCharges(c, &usage, meta)
 		tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
-		if mcpSummary != nil && mcpSummary.summary != nil {
-			var existing *model.ToolUsageSummary
-			if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
-				if summary, ok := raw.(*model.ToolUsageSummary); ok {
-					existing = summary
-				}
-			}
-			merged := mergeToolUsageSummaries(existing, mcpSummary.summary)
-			c.Set(ctxkey.ToolInvocationSummary, merged)
-		}
+		recordMCPSummary(c, mcpSummary)
 
 		if execErr == nil {
 			c.Status(http.StatusOK)
@@ -518,7 +512,8 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 		!openai.ShouldForceResponseAPI(meta) &&
 		// Provider-native embedding bodies (Doubao multimodal) are built by
 		// ConvertRequest; the OpenAI bytes would reach the wrong schema.
-		!openai.RequiresNativeEmbeddingBody(meta) {
+		!openai.RequiresNativeEmbeddingBody(meta) &&
+		!requiresGeminiCompatibleChatConversion(meta, textRequest) {
 		c.Set(ctxkey.ConvertedRequest, textRequest)
 		// Decide on decoded root keys, never on byte substrings: a JSON escape
 		// or case-folded spelling of extra_body (or of any typed field) must
@@ -575,7 +570,11 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 	// open models use this chat envelope too; native Gemini/Claude payloads do not.
 	if _, isChatPayload := convertedRequest.(*relaymodel.GeneralOpenAIRequest); isChatPayload && (meta.APIType == apitype.OpenAI || meta.APIType == apitype.Azure || meta.APIType == apitype.VertexAI) {
 		allowUnknown := meta.ChannelType == channeltype.OpenAI && !config.EnforceIncludeUsage && !systemPromptReset
-		if merged, stats, changed, mergeErr := mergeControlledPassthroughJSON(originalBody, jsonData, allowUnknown); mergeErr == nil {
+		var omit []string
+		if meta.ChannelType == channeltype.GeminiOpenAICompatible && geminiUsesNestedReasoningEffort(meta, meta.ActualModelName) {
+			omit = []string{"temperature", "top_p", "top_k"}
+		}
+		if merged, stats, changed, mergeErr := mergeControlledPassthroughJSON(originalBody, jsonData, allowUnknown, omit...); mergeErr == nil {
 			jsonData = merged
 			if config.DebugEnabled && changed && hasPassthroughDiagnostics(stats) {
 				lg.Debug("merged chat request passthrough fields",

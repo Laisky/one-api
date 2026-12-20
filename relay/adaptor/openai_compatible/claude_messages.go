@@ -20,12 +20,8 @@ import (
 )
 
 const (
-	claudeToolTypeWebSearch            = "web_search"
-	claudeToolTypeWebSearchPreview     = "web_search_preview"
-	claudeToolTypeToolSearchRegex      = "tool_search_tool_regex"
-	claudeToolTypeToolSearchBM25       = "tool_search_tool_bm25"
-	claudeToolTypeToolSearchRegexAlias = "tool_search_tool_regex_"
-	claudeToolTypeToolSearchBM25Alias  = "tool_search_tool_bm25_"
+	claudeToolTypeWebSearch        = "web_search"
+	claudeToolTypeWebSearchPreview = "web_search_preview"
 )
 
 // ConvertClaudeRequest converts Claude Messages API request to OpenAI format for OpenAI-compatible adapters
@@ -223,19 +219,14 @@ func normalizeClaudeBuiltinToolType(toolType string) string {
 		return normalized
 	}
 
-	lower := strings.ToLower(normalized)
-	switch lower {
-	case claudeToolTypeWebSearch,
-		claudeToolTypeWebSearchPreview,
-		claudeToolTypeToolSearchRegex,
-		claudeToolTypeToolSearchBM25:
+	switch strings.ToLower(normalized) {
+	case claudeToolTypeWebSearch, claudeToolTypeWebSearchPreview:
 		return claudeToolTypeWebSearch
+	default:
+		// Deferred tool discovery is not a web search. Keep its type so
+		// local tool planning and admission can handle it explicitly.
+		return normalized
 	}
-	if strings.HasPrefix(lower, claudeToolTypeToolSearchRegexAlias) || strings.HasPrefix(lower, claudeToolTypeToolSearchBM25Alias) {
-		return claudeToolTypeWebSearch
-	}
-
-	return normalized
 }
 
 type pendingOpenAIMessage struct {
@@ -473,11 +464,17 @@ func extractClaudeToolResultContent(content any) string {
 func normalizeClaudeToolChoice(choice any) any {
 	switch src := choice.(type) {
 	case map[string]any:
-		cloned := make(map[string]any, len(src))
-		maps.Copy(cloned, src)
-
-		typeVal, _ := cloned["type"].(string)
-		switch strings.ToLower(typeVal) {
+		typeVal, _ := src["type"].(string)
+		kind := strings.ToLower(strings.TrimSpace(typeVal))
+		// Chat uses strings for modes. An object is a named function choice.
+		switch kind {
+		case "none", "auto", "required":
+			return kind
+		case "any":
+			return "required"
+		}
+		cloned := maps.Clone(src)
+		switch kind {
 		case "tool":
 			name, _ := cloned["name"].(string)
 			var fn map[string]any

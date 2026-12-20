@@ -106,7 +106,8 @@ func TestMapGeminiFinishReasonToClaude(t *testing.T) {
 	t.Parallel()
 	for reason, want := range map[string]string{
 		"STOP": "end_turn", "": "end_turn", "MAX_TOKENS": "max_tokens",
-		"SAFETY": "refusal", "RECITATION": "refusal", "PROHIBITED_CONTENT": "refusal",
+		"CONTINUATION": "max_tokens",
+		"SAFETY":       "refusal", "RECITATION": "refusal", "PROHIBITED_CONTENT": "refusal",
 		"MALFORMED_FUNCTION_CALL": "end_turn",
 	} {
 		require.Equal(t, want, mapGeminiFinishReason(reason), reason)

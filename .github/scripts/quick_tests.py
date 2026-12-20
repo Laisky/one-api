@@ -37,7 +37,49 @@ SELECTIONS = {
 
 
 BILLING_SMOKE = {
-    "relay/controller": ("TestAzureSpeechMigrationHTTP",),
+    "relay/adaptor/gemini": (
+        "TestGeminiDeveloperToolHistory",
+        "TestGeminiDeveloperToolIDs",
+        "TestGeminiDeveloperLegacyHistory",
+        "TestConvertRequestSurvivesMalformedToolCalls",
+        "TestClaudeConformanceGeminiToolTurn",
+        "TestClaudeGeminiOddToolArgsSameOnBothPaths",
+    ),
+    "relay/adaptor/vertexai/gemini": (
+        "TestVertexContinuationNativeResponses",
+        "TestVertexContinuationRejectsInvalidHistory",
+        "TestVertexToolHistoryPositionBinding",
+    ),
+    "relay/adaptor/openai_compatible": (
+        "TestConvertClaudeRequest_ToOpenAI",
+        "TestConvertClaudeRequest_PreservesToolSearchIdentity",
+    ),
+    "relay/adaptor/geminiOpenaiCompatible": ("TestHeliumChannelDiscovery",),
+    "relay/controller": (
+        "TestAzureSpeechMigrationHTTP",
+        "TestHeliumMCPFirstRoundCredit",
+        "TestHeliumRelayContract",
+        "TestGeminiCompatibleChatNestedEffortWire",
+        "TestClaudeDiscoveryOwnership",
+        "TestConvertedClaudeDiscoveryContract",
+        "TestMCPArgumentPrecision",
+        "TestDeferredMCPStoredNumericSchema",
+        "TestMCPNativeGoogleAudioReceipts",
+        "TestReview607MediaProtocolHTTP",
+        "TestMergeToolUsageSummaries",
+        "TestClaudeDiscoveryIsNotHostedWebSearch",
+        "TestSecurityClaudeNativeToolPolicyCompatibility",
+        "TestRelayResponseAPIHelper_FallbackAnthropicMCPPrunesUnmatchedResponseTools",
+        "TestSecurityMCPTierCumulativeQuote",
+        "TestHeliumMCPMediaReplayAdmission",
+        "TestClaudeDiscoveryLocalReplacement",
+        "TestClaudeDiscoveryConvertedRounds",
+        "TestSecurityDeferredToolNativeToConvertedRetry",
+        "TestSecurityClaudeNativeToolPolicyTrustedToolSearchLoop",
+        "TestHeliumMCPNativeRelay",
+        "TestEstimateMCPRoundPreConsumeQuota",
+        "TestMCPToolRegistry_RebuildRequestTools_UsesSelectedSchema",
+    ),
     "controller": (
         "TestGeminiLiveTextTierAdmissionRefusesShortBalance",
         "TestGeminiLiveTextTierSettlement",
@@ -155,6 +197,20 @@ def run_go(go, arguments, output, label, deadline):
     (output / f"{label}.receipt.json").write_text(json.dumps(receipt, indent=2) + "\n",
                                                  encoding="utf-8")
     if result.returncode:
+        # Report failed case names in CI. Keep raw fixture output in the evidence archive.
+        for line in result.stdout.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("Action") == "output":
+                site = re.search(r"([a-zA-Z0-9_]+_test\.go:[0-9]+)", event.get("Output", ""))
+                if site:
+                    print(f"Test location {event.get('Test')} {site.group(1)}")
+            if event.get("Action") == "fail" and event.get("Test"):
+                print(f"FAILED {event.get('Package')} {event['Test']}")
         raise ValueError(f"{label} exited {result.returncode}; see {output}")
     return parse_events(result.stdout), receipt
 

@@ -19,6 +19,8 @@ func convertToolChoiceToConfig(toolChoice any) *ToolConfig {
 		switch strings.ToLower(strings.TrimSpace(choice)) {
 		case "none":
 			return &ToolConfig{FunctionCallingConfig: FunctionCallingConfig{Mode: "NONE"}}
+		case "required":
+			return &ToolConfig{FunctionCallingConfig: FunctionCallingConfig{Mode: "ANY"}}
 		default:
 			return nil
 		}

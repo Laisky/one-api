@@ -3,6 +3,7 @@ package gemini
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -27,6 +28,15 @@ import (
 type NativeCountTransport interface {
 	GetRequestURL(*meta.Meta) (string, error)
 	SetupRequestHeader(*gin.Context, *http.Request, *meta.Meta) error
+}
+
+// nativePromptCount binds a successful preflight to one endpoint and the exact
+// countTokens payload. Only the last count is retained within a client request.
+type nativePromptCount struct {
+	channel  int
+	endpoint string
+	digest   [sha256.Size]byte
+	usage    *relaymodel.Usage
 }
 
 // HasExtendedMedia reports inputs that cannot use the legacy text/image estimate.
@@ -91,6 +101,16 @@ func CountNativeChatTokens(c *gin.Context, routing *meta.Meta, prepared *ChatReq
 	if err != nil {
 		return nil, errors.New("cannot encode native media count request")
 	}
+	// Admission and the opening MCP dispatch can prepare the same prompt.
+	// Changes to history, system instructions or a retried tool schema must
+	// trigger a fresh count even when the canonical Chat pointer is unchanged.
+	const countKey = "oneapi.native_google_last_prompt_count"
+	key := nativePromptCount{channel: routing.ChannelId, endpoint: u.String(), digest: sha256.Sum256(body)}
+	if raw, exists := c.Get(countKey); exists {
+		if previous, ok := raw.(nativePromptCount); ok && previous.channel == key.channel && previous.endpoint == key.endpoint && previous.digest == key.digest {
+			return previous.usage, nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(gmw.Ctx(c), 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
@@ -151,5 +171,7 @@ func CountNativeChatTokens(c *gin.Context, routing *meta.Meta, prepared *ChatReq
 			}
 		}
 	}
+	key.usage = usage
+	c.Set(countKey, key)
 	return usage, nil
 }

@@ -49,8 +49,18 @@ func TestSecurityDeferredToolNativeToConvertedRetry(t *testing.T) {
 				if !bytes.Contains(body, []byte("synthetic schema content")) {
 					t.Error("catalog schema was not dispatched")
 				}
+				discovery := bytes.Contains(body, []byte(`"type":"tool_search_tool_regex_20251119"`))
+				if discovery != (call == 1) {
+					t.Errorf("discovery declaration should only reach the native attempt; attempt %d", call)
+				}
 				w.Header().Set("Content-Type", "application/json")
-				payload := `{"id":"retry-catalog","type":"message","role":"assistant","model":"claude-sonnet-4","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":7}}`
+				if call == 2 {
+					if r.URL.Path != "/v1/responses" || !bytes.Contains(body, []byte(`"type":"function"`)) || !bytes.Contains(body, []byte(`"parameters"`)) ||
+						bytes.Contains(body, []byte(`"input_schema"`)) || bytes.Contains(body, []byte(`"defer_loading"`)) {
+						t.Error("expected Responses function schema on the converted retry")
+					}
+				}
+				payload := `{"id":"resp_retry","object":"response","status":"completed","model":"claude-sonnet-4","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18}}`
 				if call == 1 {
 					w.WriteHeader(http.StatusInternalServerError)
 					payload = `{"type":"error","error":{"type":"api_error","message":"retry fixture failure"}}`

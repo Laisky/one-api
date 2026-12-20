@@ -142,13 +142,13 @@ func (t *Tool) UnmarshalJSON(data []byte) error {
 	type alias Tool
 	var raw struct {
 		alias
-		Function    *Function       `json:"function"`
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		Parameters  json.RawMessage `json:"parameters"`
-		Arguments   any             `json:"arguments"`
-		Required    []string        `json:"required"`
-		Strict      *bool           `json:"strict"`
+		Function    *Function         `json:"function"`
+		Name        string            `json:"name"`
+		Description string            `json:"description"`
+		Parameters  json.RawMessage   `json:"parameters"`
+		Arguments   ToolArgumentValue `json:"arguments"`
+		Required    []string          `json:"required"`
+		Strict      *bool             `json:"strict"`
 	}
 
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -166,12 +166,12 @@ func (t *Tool) UnmarshalJSON(data []byte) error {
 	t.Function = raw.Function
 
 	if t.Function == nil {
-		if hasFunctionShape(raw.Name, raw.Description, parameters, raw.Arguments, raw.Required, raw.Strict) {
+		if hasFunctionShape(raw.Name, raw.Description, parameters, raw.Arguments.Value, raw.Required, raw.Strict) {
 			t.Function = &Function{
 				Name:        raw.Name,
 				Description: raw.Description,
 				Parameters:  parameters,
-				Arguments:   raw.Arguments,
+				Arguments:   raw.Arguments.Value,
 				Required:    raw.Required,
 				Strict:      raw.Strict,
 			}
@@ -189,8 +189,8 @@ func (t *Tool) UnmarshalJSON(data []byte) error {
 	if parameters != nil && t.Function.Parameters == nil {
 		t.Function.Parameters = parameters
 	}
-	if raw.Arguments != nil && t.Function.Arguments == nil {
-		t.Function.Arguments = raw.Arguments
+	if raw.Arguments.Value != nil && t.Function.Arguments == nil {
+		t.Function.Arguments = raw.Arguments.Value
 	}
 	if len(raw.Required) > 0 && len(t.Function.Required) == 0 {
 		t.Function.Required = raw.Required

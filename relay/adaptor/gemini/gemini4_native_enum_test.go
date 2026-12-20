@@ -21,6 +21,7 @@ func TestGemini4NativeWireThinkingEnum(t *testing.T) {
 		name, fallback string
 		levels         []string
 	}{
+		{"gemini-helium", "HIGH", []string{"minimal", "low", "medium", "high", "xhigh"}},
 		{"gemini-4-argon", "MEDIUM", []string{"low", "medium", "high"}},
 		{"gemini-4-carbon", "MEDIUM", []string{"low", "medium", "high"}},
 		{"gemini-4-hydrogen", "HIGH", []string{"low", "medium", "high", "xhigh"}},
@@ -68,7 +69,7 @@ func TestGemini4NativeWireThinkingEnum(t *testing.T) {
 					}
 					require.NoError(t, json.Unmarshal(wire, &payload))
 					require.Equal(t, want, payload.GenerationConfig.ThinkingConfig.Level, "GenerateContent ThinkingLevel must use its documented uppercase enum")
-					require.Contains(t, []string{"LOW", "MEDIUM", "HIGH", "XHIGH"}, payload.GenerationConfig.ThinkingConfig.Level)
+					require.Contains(t, []string{"MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"}, payload.GenerationConfig.ThinkingConfig.Level)
 					after, err := json.Marshal(req)
 					require.NoError(t, err)
 					require.JSONEq(t, string(before), string(after), "native conversion must preserve caller input")
@@ -112,4 +113,22 @@ func TestGemini4NativeEnumLegacyControl(t *testing.T) {
 			require.Contains(t, string(wire), `"temperature":0.3`)
 		})
 	}
+}
+
+// TestGeminiHeliumCompatibleMinimal verifies that Google's compatible route preserves Helium's minimal level.
+func TestGeminiHeliumCompatibleMinimal(t *testing.T) {
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequestWithContext(t.Context(), "POST", "/v1/chat/completions", nil)
+	meta.Set2Context(ctx, &meta.Meta{ChannelType: channeltype.GeminiOpenAICompatible, ActualModelName: "gemini-helium"})
+	effort, temp := " MINIMAL ", .4
+	converted, err := (&openai.Adaptor{}).ConvertRequest(ctx, relaymode.ChatCompletions, &model.GeneralOpenAIRequest{
+		Model: "caller-alias", ReasoningEffort: &effort, Temperature: &temp, Messages: []model.Message{{Role: "user", Content: "hello"}},
+	})
+	require.NoError(t, err)
+	wire, err := json.Marshal(converted)
+	require.NoError(t, err)
+	var payload map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(wire, &payload))
+	require.JSONEq(t, `"minimal"`, string(payload["reasoning_effort"]))
+	require.NotContains(t, payload, "temperature")
 }

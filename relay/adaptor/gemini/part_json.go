@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/one-api/relay/model"
 )
 
 // partJSON is a method-free alias used to encode and decode each native Part once.
@@ -44,5 +46,21 @@ func (p *Part) UnmarshalJSON(data []byte) error {
 		p.Text = *wire.Text
 		p.TextPresent = true
 	}
+	return nil
+}
+
+// UnmarshalJSON preserves numeric tool arguments in a native function call.
+// It returns a decoding error for malformed fields and retains absent fields.
+func (call *FunctionCall) UnmarshalJSON(data []byte) error {
+	type wireCall FunctionCall
+	wire := struct {
+		wireCall
+		Arguments model.ToolArgumentValue `json:"args"`
+	}{wireCall: wireCall(*call), Arguments: model.ToolArgumentValue{Value: call.Arguments}}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return errors.Wrap(err, "decode native function call")
+	}
+	*call = FunctionCall(wire.wireCall)
+	call.Arguments = wire.Arguments.Value
 	return nil
 }
