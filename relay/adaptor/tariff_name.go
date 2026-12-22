@@ -1,7 +1,8 @@
 package adaptor
 
-// TariffNamePolicy is implemented by a provider whose model names may carry a suffix
-// that selects how a request is served and not what its tokens cost.
+// TariffNamePolicy is implemented by a provider that accepts more names for a model than
+// it publishes prices for: a suffix that selects only how a request is served, or a legacy
+// name that it still answers.
 type TariffNamePolicy interface {
 	// TariffModelName returns the name under which the provider publishes the price of
 	// modelName, which is modelName itself when nothing is known about it.

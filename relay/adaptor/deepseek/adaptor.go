@@ -49,7 +49,7 @@ func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 
 func (a *Adaptor) GetModelRatio(modelName string) float64 {
 	pricing := a.GetDefaultModelPricing()
-	if price, exists := pricing[modelName]; exists {
+	if price, exists := pricing[a.TariffModelName(modelName)]; exists {
 		return price.Ratio
 	}
 	// Use default fallback from DefaultPricingMethods
@@ -58,7 +58,7 @@ func (a *Adaptor) GetModelRatio(modelName string) float64 {
 
 func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	pricing := a.GetDefaultModelPricing()
-	if price, exists := pricing[modelName]; exists {
+	if price, exists := pricing[a.TariffModelName(modelName)]; exists {
 		return price.CompletionRatio
 	}
 	// Use default fallback from DefaultPricingMethods
