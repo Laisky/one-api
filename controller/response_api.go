@@ -23,7 +23,7 @@ func RelayResponseGet(c *gin.Context) {
 		logRelayStateBizError(c, "response_get", bizErr)
 
 		requestId := c.GetString(helper.RequestIdKey)
-		bizErr.Error.Message = helper.MessageWithRequestId(bizErr.Error.Message, requestId)
+		bizErr.Error.Message = clientErrorMessage(&bizErr.Error, requestId)
 		c.JSON(bizErr.StatusCode, gin.H{"error": bizErr.Error})
 		return
 	}
@@ -44,7 +44,7 @@ func RelayResponseDelete(c *gin.Context) {
 		logRelayStateBizError(c, "response_delete", bizErr)
 
 		requestId := c.GetString(helper.RequestIdKey)
-		bizErr.Error.Message = helper.MessageWithRequestId(bizErr.Error.Message, requestId)
+		bizErr.Error.Message = clientErrorMessage(&bizErr.Error, requestId)
 		c.JSON(bizErr.StatusCode, gin.H{"error": bizErr.Error})
 		return
 	}
@@ -65,7 +65,7 @@ func RelayResponseCancel(c *gin.Context) {
 		logRelayStateBizError(c, "response_cancel", bizErr)
 
 		requestId := c.GetString(helper.RequestIdKey)
-		bizErr.Error.Message = helper.MessageWithRequestId(bizErr.Error.Message, requestId)
+		bizErr.Error.Message = clientErrorMessage(&bizErr.Error, requestId)
 		c.JSON(bizErr.StatusCode, gin.H{"error": bizErr.Error})
 		return
 	}

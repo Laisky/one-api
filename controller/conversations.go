@@ -45,7 +45,7 @@ func conversationHandler(fn func(*gin.Context) *relaymodel.ErrorWithStatusCode) 
 		if bizErr := fn(c); bizErr != nil {
 			logRelayStateBizError(c, "conversations", bizErr)
 			requestId := c.GetString(helper.RequestIdKey)
-			bizErr.Error.Message = helper.MessageWithRequestId(bizErr.Error.Message, requestId)
+			bizErr.Error.Message = clientErrorMessage(&bizErr.Error, requestId)
 			c.JSON(bizErr.StatusCode, gin.H{"error": bizErr.Error})
 		}
 	}

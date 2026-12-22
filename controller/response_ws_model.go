@@ -53,7 +53,7 @@ func connectResponseWebSocket(c *gin.Context) *openai.ResponseWSClient {
 	} else {
 		lg.Error("response websocket could not start", zap.Int("status_code", status), zap.Any("code", failure.Code), zap.Error(err))
 	}
-	failure.Message = helper.MessageWithRequestId(failure.Message, c.GetString(helper.RequestIdKey))
+	failure.Message = clientErrorMessage(&failure, c.GetString(helper.RequestIdKey))
 	caller.Refuse(status, failure)
 	return nil
 }

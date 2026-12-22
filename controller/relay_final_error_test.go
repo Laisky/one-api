@@ -1,10 +1,15 @@
 package controller
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -63,4 +68,33 @@ func TestRelayFinalErrorBeforeOutput(t *testing.T) {
 	require.False(t, writeRelayFinalError(c, nil))
 	require.False(t, writeRelayFinalError(nil, apiErr))
 	require.Equal(t, before, recorder.Body.String())
+}
+
+// TestClientErrorMessage verifies that only a failed connection is described without its
+// details, that a timeout is named as one, and that the request ID always follows.
+func TestClientErrorMessage(t *testing.T) {
+	t.Parallel()
+	const secret = "https://api.cloudflare.com/client/v4/accounts/account-1/ai/v1/chat/completions"
+	for _, tc := range []struct {
+		name string
+		raw  error
+		want string
+	}{
+		{"closed connection", &url.Error{Op: "Post", URL: secret, Err: io.EOF}, "the connection to the provider failed before it answered"},
+		{"timeout", &url.Error{Op: "Post", URL: secret, Err: context.DeadlineExceeded}, "the provider did not answer in time"},
+		{"another failure", errors.New("tools must be an array"), "original text"},
+		{"no cause", nil, "original text"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			failure := model.Error{Message: "original text", RawError: tc.raw}
+			if tc.raw != nil {
+				failure.RawError = errors.Wrap(tc.raw, "upstream request failed for channel groq (id: 900)")
+			}
+			got := clientErrorMessage(&failure, "request-1")
+			require.True(t, strings.HasPrefix(got, tc.want), got)
+			require.Contains(t, got, "request-1")
+			require.NotContains(t, got, "account-1")
+		})
+	}
 }

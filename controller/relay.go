@@ -545,7 +545,7 @@ func Relay(c *gin.Context) {
 		// Client-facing decoration. The async processChannelRelayError snapshots
 		// *bizErr synchronously at spawn time (see goProcessChannelRelayError), so
 		// rewriting Message here no longer races the error-processing goroutine.
-		bizErr.Error.Message = helper.MessageWithRequestId(bizErr.Error.Message, requestId)
+		bizErr.Error.Message = clientErrorMessage(&bizErr.Error, requestId)
 		observation.errorResponseWritten = writeRelayFinalError(c, bizErr)
 		if observation.errorResponseWritten && shouldDebugLog {
 			rcontroller.LogClientResponse(c, "client error response sent")
