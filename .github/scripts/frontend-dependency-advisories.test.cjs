@@ -230,3 +230,29 @@ if (theme === 'modern') {
     }
   });
 }
+
+// recharts loads es-toolkit's compat functions. Three template options were compiled into
+// the source of the generated function, so that text from them ran as code.
+if (theme === 'modern') {
+  test('modern: es-toolkit template options never become code (GHSA-mc5p-3gj7-h877)', () => {
+    const { template } = consumerRequire('recharts')('es-toolkit/compat');
+    const attack = 'globalThis.advisoryExecuted = true';
+    const run = options => {
+      delete globalThis.advisoryExecuted;
+      try {
+        template('ok', options)({});
+      } catch {
+        // Refusing the option is as good as ignoring it.
+      }
+      const executed = globalThis.advisoryExecuted === true;
+      delete globalThis.advisoryExecuted;
+      return executed;
+    };
+    assert.equal(run({ variable: `a = (${attack})` }), false, 'the variable option ran as code');
+    assert.equal(run({ imports: { [`a = (${attack})`]: undefined } }), false, 'an imports key ran as code');
+    for (const lineEnd of ['\n', '\r', '\u2028', '\u2029']) {
+      assert.equal(run({ sourceURL: `x${lineEnd}${attack};` }), false, 'the sourceURL option ran as code');
+    }
+    assert.equal(template('<%= data.user %>', { variable: 'data' })({ user: 'fred' }), 'fred');
+  });
+}
