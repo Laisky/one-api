@@ -191,6 +191,15 @@ type LiveHandoff struct {
 	setup  []byte
 }
 
+// HasLiveHandoff reports whether the last attempt ended because the session of the caller
+// belongs to another channel, which is no failure of the attempt's own channel. Parameters:
+// c is the request.
+func HasLiveHandoff(c *gin.Context) bool {
+	value, _ := c.Get(liveHandoffKey)
+	handoff, _ := value.(*LiveHandoff)
+	return handoff != nil
+}
+
 // TakeLiveHandoff returns the caller that the last attempt could not serve and forgets
 // it. Parameters: c is the request. Returns: nil when there is none. The taker owns the
 // socket and must call Continue or Close.

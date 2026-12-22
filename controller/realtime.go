@@ -243,10 +243,17 @@ func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
 		// Handshake/connection error — upstream was NOT reached, safe to refund
 		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
 		// Adaptors return an error only before the session starts, so this
-		// outcome carries no billing ambiguity and is channel-health evidence.
-		processRealtimeStartFailure(c, relayMeta, bizErr, routing, attemptStarted, attemptCompleted)
+		// outcome carries no billing ambiguity and is channel-health evidence, unless
+		// the caller only has to continue on another channel: followLiveSession counts
+		// that request.
+		followed := gemini.HasLiveHandoff(c)
+		if !followed {
+			processRealtimeStartFailure(c, relayMeta, bizErr, routing, attemptStarted, attemptCompleted)
+		}
 		refunded := rtReturnPreConsumedQuota(ctx, c, reservation.Reserved, relayMeta.TokenId, "realtime_connect_failed")
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
+		if !followed {
+			PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
+		}
 		return &realtimeRefusal{status: bizErr.StatusCode, body: gin.H{"error": bizErr.Error}, failure: bizErr, refunded: refunded}
 	}
 
