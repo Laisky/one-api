@@ -229,7 +229,14 @@ func TestReplicateImagePredictionLifecycle(t *testing.T) {
 			require.Equal(t, tc.predictions, run.Predictions, fmt.Sprint(run.Err))
 			if tc.status == 0 {
 				require.Nil(t, run.Err, fmt.Sprint(run.Err))
-				require.Contains(t, run.Reply, `"b64_json":"data:image/png;base64,`)
+				var answer struct {
+					Data []struct {
+						Image []byte `json:"b64_json"` // decodes as an OpenAI client does
+					} `json:"data"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(run.Reply), &answer), run.Reply)
+				require.Len(t, answer.Data, 1)
+				require.Equal(t, "image/png", http.DetectContentType(answer.Data[0].Image))
 			} else {
 				require.NotNil(t, run.Err)
 				require.Equal(t, tc.status, run.Err.StatusCode, run.Err.Message)

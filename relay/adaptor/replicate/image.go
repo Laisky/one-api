@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -143,8 +142,7 @@ func ImageHandler(c *gin.Context, resp *http.Response) (
 
 					mu.Lock()
 					respBody.Data = append(respBody.Data, openai.ImageData{
-						B64Json: fmt.Sprintf("data:image/png;base64,%s",
-							base64.StdEncoding.EncodeToString(imgData)),
+						B64Json: base64.StdEncoding.EncodeToString(imgData),
 					})
 					mu.Unlock()
 
