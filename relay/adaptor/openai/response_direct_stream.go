@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -64,6 +65,7 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 
 	doneRendered := false
 	terminalEventSeen := false
+	lastSequence := 0
 	forwardedChunks := 0
 	var streamErr error
 
@@ -139,14 +141,16 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 		if fullResponse != nil {
 			responseAPIChunk = *fullResponse
 			lastFullResponse = fullResponse
+			terminalEventSeen = terminalEventSeen || (fullResponse.Status != "in_progress" && fullResponse.Status != "queued")
 		} else if streamEvent != nil {
 			// Convert streaming event to ResponseAPIResponse for processing
 			responseAPIChunk = ConvertStreamEventToResponse(streamEvent)
 			if streamEvent.Response != nil {
 				lastFullResponse = streamEvent.Response
 			}
+			lastSequence = max(lastSequence, streamEvent.SequenceNumber)
 			switch streamEvent.Type {
-			case "response.completed", "response.failed", "response.incomplete":
+			case "response.completed", "response.failed", "response.incomplete", "error":
 				terminalEventSeen = true
 			}
 		} else {
@@ -211,17 +215,22 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 		lg.Debug("stream forwarding interrupted",
 			zap.Int("forwarded_chunks", forwardedChunks),
 		)
-		return ErrorWrapper(streamErr, lifecycle.failureCode(streamErr), http.StatusInternalServerError), responseText, usage
+		apiErr = ErrorWrapper(streamErr, lifecycle.failureCode(streamErr), http.StatusInternalServerError)
+		if lifecycle.writer.err == nil && c.Request.Context().Err() == nil {
+			renderResponseStreamError(c, apiErr, lastSequence+1)
+		}
+		return apiErr, responseText, usage
 	}
 
-	// Do NOT fabricate a [DONE] if the upstream didn't send one.
-	// An honest proxy must let the client observe the same stream termination
-	// behaviour as the upstream API: if the upstream connection dropped before
-	// sending [DONE], the client should see the connection close without it.
-	if !doneRendered && !terminalEventSeen {
-		lg.Warn("upstream stream ended without sending [DONE]",
+	// Never fabricate the provider's own end of the stream. An answer that broke off ends
+	// with the protocol's error event, so that the client does not take it for a whole one.
+	if !doneRendered && !terminalEventSeen && lifecycle.writer.err == nil {
+		lg.Warn("upstream stream ended before its terminal event",
 			zap.Int("forwarded_chunks", forwardedChunks),
 		)
+		apiErr = openai_compatible.UnfinishedAnswer(nil)
+		renderResponseStreamError(c, apiErr, lastSequence+1)
+		return apiErr, responseText, usage
 	}
 
 	// Record when upstream streaming is completed
@@ -243,4 +252,22 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 	}
 
 	return nil, responseText, usage
+}
+
+// renderResponseStreamError ends a native Responses stream with the protocol's error event.
+// Parameters: c is the request context, failure the error to tell the client and sequence
+// the number of the event. It returns nothing; the writer keeps a failed write.
+func renderResponseStreamError(c *gin.Context, failure *model.ErrorWithStatusCode, sequence int) {
+	payload, err := json.Marshal(struct {
+		Type           string `json:"type"`
+		SequenceNumber int    `json:"sequence_number"`
+		Code           any    `json:"code"`
+		Message        string `json:"message"`
+		Param          any    `json:"param"`
+	}{"error", sequence, failure.Code, failure.Message, nil})
+	if err != nil {
+		gmw.GetLogger(c).Error("encode the error event of a Responses stream", zap.Error(err))
+		return
+	}
+	render.SSEEvent(c, "error", string(payload))
 }

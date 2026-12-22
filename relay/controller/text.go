@@ -391,8 +391,11 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 	var usage *relaymodel.Usage
 	var respErr *relaymodel.ErrorWithStatusCode
+	unanswered := false
 	if paidErrorUsage != nil {
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
+	} else if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
+		unanswered = true // the client got nothing, so the retry policy owns the reservation
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 		usage = openai_compatible.CompleteDeliveredUsage(c, usage)
@@ -413,7 +416,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		// If usage is available even though writing to client failed (e.g., client cancelled),
 		// proceed to billing to ensure forwarded requests are charged; do not refund pre-consumed quota.
 		// Otherwise, refund pre-consumed quota and return error.
-		if usage == nil && (tracker == nil || !shouldSkipPreConsumedRefund(c)) {
+		if usage == nil && (unanswered || tracker == nil || !shouldSkipPreConsumedRefund(c)) {
 			if refundClaudeAdmission(c, respErr, preConsumedQuota, meta.TokenId) {
 				return respErr
 			}

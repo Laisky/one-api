@@ -397,7 +397,8 @@ func TestResponseAPIStreamHandler_UpstreamDropsWithoutDone(t *testing.T) {
 	)
 
 	apiErr, text, _ := ResponseAPIStreamHandler(c, makeResp(sse), relaymode.ChatCompletions)
-	require.Nil(t, apiErr)
+	require.NotNil(t, apiErr, "the caller must learn that the answer broke off")
+	require.Equal(t, "read_stream_failed", apiErr.Code)
 	require.Equal(t, "partial", text)
 
 	body := w.Body.String()

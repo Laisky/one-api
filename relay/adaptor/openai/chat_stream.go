@@ -67,6 +67,9 @@ func StreamHandler(c *gin.Context, resp *http.Response, relayMode int) (*model.E
 	defer hbr.Close()
 
 	doneRendered := false
+	// finished records the end of the provider's answer and reported its error event.
+	finished := false
+	var reported *model.ErrorWithStatusCode
 	var streamErr error
 	sendStreamingError := func(code, message string) {
 		status := http.StatusInternalServerError
@@ -121,6 +124,7 @@ streamLoop:
 				if len(streamResponse.Choices) == 0 && streamResponse.Usage == nil {
 					continue
 				}
+				finished = finished || streamResponse.EndsAnswer()
 				receiptComplete = openai_compatible.NextStreamReceiptCompleteness(receiptComplete, complete, &streamResponse)
 
 				for i := range streamResponse.Choices {
@@ -210,6 +214,7 @@ streamLoop:
 				render.StringData(c, "data: "+string(payload))
 
 				for _, choice := range streamResponse.Choices {
+					finished = finished || choice.FinishReason != ""
 					responseText.WriteString(choice.Text)
 					if tracker != nil && metaInfo != nil {
 						if tokens := CountTokenText(choice.Text, metaInfo.ActualModelName); tokens > 0 {
@@ -250,6 +255,10 @@ streamLoop:
 
 		// Check for stream termination
 		if strings.HasPrefix(data[dataPrefixLength:], done) {
+			if reported != nil {
+				break // the provider ended its error report, not an answer
+			}
+			finished = true
 			if streamRewriter != nil {
 				handled, handledDone := streamRewriter.HandleUpstreamDone(c)
 				if handled {
@@ -283,8 +292,12 @@ streamLoop:
 
 			// Skip empty choices (Azure specific behavior)
 			if len(streamResponse.Choices) == 0 && streamResponse.Usage == nil {
+				if failure := openai_compatible.ReportedFailure([]byte(data[dataPrefixLength:])); failure != nil {
+					reported = failure
+				}
 				continue
 			}
+			finished = finished || streamResponse.EndsAnswer()
 			receiptComplete = openai_compatible.NextStreamReceiptCompleteness(receiptComplete, complete, &streamResponse)
 
 			// Restore any sanitized tool names back to client-facing originals
@@ -398,6 +411,7 @@ streamLoop:
 
 			// Accumulate text from all choices
 			for _, choice := range streamResponse.Choices {
+				finished = finished || choice.FinishReason != ""
 				responseText.WriteString(choice.Text)
 				if tracker != nil && metaInfo != nil {
 					if tokens := CountTokenText(choice.Text, metaInfo.ActualModelName); tokens > 0 {
@@ -447,6 +461,8 @@ streamLoop:
 	var readFailure *model.ErrorWithStatusCode
 	if streamErr != nil && trackerErr == nil {
 		readFailure = ErrorWrapper(streamErr, "read_stream_failed", http.StatusInternalServerError)
+	} else if trackerErr == nil && (reported != nil || !finished) {
+		readFailure = openai_compatible.UnfinishedAnswer(reported)
 	} else if streamRewriter != nil {
 		streamRewriter.FinalizeUsage(usage)
 		handled, handledDone := streamRewriter.HandleDone(c)

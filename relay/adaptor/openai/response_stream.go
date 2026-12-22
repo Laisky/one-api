@@ -124,6 +124,9 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 		data = data[dataPrefixLength:]
 
 		if data == done {
+			if failure != nil {
+				break // the provider ended its error report, not an answer
+			}
 			if bridge != nil {
 				terminalCompleted = true
 			} else if !doneRendered {
@@ -272,8 +275,14 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 		}
 		return ErrorWrapper(streamErr, lifecycle.failureCode(streamErr), http.StatusInternalServerError), responseText, usage
 	}
+	if !terminalCompleted && !doneRendered {
+		if lifecycle.writer.err != nil {
+			return nil, responseText, usage // the deferred cleanup reports the failed write
+		}
+		return unfinishedResponse(failure), responseText, usage
+	}
 	if bridge != nil {
-		apiErr = finishBridgedStream(c, terminalCompleted, failure, &usage, answered)
+		apiErr = finishBridgedStream(c, &usage, answered)
 		return apiErr, responseText, usage
 	}
 
@@ -282,13 +291,9 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 	// response.completed/response.incomplete event is the completion signal.
 	// Render the Chat terminator only after that signal, so an interrupted or
 	// failed upstream is never disguised as a complete stream.
-	if !doneRendered && terminalCompleted {
+	if !doneRendered {
 		render.Done(c)
 		doneRendered = true
-	} else if !doneRendered {
-		lg.Warn("upstream response api stream ended without a terminal completion event",
-			zap.Int("forwarded_chunks", forwardedChunks),
-		)
 	}
 
 	// Record when upstream streaming is completed
@@ -301,18 +306,22 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 	return nil, responseText, usage
 }
 
-// finishBridgedStream ends a stream whose chunks a bridge rendered for a client of another
-// format. Parameters: c is the request context, completed tells whether the provider ended
-// its answer, failure is the error it reported instead and usage what it reported, which
-// is completed from the text of answered. Returns: an error for an answer that did not
-// end, which the controller tells the client, or nil.
-func finishBridgedStream(c *gin.Context, completed bool, failure *model.Error, usage **model.Usage, answered func() string) *model.ErrorWithStatusCode {
-	if !completed {
-		if failure != nil {
-			return &model.ErrorWithStatusCode{Error: *failure, StatusCode: http.StatusBadGateway}
-		}
-		return ErrorWrapper(errors.New("the provider's stream ended before its answer did"), "read_stream_failed", http.StatusBadGateway)
+// unfinishedResponse returns the failure of a Responses stream without a completed answer.
+// Parameters: failure is the error that the provider reported, or nil. Returns: the error
+// that the controller tells the client.
+func unfinishedResponse(failure *model.Error) *model.ErrorWithStatusCode {
+	if failure == nil {
+		return openai_compatible.UnfinishedAnswer(nil)
 	}
+	reported := &model.ErrorWithStatusCode{Error: *failure, StatusCode: http.StatusBadGateway}
+	reported.FromUpstream = true
+	return reported
+}
+
+// finishBridgedStream ends a finished stream whose chunks a bridge rendered for a client of
+// another format. Parameters: c is the request context and usage what the provider
+// reported, which is completed from the text of answered. Returns: a write error or nil.
+func finishBridgedStream(c *gin.Context, usage **model.Usage, answered func() string) *model.ErrorWithStatusCode {
 	*usage = CompleteStreamUsage(c, *usage, answered(), metalib.GetByContext(c))
 	if err := openai_compatible.FinalizeStreamWithBridgeChecked(c, *usage); err != nil {
 		return ErrorWrapper(err, "write_stream_failed", http.StatusInternalServerError)

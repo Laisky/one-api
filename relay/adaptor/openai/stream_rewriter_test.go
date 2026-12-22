@@ -600,9 +600,9 @@ func TestStreamHandler_RewriterNotHandledNoDone(t *testing.T) {
 	rewriter := &noHandleDoneRewriter{}
 	c.Set(ctxkey.ResponseStreamRewriteHandler, rewriter)
 
-	// Stream without [DONE]
+	// Finished stream without [DONE]
 	sseData := strings.Join([]string{
-		chatChunk("y", nil),
+		chatChunk("y", new("stop")),
 		"",
 	}, "\n")
 

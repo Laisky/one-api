@@ -71,6 +71,9 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 
 	receiptComplete := false
 	upstreamDone := false
+	// finished records the end of the provider's answer and reported its error event.
+	finished := false
+	var reported *model.ErrorWithStatusCode
 	tracker := streaming.FromContext(c)
 	if tracker != nil {
 		streaming.ClaimProtocolObservation(c)
@@ -139,6 +142,7 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 			}
 
 			receiptComplete = nextStreamReceiptCompleteness(receiptComplete, complete, &streamResponse)
+			finished = finished || streamResponse.EndsAnswer()
 			streamResponse.Id = tracing.GenerateChatCompletionID(c)
 			if err := ObserveStreamChunk(c, &streamResponse); err != nil {
 				usage := tracker.UsageSnapshot()
@@ -209,7 +213,10 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 		}
 
 		if strings.TrimSpace(data[DataPrefixLength:]) == Done {
-			upstreamDone = true
+			if reported != nil {
+				break // the provider ended its error report, not an answer
+			}
+			upstreamDone, finished = true, true
 			if streamRewriter != nil {
 				handled, doneRendered := streamRewriter.HandleUpstreamDone(c)
 				if handled {
@@ -235,7 +242,15 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 			continue // Skip malformed chunks
 		}
 
+		if len(streamResponse.Choices) == 0 && streamResponse.Usage == nil {
+			if failure := ReportedFailure([]byte(jsonData)); failure != nil {
+				reported = failure
+				continue
+			}
+		}
+
 		// Replace upstream ID with our trace ID
+		finished = finished || streamResponse.EndsAnswer()
 		receiptComplete = nextStreamReceiptCompleteness(receiptComplete, complete, &streamResponse)
 		streamResponse.Id = tracing.GenerateChatCompletionID(c)
 		if err := ObserveStreamChunk(c, &streamResponse); err != nil {
@@ -332,6 +347,10 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 		}
 		finalUsage.NormalizeCachedTokens()
 		finalUsage.NormalizeCacheWriteTokens()
+	}
+
+	if reported != nil || !finished {
+		return UnfinishedAnswer(reported), finalUsage
 	}
 
 	if streamRewriter != nil {

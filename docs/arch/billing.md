@@ -800,7 +800,12 @@ OpenRouter lists each model at its top provider's price but load-balances reques
 
 The terminal rule stays stricter on purpose: a provider-reported 5xx is refunded when another channel takes over, but keeps its hold when no channel is left.
 
-A `/v1/messages` client never receives an unusable 2xx as a success: a buffered answer becomes HTTP 502 `unusable_upstream_response` (after any retry), and a stream that ends early closes with an `error` event.
+A client never receives an unusable 2xx as a success:
+
+- **Nothing sent yet:** a buffered answer without a message, or a stream that ends before its first event (empty, only comments, only `[DONE]`, or a cut first event), is an unusable answer as above. After any retry the client gets HTTP 502 `unusable_upstream_response`, or the error that the provider stated. `awaitStreamOpening` (`relay/controller/stream_opening.go`) holds the client's stream back until the first event, for at most 5 seconds; then the stream starts with keep-alives.
+- **Stream already started:** a stream that breaks off, or that ends without a finish reason, a usage receipt or `[DONE]`, ends with the error event of the client's protocol and never with its normal end: a `data: {"error":…}` chunk for Chat Completions, `response.failed` or `error` for Responses and `error` for Messages. The delivered work stays charged and is not retried.
+
+A finished answer without any text stays a success and is charged by its receipt.
 
 The retry then makes its own reservation; a user who cannot fund it gets the normal quota error. `user_request_costs.quota` covers all charged attempts of the request; its column `carried_quota` holds the part of earlier attempts. A video creation is stricter: unless the provider refused it, the price stays charged (`video_creation_connection_lost`, `video_creation_outcome_unknown`) and no other channel is tried.
 

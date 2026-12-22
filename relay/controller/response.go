@@ -301,6 +301,8 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	var respErr *relaymodel.ErrorWithStatusCode
 	if paidErrorUsage != nil {
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
+	} else if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
+		usage = receipt.recover(c, nil, respErr)
 	} else if supportsDeepSeekNativeResponseAPI(meta) {
 		// The dedicated DeepSeek adaptor handles Chat Completions responses. V4
 		// Flash's native Responses endpoint must retain its SSE/JSON wire format,

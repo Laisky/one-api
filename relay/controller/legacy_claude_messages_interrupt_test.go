@@ -132,16 +132,8 @@ func TestLegacyClaudeStreamJSONErrorBody(t *testing.T) {
 			}
 			claude := runLegacyClaudeFixture(t, fx, "messages", true)
 			require.NotNil(t, claude.apiErr, "a JSON error body must not be reported as success")
-			require.Equal(t, "upstream_stream_incomplete", claude.apiErr.Error.Code)
-			raw := claude.writer.Body.String()
-			require.NotContains(t, raw, "message_stop", "no fake completed message")
-			require.NotContains(t, raw, "message_delta", "no fake stop reason")
-			require.NotContains(t, raw, "content_block", "no fabricated content")
-			if events := parseClaudeSSE(t, raw); len(events) > 0 {
-				// AIProxy renders a synthetic closing chunk even for an error body,
-				// so its Claude stream opens; it must then end in an error event.
-				require.Equal(t, "error", events[len(events)-1].Event, "an opened stream must end with a Claude error event: %s", raw)
-			}
+			require.Equal(t, "unusable_upstream_response", claude.apiErr.Error.Code)
+			require.Empty(t, claude.writer.Body.String(), "the stream must not open, so that the client can get an error status")
 			require.Zero(t, claude.consume, "no consume log may settle a failed request as success")
 			t.Logf("charge=%d log=%d cost=%d", claude.charge, claude.logQuota, claude.costQuota)
 		})

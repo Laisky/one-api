@@ -112,7 +112,8 @@ func TestStreamHandler_UpstreamDropsWithoutDone(t *testing.T) {
 	resp := newSSEResponse(sseData)
 	errResp, responseText, _ := StreamHandler(c, resp, relaymode.ChatCompletions)
 
-	require.Nil(t, errResp)
+	require.NotNil(t, errResp, "the caller must learn that the answer broke off")
+	assert.Equal(t, "read_stream_failed", errResp.Code)
 	assert.Equal(t, "partial", responseText)
 
 	// When upstream drops without sending [DONE], the handler does NOT fabricate [DONE].

@@ -186,7 +186,8 @@ func TestE2ERetryJudgesBufferedAnswerToStream(t *testing.T) {
 
 // TestE2EMessagesReportsUnusableAnswer checks that a Messages client learns that the only
 // provider's success answer was unusable: by an error status, with the provider's own
-// message when it states one, or by an error event in a stream that has already begun. The possible work stays charged once.
+// message when it states one, also for a stream request, whose stream has not begun. The
+// possible work stays charged once.
 func TestE2EMessagesReportsUnusableAnswer(t *testing.T) {
 	host := e2ePaidHosts[0]
 	for _, stream := range []bool{false, true} {
@@ -200,17 +201,12 @@ func TestE2EMessagesReportsUnusableAnswer(t *testing.T) {
 				before := env.ledger(t)
 				path, request := e2eClientRequest(e2eMessages, host.model, stream, "")
 				res := env.post(t, path, request)
-				if stream {
-					require.Contains(t, res.Body, "event: error\n")
-					require.NotContains(t, res.Body, "message_stop")
-				} else {
-					require.Equal(t, http.StatusBadGateway, res.Code, "body=%s", res.Body)
-					want := "unusable_upstream_response"
-					if strings.Contains(body, "synthetic overload") {
-						want = "synthetic overload"
-					}
-					require.Contains(t, res.Body, want)
+				require.Equal(t, http.StatusBadGateway, res.Code, "body=%s", res.Body)
+				want := "unusable_upstream_response"
+				if strings.Contains(body, "synthetic overload") {
+					want = "synthetic overload"
 				}
+				require.Contains(t, res.Body, want)
 				hold := before.UserQuota - env.upstream.callsFor(host.primary)[0].UserQuota
 				require.Positive(t, hold)
 				env.requireSettled(t, res, before, hold, true)

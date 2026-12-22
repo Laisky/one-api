@@ -1,15 +1,22 @@
 package controller
 
 import (
+	"encoding/json"
+	"io"
 	"net/url"
+	"strings"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/helper"
+	"github.com/Laisky/one-api/common/render"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // clientErrorMessage returns the text of failure for the client. A failed connection to the
@@ -31,8 +38,8 @@ func clientErrorMessage(failure *model.Error, requestID string) string {
 
 // writeRelayFinalError serializes an API error only before downstream output has
 // committed. It returns whether it wrote a response. Late errors still reach the
-// caller's billing and monitoring paths, but cannot append JSON to JSON or SSE. A
-// caller whose Responses WebSocket is connected but not served gets an error event.
+// caller's billing and monitoring paths, but cannot append JSON to JSON or SSE; see
+// writeLateStreamError for a stream that has begun. A caller whose Responses WebSocket is connected but not served gets an error event.
 func writeRelayFinalError(c *gin.Context, apiErr *model.ErrorWithStatusCode) bool {
 	if c != nil && apiErr != nil {
 		if caller := openai.HeldResponseWSClient(c); caller != nil {
@@ -47,5 +54,40 @@ func writeRelayFinalError(c *gin.Context, apiErr *model.ErrorWithStatusCode) boo
 		return true
 	}
 	c.JSON(apiErr.StatusCode, gin.H{"error": apiErr.Error})
+	return true
+}
+
+// writeLateStreamError ends an event stream that the client already receives, so that an
+// answer the provider broke off never looks like a whole one. Chat streams get an error
+// chunk and native Claude streams an error event; the Responses handlers and the converters
+// for other clients end their own streams. Parameters: c is the request context, relayMode
+// the endpoint that the client called and apiErr the failure. Returns: whether it wrote an
+// event. It writes none for a client that left and for errors other than a broken or
+// refused provider answer.
+func writeLateStreamError(c *gin.Context, relayMode int, apiErr *model.ErrorWithStatusCode) bool {
+	if !c.Writer.Written() || !strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") || c.Request == nil || c.Request.Context().Err() != nil {
+		return false
+	}
+	cut := errors.Is(apiErr.RawError, io.ErrUnexpectedEOF)
+	event, body := "", gin.H{"error": apiErr.Error}
+	switch relayMode {
+	case relaymode.ChatCompletions, relaymode.Completions:
+		if !cut && !apiErr.FromUpstream && apiErr.Code != "read_stream_failed" {
+			return false
+		}
+	case relaymode.ClaudeMessages:
+		if !cut || apiErr.Code != "claude_response_failed" {
+			return false
+		}
+		event, body = "error", gin.H{"type": "error", "error": gin.H{"type": "api_error", "message": apiErr.Message}}
+	default:
+		return false
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		gmw.GetLogger(c).Error("encode the error event of a broken stream", zap.Error(err))
+		return false
+	}
+	render.SSEEvent(c, event, string(payload))
 	return true
 }

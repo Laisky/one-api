@@ -529,7 +529,9 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 handleResponse:
 
-	if passthrough, ok := c.Get(ctxkey.ClaudeDirectPassthrough); ok && passthrough.(bool) && meta.IsStream {
+	if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
+		// The client got nothing: usage stays nil unless the answer states it below.
+	} else if passthrough, ok := c.Get(ctxkey.ClaudeDirectPassthrough); ok && passthrough.(bool) && meta.IsStream {
 		// Streaming direct passthrough: forward Claude SSE events verbatim
 		// For AWS Bedrock, resp might be nil since it uses SDK calls
 		if resp != nil {

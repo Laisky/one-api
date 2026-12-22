@@ -503,8 +503,11 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 
 	var usage *relaymodel.Usage
 	var respErr *relaymodel.ErrorWithStatusCode
+	unanswered := false
 	if paidErrorUsage != nil {
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
+	} else if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
+		unanswered = true // the client got nothing, so the retry policy owns the reservation
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 		usage = openai_compatible.CompleteDeliveredUsage(c, usage)
@@ -521,11 +524,14 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		if usage == nil && tooling.ConservativeDeepSeekToolQuota(c) > 0 {
 			usage = &relaymodel.Usage{BillingEstimateReason: "deepseek_tool_response_missing_usage"}
 		}
-		if usage == nil && (tracker == nil || !shouldSkipPreConsumedRefund(c)) {
+		if usage == nil && (unanswered || tracker == nil || !shouldSkipPreConsumedRefund(c)) {
 			if refundClaudeAdmission(c, respErr, preConsumedQuota, meta.TokenId) {
 				return respErr
 			}
 			scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "do_response_failed_without_usage")
+			if c.Writer.Written() {
+				openai_compatible.FailStreamWithBridge(c, respErr, nil)
+			}
 			return respErr
 		}
 	}

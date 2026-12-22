@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
@@ -47,6 +48,27 @@ func FailStreamWithBridge(c *gin.Context, failure *model.ErrorWithStatusCode, us
 		return handled
 	}
 	return false
+}
+
+// UnfinishedAnswer returns the failure of a provider stream that began and never finished
+// its answer. Parameters: reported is the provider's own error event, or nil when the
+// stream just ended. Returns: reported, or an error that names the missing end.
+func UnfinishedAnswer(reported *model.ErrorWithStatusCode) *model.ErrorWithStatusCode {
+	if reported != nil {
+		return reported
+	}
+	return ErrorWrapper(errors.New("the provider's stream ended before its answer did"), "read_stream_failed", http.StatusBadGateway)
+}
+
+// EndsAnswer reports whether the chunk shows the end of the provider's answer: a finish
+// reason, or the usage chunk that follows the last choice. It takes no parameters.
+func (r *ChatCompletionsStreamResponse) EndsAnswer() bool {
+	for i := range r.Choices {
+		if reason := r.Choices[i].FinishReason; reason != nil && *reason != "" {
+			return true
+		}
+	}
+	return len(r.Choices) == 0 && r.Usage != nil
 }
 
 // streamBodyOnce preserves close errors without double closing when cancellation

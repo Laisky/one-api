@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	rcontroller "github.com/Laisky/one-api/relay/controller"
 	"github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // TestRelayFinalErrorDoesNotCorruptCommittedOutput checks actual Gin writes and
@@ -95,6 +97,52 @@ func TestClientErrorMessage(t *testing.T) {
 			require.True(t, strings.HasPrefix(got, tc.want), got)
 			require.Contains(t, got, "request-1")
 			require.NotContains(t, got, "account-1")
+		})
+	}
+}
+
+// TestLateStreamErrorSpeaksClientProtocol checks which broken streams the controller ends
+// itself, with which event, and that it stays silent for every other late error.
+func TestLateStreamErrorSpeaksClientProtocol(t *testing.T) {
+	cut := &model.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: model.Error{Message: "cut", Code: "read_stream_failed"}}
+	native := &model.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: model.Error{Message: "cut", Code: "claude_response_failed", RawError: io.ErrUnexpectedEOF}}
+	for name, tc := range map[string]struct {
+		mode             int
+		contentType      string
+		failure          *model.ErrorWithStatusCode
+		notStarted, left bool
+		wantContains     string
+	}{
+		"chat":               {mode: relaymode.ChatCompletions, failure: cut, wantContains: `data: {"error":{"message":"cut"`},
+		"chat_provider_said": {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 502, Error: model.Error{Message: "overload", FromUpstream: true}}, wantContains: `"message":"overload"`},
+		"native_claude":      {mode: relaymode.ClaudeMessages, failure: native, wantContains: "event: error\ndata: {\"error\":{\"message\":\"cut\",\"type\":\"api_error\"},\"type\":\"error\"}"},
+		"converted_claude":   {mode: relaymode.ClaudeMessages, failure: cut},
+		"responses":          {mode: relaymode.ResponseAPI, failure: cut},
+		"quota":              {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 403, Error: model.Error{Code: "insufficient_user_quota"}}},
+		"not_started":        {mode: relaymode.ChatCompletions, failure: cut, notStarted: true},
+		"client_left":        {mode: relaymode.ChatCompletions, failure: cut, left: true},
+		"json_answer":        {mode: relaymode.ChatCompletions, failure: cut, contentType: "application/json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/x", nil).WithContext(ctx)
+			c.Header("Content-Type", cmp.Or(tc.contentType, "text/event-stream"))
+			if !tc.notStarted {
+				c.Writer.Flush()
+			}
+			if tc.left {
+				cancel()
+			}
+			require.Equal(t, tc.wantContains != "", writeLateStreamError(c, tc.mode, tc.failure))
+			if tc.wantContains == "" {
+				require.Empty(t, recorder.Body.String())
+				return
+			}
+			require.Contains(t, recorder.Body.String(), tc.wantContains)
+			require.True(t, strings.HasSuffix(recorder.Body.String(), "\n\n"))
 		})
 	}
 }
