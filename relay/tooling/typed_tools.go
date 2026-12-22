@@ -48,7 +48,7 @@ func lacksSearchOptions(meta *metalib.Meta) bool {
 	}
 	switch meta.APIType {
 	case apitype.Tencent, apitype.Baidu, apitype.Cohere, apitype.Coze, apitype.Ollama, apitype.Replicate, apitype.PaLM, apitype.Xunfei,
-		apitype.AIProxyLibrary, apitype.Gemini, apitype.DeepL:
+		apitype.AIProxyLibrary, apitype.DeepL:
 		return true
 	default:
 		return false
@@ -162,11 +162,11 @@ func (t TypedTools) Require(body []byte) error {
 	if t.customCalls && !keepsCustomCalls(body) {
 		return errors.WithStack(adaptor.UnsupportedTool("custom"))
 	}
-	if t.searchOptions && sent[BuiltinWebSearch] == 0 && !keepsSearchOptions(body) {
+	if t.searchOptions && sent[BuiltinWebSearch] == 0 && !keepsSearchOptions(body) && !keepsGoogleTool(body, BuiltinWebSearch) {
 		return errors.WithStack(adaptor.UnsupportedTool(searchOptionsField))
 	}
 	for _, kind := range t.order {
-		if sent[kind] >= t.declared[kind] {
+		if sent[kind] >= t.declared[kind] || keepsGoogleTool(body, kind) {
 			continue
 		}
 		if kind == "function" {

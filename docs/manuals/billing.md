@@ -746,6 +746,7 @@ Two-phase example:
 
 4. **Tool allowlist and pricing are coupled at runtime**
    - Built-in tools are considered allowed only when pricing metadata exists (provider default or channel override), then whitelist further restricts.
+   - What the search, Maps, code and URL tools of Gemini models cost: [Google's tools on Gemini and Vertex AI](../manual/chat_hosted_tool_billing.md#googles-tools-on-gemini-and-vertex-ai).
 
 5. **Streaming billing is incremental and can cut off mid-stream when quota runs out**
    - Flush interval defaults to 3 seconds and is configurable by `STREAMING_BILLING_INTERVAL`.

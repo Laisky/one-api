@@ -82,6 +82,9 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		if err := developerHistory.configureToolHistory(geminiRequest, request, nativeEffectiveModel(c, request.Model)); err != nil {
 			return nil, errors.Wrap(err, "configure Gemini function history")
 		}
+		if err := ConfigureGoogleTools(geminiRequest, request, nativeEffectiveModel(c, request.Model), false); err != nil {
+			return nil, errors.Wrap(err, "configure Google tools")
+		}
 		return geminiRequest, nil
 	}
 }

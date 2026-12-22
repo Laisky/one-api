@@ -697,7 +697,7 @@ Generates a chat completion from a list of messages. This is the primary inferen
 | Max completion tokens | `max_completion_tokens` | int | No | - | Preferred output-token cap; validated and preferred over `max_tokens`. |
 | Temperature | `temperature` | number | No | - | Sampling temperature. |
 | Top P | `top_p` | number | No | - | Nucleus sampling. |
-| Tools | `tools` | array | No | - | Tool/function definitions the model may call. |
+| Tools | `tools` | array | No | - | Tool/function definitions the model may call. Gemini models also run [Google's tools on Gemini and Vertex AI](../manual/chat_hosted_tool_billing.md#googles-tools-on-gemini-and-vertex-ai); such a tool beside functions is refused with `400`. |
 | Tool choice | `tool_choice` | string/object | No | - | How tools are selected. |
 | Response format | `response_format` | object | No | - | e.g. `{"type": "json_object"}` or a `json_schema`. |
 | Reasoning effort | `reasoning_effort` | string | No | - | One of `low`/`medium`/`high`/`minimal` (reasoning models). |
@@ -918,7 +918,7 @@ Creates a model response using the OpenAI Response API shape. For channels with 
 | Previous response id | `previous_response_id` | string | No | - | Chain onto a prior stored upstream Responses object when native Responses state is available. |
 | Conversation | `conversation` | string/object | No | - | Gateway conversation ID (`conv_...` from `POST /v1/conversations`), as a string or `{"id": "..."}`. Mutually exclusive with `previous_response_id`; never forwarded upstream. |
 | Store | `store` | bool | No | - | Whether the native upstream should persist the generated response. Fallback paths may pass or echo the field but cannot provide OpenAI-managed persistence. |
-| Tools | `tools` | array | No | - | Tools (including built-ins) the model may call. |
+| Tools | `tools` | array | No | - | Tools (including built-ins) the model may call. On Gemini models, [Google's tools on Gemini and Vertex AI](../manual/chat_hosted_tool_billing.md#googles-tools-on-gemini-and-vertex-ai) cannot run beside functions: `web_search` is then left out with a DEBUG log, because Codex declares it on every request, and refused with `400` when `tool_choice` names it; any other is refused. |
 | Tool choice | `tool_choice` | string/object | No | - | How tools are selected. |
 | Reasoning | `reasoning` | object | No | - | Reasoning-model config (`effort`, `summary`). |
 | Temperature | `temperature` | number | No | - | Sampling temperature. |
@@ -1175,7 +1175,7 @@ Relays a request in the Anthropic Messages format to a Claude-capable channel. T
 | Top K | `top_k` | integer | No | — | Top-k sampling. |
 | Stream | `stream` | boolean | No | `false` | When `true`, responds with Anthropic SSE events. |
 | Stop sequences | `stop_sequences` | array[string] | No | — | Sequences that halt generation. |
-| Tools | `tools` | array | No | — | Tool definitions; each has `name` (required), optional `description`, `input_schema`, `type`, `defer_loading`. |
+| Tools | `tools` | array | No | — | Tool definitions; each has `name` (required), optional `description`, `input_schema`, `type`, `defer_loading`. Gemini models also run [Google's tools on Gemini and Vertex AI](../manual/chat_hosted_tool_billing.md#googles-tools-on-gemini-and-vertex-ai); such a tool beside functions is refused with `400`. |
 | Tool choice | `tool_choice` | object/string | No | — | Tool selection directive. |
 | Thinking | `thinking` | object | No | — | Extended thinking config: `type` (string) and `budget_tokens` (integer, min 1024). |
 | Metadata | `metadata` | object | No | — | Opaque request metadata. |

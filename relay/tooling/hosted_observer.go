@@ -15,6 +15,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
+	"github.com/Laisky/one-api/relay/realtime"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -86,6 +87,12 @@ func ObserveHostedTools(c *gin.Context, meta *metalib.Meta, resp *http.Response)
 			started = time.Now()
 		}
 		observer := &hostedToolObserver{body: resp.Body, collector: &chatToolCollector{plan: plan, started: started}, meta: meta}
+		resp.Body = observer
+		c.Set(hostedToolObserverKey, observer)
+		return
+	}
+	if plan := googleToolPlanFor(c, meta); plan != nil {
+		observer := &hostedToolObserver{body: resp.Body, collector: googleToolCollector{answer: realtime.NewGeminiAnswerTools(plan.tools)}, meta: meta}
 		resp.Body = observer
 		c.Set(hostedToolObserverKey, observer)
 		return

@@ -479,30 +479,35 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			c.Set(ctxkey.GeminiOutputIncomplete, true)
 		}
 		assignGeminiStreamPartPositions(c, &geminiResponse)
-		response := streamResponseGeminiChat2OpenAI(c, &geminiResponse)
-		if response == nil {
-			continue
-		}
-		for _, choice := range response.Choices {
-			responseText += geminiStreamText(choice.Delta)
-		}
-		counts := countGeminiStreamImages(&geminiResponse)
-		err = openai_compatible.RenderStreamChunkWithBridge(c, chatStreamResponseForWire(c, response))
-		if rw := openai_compatible.StreamRewriterFromContext(c); rw != nil {
-			if reporter, ok := rw.(interface{ DeliveredImagesInLastChunk() int }); ok {
-				outputImageCount += reporter.DeliveredImagesInLastChunk()
+		for _, step := range googleStreamSteps(c, &geminiResponse) {
+			response := streamResponseGeminiChat2OpenAI(c, step)
+			if response == nil {
+				continue
+			}
+			for _, choice := range response.Choices {
+				responseText += geminiStreamText(choice.Delta)
+			}
+			counts := countGeminiStreamImages(step)
+			err = openai_compatible.RenderStreamChunkWithBridge(c, chatStreamResponseForWire(c, response))
+			if rw := openai_compatible.StreamRewriterFromContext(c); rw != nil {
+				if reporter, ok := rw.(interface{ DeliveredImagesInLastChunk() int }); ok {
+					outputImageCount += reporter.DeliveredImagesInLastChunk()
+				} else if err == nil {
+					outputImageCount += counts.Total
+				}
 			} else if err == nil {
 				outputImageCount += counts.Total
 			}
-		} else if err == nil {
-			outputImageCount += counts.Total
+			if err != nil {
+				streamErr = errors.Wrap(err, "render stream")
+				break
+			}
+			inlineImageCount += counts.Inline
+			fileImageCount += counts.File
 		}
-		if err != nil {
-			streamErr = errors.Wrap(err, "render stream")
+		if streamErr != nil {
 			break
 		}
-		inlineImageCount += counts.Inline
-		fileImageCount += counts.File
 	}
 	if streamErr != nil {
 		c.Set(ctxkey.GeminiOutputIncomplete, true)

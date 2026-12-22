@@ -323,11 +323,13 @@ func convertMessageText(msg relaymodel.Message) []openai.OutputContent {
 		return contents
 	}
 
-	for _, part := range responseGoogleTextParts(msg) {
+	parts := responseGoogleTextParts(msg)
+	sources := partAnnotations(parts, msg.Annotations)
+	for i, part := range parts {
 		switch part.Type {
 		case relaymodel.ContentTypeText:
 			if part.Text != nil && (*part.Text != "" || part.ExtraContent != nil) {
-				contents = append(contents, openai.OutputContent{Type: "output_text", Text: *part.Text, ExtraContent: part.ExtraContent})
+				contents = append(contents, openai.OutputContent{Type: "output_text", Text: *part.Text, ExtraContent: part.ExtraContent, Annotations: sources[i]})
 			}
 		case relaymodel.ContentTypeImageURL:
 			if part.ImageURL != nil && part.ImageURL.Url != "" {

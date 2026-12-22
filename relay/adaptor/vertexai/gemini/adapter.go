@@ -69,11 +69,14 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 				effectiveModel = requestMeta.ActualModelName
 			}
 		}
-		if err := configureToolChoice(geminiRequest, request, effectiveModel); err != nil {
+		if err := configureToolChoice(geminiRequest, gemini.WithoutGoogleToolChoice(request), effectiveModel); err != nil {
 			return nil, errors.Wrap(err, "configure Vertex function selection")
 		}
 		if err := configureToolHistory(geminiRequest, request, effectiveModel); err != nil {
 			return nil, errors.Wrap(err, "configure Vertex function history")
+		}
+		if err := gemini.ConfigureGoogleTools(geminiRequest, request, effectiveModel, true); err != nil {
+			return nil, errors.Wrap(err, "configure Google tools")
 		}
 		gemini.EnableVertexPartPositions(c)
 		convertedRequest = geminiRequest

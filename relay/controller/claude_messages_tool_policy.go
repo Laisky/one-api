@@ -86,11 +86,15 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	if err := validateHeliumHostedSearch(meta, uses["web_search"] > 0 && !localSearch); err != nil {
 		return wrapConvertRequestError(err)
 	}
+	google, googleErr := admitClaudeGoogleTools(c, meta, plan, raw, uses)
+	if googleErr != nil {
+		return openai.ErrorWrapper(googleErr, builtinToolAdmissionErrorCode(googleErr), http.StatusBadRequest)
+	}
 	allowance, apiErr := priceClaudeTools(c, meta, claudeChannelRecord(c), relay.GetAdaptor(meta.APIType), uses, unknown)
 	if apiErr != nil {
 		return apiErr
 	}
-	c.Set(ctxkey.ClaudeToolAllowanceQuota, allowance)
+	c.Set(ctxkey.ClaudeToolAllowanceQuota, saturatingQuotaAdd(allowance, google))
 	return nil
 }
 

@@ -41,10 +41,10 @@ func (h *chatToResponseStreamBridge) appendChoiceMetadataText(c *gin.Context, ch
 		h.openPrimaryMessage(c)
 	}
 	if choice.contentParts == nil {
-		previous := h.choiceContents(choice)[0].Text
+		previous := h.choiceContents(choice)[0]
 		choice.contentParts = make([]openai.OutputContent, 0)
-		if previous != "" {
-			choice.contentParts = append(choice.contentParts, openai.OutputContent{Type: "output_text", Text: previous})
+		if previous.Text != "" {
+			choice.contentParts = append(choice.contentParts, previous)
 		}
 	}
 	if extra != nil || len(choice.contentParts) == 0 || choice.contentDone == len(choice.contentParts) || choice.contentParts[len(choice.contentParts)-1].Type == refusalPartType {

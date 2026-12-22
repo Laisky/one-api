@@ -2,8 +2,9 @@
 
 This page covers tools that the provider runs itself (web search, code execution, …) when the
 channel's upstream speaks Chat Completions, for callers of all three API formats. OpenAI, Azure and
-other Responses upstreams, native Claude and Gemini channels, and DeepSeek's own Search/Fetch
-([separate page](deepseek_tool_billing_compatibility.md)) have their own rules.
+other Responses upstreams, native Claude channels, and DeepSeek's own Search/Fetch
+([separate page](deepseek_tool_billing_compatibility.md)) have their own rules. Gemini models on
+Gemini and Vertex AI channels are described [at the end](#googles-tools-on-gemini-and-vertex-ai).
 
 ## Admission
 
@@ -93,8 +94,42 @@ streamed: Groq's `executed_tools`, Zhipu's top-level `web_search`, and OpenRoute
 them with the history, except `reasoning_details` to OpenRouter, which signed reasoning needs in the
 next round of a tool call. The cost that a provider reports in `usage` stays in the operator's log.
 
+## Google's tools on Gemini and Vertex AI
+
+Gemini models on the native `Gemini` and `Vertex AI` channels run these tools for callers of all
+three API formats, buffered and streamed:
+
+| Google tool | Chat Completions | Responses | Claude Messages | Price name | Charged |
+| --- | --- | --- | --- | --- | --- |
+| Google Search | `web_search_options`, `web_search`, `google_search` | `web_search*` | `web_search_*` | `web_search` | by query; Gemini 2: by grounded prompt |
+| Web Grounding for Enterprise (Vertex AI only) | `enterprise_web_search` | same | same | `web_grounding_enterprise` | as above |
+| Google Maps | `google_maps` | same | same | `google_maps_grounding` | as above, at least four queries |
+| Code execution | `code_interpreter`, `code_execution` | `code_interpreter` | `code_execution_*` | `code_execution` | tokens only |
+| URL context | `url_context` | same | `web_fetch_*` | `url_context` | tokens only |
+
+- **Default prices.** $14 per 1,000 queries of any of these searches. For Gemini 2, per 1,000
+  grounded prompts: $35 for Google Search, $45 for enterprise search and $25 for Google Maps.
+- **Charge.** The different `webSearchQueries` of the answer and one more, because Google may leave
+  one out. Five queries of each search tool are reserved (one prompt for Gemini 2). An answer
+  without a usage receipt is charged at least one use of each priced tool, at most the reservation,
+  with the reason `google_tool_receipt_missing`. `toolUsePromptTokenCount` is charged as input.
+- **Sources** arrive as `url_citation` annotations (Chat, Responses) or `web_search_result_location`
+  citations (Claude), after the text they belong to. Google returns no page text, so `cited_text`
+  and the encrypted members are empty. The queries arrive as `web_search_calls`, `web_search_call`
+  items or `server_tool_use` blocks, and executed code as `code_execution_calls` (Chat) or
+  `code_execution_tool_result` blocks (Claude). A Responses client gets the text of the answer
+  without the code. Fetched pages have no item of their own.
+- **Refused with `400`** before anything is sent: a model without a documented search, an image
+  model, functions beside one of these tools, code execution beside a search on Vertex AI,
+  `allowed_domains`, `blocked_domains` outside Vertex AI, and a Claude `container`.
+- **Left out:** a Responses `web_search` beside functions, which Codex declares on every request,
+  unless `tool_choice` names it (then `400`).
+- **Not enforced:** `max_uses` and a `tool_choice` that demands a search; Google has no such field.
+- A gateway MCP tool that serves the search keeps its priority.
+
 ## Tests
 
+- `relay/controller/google_tools_http_test.go`: Google's tools in every format, charges and refusals.
 - `relay/controller/chat_hosted_tool_test.go`: charge of every provider, buffered and streamed.
 - `relay/controller/chat_hosted_tool_policy_test.go`: refusals, operator prices, unknown providers,
   broken answers, reservations and OpenRouter.

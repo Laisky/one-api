@@ -208,6 +208,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	if err := applyGoogleChatAdmission(meta, chatRequest, responseRequestedSearch); err != nil {
 		return wrapConvertRequestError(err)
 	}
+	addResponseGoogleTools(c, meta, responseAPIRequest, chatRequest, mcpToolNames, responseToolRequests)
 	if err := tooling.ValidateResponseBuiltinToolsWithExclusions(responseAPIRequest, meta, channelRecord, requestAdaptor, mcpToolNames); err != nil {
 		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}

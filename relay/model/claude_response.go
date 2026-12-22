@@ -36,12 +36,18 @@ type ClaudeContent struct {
 	Input        json.RawMessage   `json:"input,omitempty"`
 	Thinking     string            `json:"thinking,omitempty"`
 	Signature    string            `json:"signature,omitempty"`
+	// Citations are the sources of a text block. ToolUseID and Content belong to the result
+	// block of a server tool. All three keep the encoding of whoever produced them.
+	Citations json.RawMessage `json:"citations,omitempty"`
+	ToolUseID string          `json:"tool_use_id,omitempty"`
+	Content   json.RawMessage `json:"content,omitempty"`
 }
 
 // claudeTextBlockWire is the text block wire shape; text is always present.
 type claudeTextBlockWire struct {
 	Type         string            `json:"type"`
 	Text         string            `json:"text"`
+	Citations    json.RawMessage   `json:"citations,omitempty"`
 	ExtraContent *ToolExtraContent `json:"extra_content,omitempty"`
 }
 
@@ -76,7 +82,7 @@ func (c ClaudeContent) MarshalJSON() ([]byte, error) {
 	)
 	switch c.Type {
 	case "text":
-		out, err = json.Marshal(claudeTextBlockWire{Type: c.Type, Text: c.Text, ExtraContent: c.ExtraContent})
+		out, err = json.Marshal(claudeTextBlockWire{Type: c.Type, Text: c.Text, Citations: c.Citations, ExtraContent: c.ExtraContent})
 	case "thinking":
 		out, err = json.Marshal(claudeThinkingBlockWire{Type: c.Type, Thinking: c.Thinking, Signature: c.Signature})
 	case "tool_use":

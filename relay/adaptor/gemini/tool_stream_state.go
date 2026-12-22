@@ -102,7 +102,11 @@ type geminiPartStreamState struct {
 // assignGeminiStreamPartPositions records cumulative native part boundaries for tool-capable streams.
 // Ordinary no-tool text keeps its scalar Chat shape. Late metadata without prior tool context
 // cannot recover earlier scalar boundaries; incomplete replay metadata is rejected rather than guessed.
+// A request with Google tools has no functions, whose order would need positions.
 func assignGeminiStreamPartPositions(c *gin.Context, response *ChatResponse) {
+	if declaresGoogleTools(c) {
+		return
+	}
 	var state *geminiPartStreamState
 	if value, exists := c.Get(ctxkey.GeminiNativePartStreamPositions); exists {
 		state, _ = value.(*geminiPartStreamState)

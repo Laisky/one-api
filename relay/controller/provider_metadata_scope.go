@@ -58,20 +58,21 @@ func scopeChatRequestForDestination(c *gin.Context, meta *metalib.Meta, request 
 	}
 }
 
-// withoutAnswerDetails removes the web sources, executed tools and reasoning details of replayed
-// answers. They describe an answer, and providers refuse message members they do not know.
+// withoutAnswerDetails removes the web sources, executed tools, code runs and reasoning details of
+// replayed answers. They describe an answer, and providers refuse message members they do not know.
 // Parameters: messages is the history, and keepReasoning keeps the reasoning details for the
 // provider that asks for them. Returns: messages itself when there is nothing to remove, else a copy.
 func withoutAnswerDetails(messages []relaymodel.Message, keepReasoning bool) []relaymodel.Message {
 	detailed := func(message relaymodel.Message) bool {
-		return len(message.Annotations) > 0 || len(message.ExecutedTools) > 0 || (!keepReasoning && len(message.ReasoningDetails) > 0)
+		return len(message.Annotations) > 0 || len(message.ExecutedTools) > 0 || len(message.CodeExecutionCalls) > 0 ||
+			(!keepReasoning && len(message.ReasoningDetails) > 0)
 	}
 	if !slices.ContainsFunc(messages, detailed) {
 		return messages
 	}
 	messages = slices.Clone(messages)
 	for i := range messages {
-		messages[i].Annotations, messages[i].ExecutedTools = nil, nil
+		messages[i].Annotations, messages[i].ExecutedTools, messages[i].CodeExecutionCalls = nil, nil, nil
 		if !keepReasoning {
 			messages[i].ReasoningDetails = nil
 		}

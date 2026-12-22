@@ -30,6 +30,10 @@ func appendClaudeNativeBlocks(c *gin.Context, blocks []model.ClaudeContent, part
 // Parameters: emitter owns the stream and blocks are ordered projections. It returns no values; emitter.Err reports failures.
 func emitClaudeNativeBlocks(emitter *openai_compatible.ClaudeStreamEmitter, blocks []model.ClaudeContent) {
 	for _, block := range blocks {
+		if block.Citations != nil || (block.Type != "text" && block.Type != "tool_use") {
+			emitter.WriteServerBlock(block)
+			continue
+		}
 		index := emitter.StartBlock(block)
 		if block.Type == "tool_use" {
 			emitter.InputJSONDelta(index, string(block.Input))

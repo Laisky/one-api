@@ -2,6 +2,7 @@ package tooling
 
 import (
 	"context"
+	"maps"
 	"math"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/common/builtinname"
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
+	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -39,8 +41,12 @@ func ValidateChatBuiltinTools(c *gin.Context, request *relaymodel.GeneralOpenAIR
 	if err != nil {
 		return err
 	}
+	google, err := admitChatGoogleTools(c, request, meta, channel, provider)
+	if err != nil {
+		return err
+	}
 	requested := CollectChatBuiltins(request)
-	for _, name := range covered {
+	for _, name := range append(covered, google...) {
 		delete(requested, name)
 	}
 	if len(requested) == 0 {
@@ -161,6 +167,8 @@ func ApplyBuiltinToolCharges(c *gin.Context, usage **relaymodel.Usage, meta *met
 	modelName := resolveModelName(meta, meta.ActualModelName)
 	source := hostedToolPolicyFor(meta, channel, provider)
 	if plan := chatToolPlanFor(c, meta); plan != nil {
+		source = plan.source
+	} else if plan := googleToolPlanFor(c, meta); plan != nil {
 		source = plan.source
 	}
 	policy := buildToolPolicyWithContext(gmw.Ctx(c), channel, provider, modelName)
@@ -395,6 +403,10 @@ func ValidateResponseBuiltinToolsWithExclusions(request *openai.ResponseAPIReque
 			}
 			delete(requested, canonical)
 		}
+	}
+	if servesGoogleTools(meta) {
+		// The tools that Google runs are admitted with the Chat form of the request.
+		maps.DeleteFunc(requested, func(name string, _ struct{}) bool { return gemini.GoogleToolName(name) != "" })
 	}
 	if len(requested) == 0 {
 		return nil

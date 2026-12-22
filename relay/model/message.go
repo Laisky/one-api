@@ -101,6 +101,8 @@ type Message struct {
 	// web searches (Claude server_tool_use web_search) observed on a converted
 	// upstream, so the Responses fallback can render web_search_call items.
 	WebSearchCalls []WebSearchCall `json:"web_search_calls,omitempty"`
+	// CodeExecutionCalls carries the code that a provider ran for the answer in the same way.
+	CodeExecutionCalls []CodeExecutionCall `json:"code_execution_calls,omitempty"`
 }
 
 // SetReasoningContent sets the reasoning content based on the format

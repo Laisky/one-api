@@ -90,12 +90,18 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 	stopReason := ""
 
 	// Convert candidates to content
+	var answer googleAnswer
 	if len(geminiResp.Candidates) > 0 {
 		candidate := geminiResp.Candidates[0]
+		answer.observe(&candidate)
 		stopReason = mapGeminiFinishReason(candidate.FinishReason)
 
 		// Convert parts to Claude content
 		for _, part := range candidate.Content.Parts {
+			if part.ExecutableCode != nil || part.CodeExecutionResult != nil {
+				claudeResp.Content = answer.appendClaudeCode(claudeResp.Content, part)
+				continue
+			}
 			if part.Text != "" || (part.FunctionCall == nil && part.InlineData == nil && part.FileData == nil && (part.ThoughtSignature != "" || part.Thought)) {
 				textBuilder.WriteString(part.Text)
 				claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{Type: "text", Text: part.Text, ExtraContent: geminiPartExtraContent(part, 0, false)})
@@ -124,14 +130,15 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 			}
 		}
 	}
+	claudeResp.Content = answer.claudeContent(claudeResp.Content, false)
 	claudeResp.StopReason = openai_compatible.FinalizeClaudeStopReason(stopReason, openai_compatible.ClaudeContentHasToolUse(claudeResp.Content))
 
 	// Populate usage if metadata available or fall back to local estimates
 	if geminiResp.UsageMetadata != nil {
 		c.Set(NativeUsageReceiptKey, geminiUsageMetadataToOpenAIUsage(geminiResp.UsageMetadata))
-		claudeResp.Usage.InputTokens = geminiResp.UsageMetadata.PromptTokenCount
+		claudeResp.Usage.InputTokens = geminiResp.UsageMetadata.promptTokens()
 		if geminiResp.UsageMetadata.TotalTokenCount > 0 && geminiResp.UsageMetadata.PromptTokenCount > 0 {
-			claudeResp.Usage.OutputTokens = geminiResp.UsageMetadata.TotalTokenCount - geminiResp.UsageMetadata.PromptTokenCount
+			claudeResp.Usage.OutputTokens = geminiResp.UsageMetadata.TotalTokenCount - geminiResp.UsageMetadata.promptTokens()
 		} else {
 			claudeResp.Usage.OutputTokens = geminiResp.UsageMetadata.CandidatesTokenCount + geminiResp.UsageMetadata.ThoughtsTokenCount
 		}
@@ -227,7 +234,8 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 	nanoOutput := geminiOpenaiCompatible.IsGeminiImageGenerationModel(meta.ActualModelName)
 	var toolUses []claudeGeminiToolUse
 	var nativeBlocks []model.ClaudeContent
-	hasNativeMetadata := false
+	hasNativeMetadata := declaresGoogleTools(c)
+	var answer googleAnswer
 	stopReason := ""
 	promptTokens := 0
 	completionTokens := 0
@@ -290,7 +298,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 		if geminiResp.UsageMetadata != nil {
 			c.Set(NativeUsageReceiptKey, geminiUsageMetadataToOpenAIUsage(geminiResp.UsageMetadata))
 			imageReceipt.CandidateImageTokens = geminiCandidateImageTokens(geminiResp.UsageMetadata)
-			promptTokens = geminiResp.UsageMetadata.PromptTokenCount
+			promptTokens = geminiResp.UsageMetadata.promptTokens()
 			cachedTokens = geminiReceiptCachedTokens(geminiResp.UsageMetadata)
 			completionTokens = geminiResp.UsageMetadata.CandidatesTokenCount + geminiResp.UsageMetadata.ThoughtsTokenCount
 		}
@@ -323,7 +331,12 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 			stopReason = mapGeminiFinishReason(candidate.FinishReason)
 		}
 
+		answer.observe(&candidate)
 		for _, part := range candidate.Content.Parts {
+			if part.ExecutableCode != nil || part.CodeExecutionResult != nil {
+				nativeBlocks = answer.appendClaudeCode(nativeBlocks, part)
+				continue
+			}
 			if part.ThoughtSignature != "" || part.Thought {
 				hasNativeMetadata = true
 			}
@@ -391,7 +404,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 	em := openai_compatible.NewClaudeStreamEmitter(output, nil)
 	em.Start("", meta.ActualModelName, startUsage)
 	if hasNativeMetadata && !nanoOutput {
-		emitClaudeNativeBlocks(em, nativeBlocks)
+		emitClaudeNativeBlocks(em, answer.claudeContent(nativeBlocks, true))
 	} else {
 		for _, block := range textBlocks {
 			index := em.StartBlock(model.ClaudeContent{Type: "text"})

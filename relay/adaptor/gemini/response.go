@@ -45,6 +45,13 @@ type ChatCandidate struct {
 	FinishReason  string             `json:"finishReason"`
 	Index         int64              `json:"index"`
 	SafetyRatings []ChatSafetyRating `json:"safetyRatings"`
+	// GroundingMetadata names the queries and the sources of a grounded answer.
+	GroundingMetadata *GroundingMetadata `json:"groundingMetadata,omitempty"`
+
+	// annotations, searches and code are what readGoogleAnswer and googleStreamSteps found.
+	annotations model.Annotations
+	searches    []model.WebSearchCall
+	code        []model.CodeExecutionCall
 }
 
 // ChatSafetyRating represents Gemini safety metadata for a response or prompt.
@@ -153,10 +160,12 @@ func responseGeminiChat2OpenAI(c *gin.Context, response *ChatResponse) *openai.T
 		Choices: make([]openai.TextResponseChoice, 0, len(response.Candidates)),
 	}
 	for i, candidate := range response.Candidates {
+		readGoogleAnswer(&candidate)
 		choice := openai.TextResponseChoice{
 			Index: i,
 			Message: model.Message{
-				Role: "assistant",
+				Role: "assistant", Annotations: candidate.annotations,
+				WebSearchCalls: candidate.searches, CodeExecutionCalls: candidate.code,
 			},
 			FinishReason: constant.StopFinishReason,
 		}
@@ -173,7 +182,7 @@ func responseGeminiChat2OpenAI(c *gin.Context, response *ChatResponse) *openai.T
 			hasMetadata := false
 
 			for partIndex, part := range candidate.Content.Parts {
-				if part.FunctionCall != nil {
+				if part.FunctionCall != nil || part.ExecutableCode != nil || part.CodeExecutionResult != nil {
 					continue
 				}
 
@@ -243,18 +252,19 @@ func streamResponseGeminiChat2OpenAI(c *gin.Context, geminiResponse *ChatRespons
 	}
 	choices := make([]openai.ChatCompletionsStreamResponseChoice, 0, len(geminiResponse.Candidates))
 	for _, candidate := range geminiResponse.Candidates {
-		if len(candidate.Content.Parts) == 0 && candidate.FinishReason == "" {
+		if len(candidate.Content.Parts) == 0 && candidate.FinishReason == "" && !candidate.usedGoogleTools() {
 			continue
 		}
 		var choice openai.ChatCompletionsStreamResponseChoice
 		choice.Index = int(candidate.Index)
 		choice.Delta.Role = "assistant"
+		choice.Delta.Annotations, choice.Delta.WebSearchCalls, choice.Delta.CodeExecutionCalls = candidate.annotations, candidate.searches, candidate.code
 		var content []model.MessageContent
 		var textParts []string
 		hasMetadata := false
 		for partIndex, part := range candidate.Content.Parts {
 			metadata := geminiPartExtraContent(part, partIndex, false)
-			if part.FunctionCall != nil {
+			if part.FunctionCall != nil || part.ExecutableCode != nil || part.CodeExecutionResult != nil {
 				continue
 			}
 			hasMetadata = hasMetadata || metadata != nil
@@ -459,7 +469,7 @@ func geminiUsageMetadataToOpenAIUsage(meta *UsageMetadata) *model.Usage {
 	}
 
 	usage := &model.Usage{
-		PromptTokens:         meta.PromptTokenCount,
+		PromptTokens:         meta.promptTokens(),
 		CompletionTokens:     meta.CandidatesTokenCount + meta.ThoughtsTokenCount,
 		TotalTokens:          meta.TotalTokenCount,
 		CandidateImageTokens: geminiCandidateImageTokens(meta),
