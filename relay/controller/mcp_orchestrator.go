@@ -460,7 +460,7 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 				accumulated = retainMCPAcceptedUsage(accumulated, "mcp_accepted_response_failed")
 				return nil, accumulated, summary, incrementalCharged, respErr
 			}
-			if roundQuota > 0 {
+			if roundQuota > 0 && !firstRoundFailedAtProvider(c, accumulated) {
 				billing.ReturnPreConsumedQuota(gmw.Ctx(c), roundQuota, meta.TokenId)
 				incrementalCharged -= roundQuota
 				updateMCPRequestCostProvisional(c, meta, basePreConsumedQuota+incrementalCharged)
@@ -581,6 +581,9 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 		// A provider error carrying a usage receipt is accepted, paid work for
 		// this round; the loop retains it instead of refunding the round.
 		paid := paidUpstreamErrorUsage(c, meta, adaptorInstance, resp)
+		if paid == nil {
+			recordRoundError(c, resp.StatusCode)
+		}
 		return nil, paid, RelayErrorHandlerWithContext(c, resp)
 	}
 

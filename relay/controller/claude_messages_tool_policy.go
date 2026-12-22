@@ -33,8 +33,8 @@ import (
 const claudeServerToolDefaultReservedUses = int64(10)
 
 // claudeCapabilityRootFields are the root fields of a Claude Messages body that
-// can opt into provider-executed capabilities.
-var claudeCapabilityRootFields = []string{"tools", "mcp_servers", "container"}
+// can opt into provider-executed capabilities besides its tool definitions.
+var claudeCapabilityRootFields = []string{"mcp_servers", "container"}
 
 // claudeToolPolicyFields are the tool-object fields admission classifies.
 var claudeToolPolicyFields = []string{"type", "max_uses"}
@@ -65,6 +65,9 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	raw, err := common.GetRequestBody(c)
 	if err != nil {
 		return openai.ErrorWrapper(errors.Wrap(err, "read Claude request for tool admission"), "invalid_claude_messages_request", http.StatusBadRequest)
+	}
+	if err := refuseConvertedInlineTools(c, raw, plan); err != nil {
+		return openai.ErrorWrapper(err, "invalid_claude_messages_request", http.StatusBadRequest)
 	}
 	uses, unknown, err := collectClaudeServerCapabilities(raw)
 	if err != nil {
@@ -152,7 +155,7 @@ func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
 }
 
 // collectClaudeServerCapabilities classifies every capability requested by a
-// raw Claude Messages body. Parameters: raw is the request JSON. Returns: the
+// raw Claude Messages body, including tools that its messages define. Parameters: raw is the request JSON. Returns: the
 // reservation use bound per canonical capability, the unknown tool types, or a
 // validation error for malformed tool declarations.
 func collectClaudeServerCapabilities(raw []byte) (map[string]int64, []string, error) {
@@ -162,33 +165,31 @@ func collectClaudeServerCapabilities(raw []byte) (map[string]int64, []string, er
 	}
 	uses := make(map[string]int64)
 	var unknown []string
-	if hasJSONValue(fields["tools"]) {
-		var rawTools []json.RawMessage
-		if err := json.Unmarshal(fields["tools"], &rawTools); err != nil {
-			return nil, nil, errors.Wrap(err, "tools must be an array of objects")
+	tools, err := claudeDeclaredTools(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, declared := range tools {
+		tool, err := scanExactJSONFields(declared.definition, claudeToolPolicyFields)
+		if err != nil {
+			return nil, nil, errors.Wrap(err, declared.where)
 		}
-		for i, rawTool := range rawTools {
-			tool, err := scanExactJSONFields(rawTool, claudeToolPolicyFields)
-			if err != nil {
-				return nil, nil, errors.Wrapf(err, "tools[%d]", i)
+		toolType := ""
+		if value, ok := tool["type"]; ok && hasJSONValue(value) {
+			if err := json.Unmarshal(value, &toolType); err != nil {
+				return nil, nil, errors.Wrapf(err, "%s.type must be a string", declared.where)
 			}
-			toolType := ""
-			if value, ok := tool["type"]; ok && hasJSONValue(value) {
-				if err := json.Unmarshal(value, &toolType); err != nil {
-					return nil, nil, errors.Wrapf(err, "tools[%d].type must be a string", i)
-				}
-			}
-			kind, canonical := tooling.ClassifyClaudeTool(toolType)
-			switch kind {
-			case tooling.ClaudeToolCustom, tooling.ClaudeToolClient:
-				continue
-			case tooling.ClaudeToolUnknown:
-				unknown = append(unknown, canonical)
-			case tooling.ClaudeToolServer:
-				// Server tools reserve their declared uses below.
-			}
-			uses[canonical] = saturatingQuotaAdd(uses[canonical], claudeToolUseBound(tool["max_uses"]))
 		}
+		kind, canonical := tooling.ClassifyClaudeTool(toolType)
+		switch kind {
+		case tooling.ClaudeToolCustom, tooling.ClaudeToolClient:
+			continue
+		case tooling.ClaudeToolUnknown:
+			unknown = append(unknown, canonical)
+		case tooling.ClaudeToolServer:
+			// Server tools reserve their declared uses below.
+		}
+		uses[canonical] = saturatingQuotaAdd(uses[canonical], claudeToolUseBound(tool["max_uses"]))
 	}
 	if hasJSONValue(fields["mcp_servers"]) && !bytes.Equal(bytes.TrimSpace(fields["mcp_servers"]), []byte("[]")) {
 		uses[tooling.BuiltinMCPConnector] = max(uses[tooling.BuiltinMCPConnector], claudeServerToolDefaultReservedUses)

@@ -271,7 +271,7 @@ func executeClaudeToolSearchMCPLoop(
 					accumulated = merged
 				}
 				accumulated = retainMCPAcceptedUsage(accumulated, "incomplete_claude_mcp_usage_after_accepted_upstream")
-			} else if roundQuota > 0 {
+			} else if roundQuota > 0 && !firstRoundFailedAtProvider(c, accumulated) {
 				billing.ReturnPreConsumedQuota(gmw.Ctx(c), roundQuota, meta.TokenId)
 				incrementalCharged -= roundQuota
 				updateMCPRequestCostProvisional(c, meta, preConsumedQuota+incrementalCharged)
@@ -402,7 +402,11 @@ func doClaudeRequestOnce(
 		if replay := claudeReplayWithoutThinking(c, resp, request, requestBytes); replay != nil {
 			return doClaudeRequestOnce(c, meta, adaptorInstance, request, replay)
 		}
-		return nil, nil, RelayErrorHandlerWithContext(c, resp)
+		paid := paidUpstreamErrorUsage(c, meta, adaptorInstance, resp)
+		if paid == nil {
+			recordRoundError(c, resp.StatusCode)
+		}
+		return nil, paid, RelayErrorHandlerWithContext(c, resp)
 	}
 
 	// Bound the accepted provider body before lossless DTOs retain snapshots.
@@ -634,9 +638,9 @@ func stringPtrValue(s *string) string {
 
 // writeClaudeResponse sends the final message of a native loop to the client as the
 // provider wrote it, naming the model like the direct route. Parameters: c owns the
-// client response, resp is the message and modelName the provider model. Returns: an
-// encoding or delivery error.
-func writeClaudeResponse(c *gin.Context, resp *anthropic.Response, modelName string) error {
+// client response, resp is the message, modelName the provider model and stream sends it
+// as the events of a Messages stream. Returns: an encoding or delivery error.
+func writeClaudeResponse(c *gin.Context, resp *anthropic.Response, modelName string, stream bool) error {
 	body := resp.Received
 	if len(body) == 0 || resp.Model != modelName {
 		fields := make(map[string]json.RawMessage)
@@ -657,10 +661,7 @@ func writeClaudeResponse(c *gin.Context, resp *anthropic.Response, modelName str
 			return errors.Wrap(err, "marshal claude response")
 		}
 	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(http.StatusOK)
-	_, err := c.Writer.Write(body)
-	return errors.Wrap(err, "write claude response body")
+	return writeClaudeMessage(c, body, stream)
 }
 
 // resolveServerByIDFromCatalog looks up a server from the catalog by its ID.

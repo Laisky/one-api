@@ -200,7 +200,7 @@ A provider whose counters already add up is never changed, so reasoning inside `
 
 **The reservation as a lower bound.** An estimate never costs less than the reservation, with one exception. When the client set no output limit, the reservation of a tiered model covers the model's maximum output, for example 128,000 tokens. A stream that broke after 50 tokens costs its input, those tokens and the hidden output above instead. Background Responses always keep the whole reservation, because they continue after the connection ends. Unfinished turns of a Responses WebSocket follow the same rules.
 
-**Refunds.** A request that the provider refused with an HTTP 4xx status, or never received, is refunded in full. The statuses 408, 409, 424 and 499 are no such refusal, because the provider may have worked before it sent them. After another failure without any usage the reservation stays charged, unless a retry on another channel succeeds.
+**Refunds.** A request that the provider refused with an HTTP 4xx status, or never received, is refunded in full. The statuses 408, 409, 424 and 499 are no such refusal, because the provider may have worked before it sent them. After another failure without any usage the reservation stays charged, unless a retry on another channel succeeds. The first round of a gateway tool loop follows the same rules; an error in a later round leaves the earlier rounds and tool calls charged.
 
 ### Requests That Another Model Answers
 

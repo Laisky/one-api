@@ -61,9 +61,14 @@ type Meta struct {
 	// OriginModelName is the model name from the raw user request
 	OriginModelName string
 	// ActualModelName is the model name after mapping
-	ActualModelName     string
-	RequestURLPath      string
+	ActualModelName string
+	RequestURLPath  string
+	// ResponseAPIFallback reports that the client sent a Responses request, which the
+	// gateway relays as a converted Chat request
 	ResponseAPIFallback bool
+	// NativeResponsesUpstream reports that the upstream of such a request offers the
+	// Responses API itself, so the converted request goes there like that of a Chat client
+	NativeResponsesUpstream bool
 	// ServerToolsOnResponses reports that this attempt sends a Chat Completions or
 	// Claude Messages request to the provider's Responses API, because it declares tools
 	// that the provider runs only there. Every attempt decides it anew.

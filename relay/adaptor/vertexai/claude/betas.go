@@ -10,7 +10,6 @@ import (
 
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
-	"github.com/Laisky/one-api/relay/model"
 )
 
 // Vertex AI takes Claude's beta names in the anthropic-beta header, as the Claude API
@@ -23,14 +22,6 @@ import (
 
 // betaDate matches the release date at the end of a beta name.
 var betaDate = regexp.MustCompile(`-\d{4}-?\d{2}-?\d{2}$`)
-
-// longContextBeta turns on the 1M-token context window of the models that have it as an
-// option.
-const longContextBeta = "context-1m"
-
-// surchargedLongContextModels lists the models whose requests over 200,000 tokens cost
-// more, so the beta changes their price. Later models have the window at one price.
-var surchargedLongContextModels = []string{"claude-sonnet-4", "claude-sonnet-4-5"}
 
 // refusedBetas maps the betas that Vertex AI does not offer, without their dates, to the
 // reason given to the caller.
@@ -67,17 +58,22 @@ var effectlessBetas = []string{"oauth", "prompt-caching", "prompt-caching-scope"
 func BetaHeader(c *gin.Context, name string) (string, error) {
 	var forwarded []string
 	for _, beta := range anthropic.RequestedBetas(c) {
-		feature := betaDate.ReplaceAllString(beta, "")
-		if reason, refused := refusedBetas[feature]; refused {
-			return "", errors.WithStack(adaptor.UnbillableRequestControl(errors.Errorf("anthropic-beta %q is not supported: %s", beta, reason)))
+		if err := refuseBeta(beta, name); err != nil {
+			return "", err
 		}
-		if feature == longContextBeta && slices.ContainsFunc(surchargedLongContextModels, func(id string) bool { return model.SameProviderModel(name, id) }) {
-			return "", errors.WithStack(adaptor.UnbillableRequestControl(errors.Errorf(
-				"anthropic-beta %q is not supported: it changes the price of long prompts to %s; use a later model, which has the window at one price", beta, name)))
-		}
-		if !slices.Contains(effectlessBetas, feature) {
+		if !slices.Contains(effectlessBetas, betaDate.ReplaceAllString(beta, "")) {
 			forwarded = append(forwarded, beta)
 		}
 	}
 	return strings.Join(forwarded, ","), nil
+}
+
+// refuseBeta refuses a beta that Vertex AI does not offer or that changes a price the
+// gateway does not know. Parameters: beta is the requested name and name the provider
+// model. Returns: the refusal (HTTP 400), or nil.
+func refuseBeta(beta, name string) error {
+	if reason, refused := refusedBetas[betaDate.ReplaceAllString(strings.ToLower(strings.TrimSpace(beta)), "")]; refused {
+		return errors.WithStack(adaptor.UnbillableRequestControl(errors.Errorf("anthropic-beta %q is not supported: %s", beta, reason)))
+	}
+	return anthropic.RefuseSurchargedLongContext(beta, name)
 }

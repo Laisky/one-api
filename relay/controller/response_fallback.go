@@ -125,6 +125,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	applyThinkingQueryToChatRequest(c, chatRequest, meta)
 	meta.RequestURLPath = "/v1/chat/completions"
 	meta.ResponseAPIFallback = true
+	meta.NativeResponsesUpstream = supportsNativeResponseAPI(meta)
 	if c.Request != nil && c.Request.URL != nil {
 		c.Request.URL.Path = "/v1/chat/completions"
 		c.Request.URL.RawPath = "/v1/chat/completions"
@@ -164,7 +165,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		chatRequest.ToolChoice = normalizeChatToolChoiceForMCP(chatRequest.ToolChoice, mcpToolNames)
 		if chatRequest.Stream {
 			lg.Debug("mcp tool execution uses non-streaming upstream rounds")
-			chatRequest.Stream = false
+			chatRequest.Stream, chatRequest.StreamOptions = false, nil
 			meta.IsStream = false
 		}
 	}
@@ -285,7 +286,9 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 
 	markPreConsumed(c, preConsumedQuota)
 	defer billingAuditSafetyNet(c)
-	c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, meta, chatRequest.Model, preConsumedQuota))
+	logged := *meta
+	logged.IsStream = downstreamStream // the rounds of a tool loop are buffered, its answer is not
+	c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, &logged, chatRequest.Model, preConsumedQuota))
 	var tracker *streaming.QuotaTracker
 	if chatRequest.Stream && registry == nil && meta.ChannelType != channeltype.Jina {
 		tracker = streaming.NewQuotaTracker(streaming.QuotaTrackerParams{TokenCounter: openai.CountTokenText,
@@ -311,10 +314,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		meta.IsStream = downstreamStream
 		metalib.Set2Context(c, meta)
 		if execErr != nil && usage == nil {
-			if refundClaudeAdmission(c, execErr, preConsumedQuota, meta.TokenId) {
-				return execErr
-			}
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota+incrementalCharged, meta.TokenId, "mcp_tool_loop_failed")
+			releaseUnpaidLoopHold(ctx, c, execErr, preConsumedQuota, incrementalCharged, meta.TokenId, "mcp_tool_loop_failed")
 			return execErr
 		}
 		applyOutputImageCharges(c, &usage, meta)

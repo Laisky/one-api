@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
 )
@@ -80,16 +81,24 @@ func normalizeInvokeBody(c *gin.Context, raw []byte) ([]byte, error) {
 	payload["anthropic_version"] = json.RawMessage(`"bedrock-2023-05-31"`)
 	// Anthropic's HTTP beta header becomes the Invoke JSON beta array. Do not
 	// invent opt-ins; retain the administrator/controller's explicit choices.
-	if c.Request != nil && strings.TrimSpace(c.Request.Header.Get("anthropic-beta")) != "" {
-		var betas []string
-		if value, ok := payload["anthropic_beta"]; ok {
-			if err := json.Unmarshal(value, &betas); err != nil {
-				return nil, errors.Wrap(err, "decode Claude beta array")
-			}
+	var betas []string
+	if value, ok := payload["anthropic_beta"]; ok {
+		if err := json.Unmarshal(value, &betas); err != nil {
+			return nil, errors.WithStack(adaptor.UnbillableRequestControl(errors.New("anthropic_beta must be an array of strings")))
 		}
+	}
+	if c.Request != nil {
+		for _, header := range c.Request.Header.Values("anthropic-beta") {
+			betas = append(betas, strings.Split(header, ",")...)
+		}
+	}
+	if len(betas) > 0 {
 		seen := make(map[string]bool, len(betas))
 		merged := make([]string, 0, len(betas))
-		for _, beta := range append(betas, strings.Split(c.Request.Header.Get("anthropic-beta"), ",")...) {
+		for _, beta := range betas {
+			if err := anthropic.RefuseSurchargedLongContext(beta, c.GetString(ctxkey.RequestModel)); err != nil {
+				return nil, err
+			}
 			beta = strings.TrimSpace(beta)
 			if beta != "" && !seen[beta] {
 				merged = append(merged, beta)

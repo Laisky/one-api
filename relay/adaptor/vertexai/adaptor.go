@@ -619,7 +619,7 @@ func (a *Adaptor) DoRequest(c *gin.Context, m *meta.Meta, requestBody io.Reader)
 		if err != nil {
 			return nil, err
 		}
-		prepared, err := vertexaiClaude.PrepareRequestBody(normalized, m.IsStream)
+		prepared, err := vertexaiClaude.PrepareRequestBody(normalized, m.ActualModelName, m.IsStream)
 		if err != nil {
 			return nil, err
 		}

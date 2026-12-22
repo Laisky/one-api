@@ -80,11 +80,12 @@ type claudeWireCase struct {
 	prepare func(*gin.Context, *model.Channel)
 }
 
-// claudeWireDropped is a scripted reply that never arrives, and claudeWireRefused
-// starts the body of one with status 400.
+// claudeWireDropped is a scripted reply that never arrives, claudeWireRefused starts the
+// body of one with status 400, and claudeWireFailed of one with status 500.
 const (
 	claudeWireDropped = "dropped"
 	claudeWireRefused = "refused:"
+	claudeWireFailed  = "failed:"
 )
 
 // claudeWireRound is one provider request and the quota held when it arrived.
@@ -195,6 +196,9 @@ func runClaudeWire(t *testing.T, tc claudeWireCase) claudeWireResult {
 			if refusal, refused := strings.CutPrefix(scripted, claudeWireRefused); refused {
 				w.WriteHeader(http.StatusBadRequest)
 				scripted = refusal
+			} else if failure, failed := strings.CutPrefix(scripted, claudeWireFailed); failed {
+				w.WriteHeader(http.StatusInternalServerError)
+				scripted = failure
 			}
 			_, _ = io.WriteString(w, scripted)
 			return

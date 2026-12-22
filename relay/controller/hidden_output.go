@@ -95,6 +95,9 @@ type outputAdmission struct {
 	// requote prices the reservation for a given output. It is set only when the
 	// request had no output limit and the reservation assumed the model's maximum.
 	requote func(output int) int64
+	// roundsHidden is the hidden output that was already added to the rounds of a
+	// gateway tool loop.
+	roundsHidden int
 }
 
 // recordOutputAdmission stores the admission of the current attempt and replaces
@@ -102,6 +105,16 @@ type outputAdmission struct {
 // nil for a request without generated text.
 func recordOutputAdmission(c *gin.Context, admission *outputAdmission) {
 	c.Set(outputAdmissionKey, admission)
+}
+
+// countRoundHiddenOutput records the hidden output added to one round of a gateway tool
+// loop, so the consume log of the request states it. Parameters: c is the request and
+// tokens the addition.
+func countRoundHiddenOutput(c *gin.Context, tokens int) {
+	raw, _ := c.Get(outputAdmissionKey)
+	if recorded, _ := raw.(*outputAdmission); recorded != nil {
+		recorded.roundsHidden += tokens
+	}
 }
 
 // outputAdmissionFrom returns the admission of the current attempt with the
@@ -294,8 +307,9 @@ type unmeasuredSettlement struct {
 	usage *relaymodel.Usage
 	// floor is the least charge while the usage is an estimate.
 	floor int64
-	// hidden is the number of output tokens that were added.
-	hidden int
+	// hidden is the number of output tokens that were added, and earlier the number
+	// that the rounds of a tool loop had before.
+	hidden, earlier int
 	// requoted reports that floor was lowered to the plausible output.
 	requoted bool
 }
@@ -336,6 +350,7 @@ func settleUnmeasuredOutput(ctx context.Context, meta *metalib.Meta, modelName s
 		}
 	}
 	out.capped = admission.capped
+	settled.earlier = admission.roundsHidden
 	elapsed := time.Duration(0)
 	if !meta.StartTime.IsZero() {
 		elapsed = max(time.Since(meta.StartTime), 0)
@@ -379,10 +394,10 @@ func settleUnmeasuredOutput(ctx context.Context, meta *metalib.Meta, modelName s
 // label records the added tokens in the consume log. Parameters: metadata is the log
 // metadata (not mutated). Returns: metadata itself when nothing was added.
 func (s unmeasuredSettlement) label(metadata model.LogMetadata) model.LogMetadata {
-	if s.hidden <= 0 {
+	if s.hidden+s.earlier <= 0 {
 		return metadata
 	}
 	out := cloneLogMetadata(metadata)
-	out[hiddenOutputMetadataKey] = s.hidden
+	out[hiddenOutputMetadataKey] = s.hidden + s.earlier
 	return out
 }

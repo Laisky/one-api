@@ -94,6 +94,9 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return openai.ErrorWrapper(errors.Errorf("invalid api type: %d", meta.APIType), "invalid_api_type", http.StatusBadRequest)
 	}
 
+	if responseFallbackLowersToClaude(meta) {
+		openai.ApplyAllowedTools(textRequest)
+	}
 	registry, mcpToolNames, regErr := expandMCPBuiltinsInChatRequest(c, meta, channelRecord, requestAdaptor, textRequest)
 	if regErr != nil {
 		return openai.ErrorWrapper(regErr, "mcp_tool_registry_failed", http.StatusBadRequest)
@@ -101,11 +104,12 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if chosen, ok := chosenDeclaredTool(textRequest.ToolChoice, textRequest.Tools, registry); ok {
 		textRequest.ToolChoice = chosen
 	}
+	clientStream := textRequest.Stream
 	if registry != nil {
 		textRequest.ToolChoice = normalizeChatToolChoiceForMCP(textRequest.ToolChoice, mcpToolNames)
 		if textRequest.Stream {
-			lg.Warn("mcp tool execution forces non-streaming response")
-			textRequest.Stream = false
+			lg.Debug("gateway tools run in buffered provider rounds")
+			textRequest.Stream, textRequest.StreamOptions = false, nil
 			meta.IsStream = false
 		}
 	}
@@ -174,7 +178,9 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	markPreConsumed(c, preConsumedQuota)
 	defer billingAuditSafetyNet(c)
 
-	provisionalLogId := recordProvisionalLog(c, meta, textRequest.Model, preConsumedQuota)
+	logged := *meta
+	logged.IsStream = clientStream // the rounds of a tool loop are buffered, its answer is not
+	provisionalLogId := recordProvisionalLog(c, &logged, textRequest.Model, preConsumedQuota)
 	c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
 
 	var tracker *streaming.QuotaTracker
@@ -209,11 +215,10 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 	if registry != nil {
 		response, usage, mcpSummary, incrementalCharged, execErr := executeChatMCPToolLoop(c, meta, textRequest, registry, preConsumedQuota)
+		meta.IsStream = clientStream
+		metalib.Set2Context(c, meta)
 		if execErr != nil && usage == nil {
-			if refundClaudeAdmission(c, execErr, preConsumedQuota, meta.TokenId) {
-				return execErr
-			}
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota+incrementalCharged, meta.TokenId, "mcp_tool_loop_failed")
+			releaseUnpaidLoopHold(ctx, c, execErr, preConsumedQuota, incrementalCharged, meta.TokenId, "mcp_tool_loop_failed")
 			return execErr
 		}
 		applyOutputImageCharges(c, &usage, meta)
@@ -223,12 +228,18 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		recordMCPSummary(c, mcpSummary)
 
 		if execErr == nil {
-			c.Status(http.StatusOK)
 			wireResponse := response
 			if chatProviderMetadataScope(meta) == relaymodel.ProviderMetadataNative {
 				wireResponse = gemini.ChatResponseForWire(c, response)
 			}
-			if err := (render.JSON{Data: wireResponse}).Render(c.Writer); err != nil {
+			var err error
+			if clientStream {
+				err = streamChatLoopAnswer(c, wireResponse)
+			} else {
+				c.Status(http.StatusOK)
+				err = render.JSON{Data: wireResponse}.Render(c.Writer)
+			}
+			if err != nil {
 				execErr = openai.ErrorWrapper(err, "write_mcp_response_failed", http.StatusInternalServerError)
 			}
 		}

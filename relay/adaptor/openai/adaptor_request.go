@@ -71,6 +71,14 @@ func RequiresNativeEmbeddingBody(metaInfo *meta.Meta) bool {
 		metaInfo.ChannelType == channeltype.Doubao && doubao.IsMultimodalEmbeddingModel(metaInfo.ActualModelName)
 }
 
+// fallsBackToChat reports whether a client's Responses request was converted to Chat for an
+// upstream that has no Responses API. Parameters: metaInfo is the attempt metadata.
+// Returns: false also when the upstream has the API and only the gateway needed the
+// conversion, for its own tools or a stored conversation.
+func fallsBackToChat(metaInfo *meta.Meta) bool {
+	return metaInfo.ResponseAPIFallback && !metaInfo.NativeResponsesUpstream
+}
+
 // shouldForceResponseAPI reports whether the upstream request must use the Response API surface.
 func shouldForceResponseAPI(metaInfo *meta.Meta) bool {
 	if metaInfo == nil {
@@ -78,14 +86,14 @@ func shouldForceResponseAPI(metaInfo *meta.Meta) bool {
 	}
 	switch metaInfo.ChannelType {
 	case channeltype.OpenAI:
-		if metaInfo.ResponseAPIFallback {
+		if fallsBackToChat(metaInfo) {
 			return false
 		}
 		return !IsModelsOnlySupportedByChatCompletionAPI(metaInfo.ActualModelName)
 	case channeltype.Azure:
 		return azureRequiresResponseAPI(metaInfo.ActualModelName)
 	case channeltype.OpenAICompatible:
-		if metaInfo.ResponseAPIFallback {
+		if fallsBackToChat(metaInfo) {
 			return false
 		}
 		if openai_compatible.IsGitHubModelsBaseURL(metaInfo.BaseURL) {
@@ -162,7 +170,7 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 		isGitHub := openai_compatible.IsGitHubModelsBaseURL(meta.BaseURL)
 
 		if meta.Mode == relaymode.ChatCompletions || meta.Mode == relaymode.ClaudeMessages || meta.Mode == relaymode.ResponseAPI {
-			if format == channeltype.OpenAICompatibleAPIFormatResponse && !isGitHub {
+			if format == channeltype.OpenAICompatibleAPIFormatResponse && !isGitHub && !fallsBackToChat(meta) {
 				requestPath = "/v1/responses"
 			} else {
 				if requestPath == "" || requestPath == "/" || requestPath == "/v1/responses" || requestPath == "/v1/messages" {
@@ -198,7 +206,7 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 		if requestPath == "/v1/messages" {
 			if meta.ChannelType == channeltype.OpenAI &&
 				!IsModelsOnlySupportedByChatCompletionAPI(meta.ActualModelName) &&
-				!meta.ResponseAPIFallback {
+				!fallsBackToChat(meta) {
 				responseAPIPath := "/v1/responses"
 				return GetFullRequestURL(meta.BaseURL, responseAPIPath, meta.ChannelType), nil
 			}
@@ -209,7 +217,7 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 		if meta.ChannelType == channeltype.OpenAI &&
 			(meta.Mode == relaymode.ChatCompletions || meta.Mode == relaymode.ClaudeMessages) &&
 			!IsModelsOnlySupportedByChatCompletionAPI(meta.ActualModelName) &&
-			!meta.ResponseAPIFallback {
+			!fallsBackToChat(meta) {
 			responseAPIPath := "/v1/responses"
 			return GetFullRequestURL(meta.BaseURL, responseAPIPath, meta.ChannelType), nil
 		}
@@ -391,7 +399,7 @@ func (a *Adaptor) applyRequestTransformations(meta *meta.Meta, request *model.Ge
 	} else if supportsReasoning {
 		// Sampling depends on the effective effort, not merely on whether the
 		// model is capable of reasoning. Preserve explicit zero values at none.
-		request.ReasoningEffort = normalizeReasoningEffortForModel(actualModel, request.ReasoningEffort)
+		request.ReasoningEffort = normalizeReasoningEffortForModel(actualModel, statedReasoningEffort(request))
 		if !modelSupportsSampling(actualModel, request.ReasoningEffort) {
 			targetsResponseAPI := meta.Mode == relaymode.ResponseAPI ||
 				(meta.ChannelType == channeltype.OpenAI && !IsModelsOnlySupportedByChatCompletionAPI(actualModel)) ||

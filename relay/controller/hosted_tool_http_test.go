@@ -51,6 +51,9 @@ type hostedHTTPOptions struct {
 	Rounds []string
 	// Events are the provider's stream events.
 	Events []string
+	// Refuse returns the body of a status 400 for a request that the provider refuses,
+	// and "" for any other; nil refuses nothing.
+	Refuse func(path string, body []byte) string
 }
 
 // hostedHTTPRun is a finished HTTP request.
@@ -98,6 +101,14 @@ func runHostedHTTP(t *testing.T, options hostedHTTPOptions) hostedHTTPRun {
 		select {
 		case sent <- [2]string{r.URL.Path, string(body)}:
 		default:
+		}
+		if options.Refuse != nil {
+			if refusal := options.Refuse(r.URL.Path, body); refusal != "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, refusal)
+				return
+			}
 		}
 		if !options.Stream {
 			w.Header().Set("Content-Type", "application/json")

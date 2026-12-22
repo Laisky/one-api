@@ -2,12 +2,15 @@ package anthropic
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/model"
 )
 
 // copyClaudeProtocolHeaders preserves open-ended Anthropic protocol fields after
@@ -22,6 +25,27 @@ func copyClaudeProtocolHeaders(destination, source http.Header) http.Header {
 		}
 	}
 	return headers
+}
+
+// longContextBeta turns on the 1M-token context window of the models that have it as an
+// option.
+const longContextBeta = "context-1m"
+
+// surchargedLongContextModels lists the models whose requests over 200,000 tokens cost
+// more, so the beta changes their price. Later models have the window at one price.
+var surchargedLongContextModels = []string{"claude-sonnet-4", "claude-sonnet-4-0", "claude-sonnet-4-5"}
+
+// RefuseSurchargedLongContext refuses the beta that raises the price of long prompts, which
+// the price list of a cloud platform does not state. Parameters: beta is a requested beta
+// name and name the provider model. Returns: a refusal (HTTP 400) that names the beta, or
+// nil when it does not change the price of the model.
+func RefuseSurchargedLongContext(beta, name string) error {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(beta)), longContextBeta) ||
+		!slices.ContainsFunc(surchargedLongContextModels, func(id string) bool { return model.SameProviderModel(name, id) }) {
+		return nil
+	}
+	return errors.WithStack(adaptor.UnbillableRequestControl(errors.Errorf(
+		"anthropic-beta %q is not supported: it changes the price of long prompts to %s; use a later model, which has the window at one price", beta, name)))
 }
 
 // RequestedBetas returns the beta names a request to a platform other than the Claude API

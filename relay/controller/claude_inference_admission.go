@@ -75,7 +75,13 @@ func claudeRequestedInference(c *gin.Context, meta *metalib.Meta, modelName stri
 	if raw, err = applyModelChoice(meta, raw); err != nil {
 		return anthropic.RequestedInference{}, errors.Wrap(err, "name the fallback models of the provider")
 	}
-	return anthropic.InspectRequestedInference(modelName, raw), nil
+	requested := anthropic.InspectRequestedInference(modelName, raw)
+	advisors, err := inlineClaudeAdvisors(raw)
+	if err != nil {
+		return anthropic.RequestedInference{}, err
+	}
+	requested.Advisors = append(requested.Advisors, advisors...)
+	return requested, nil
 }
 
 // claudeSecondaryInferenceQuota returns the allowance for work a request may have
@@ -145,28 +151,26 @@ func admitClaudeAdvisorTools(raw []byte, uses map[string]int64, unknown []string
 	if _, declared := uses[anthropic.ToolTypeAdvisor]; !declared || !served {
 		return unknown, nil
 	}
-	var body struct {
-		Tools []json.RawMessage `json:"tools"`
+	tools, err := claudeDeclaredTools(raw)
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, errors.Wrap(err, "tools must be an array of objects")
-	}
-	for index, tool := range body.Tools {
+	for _, tool := range tools {
 		var declaration struct {
 			Type string `json:"type"`
 		}
-		if err := json.Unmarshal(tool, &declaration); err != nil {
-			return nil, errors.Wrapf(err, "tools[%d]", index)
+		if err := json.Unmarshal(tool.definition, &declaration); err != nil {
+			return nil, errors.Wrap(err, tool.where)
 		}
 		if !strings.EqualFold(strings.TrimSpace(declaration.Type), anthropic.ToolTypeAdvisor) {
 			continue
 		}
 		// Admission must read the model the provider reads from the raw body.
-		if _, err := scanExactJSONFields(tool, []string{"type", "model", "max_uses", "max_tokens"}); err != nil {
-			return nil, errors.Wrapf(err, "tools[%d]", index)
+		if _, err := scanExactJSONFields(tool.definition, []string{"type", "model", "max_uses", "max_tokens"}); err != nil {
+			return nil, errors.Wrap(err, tool.where)
 		}
-		if _, ok := anthropic.AdvisorAttempt(tool); !ok {
-			return nil, errors.Errorf("tools[%d] of type %q needs the model it consults, which sets its price", index, anthropic.ToolTypeAdvisor)
+		if _, ok := anthropic.AdvisorAttempt(tool.definition); !ok {
+			return nil, errors.Errorf("%s of type %q needs the model it consults, which sets its price", tool.where, anthropic.ToolTypeAdvisor)
 		}
 	}
 	delete(uses, anthropic.ToolTypeAdvisor)

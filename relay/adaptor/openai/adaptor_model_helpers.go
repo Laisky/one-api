@@ -181,6 +181,19 @@ func isReasoningEffortAllowedForModel(modelName, effort string) bool {
 	}
 }
 
+// statedReasoningEffort returns the effort that the caller asked for: the Chat member, or
+// else the one of a reasoning object, which a request in the Responses format carries.
+// Parameters: request is the Chat request. Returns: the effort, or nil when none is stated.
+func statedReasoningEffort(request *model.GeneralOpenAIRequest) *string {
+	if request.ReasoningEffort == nil && request.Reasoning != nil {
+		return request.Reasoning.Effort
+	}
+	return request.ReasoningEffort
+}
+
+// normalizeReasoningEffortForModel returns the effort that a model accepts. Parameters:
+// modelName is the model and effort the requested effort. Returns: the effort, or the
+// model's default when none is requested or the model does not accept it.
 func normalizeReasoningEffortForModel(modelName string, effort *string) *string {
 	defaultEffort := defaultReasoningEffortForModel(modelName)
 	if effort == nil {

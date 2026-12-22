@@ -227,7 +227,8 @@ func SelectAllowedTools(choice any, tools []model.Tool) (any, []model.Tool, bool
 	var allowed []model.Tool
 	for _, tool := range tools {
 		kind := strings.ToLower(strings.TrimSpace(tool.CallerType()))
-		if (tool.Function != nil && names[tool.Function.Name]) || types[kind] || (types[webSearchToolType] && IsHostedWebSearch(kind)) {
+		named := (tool.Function != nil && names[tool.Function.Name]) || (tool.Custom != nil && names[tool.Custom.Name])
+		if named || types[kind] || (types[webSearchToolType] && IsHostedWebSearch(kind)) {
 			allowed = append(allowed, tool)
 		}
 	}
@@ -235,6 +236,20 @@ func SelectAllowedTools(choice any, tools []model.Tool) (any, []model.Tool, bool
 		return nil, nil, true
 	}
 	return fields["mode"], allowed, true
+}
+
+// ApplyAllowedTools applies an allowed_tools choice of a Chat request to its tool list,
+// for an upstream that does not know the choice. Parameters: request is changed in
+// place: it keeps the allowed tools with the mode as its choice, and without any allowed
+// tool it has no choice either. It returns nothing.
+func ApplyAllowedTools(request *model.GeneralOpenAIRequest) {
+	choice := request.ToolChoice
+	if flat, ok := responseToolChoice(choice); ok {
+		choice = flat
+	}
+	if mode, allowed, ok := SelectAllowedTools(choice, request.Tools); ok {
+		request.ToolChoice, request.Tools = mode, allowed
+	}
 }
 
 // flattenAllowedTool converts one entry of Chat's allowed_tools. Parameters: tool is

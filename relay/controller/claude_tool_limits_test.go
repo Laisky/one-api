@@ -163,6 +163,12 @@ func TestLoopRoundWithoutUsageStatesItsEstimate(t *testing.T) {
 					require.Greater(t, logged.PromptTokens, 100)
 					require.Equal(t, reported+unreported, logged.CompletionTokens)
 					requireEstimateLabels(t, logged)
+					// The word of the last round is in sight, and the rest of the estimate is not.
+					if hidden := unreported - missing; hidden > 0 {
+						require.EqualValues(t, hidden, logged.Metadata[hiddenOutputMetadataKey])
+					} else {
+						require.NotContains(t, logged.Metadata, hiddenOutputMetadataKey)
+					}
 					stated := sentClaudeFields(t, []byte(run.client))["usage"].(map[string]any)
 					require.EqualValues(t, logged.PromptTokens, stated[input])
 					require.EqualValues(t, logged.CompletionTokens, stated[output])

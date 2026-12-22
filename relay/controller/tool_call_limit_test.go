@@ -130,17 +130,14 @@ func TestToolCallLimitOnClaudeFallback(t *testing.T) {
 // gets an answer to each call it made.
 func TestToolCallLimitOfGatewayTools(t *testing.T) {
 	const price = int64(700)
-	calls := func(tool string, first, count int) (chat, responses string) {
-		var chatCalls, items []string
+	calls := func(tool string, first, count int) string {
+		var items []string
 		for i := range count {
 			id := fmt.Sprintf("call_%d", first+i)
-			chatCalls = append(chatCalls, fmt.Sprintf(`{"id":%q,"type":"function","function":{"name":%q,"arguments":"{}"}}`, id, tool))
 			items = append(items, fmt.Sprintf(`{"id":"fc_%s","type":"function_call","status":"completed","call_id":%q,"name":%q,"arguments":"{}"}`, id, id, tool))
 		}
-		return `{"id":"chat_1","object":"chat.completion","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[` + strings.Join(chatCalls, ",") + `]}}],"usage":{"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100}}`,
-			hostedCompleted("resp_calls", strings.Join(items, ","), "")
+		return hostedCompleted("resp_calls", strings.Join(items, ","), "")
 	}
-	const chatDone = `{"id":"chat_2","object":"chat.completion","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"done"}}],"usage":{"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100}}`
 	_, responsesDone := searchAnswer("resp_done", 0)
 
 	for name, tc := range map[string]struct {
@@ -159,12 +156,8 @@ func TestToolCallLimitOfGatewayTools(t *testing.T) {
 			_, executed := heliumMCPRegisterNamedProbe(t, served, nil)
 			require.NoError(t, model.DB.Model(&model.MCPServer{}).Where("name = ?", "gemini4-claude-mcp").
 				Update("tool_pricing", model.MCPToolPricingMap{served: {QuotaPerCall: price}}).Error)
-			chatFirst, responsesFirst := calls(served, 0, 3)
-			chatSecond, responsesSecond := calls(served, 3, 1)
-			rounds := []string{responsesFirst, responsesSecond, responsesDone}
-			if tc.path == "/v1/responses" {
-				rounds = []string{chatFirst, chatSecond, chatDone} // the MCP loop speaks Chat to the provider
-			}
+			// The provider has the Responses API, which carries the rounds of every client.
+			rounds := []string{calls(served, 0, 3), calls(served, 3, 1), responsesDone}
 			body := hostedHTTPBody(tc.path, tc.tools, false)
 			if tc.limit != "" {
 				body = limitedBody(body, "max_tool_calls", tc.limit)

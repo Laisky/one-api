@@ -16,7 +16,9 @@ import (
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
+	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/streaming"
 )
 
 // ResponseAPIStreamHandler processes streaming responses from Response API format and converts them back to ChatCompletion format
@@ -35,6 +37,17 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 	lifecycle := beginResponseStream(c, resp)
 	toolCalls := newResponseStreamToolCalls(func(name string) string { return toolnamesafe.RestoreToolName(c, name) })
 	toolCalls.ranByProvider = providerRunCalls(c)
+	answered := func() string {
+		if usage == nil || usage.CompletionTokens == 0 {
+			// Without a receipt the returned text prices the output, so it holds every
+			// generated part once: also the reasoning, refusals and MCP calls.
+			return generated.text(toolCalls.text())
+		}
+		return forwarded.content.all.String() + toolCalls.text()
+	}
+	// bridge renders the chunks in the format of a client that did not ask in Chat.
+	bridge := openai_compatible.StreamRewriterFromContext(c)
+	var failure *model.Error
 	defer func() {
 		if derived, fallback := deriveWebSearchInvocationCount(webSearchCount, lastUsage); fallback {
 			webSearchCount = derived
@@ -46,12 +59,7 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 		if lifecycle.gap || !lifecycle.terminalReceipt {
 			c.Set(responseStreamEstimateKey, "response_stream_incomplete_or_missing_receipt")
 		}
-		responseText = forwarded.content.all.String() + toolCalls.text()
-		if usage == nil || usage.CompletionTokens == 0 {
-			// Without a receipt the returned text prices the output, so it holds every
-			// generated part once: also the reasoning, refusals and MCP calls.
-			responseText = generated.text(toolCalls.text())
-		}
+		responseText = answered()
 	}()
 	flushSupported := false
 	if _, ok := any(c.Writer).(http.Flusher); ok {
@@ -116,7 +124,9 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 		data = data[dataPrefixLength:]
 
 		if data == done {
-			if !doneRendered {
+			if bridge != nil {
+				terminalCompleted = true
+			} else if !doneRendered {
 				render.Done(c)
 				doneRendered = true
 			}
@@ -152,6 +162,14 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 		// A terminal event repeats the whole answer and ends the Chat stream.
 		terminal := eventType == "response.completed" || eventType == "response.incomplete"
 		terminalCompleted = terminalCompleted || terminal
+		if responseAPIChunk.Error != nil {
+			failure = responseAPIChunk.Error
+		} else if eventType == "error" {
+			failure = &model.Error{}
+			if err := json.Unmarshal([]byte(data), failure); err != nil {
+				failure = nil // the stream still ends without an answer
+			}
+		}
 
 		// Convert Response API chunk to ChatCompletion streaming format. Its tool
 		// calls come from the tracker, which knows what the client already has.
@@ -216,6 +234,14 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 			}
 		}
 
+		if bridge != nil {
+			if err := openai_compatible.RenderStreamChunkWithBridge(c, chatCompletionChunk); err != nil {
+				streamErr = err
+				break
+			}
+			forwardedChunks++
+			continue
+		}
 		jsonStr, err := json.Marshal(chatCompletionChunk)
 		if err != nil {
 			lg.Error("error marshalling stream chunk", zap.Error(err))
@@ -241,7 +267,14 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 		lg.Debug("stream forwarding interrupted",
 			zap.Int("forwarded_chunks", forwardedChunks),
 		)
+		if errors.Is(streamErr, streaming.ErrQuotaExceeded) {
+			return ErrorWrapper(streamErr, "insufficient_user_quota", http.StatusForbidden), responseText, usage
+		}
 		return ErrorWrapper(streamErr, lifecycle.failureCode(streamErr), http.StatusInternalServerError), responseText, usage
+	}
+	if bridge != nil {
+		apiErr = finishBridgedStream(c, terminalCompleted, failure, &usage, answered)
+		return apiErr, responseText, usage
 	}
 
 	// The client speaks Chat Completions, whose streams always end with
@@ -266,4 +299,23 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 	)
 
 	return nil, responseText, usage
+}
+
+// finishBridgedStream ends a stream whose chunks a bridge rendered for a client of another
+// format. Parameters: c is the request context, completed tells whether the provider ended
+// its answer, failure is the error it reported instead and usage what it reported, which
+// is completed from the text of answered. Returns: an error for an answer that did not
+// end, which the controller tells the client, or nil.
+func finishBridgedStream(c *gin.Context, completed bool, failure *model.Error, usage **model.Usage, answered func() string) *model.ErrorWithStatusCode {
+	if !completed {
+		if failure != nil {
+			return &model.ErrorWithStatusCode{Error: *failure, StatusCode: http.StatusBadGateway}
+		}
+		return ErrorWrapper(errors.New("the provider's stream ended before its answer did"), "read_stream_failed", http.StatusBadGateway)
+	}
+	*usage = CompleteStreamUsage(c, *usage, answered(), metalib.GetByContext(c))
+	if err := openai_compatible.FinalizeStreamWithBridgeChecked(c, *usage); err != nil {
+		return ErrorWrapper(err, "write_stream_failed", http.StatusInternalServerError)
+	}
+	return nil
 }

@@ -95,8 +95,10 @@ func convertClaudeMCPChatRequest(c *gin.Context, meta *metalib.Meta, request *Cl
 	return chat, nil
 }
 
-// renderClaudeMessagesFromChatResponse converts an OpenAI chat response into Claude Messages JSON output.
-func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextResponse) *relaymodel.ErrorWithStatusCode {
+// renderClaudeMessagesFromChatResponse sends the Chat answer of a gateway tool loop to a
+// Messages client. Parameters: c owns the client response, response is the answer and
+// stream sends it as the events of a Messages stream. Returns: a conversion or delivery error.
+func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextResponse, stream bool) *relaymodel.ErrorWithStatusCode {
 	if response == nil {
 		return openai.ErrorWrapper(errors.New("chat response is nil"), "convert_response_failed", http.StatusInternalServerError)
 	}
@@ -118,13 +120,7 @@ func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextR
 	if err != nil {
 		return openai.ErrorWrapper(err, "read_converted_response_failed", http.StatusInternalServerError)
 	}
-	contentType := converted.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/json"
-	}
-	c.Writer.Header().Set("Content-Type", contentType)
-	c.Writer.WriteHeader(converted.StatusCode)
-	if _, err = c.Writer.Write(body); err != nil {
+	if err = writeClaudeMessage(c, body, stream); err != nil {
 		return openai.ErrorWrapper(err, "write_converted_response_failed", http.StatusInternalServerError)
 	}
 	return nil
@@ -147,16 +143,16 @@ type claudeMCPRoutePlan struct {
 // rendering or settling any result, including a failure with accepted usage.
 func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold int64) (*openai.TextResponse, *relaymodel.Usage, *mcpExecutionSummary, int64, *relaymodel.ErrorWithStatusCode) {
 	plan.request.ToolChoice = normalizeChatToolChoiceForMCP(plan.request.ToolChoice, plan.names)
-	plan.request.Stream = false
-	mode := meta.Mode
+	// Every round is buffered; the caller renders the answer as the client asked.
+	plan.request.Stream, plan.request.StreamOptions = false, nil
+	mode, stream := meta.Mode, meta.IsStream
 	native, conversion := c.GetBool(ctxkey.ClaudeMessagesNative), c.GetBool(ctxkey.ClaudeMessagesConversion)
 	defer func() {
-		meta.Mode = mode
+		meta.Mode, meta.IsStream = mode, stream
 		c.Set(ctxkey.ClaudeMessagesNative, native)
 		c.Set(ctxkey.ClaudeMessagesConversion, conversion)
 		metalib.Set2Context(c, meta)
 	}()
-	// Converted MCP has always returned a single buffered Messages reply.
 	meta.Mode, meta.IsStream = relaymode.ChatCompletions, false
 	c.Set(ctxkey.ClaudeMessagesNative, false)
 	c.Set(ctxkey.ClaudeMessagesConversion, false)

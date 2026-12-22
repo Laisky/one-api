@@ -194,8 +194,9 @@ toolset: `toolset_name` beside `function` in Chat, `namespace` in Responses. Sen
 history. With one toolset the gateway adds a missing name; with several it answers `400`.
 
 **`tool_choice`** may name a declared tool by its type, as in `{"type":"bash_20250124"}`. The same
-works for tools of gateway MCP servers (`{"type":"kb.lookup"}`). `allowed_tools` of a Responses
-request covers all of them and the web search.
+works for tools of gateway MCP servers (`{"type":"kb.lookup"}`). `allowed_tools` covers all of them and
+the web search. Claude does not know this choice, so it gets only the allowed tools, with the mode as
+its `tool_choice`.
 
 **`parallel_tool_calls: false`** becomes `disable_parallel_tool_use: true` in Claude's `tool_choice`,
 also when the request has no `tool_choice`. `none` has no such setting.
@@ -218,6 +219,16 @@ the Claude API:
 - Names without effect there (`oauth-*`, `prompt-caching-*`, `extended-cache-ttl-*`, `redact-thinking-*`,
   `advanced-tool-use-*`) are left out, because coding clients send them with every request.
 - Unknown names are forwarded. Vertex AI refuses the ones it does not know, free of charge.
+
+Bedrock channels send the names of the header and of the body's `anthropic_beta` together. They answer
+`context-1m-*` for Claude Sonnet 4 and 4.5 with the same `400`, and Bedrock judges every other name.
+
+### Tools defined in the conversation
+
+A `/v1/messages` request can define a tool in `messages`, with a `tool_addition` block that carries the
+whole definition. Such a tool needs the same whitelist entry and price as one in `tools`, is reserved
+with it and is charged in the same way. A channel that converts Messages requests answers `400`; declare
+the tool in `tools` there.
 
 ## History replay
 

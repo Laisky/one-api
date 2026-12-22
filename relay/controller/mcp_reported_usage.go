@@ -99,7 +99,8 @@ func settleRoundEstimate(c *gin.Context, meta *metalib.Meta, modelName string, u
 	}
 	round := *meta
 	round.StartTime = started
-	settleUnmeasuredOutput(gmw.Ctx(c), &round, modelName, getChannelModelConfigs(c), usage, hold)
+	settled := settleUnmeasuredOutput(gmw.Ctx(c), &round, modelName, getChannelModelConfigs(c), usage, hold)
+	countRoundHiddenOutput(c, settled.hidden)
 }
 
 // stateRoundEstimate states the tokens that a round is settled and logged with in its

@@ -269,19 +269,18 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if nativeRegistry := mcpPlan.native; nativeRegistry != nil {
 		lg.Debug("gateway MCP tools detected, using Claude-native MCP loop")
 
-		// Every round and the final reply are buffered.
-		noStream := false
+		// Every round is buffered, and only the final reply goes out as a stream.
+		noStream, clientStream := false, meta.IsStream
 		claudeRequest.Stream, meta.IsStream = &noStream, false
 		metalib.Set2Context(c, meta)
 
 		response, mcpUsage, mcpSummary, incrementalCharged, execErr := executeClaudeToolSearchMCPLoop(
 			c, meta, claudeRequest, nativeRegistry, adaptorInstance, preConsumedQuota,
 		)
+		meta.IsStream = clientStream
+		metalib.Set2Context(c, meta)
 		if execErr != nil && mcpUsage == nil {
-			if refundClaudeAdmission(c, execErr, preConsumedQuota, c.GetInt(ctxkey.TokenId)) {
-				return execErr
-			}
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota+incrementalCharged, c.GetInt(ctxkey.TokenId), "tool_search_mcp_loop_failed")
+			releaseUnpaidLoopHold(ctx, c, execErr, preConsumedQuota, incrementalCharged, c.GetInt(ctxkey.TokenId), "tool_search_mcp_loop_failed")
 			return execErr
 		}
 		recordMCPSummary(c, mcpSummary)
@@ -289,7 +288,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		mcpIncrementalCharged = incrementalCharged
 		respErr = execErr
 		if execErr == nil && response != nil {
-			if errResp := writeClaudeResponse(c, response, meta.ActualModelName); errResp != nil {
+			if errResp := writeClaudeResponse(c, response, meta.ActualModelName, clientStream); errResp != nil {
 				respErr = openai.ErrorWrapper(errResp, "write_tool_search_response_failed", http.StatusInternalServerError)
 			}
 		}
@@ -303,10 +302,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if mcpPlan.registry != nil {
 		response, mcpUsage, mcpSummary, incrementalCharged, execErr := mcpPlan.runChat(c, meta, preConsumedQuota)
 		if execErr != nil && mcpUsage == nil {
-			if refundClaudeAdmission(c, execErr, preConsumedQuota, c.GetInt(ctxkey.TokenId)) {
-				return execErr
-			}
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota+incrementalCharged, c.GetInt(ctxkey.TokenId), "mcp_tool_loop_failed")
+			releaseUnpaidLoopHold(ctx, c, execErr, preConsumedQuota, incrementalCharged, c.GetInt(ctxkey.TokenId), "mcp_tool_loop_failed")
 			return execErr
 		}
 		recordMCPSummary(c, mcpSummary)
@@ -314,7 +310,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		mcpIncrementalCharged = incrementalCharged
 		respErr = execErr
 		if execErr == nil {
-			respErr = renderClaudeMessagesFromChatResponse(c, response)
+			respErr = renderClaudeMessagesFromChatResponse(c, response, meta.IsStream)
 		}
 		markResponseSettlement(c, usage, respErr)
 		goto postConsume

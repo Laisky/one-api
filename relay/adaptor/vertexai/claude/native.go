@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -31,9 +32,10 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 // anthropic_version, and makes stream match the endpoint the adaptor calls
 // (streamRawPredict expects "stream": true, rawPredict no stream field), as
 // Anthropic's own Vertex client does. Parameters: reader is the prepared
-// Claude body and stream whether the request streams. It never rereads the
+// Claude body, name the provider model and stream whether the request streams. Beta
+// names in the body follow the rules of the header. It never rereads the
 // original inbound request or logs payloads and credentials.
-func PrepareRequestBody(reader io.Reader, stream bool) (io.Reader, error) {
+func PrepareRequestBody(reader io.Reader, name string, stream bool) (io.Reader, error) {
 	if reader == nil {
 		return nil, errors.New("missing Vertex Claude body")
 	}
@@ -51,6 +53,17 @@ func PrepareRequestBody(reader io.Reader, stream bool) (io.Reader, error) {
 	}
 	if fields == nil {
 		return nil, errors.New("Vertex Claude body must be an object")
+	}
+	if value, stated := fields["anthropic_beta"]; stated {
+		var betas []string
+		if err := json.Unmarshal(value, &betas); err != nil {
+			return nil, errors.WithStack(adaptor.UnbillableRequestControl(errors.New("anthropic_beta must be an array of strings")))
+		}
+		for _, beta := range betas {
+			if err := refuseBeta(beta, name); err != nil {
+				return nil, err
+			}
+		}
 	}
 	delete(fields, "model")
 	delete(fields, "stream")

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -98,12 +99,11 @@ func mustOtherFunction(format claudeWireFormat) string {
 	return `{"type":"function","function":{"name":"other","parameters":{"type":"object"}}}`
 }
 
-// TestResponsesAllowedToolsCoverEveryKind proves an allowed_tools choice of a Responses
-// request keeps the tools it names by type, whoever runs them, with its mode, and hides
-// every other one from Claude.
-func TestResponsesAllowedToolsCoverEveryKind(t *testing.T) {
-	format := claudeWireFormats[2]
-	const bash, search, function = `{"type":"bash_20250124","name":"bash"}`, `{"type":"web_search"}`, `{"type":"function","name":"lookup","parameters":{"type":"object"}}`
+// TestAllowedToolsCoverEveryKind proves an allowed_tools choice of a Chat or Responses
+// request keeps the tools it names, whoever runs them, with its mode, and hides every
+// other one from Claude, and that a choice without a declared tool leaves none.
+func TestAllowedToolsCoverEveryKind(t *testing.T) {
+	const bash, search = `{"type":"bash_20250124","name":"bash"}`, `{"type":"web_search"}`
 	for _, tc := range []struct {
 		name, allowed string
 		want          []string
@@ -113,23 +113,45 @@ func TestResponsesAllowedToolsCoverEveryKind(t *testing.T) {
 		{"function", `{"type":"function","name":"lookup"}`, []string{"lookup"}},
 		{"gateway", `{"type":"wire-kb.find"}`, []string{"find"}},
 		{"two", `{"type":"wire-kb.find"},{"type":"bash_20250124"}`, []string{"bash", "find"}},
+		{"none", `{"type":"function","name":"missing"}`, nil},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tools := bash + "," + search + "," + function
-			registerClaudeMCPTools(t, claudeMCPTool{server: "wire-kb", name: "find"})
-			if tc.name == "gateway" || tc.name == "two" {
-				tools += `,{"type":"wire-kb.find"}`
-			}
-			run := runClaudeWire(t, claudeWireCase{platform: claudeWireFirstParty, format: format, model: "claude-opus-4-6", usage: claudeToolsUsage, prepare: admitClaudeMCPAliases("wire-kb.find", "web_search"),
-				members: `,"tools":[` + tools + `],"tool_choice":{"type":"allowed_tools","mode":"required","tools":[` + tc.allowed + `]}`})
-			require.Nil(t, run.apiErr, "%+v", run.apiErr)
-			sent := sentClaudeFields(t, run.rounds[0].body)
-			var names []string
-			for _, tool := range sent["tools"].([]any) {
-				names = append(names, tool.(map[string]any)["name"].(string))
-			}
-			require.ElementsMatch(t, tc.want, names)
-			require.JSONEq(t, `{"type":"any"}`, mustJSON(t, sent["tool_choice"]))
-		})
+		for _, form := range []struct {
+			format claudeWireFormat
+			// nested tells whether the names stand in a member of their own.
+			name   string
+			nested bool
+		}{{claudeWireFormats[2], "responses", false}, {claudeWireFormats[1], "chat", true}, {claudeWireFormats[1], "chat_flat", false}} {
+			t.Run(form.name+"/"+tc.name, func(t *testing.T) {
+				function := `{"type":"function","name":"lookup","parameters":{"type":"object"}}`
+				if form.format.name == claudeWireFormats[1].name {
+					function = `{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}`
+				}
+				tools := bash + "," + search + "," + function
+				registerClaudeMCPTools(t, claudeMCPTool{server: "wire-kb", name: "find"})
+				if tc.name == "gateway" || tc.name == "two" {
+					tools += `,{"type":"wire-kb.find"}`
+				}
+				choice := `{"type":"allowed_tools","mode":"required","tools":[` + tc.allowed + `]}`
+				if form.nested {
+					names := regexp.MustCompile(`"name":("\w+")`).ReplaceAllString(tc.allowed, `"function":{"name":$1}`)
+					choice = `{"type":"allowed_tools","allowed_tools":{"mode":"required","tools":[` + names + `]}}`
+				}
+				run := runClaudeWire(t, claudeWireCase{platform: claudeWireFirstParty, format: form.format, model: "claude-opus-4-6", usage: claudeToolsUsage, prepare: admitClaudeMCPAliases("wire-kb.find", "web_search"),
+					members: `,"tools":[` + tools + `],"tool_choice":` + choice})
+				require.Nil(t, run.apiErr, "%+v", run.apiErr)
+				sent := sentClaudeFields(t, run.rounds[0].body)
+				if tc.want == nil {
+					require.Empty(t, sent["tools"])
+					require.Nil(t, sent["tool_choice"])
+					return
+				}
+				var names []string
+				for _, tool := range sent["tools"].([]any) {
+					names = append(names, tool.(map[string]any)["name"].(string))
+				}
+				require.ElementsMatch(t, tc.want, names)
+				require.JSONEq(t, `{"type":"any"}`, mustJSON(t, sent["tool_choice"]))
+			})
+		}
 	}
 }

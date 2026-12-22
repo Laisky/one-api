@@ -51,6 +51,22 @@ func TestResponsesAnnotationsReachChat(t *testing.T) {
 	require.NotContains(t, string(encoded), "file_1")
 }
 
+// TestAnnotationsCountTheTextOfToolItems proves the offsets of a source also count the
+// text that Chat shows for an MCP call before the message.
+func TestAnnotationsCountTheTextOfToolItems(t *testing.T) {
+	output := strings.Replace(citedResponsesOutput, `[{"type":"web_search_call"`, `[{"type":"mcp_call","id":"mcp_1","server_label":"kb","name":"find","output":"Für dich"},{"type":"web_search_call"`, 1)
+	var response ResponseAPIResponse
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"resp_1","status":"completed","output":`+output+`}`), &response))
+	message := ConvertResponseAPIToChatCompletion(&response).Choices[0].Message
+	text := []rune(message.StringContent())
+	require.Contains(t, string(text), "Für dich")
+	require.Len(t, message.Annotations, 2)
+	for i, want := range []string{"Zürich", "Two."} {
+		citation := message.Annotations[i].UrlCitation
+		require.Equal(t, want, string(text[citation.StartIndex:citation.EndIndex]))
+	}
+}
+
 // TestResponsesStreamAnnotationsReachChat proves a streamed answer gives the client every
 // source exactly once, also when the terminal event does not repeat the output.
 func TestResponsesStreamAnnotationsReachChat(t *testing.T) {

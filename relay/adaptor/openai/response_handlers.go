@@ -176,6 +176,19 @@ func ResponseAPIHandler(c *gin.Context, resp *http.Response, promptTokens int, m
 	if err != nil {
 		return ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil
 	}
+	if rewriter, ok := c.Value(ctxkey.ResponseRewriteHandler).(func(*gin.Context, int, *openai_compatible.SlimTextResponse) error); ok {
+		// The client asked in another format, which the controller renders.
+		var chat openai_compatible.SlimTextResponse
+		if err = json.Unmarshal(jsonResponse, &chat); err == nil {
+			chat.Usage = *finalUsage // with the counters that never reach a client
+			err = rewriter(c, resp.StatusCode, &chat)
+		}
+		if err != nil {
+			// The provider's work is paid even when the answer cannot be delivered.
+			return ErrorWrapper(err, "response_rewrite_failed", http.StatusInternalServerError), &chatCompletionResp.Usage
+		}
+		return nil, &chatCompletionResp.Usage
+	}
 
 	lg.Debug("generate response to user",
 		zap.Int("body_bytes", len(jsonResponse)),

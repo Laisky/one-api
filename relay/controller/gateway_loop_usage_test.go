@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/common/claudeconformance"
 	"github.com/Laisky/one-api/relay/channeltype"
 )
 
@@ -15,11 +16,17 @@ import (
 func clientUsage(t *testing.T, format claudeWireFormat, stream bool, body string) map[string]any {
 	t.Helper()
 	var response map[string]json.RawMessage
-	if stream && format.name == claudeWireFormats[2].name {
-		response = requireResponsesStreamConformance(t, body)
-	} else {
-		// A gateway tool loop answers Chat and Messages clients in one piece.
+	switch {
+	case !stream:
 		require.NoError(t, json.Unmarshal([]byte(body), &response), body)
+	case format.name == claudeWireFormats[2].name:
+		response = requireResponsesStreamConformance(t, body)
+	case format.name == claudeWireFormats[1].name:
+		return assembleSDKStream(t, body).Usage
+	default:
+		report := claudeconformance.ValidateStream([]byte(body))
+		require.Empty(t, report.Violations, body)
+		return report.Message.Usage
 	}
 	var usage map[string]any
 	require.NoError(t, json.Unmarshal(response["usage"], &usage))
@@ -61,6 +68,8 @@ func TestGatewayToolLoopReportsEveryRound(t *testing.T) {
 					members := `,"tools":[{"type":"wire-kb.lookup"}]`
 					if format.name == claudeWireFormats[0].name {
 						members = `,"tools":[{"type":"wire-kb.lookup","name":"lookup"}]`
+					} else if stream && format.name == claudeWireFormats[1].name {
+						members += `,"stream_options":{"include_usage":true}`
 					}
 					run := runClaudeWire(t, claudeWireCase{platform: provider.platform, format: format, model: provider.model, stream: stream,
 						members: members, prepare: admitClaudeMCPAliases("wire-kb.lookup"), replies: provider.replies})

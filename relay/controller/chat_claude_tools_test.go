@@ -452,7 +452,7 @@ func TestChatClaudeToolsBesideGatewayTools(t *testing.T) {
 			history := sentClaudeFields(t, run.rounds[1].body)["messages"].([]any)
 			require.JSONEq(t, `[`+fetch+`,{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"q":"a"}}]`,
 				mustJSON(t, history[1].(map[string]any)["content"]), "Claude gets its own blocks back and counts them")
-			answer := readConvertedAnswer(t, format, run.client, stream && format.name == "responses")
+			answer := readConvertedAnswer(t, format, run.client, stream)
 			require.Len(t, answer.calls, 1)
 			require.Equal(t, "bash", answer.calls[0].Function.Name)
 			require.Contains(t, mcpRoundConsumeLog(t, run).Content, "tools cost 34")

@@ -381,8 +381,7 @@ func TestClaudeCitationsSurviveGatewayTools(t *testing.T) {
 				require.Len(t, calls.list(), 1)
 				require.Len(t, run.rounds, 2)
 				if format.name == claudeWireFormats[1].name {
-					// The gateway answers a Chat tool loop in one piece, streamed or not.
-					requireChatSources(t, readChatAnswer(t, run.client, false))
+					requireChatSources(t, readChatAnswer(t, run.client, stream))
 					return
 				}
 				var response map[string]json.RawMessage
