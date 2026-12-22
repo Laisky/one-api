@@ -93,6 +93,7 @@ func ResolveTariff(q TariffQuery) Tariff {
 // the mapped model, channelConfigs the channel model_configs and provider the
 // pricing adaptor, which may be nil. Returns: true for the legacy scalar contract.
 func AudioRatioOverride(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) bool {
+	modelName = entryName(modelName, channelConfigs, provider)
 	local, ok := channelConfigs[modelName]
 	if !ok || local.Ratio == 0 || local.Audio != nil {
 		return false

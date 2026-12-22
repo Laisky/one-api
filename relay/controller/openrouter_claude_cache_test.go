@@ -116,6 +116,12 @@ func TestClaudeCacheControlReachesOpenRouter(t *testing.T) {
 		require.JSONEq(t, `{"role":"system","content":"Rule one.\nRule two."}`, string(wire.Messages[0]))
 		require.JSONEq(t, `{"role":"tool","tool_call_id":"toolu_1","content":"18 C"}`, string(wire.Messages[3]))
 	})
+	t.Run("inside_tool_result", func(t *testing.T) {
+		nested := strings.Replace(body, `"content":"18 C","cache_control":{"type":"ephemeral"}`, `"content":[{"type":"text","text":"18 C","cache_control":{"type":"ephemeral"}}]`, 1)
+		require.NotEqual(t, body, nested)
+		require.NoError(t, json.Unmarshal([]byte(send(t, channeltype.OpenRouter, nested).Sent), &wire))
+		require.JSONEq(t, `{"role":"tool","tool_call_id":"toolu_1","content":[{"type":"text","text":"18 C","cache_control":{"type":"ephemeral"}}]}`, string(wire.Messages[3]))
+	})
 	t.Run("automatic", func(t *testing.T) {
 		// Automatic caching puts a breakpoint on the last block of the conversation.
 		automatic := `{"model":"anthropic/claude-haiku-5.5","max_tokens":64,"cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"First"},{"role":"assistant","content":"Yes?"},{"role":"user","content":"Second"}]}`
