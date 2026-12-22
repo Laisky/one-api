@@ -1,5 +1,6 @@
 import { api } from '@/lib/api';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { settleUntil } from '@/test/settle';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,13 +71,17 @@ function renderEditChannel() {
   );
 }
 
+/** hasAlert reports whether the page shows an error alert. */
+const hasAlert = () => document.querySelector('[role="alert"]') !== null;
+
+/** offeredGroups returns the labels the open groups listbox offers, or none while it is closed. */
+const offeredGroups = () => Array.from(document.querySelectorAll('[role="listbox"] [role="option"]'), (option) => option.textContent ?? '');
+
 /** openGroupOptions focuses the groups combobox and returns the offered option labels. */
 async function openGroupOptions(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
-  await user.click(await screen.findByRole('combobox', { name: 'Groups *' }));
-  const listbox = await screen.findByRole('listbox');
-  return within(listbox)
-    .getAllByRole('option')
-    .map((option) => option.textContent ?? '');
+  await user.click(screen.getByRole('combobox', { name: 'Groups *' }));
+  await settleUntil(() => offeredGroups().length > 0);
+  return offeredGroups();
 }
 
 describe('EditChannelPage groups catalog', () => {
@@ -89,7 +94,8 @@ describe('EditChannelPage groups catalog', () => {
     const user = userEvent.setup();
     renderEditChannel();
 
-    const alert = await screen.findByRole('alert');
+    await settleUntil(hasAlert);
+    const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('The configured groups could not be loaded');
     expect(alert).toHaveTextContent('groups already selected are kept');
 
@@ -99,7 +105,7 @@ describe('EditChannelPage groups catalog', () => {
 
     await user.click(within(alert).getByRole('button', { name: 'Retry' }));
 
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await settleUntil(() => !hasAlert());
     expect(await openGroupOptions(user)).toEqual(['default', 'svip', 'vip']);
   });
 
@@ -108,7 +114,8 @@ describe('EditChannelPage groups catalog', () => {
     const user = userEvent.setup();
     renderEditChannel();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The configured groups could not be loaded');
+    await settleUntil(hasAlert);
+    expect(screen.getByRole('alert')).toHaveTextContent('The configured groups could not be loaded');
     expect(await openGroupOptions(user)).toEqual(['vip']);
   });
 
@@ -117,10 +124,10 @@ describe('EditChannelPage groups catalog', () => {
     const user = userEvent.setup();
     renderEditChannel();
 
-    await screen.findByRole('button', { name: 'Remove group default' });
-    await waitFor(async () => {
-      expect(await openGroupOptions(user)).toEqual(['default', 'gold']);
-    });
+    await settleUntil(() => screen.queryByLabelText('Remove group default') !== null);
+    await openGroupOptions(user);
+    await settleUntil(() => offeredGroups().includes('gold'));
+    expect(offeredGroups()).toEqual(['default', 'gold']);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

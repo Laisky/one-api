@@ -10,7 +10,8 @@ export function formatUsd(price: number): string {
   if (price === 0) return '$0';
   if (price < 0.001) return `$${parseFloat(price.toFixed(6))}`;
   if (price < 1) return `$${parseFloat(price.toFixed(4))}`;
-  return `$${price.toFixed(2)}`;
+  // A multiplied price such as $6.875 must not be rounded to cents; whole cents keep two decimals.
+  return `$${price.toFixed(4).replace(/0{1,2}$/, '')}`;
 }
 
 /**
@@ -34,4 +35,25 @@ export function formatUsdRaw(price: number): string {
 export function formatUsdForTokens(price: number, tr: TrFn): string {
   if (price === 0) return tr('free', 'Free');
   return formatUsd(price);
+}
+
+/**
+ * formatInstant renders an instant in the viewer's locale and time zone.
+ * @param value - RFC 3339 instant from the server.
+ * @param locale - Active UI locale.
+ * @param timeZone - IANA time zone; the browser's own when omitted.
+ * @returns The localized date and time with its zone, or the server's text when it is not a date.
+ */
+export function formatInstant(value: string, locale: string, timeZone?: string): string {
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return value;
+  return new Intl.DateTimeFormat(locale || undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+    timeZone,
+  }).format(instant);
 }

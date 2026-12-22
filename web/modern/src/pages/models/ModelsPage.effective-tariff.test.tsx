@@ -78,4 +78,25 @@ describe('ModelsPage price columns', () => {
     expect((await rowCells('gpt-5.6-sol')).slice(1, 4)).toEqual(['$5.00', '$0.5000', '$30.00']);
     expect((await rowCells('operator-model')).slice(1, 4)).toEqual(['$3.00', '$3.00', '$15.00']);
   });
+
+  it('flags a model with processing tiers and leaves its standard price columns unchanged', async () => {
+    vi.setSystemTime(new Date('2026-12-22T00:00:00Z'));
+    const tiered: ModelDisplayData = {
+      input_price: 8,
+      output_price: 40,
+      service_tiers: [{ tier: 'priority', multiplier: 2, input_price: 16, output_price: 80 }],
+    };
+    getMock.mockResolvedValue({
+      data: { success: true, data: { openai: { models: { 'gpt-6.2-astra': tiered, 'operator-model': { input_price: 3, output_price: 15 } } } } },
+    });
+    render(
+      <MemoryRouter>
+        <ModelsPage />
+      </MemoryRouter>
+    );
+    const cells = await rowCells('gpt-6.2-astra');
+    expect(cells[0]).toContain('Processing Tiers');
+    expect(cells.slice(1, 4)).toEqual(['$8.00', '$8.00', '$40.00']);
+    expect((await rowCells('operator-model'))[0]).not.toContain('Processing Tiers');
+  });
 });

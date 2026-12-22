@@ -207,6 +207,10 @@
           "label": "Completions"
         },
         "custom_url_badge": "URL personalizada",
+        "decisions": {
+          "description": "La API Decisions responde hasta 400 preguntas sobre una misma entrada con opciones puntuadas. Se transmite a OpenAI sin cambios, no admite streaming y solo factura los tokens de entrada.",
+          "label": "Decisions"
+        },
         "default_badge": "predeterminado",
         "edit_endpoint": "Ver documentación y editar la URL del endpoint",
         "embeddings": {
@@ -245,8 +249,12 @@
           "label": "OCR / análisis de diseño"
         },
         "realtime": {
-          "description": "La API Realtime permite comunicación bidireccional de baja latencia mediante WebSocket. Es ideal para asistentes de voz y aplicaciones interactivas en tiempo real.",
+          "description": "La API Realtime permite comunicación bidireccional de baja latencia mediante WebSocket y, en canales de OpenAI y Azure, mediante llamadas WebRTC o SIP. Es ideal para asistentes de voz y aplicaciones interactivas en tiempo real.",
           "label": "API Realtime"
+        },
+        "realtime_translation": {
+          "description": "La API de traducción Realtime convierte voz en directo en voz y texto traducidos mediante WebSocket. Se factura por duración del audio. Las llamadas WebRTC y los client secrets se rechazan porque su audio no se puede medir.",
+          "label": "Traducción Realtime"
         },
         "rerank": {
           "description": "La API Rerank reordena una lista de documentos según su relevancia para una consulta. Es útil para mejorar resultados de búsqueda y sistemas RAG.",
@@ -332,6 +340,20 @@
         "label": "Clave API",
         "placeholder": "Introduce tu clave API"
       },
+      "live_webhook": {
+        "copy_url": "Copiar la URL del webhook",
+        "description": "Los tickets de Instant Connect (POST /v1/live/connections) se rechazan hasta que un webhook firmado de OpenAI llega a esta pasarela, porque solo el webhook informa de las sesiones que inician. Las demás sesiones de GPT-Live no lo necesitan.",
+        "heading": "GPT-Live Instant Connect (opcional)",
+        "keep_secret": "Conservar secreto",
+        "remove_secret": "Eliminar secreto",
+        "removing_note": "El secreto almacenado se elimina al guardar. Las sesiones iniciadas con tickets aún válidos ya no podrán facturarse, así que espere a que caduquen.",
+        "secret_help": "El secreto que OpenAI muestra una sola vez al crear el webhook (whsec_...). Se almacena en modo de solo escritura. Un secreto nuevo debe confirmarse con un nuevo evento de prueba.",
+        "secret_label": "Secreto de firma del webhook",
+        "secret_stored_placeholder": "Hay un secreto almacenado; déjelo vacío para conservarlo",
+        "url_after_create": "Primero cree el canal y vuelva a abrirlo para obtener la URL de su webhook.",
+        "url_help": "En el proyecto de OpenAI de esta clave de API, cree un webhook con esta URL para el evento live.transport.connected. Guarde aquí su secreto de firma y envíe un evento de prueba desde el panel de OpenAI.",
+        "url_label": "URL del webhook"
+      },
       "loading": "Cargando canal...",
       "mcp": {
         "blacklist_add": "Agregar",
@@ -341,7 +363,7 @@
       },
       "model_configs": {
         "format_error": "No se pudo formatear model_configs: {{error}}",
-        "help": "Configuraciones unificadas por modelo. Campos: ratio (multiplicador de precio de entrada), completion_ratio (multiplicador de salida), max_tokens (límite).",
+        "help": "Configuraciones unificadas por modelo. Campos: ratio (multiplicador de precio de entrada), completion_ratio (multiplicador de salida), max_tokens (límite), cache_write_5m_ratio, cache_write_1h_ratio y cache_write_12h_ratio (precios de escritura en caché), service_tiers (multiplicadores de niveles de procesamiento como priority, flex, ultrafast o speed:fast).",
         "invalid": "Formato de configuraciones de modelos inválido",
         "invalid_short": "✗ Configuración inválida",
         "label": "Configuraciones de modelos (JSON)",
@@ -553,6 +575,11 @@
         "invalid_json_title": "JSON inválido",
         "mapping_keys_not_supported": "Estas claves de mapeo no están en Modelos Soportados, por lo que las solicitudes a esos alias serán rechazadas: {{models}}",
         "mapping_targets_not_recognized": "Estos destinos de mapeo no se reconocen como modelos de este canal: {{entries}}",
+        "model_configs_field_boolean": "Modelo \"{{model}}\": {{field}} debe ser true o false",
+        "model_configs_field_non_negative": "Modelo \"{{model}}\": {{field}} debe ser un número no negativo",
+        "model_configs_field_object": "Modelo \"{{model}}\": {{field}} debe ser un objeto",
+        "model_configs_field_positive": "Modelo \"{{model}}\": {{field}} debe ser un número positivo",
+        "model_configs_field_time": "Modelo \"{{model}}\": {{field}} debe ser una fecha y hora como 2027-03-01T08:00:00Z",
         "model_configs_message": "Las configuraciones de modelos son inválidas.",
         "model_configs_title": "Configuraciones inválidas",
         "model_configs_unrecognized_keys": "El modelo \"{{model}}\" no tiene claves de configuración reconocidas (desconocidas: {{keys}})",

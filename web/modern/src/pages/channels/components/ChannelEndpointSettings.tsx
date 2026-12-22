@@ -174,13 +174,25 @@ const ENDPOINT_DOCS: Record<string, { description: string; curlExample: string }
   },
   realtime: {
     description:
-      'The Realtime API enables low-latency, bidirectional communication via WebSocket. Ideal for voice assistants and real-time interactive applications.',
+      'The Realtime API enables low-latency, bidirectional communication via WebSocket, and via WebRTC or SIP calls on OpenAI and Azure channels. Ideal for voice assistants and real-time interactive applications.',
     curlExample: `# WebSocket connection (use wscat or similar tool)
 wscat -c "wss://api.example.com/v1/realtime?model=gpt-4o-realtime-preview" \\
   -H "Authorization: Bearer YOUR_API_KEY"
 
 # Send message after connecting:
 {"type": "response.create", "response": {"modalities": ["text"]}}`,
+  },
+  realtime_translation: {
+    description:
+      'The Realtime Translation API turns live speech into translated speech and text over WebSocket. It is billed by audio duration. WebRTC calls and client secrets are rejected because their audio cannot be metered.',
+    curlExample: `# WebSocket connection (use wscat or similar tool)
+wscat -c "wss://oneapi.laisky.com/v1/realtime/translations?model=gpt-realtime-translate" \\
+  -H "Authorization: Bearer YOUR_API_KEY"
+
+# Choose the target language, then stream 24 kHz mono PCM16 audio:
+{"type": "session.update", "session": {"audio": {"output": {"language": "es"}}}}
+{"type": "session.input_audio_buffer.append", "audio": "<base64>"}
+{"type": "session.close"}`,
   },
   live: {
     description:
@@ -196,6 +208,20 @@ wscat -c "wss://oneapi.laisky.com/v1/live/sessions" \\
 curl -X POST "https://oneapi.laisky.com/v1/live/sessions" \\
   -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" \\
   -d '{"session":{"model":"gpt-live-1.2"},"transport":{"type":"webrtc","sdp":"<offer>"}}'`,
+  },
+  decisions: {
+    description:
+      'The Decisions API answers up to 400 questions about one shared input with scored choices. It is passed through to OpenAI unchanged, is not streamed, and bills input tokens only.',
+    curlExample: `curl https://oneapi.laisky.com/v1/decisions \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -d '{
+    "model": "gpt-6-luna",
+    "input": "My package arrived damaged and I want my money back.",
+    "questions": [
+      {"type": "predicate", "name": "wants_refund", "instructions": "Does the customer ask for a refund?"}
+    ]
+  }'`,
   },
   videos: {
     description:

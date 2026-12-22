@@ -24,6 +24,7 @@ export function EditChannelPage() {
   const {
     form,
     isEdit,
+    channelId,
     loading,
     isSubmitting,
     modelsCatalog,
@@ -37,6 +38,7 @@ export function EditChannelPage() {
     defaultEndpoints,
     allEndpoints,
     formInitialized,
+    liveWebhookSecretStored,
     normalizedChannelType,
     watchType,
     onSubmit,
@@ -167,6 +169,8 @@ export function EditChannelPage() {
                   normalizedChannelType={normalizedChannelType}
                   defaultBaseURL={defaultBaseURL}
                   baseURLEditable={baseURLEditable}
+                  channelUUID={channelId}
+                  liveWebhookSecretStored={liveWebhookSecretStored}
                   tr={tr}
                 />
 

@@ -93,6 +93,14 @@ function inactivePriceEntries(tariff: ModelDisplayTariffData, tr: TrFn): Inactiv
       unit: perMillion,
     });
   }
+  if (tariff.cache_write_12h_price !== undefined && tariff.cache_write_12h_price > 0) {
+    entries.push({
+      key: 'cache_write_12h',
+      label: tr('cache_write_12h', '12-hour Cache Write'),
+      value: formatUsdForTokens(tariff.cache_write_12h_price, tr),
+      unit: perMillion,
+    });
+  }
   if (tariff.per_call_pricing?.usd_per_thousand_calls !== undefined) {
     entries.push({
       key: 'per_call',

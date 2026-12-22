@@ -22,6 +22,8 @@ export const MODEL_CONFIG_RECOGNIZED_KEYS = new Set([
   'cached_input_ratio',
   'cache_write_5m_ratio',
   'cache_write_1h_ratio',
+  'cache_write_12h_ratio',
+  'service_tiers',
   'tiers',
   'max_tokens',
   'context_length',
@@ -31,6 +33,70 @@ export const MODEL_CONFIG_RECOGNIZED_KEYS = new Set([
   'embedding',
   'time_windows'
 ]);
+
+// RFC3339 matches the timestamps the backend accepts for a scheduled price change.
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * processingPriceError checks the 12-hour cache-write prices and processing-tier multipliers of one
+ * model_configs entry or time-window overlay, mirroring the backend rules for these fields.
+ *
+ * @param {string} modelName The model the entry belongs to.
+ * @param {object} config The parsed entry or overlay.
+ * @param {string} path The JSON path prefix of config inside the entry, ending in a dot; empty for the entry itself.
+ * @returns {string} The first problem, or an empty string when the fields are valid.
+ */
+const processingPriceError = (modelName, config, path = '') => {
+  const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const isNonNegative = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  const isPositive = (value) => isNonNegative(value) && value > 0;
+  const fail = (field, requirement) => `Model "${modelName}": ${path}${field} ${requirement}`;
+
+  if (config.cache_write_12h_ratio !== undefined && !isNonNegative(config.cache_write_12h_ratio)) {
+    return fail('cache_write_12h_ratio', 'must be a non-negative number');
+  }
+  for (const [index, tier] of (Array.isArray(config.tiers) ? config.tiers : []).entries()) {
+    if (isObject(tier) && tier.cache_write_12h_ratio !== undefined && !isNonNegative(tier.cache_write_12h_ratio)) {
+      return fail(`tiers[${index}].cache_write_12h_ratio`, 'must be a non-negative number');
+    }
+  }
+
+  if (config.service_tiers === undefined) {
+    return '';
+  }
+  if (!isObject(config.service_tiers)) {
+    return fail('service_tiers', 'must be an object');
+  }
+  for (const [name, tier] of Object.entries(config.service_tiers)) {
+    const field = `service_tiers.${name}`;
+    if (!isObject(tier)) {
+      return fail(field, 'must be an object');
+    }
+    if (!isPositive(tier.multiplier)) {
+      return fail(`${field}.multiplier`, 'must be a positive number');
+    }
+    for (const key of ['cached_input_multiplier', 'context_cached_input_multiplier', 'changed_multiplier']) {
+      if (tier[key] !== undefined && !isNonNegative(tier[key])) {
+        return fail(`${field}.${key}`, 'must be a non-negative number');
+      }
+    }
+    if (tier.context_tiers_unpriced !== undefined && typeof tier.context_tiers_unpriced !== 'boolean') {
+      return fail(`${field}.context_tiers_unpriced`, 'must be true or false');
+    }
+    // A scheduled price change needs both its time and its multiplier.
+    const changesAt = tier.changes_at ?? '';
+    if (changesAt !== '' && !(typeof changesAt === 'string' && RFC3339.test(changesAt.trim()))) {
+      return fail(`${field}.changes_at`, 'must be a time such as 2027-03-01T08:00:00Z');
+    }
+    if (changesAt !== '' && !isPositive(tier.changed_multiplier)) {
+      return fail(`${field}.changed_multiplier`, 'must be a positive number');
+    }
+    if (changesAt === '' && isPositive(tier.changed_multiplier)) {
+      return fail(`${field}.changes_at`, 'must be a time such as 2027-03-01T08:00:00Z');
+    }
+  }
+  return '';
+};
 
 // validationSchema is the Formik/Yup schema EditModal validates the channel form with before submitting.
 export const validationSchema = Yup.object().shape({
@@ -106,6 +172,11 @@ export const validationSchema = Yup.object().shape({
           }
         }
 
+        const processingError = processingPriceError(modelName, config);
+        if (processingError) {
+          return this.createError({ message: processingError });
+        }
+
         if (config.time_windows !== undefined) {
           if (!Array.isArray(config.time_windows)) {
             return this.createError({ message: `Model "${modelName}" time_windows must be an array` });
@@ -124,6 +195,10 @@ export const validationSchema = Yup.object().shape({
             }
             if (typeof window.overlay !== 'object' || window.overlay === null || Array.isArray(window.overlay)) {
               return this.createError({ message: `Model "${modelName}" time window ${index + 1} overlay must be an object` });
+            }
+            const overlayError = processingPriceError(modelName, window.overlay, `time_windows[${index}].overlay.`);
+            if (overlayError) {
+              return this.createError({ message: overlayError });
             }
           }
         }

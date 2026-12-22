@@ -1,3 +1,4 @@
+import { formatCompactNumber } from '@/lib/number-format';
 import type { ReactNode } from 'react';
 import { formatUsdForTokens, formatUsdRaw, type TrFn } from './pricing-format';
 
@@ -6,6 +7,8 @@ const sectionIcons: Record<string, string> = {
   text: '\u{1F4DD}',
   cache: '\u{1F4BE}',
   tiers: '\u{1F4CA}',
+  processing: '\u{26A1}',
+  region: '\u{1F30D}',
   time: '\u{23F1}',
   image: '\u{1F5BC}',
   video: '\u{1F3AC}',
@@ -58,6 +61,62 @@ export function PriceCell({ label, sublabel, value, tr, raw }: { label: string; 
       <div className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</div>
       {sublabel && <div className="text-[10px] text-muted-foreground/70">{sublabel}</div>}
       <div className="mt-1 text-lg font-semibold tabular-nums">{raw ? formatUsdRaw(value) : formatUsdForTokens(value, tr)}</div>
+    </div>
+  );
+}
+
+/**
+ * SimpleMultiplierTable lists named multipliers in ascending order.
+ * @param data - Multiplier by name.
+ * @param basePrice - Optional USD price the multipliers apply to; when positive a price column is shown.
+ * @param label - Localized heading of the name column.
+ * @param tr - Translation function for the model-detail namespace.
+ * @returns The table element.
+ */
+export function SimpleMultiplierTable({
+  data,
+  basePrice,
+  label,
+  tr,
+  unit: _unit,
+}: {
+  data: Record<string, number>;
+  basePrice?: number;
+  label: string;
+  tr: TrFn;
+  unit?: string;
+}) {
+  const entries = Object.entries(data).sort(([, a], [, b]) => a - b);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b text-muted-foreground">
+            <th scope="col" className="text-left py-1.5 pr-3 font-medium">
+              {label}
+            </th>
+            <th scope="col" className="text-right py-1.5 px-3 font-medium">
+              {tr('multiplier', 'Multiplier')}
+            </th>
+            {basePrice !== undefined && basePrice > 0 && (
+              <th scope="col" className="text-right py-1.5 pl-3 font-medium">
+                {tr('price', 'Price')}
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map(([key, multiplier]) => (
+            <tr key={key} className="border-b border-dashed last:border-0">
+              <td className="py-1.5 pr-3 font-mono text-xs">{key}</td>
+              <td className="text-right py-1.5 px-3 font-mono text-sm">{formatCompactNumber(multiplier)}x</td>
+              {basePrice !== undefined && basePrice > 0 && (
+                <td className="text-right py-1.5 pl-3 font-mono text-sm">{formatUsdRaw(basePrice * multiplier)}</td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

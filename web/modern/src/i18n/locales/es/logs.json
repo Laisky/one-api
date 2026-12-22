@@ -11,6 +11,7 @@
     },
     "description": "Ver y buscar registros de uso de la API",
     "details": {
+      "cache_write_12h": "Tokens de escritura en caché 12h",
       "cache_write_1h": "Tokens de escritura en caché 1h",
       "cache_write_5m": "Tokens de escritura en caché 5m",
       "channel": "Canal",
@@ -49,6 +50,7 @@
       "no_tracing": "Los datos de rastreo no están disponibles para esta entrada de registro.",
       "not_retained_locally": "Los datos de rastreo no se conservaron localmente. Es posible que se hayan muestreado o enviado a un servicio de observabilidad externo.",
       "origin_model": "Modelo solicitado",
+      "processing_multiplier": "Multiplicador de precio",
       "prompt_tokens_cached": "Tokens de prompt (en caché)",
       "prompt_tokens_input": "Tokens de prompt (entrada)",
       "quota": "Gasto",
@@ -58,6 +60,7 @@
       "request_info": "Información de la solicitud",
       "request_size": "Tamaño de la solicitud",
       "select_hint": "Selecciona una entrada de registro para ver los detalles completos.",
+      "service_tier": "Nivel de procesamiento facturado",
       "stream": "Flujo",
       "summary": "Resumen",
       "system_reset": "Reinicio del sistema",
@@ -154,11 +157,14 @@
     },
     "title": "Registros",
     "tooltip": {
+      "cache_write_12h": "Escritura en caché (12h): {{value}}",
       "cache_write_1h": "Escritura en caché (1h): {{value}}",
       "cache_write_5m": "Escritura en caché (5m): {{value}}",
       "cached_tokens": "En caché: {{value}}",
       "input_tokens": "Entrada: {{value}}",
-      "output_tokens": "Salida: {{value}}"
+      "output_tokens": "Salida: {{value}}",
+      "processing_multiplier": "Multiplicador de precio: {{value}}x",
+      "service_tier": "Nivel de procesamiento: {{value}}"
     },
     "types": {
       "all": "Todos",

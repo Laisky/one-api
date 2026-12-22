@@ -302,6 +302,8 @@ export function ModelsPage() {
       data.per_page_pricing ||
       (data.cache_write_5m_price && data.cache_write_5m_price > 0) ||
       (data.cache_write_1h_price && data.cache_write_1h_price > 0) ||
+      (data.cache_write_12h_price && data.cache_write_12h_price > 0) ||
+      data.service_tiers?.length ||
       (data.cached_input_price !== undefined && data.cached_input_price !== data.input_price)
     );
   };
@@ -333,6 +335,11 @@ export function ModelsPage() {
       {data.tiers && data.tiers.length > 0 && (
         <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
           {tr('labels.tiered', 'Tiered')}
+        </Badge>
+      )}
+      {data.service_tiers && data.service_tiers.length > 0 && (
+        <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+          {tr('labels.processing_tiers', 'Processing Tiers')}
         </Badge>
       )}
       {data.embedding_pricing && (
