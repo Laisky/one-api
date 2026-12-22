@@ -18,12 +18,13 @@ import (
 const claudeLongContextBeta = "context-1m-2025-08-07"
 
 // claudeSonnetLongContextQuota returns the price of a Claude Sonnet 4 or 4.5 receipt from
-// the published rates. Parameters: input, read, write5m, write1h and output are its token
-// counts. Returns: the quota at 2x the input and cache rates and 1.5x the output rate for
-// the whole request when the prompt, cache included, exceeds 200,000 tokens.
-func claudeSonnetLongContextQuota(input, read, write5m, write1h, output int) float64 {
+// the published rates. Parameters: threshold is the first prompt size with the long-context
+// price; input, read, write5m, write1h and output are the token counts. Returns: the quota at
+// 2x the input and cache rates and 1.5x the output rate for the whole request when the
+// prompt, cache included, reaches threshold.
+func claudeSonnetLongContextQuota(threshold, input, read, write5m, write1h, output int) float64 {
 	prompt, answer := 1.0, 1.0
-	if input+read+write5m+write1h > 200_000 {
+	if input+read+write5m+write1h >= threshold {
 		prompt, answer = 2, 1.5
 	}
 	return prompt*(claudeTokenQuota(input, 3)+claudeTokenQuota(read, 0.3)+claudeTokenQuota(write5m, 3.75)+claudeTokenQuota(write1h, 6)) +
@@ -32,8 +33,9 @@ func claudeSonnetLongContextQuota(input, read, write5m, write1h, output int) flo
 
 // TestClaudeSonnetLongContextIsCharged proves a receipt over 200,000 prompt tokens pays the
 // long-context rates for the whole request, in every format, although almost all of the
-// prompt is a cache hit that input_tokens leaves out, and that one of exactly 200,000 pays
-// the standard rates.
+// prompt is a cache hit that input_tokens leaves out. One of exactly 200,000 pays the
+// standard rates at Anthropic and the higher ones on Vertex AI, whose price page contradicts
+// itself about that size.
 func TestClaudeSonnetLongContextIsCharged(t *testing.T) {
 	vertexRegional := claudeWirePlatform{name: "vertex_us_east5", channel: claudeWireVertexUS.channel,
 		config: model.ChannelConfig{VertexAIProjectID: "wire-project", Region: "us-east5"}}
@@ -60,6 +62,7 @@ func TestClaudeSonnetLongContextIsCharged(t *testing.T) {
 					{"cache_reads", 5, 200_995, 0, 0},
 					{"cache_writes", 1, 100_000, 50_000, 50_000},
 					{"at_threshold", 5, 199_995, 0, 0},
+					{"below_threshold", 5, 199_994, 0, 0},
 				} {
 					t.Run(fmt.Sprintf("%s/%s/%s/stream=%t/%s", tc.platform.name, tc.model, format.name, stream, receipt.name), func(t *testing.T) {
 						run := runClaudeWire(t, claudeWireCase{platform: tc.platform, format: format, model: tc.model, stream: stream,
@@ -69,7 +72,11 @@ func TestClaudeSonnetLongContextIsCharged(t *testing.T) {
 						require.Nil(t, run.apiErr, "%+v", run.apiErr)
 						require.EqualValues(t, 1, run.calls)
 						require.Contains(t, run.headers.Get("anthropic-beta"), claudeLongContextBeta)
-						want := tc.factor * claudeSonnetLongContextQuota(receipt.input, receipt.read, receipt.write5m, receipt.write1h, 1000)
+						threshold := 200_001
+						if strings.HasPrefix(tc.platform.name, "vertex") {
+							threshold = 200_000
+						}
+						want := tc.factor * claudeSonnetLongContextQuota(threshold, receipt.input, receipt.read, receipt.write5m, receipt.write1h, 1000)
 						require.InDelta(t, want, run.charged, 1)
 						require.GreaterOrEqual(t, float64(run.charged), want-1e-6, "a fraction rounds up")
 					})
@@ -99,7 +106,7 @@ func TestClaudeSonnetLongContextIsReserved(t *testing.T) {
 				run := runClaudeWire(t, claudeWireCase{platform: tc.platform, format: format, model: tc.model,
 					usage: fmt.Sprintf(`{"input_tokens":%d,"output_tokens":%d}`, prompt, output), prepare: claudeBetaHeaders(claudeLongContextBeta)})
 				require.Nil(t, run.apiErr, "%+v", run.apiErr)
-				want := claudeSonnetLongContextQuota(prompt, 0, 0, 0, output)
+				want := claudeSonnetLongContextQuota(200_001, prompt, 0, 0, 0, output)
 				require.InDelta(t, want, run.charged, 1)
 				require.GreaterOrEqual(t, float64(run.held), want)
 			})

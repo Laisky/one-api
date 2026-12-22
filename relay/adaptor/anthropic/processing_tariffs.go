@@ -42,13 +42,12 @@ var longContextPricedModels = []string{
 }
 
 // SonnetLongContextTiers returns the long-context price of Claude Sonnet 4 and 4.5: twice
-// the input and cache rates and 1.5 times the output rate for the whole request, once the
-// prompt with its cache reads and writes exceeds 200,000 tokens. It takes no parameters and
-// returns a fresh slice, for catalogs of platforms that publish the same price.
-func SonnetLongContextTiers() []adaptor.ModelRatioTier {
+// the input and cache rates and 1.5 times the output rate for the whole request.
+// Parameters: threshold is the first prompt size, cache reads and writes included, that pays
+// it. Returns: a fresh slice, for catalogs of platforms that publish the same price.
+func SonnetLongContextTiers(threshold int) []adaptor.ModelRatioTier {
 	return []adaptor.ModelRatioTier{{
-		// Exactly 200,000 input tokens still use the standard price.
-		InputTokenThreshold: 200_001,
+		InputTokenThreshold: threshold,
 		Ratio:               6 * ratio.MilliTokensUsd,
 		CompletionRatio:     22.5 / 6,
 		CachedInputRatio:    0.6 * ratio.MilliTokensUsd,
@@ -80,7 +79,8 @@ func withProcessingTariffs(catalog map[string]adaptor.ModelConfig) map[string]ad
 	}
 	for _, name := range longContextPricedModels {
 		config := catalog[name]
-		config.Tiers = SonnetLongContextTiers()
+		// Exactly 200,000 tokens still use the standard price.
+		config.Tiers = SonnetLongContextTiers(200_001)
 		catalog[name] = config
 	}
 	return catalog
