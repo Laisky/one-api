@@ -35,8 +35,8 @@ const longContextBeta = "context-1m"
 // more, so the beta changes their price. Later models have the window at one price.
 var surchargedLongContextModels = []string{"claude-sonnet-4", "claude-sonnet-4-0", "claude-sonnet-4-5"}
 
-// RefuseSurchargedLongContext refuses the beta that raises the price of long prompts, which
-// the price list of a cloud platform does not state. Parameters: beta is a requested beta
+// RefuseSurchargedLongContext refuses the beta that raises the price of long prompts, for a
+// cloud platform whose price list does not state that price. Parameters: beta is a requested beta
 // name and name the provider model. Returns: a refusal (HTTP 400) that names the beta, or
 // nil when it does not change the price of the model.
 func RefuseSurchargedLongContext(beta, name string) error {

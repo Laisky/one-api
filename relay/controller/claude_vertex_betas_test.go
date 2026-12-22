@@ -72,7 +72,6 @@ func TestVertexClaudeRefusesBetas(t *testing.T) {
 		{"claude-opus-5-5", "files-api-2025-04-14"},
 		{"claude-opus-5-5", "server-side-fallback-2026-07-01"},
 		{"claude-opus-5-5", "message-threads-2026-08-12"},
-		{"claude-sonnet-4-5@20250929", "context-1m-2025-08-07"},
 		{"claude-sonnet-4@20250514", "context-1m-2025-08-07"},
 	} {
 		for _, format := range claudeWireFormats {

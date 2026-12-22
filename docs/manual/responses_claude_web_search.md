@@ -215,7 +215,8 @@ the Claude API:
 
 - A beta that Vertex AI does not offer, such as `web-fetch-*`, `code-execution-*`, `files-api-*`,
   `fast-mode-*` or `mcp-client-*`, gets a `400` that names it.
-- `context-1m-*` gets a `400` for Claude Sonnet 4 and 4.5, whose requests over 200,000 tokens cost more.
+- `context-1m-*` gets a `400` for Claude Sonnet 4, because Google publishes no price for its prompts over
+  200,000 tokens. Claude Sonnet 4.5 has one (see `docs/manuals/billing.md`), so the name is forwarded.
 - Names without effect there (`oauth-*`, `prompt-caching-*`, `extended-cache-ttl-*`, `redact-thinking-*`,
   `advanced-tool-use-*`) are left out, because coding clients send them with every request.
 - Unknown names are forwarded. Vertex AI refuses the ones it does not know, free of charge.

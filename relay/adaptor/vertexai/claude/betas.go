@@ -75,5 +75,8 @@ func refuseBeta(beta, name string) error {
 	if reason, refused := refusedBetas[betaDate.ReplaceAllString(strings.ToLower(strings.TrimSpace(beta)), "")]; refused {
 		return errors.WithStack(adaptor.UnbillableRequestControl(errors.Errorf("anthropic-beta %q is not supported: %s", beta, reason)))
 	}
+	if len(ModelRatios[name].Tiers) > 0 {
+		return nil // Google publishes the price of long prompts, and the catalog has it
+	}
 	return anthropic.RefuseSurchargedLongContext(beta, name)
 }
