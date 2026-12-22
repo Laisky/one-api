@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/client"
@@ -46,6 +47,8 @@ type usageLedgerCase struct {
 	// stream_options.include_usage, as OpenAI documents it.
 	usageOnRequest bool
 	local          *model.ModelConfigLocal
+	// prepare changes the request context before the relay starts.
+	prepare func(c *gin.Context)
 }
 
 // usageLedgerOutcome is what the client received and what the ledger charged.
@@ -185,6 +188,9 @@ func runUsageLedger(t *testing.T, tc usageLedgerCase) usageLedgerOutcome {
 		attempt.StartTime = attempt.StartTime.Add(-tc.age)
 		metalib.Set2Context(c, attempt)
 	}
+	if tc.prepare != nil {
+		tc.prepare(c)
+	}
 	var failure *relaymodel.ErrorWithStatusCode
 	switch tc.protocol {
 	case "responses":
@@ -210,6 +216,16 @@ func runUsageLedger(t *testing.T, tc usageLedgerCase) usageLedgerOutcome {
 	return outcome
 }
 
+// askForStreamUsage returns the member with which a Chat client asks for the usage of a
+// stream; some channels show it to no other client. Parameters: protocol and stream
+// describe the request. Returns: the member after a comma, or nothing.
+func askForStreamUsage(protocol string, stream bool) string {
+	if protocol != "chat" || !stream {
+		return ""
+	}
+	return `,"stream_options":{"include_usage":true}`
+}
+
 // TestReasoningOutsideCompletionIsCharged replays receipts whose reasoning tokens
 // are counted only in total_tokens. xAI documents them so (32 + 9 + 94 = 135, and
 // 32 + 9 + 110 = 151 on the Responses API). Reasoning costs the output price for
@@ -222,7 +238,7 @@ func TestReasoningOutsideCompletionIsCharged(t *testing.T) {
 			for channel, name := range map[int]string{channeltype.XAI: "grok-4-fast-reasoning", channeltype.OpenAICompatible: "fixture-reasoner"} {
 				t.Run(fmt.Sprintf("%s/stream=%v/channel=%d", protocol, stream, channel), func(t *testing.T) {
 					got := runUsageLedger(t, usageLedgerCase{channel: channel, model: name, protocol: protocol, stream: stream,
-						chatUsage: chat, responsesUsage: responses, answer: "It is 42.", local: usageLedgerPrices()})
+						chatUsage: chat, responsesUsage: responses, answer: "It is 42.", local: usageLedgerPrices(), fields: askForStreamUsage(protocol, stream)})
 					require.EqualValues(t, 32+2*103, got.charge, "input + (visible + reasoning) output")
 					require.Equal(t, 32, got.log.PromptTokens)
 					require.Equal(t, 103, got.log.CompletionTokens)
@@ -275,7 +291,7 @@ func TestOutputCountFollowsTotalWithoutDoubleCharge(t *testing.T) {
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/stream=%v", tc.name, stream), func(t *testing.T) {
 				got := runUsageLedger(t, usageLedgerCase{channel: tc.channel, model: tc.model, protocol: "chat", stream: stream,
-					chatUsage: tc.usage, answer: "It is 42.", local: usageLedgerPrices()})
+					chatUsage: tc.usage, answer: "It is 42.", local: usageLedgerPrices(), fields: askForStreamUsage("chat", stream)})
 				require.Equal(t, tc.prompt, got.log.PromptTokens)
 				require.Equal(t, tc.completion, got.log.CompletionTokens)
 				require.EqualValues(t, tc.prompt+2*tc.completion, got.charge)

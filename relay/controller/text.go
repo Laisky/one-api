@@ -60,6 +60,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	meta.IsStream = textRequest.Stream
 	c.Set(ctxkey.ChatStreamUsageRequested, textRequest.Stream && textRequest.StreamOptions != nil && textRequest.StreamOptions.IncludeUsage)
+	c.Set(ctxkey.ChatStreamUsageHidden, false)
 
 	// map model name
 	meta.OriginModelName = textRequest.Model

@@ -307,7 +307,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		request.PresencePenalty = nil
 		request.FrequencyPenalty = nil
 	}
-	openai_compatible.RequestStreamUsage(request)
+	openai_compatible.RequestHiddenStreamUsage(c, request)
 	return request, nil
 }
 

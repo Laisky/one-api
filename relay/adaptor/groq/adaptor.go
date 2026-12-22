@@ -154,7 +154,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	}
 
 	request.TopK = nil // Groq does not support TopK
-	openai_compatible.RequestStreamUsage(request)
+	openai_compatible.RequestHiddenStreamUsage(c, request)
 
 	return request, nil
 }

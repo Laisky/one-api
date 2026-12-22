@@ -116,6 +116,13 @@ const (
 	// Set in: relay/controller.RelayTextHelper. Read in: openai_compatible.FinalizeStreamWithBridge.
 	ChatStreamUsageRequested = "chat_stream_usage_requested"
 
+	// ChatStreamUsageHidden (bool) records that only the gateway asked the provider for
+	// the usage of a Chat or Completions stream, on a channel whose clients did not
+	// receive it before. A chunk with the usage and no choices then stays here.
+	// Set in: openai_compatible.RequestHiddenStreamUsage. Reset for each attempt in:
+	// relay/controller.RelayTextHelper. Read in: openai_compatible.HidesUsageChunk.
+	ChatStreamUsageHidden = "chat_stream_usage_hidden"
+
 	// ChatStreamProgress holds what such a caller has received so far.
 	// Set and read in: openai_compatible, while it writes the chunks of the stream.
 	ChatStreamProgress = "chat_stream_progress"

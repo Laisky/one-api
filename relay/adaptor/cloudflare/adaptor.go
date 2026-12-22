@@ -65,7 +65,7 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, metaInfo
 // Completions requests that set no output limit carry the gateway-resolved
 // default as max_tokens, every Chat message states its content, and streamed
 // requests ask for their usage.
-func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
+func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("cloudflare request is nil")
 	}
@@ -74,13 +74,13 @@ func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.G
 	case relaymode.ChatCompletions:
 		applyDefaultOutputLimit(request)
 		requireMessageContent(request)
-		openaicompatible.RequestStreamUsage(request)
+		openaicompatible.RequestHiddenStreamUsage(c, request)
 		return request, nil
 	case relaymode.Embeddings, relaymode.ResponseAPI:
 		return request, nil
 	case relaymode.Completions:
 		applyDefaultOutputLimit(request)
-		openaicompatible.RequestStreamUsage(request)
+		openaicompatible.RequestHiddenStreamUsage(c, request)
 		return convertCompletionToChatRequest(request)
 	default:
 		return nil, errors.Errorf("cloudflare relay mode %d is not supported", relayMode)

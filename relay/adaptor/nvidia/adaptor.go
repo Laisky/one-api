@@ -100,7 +100,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 			zap.Strings("supported_efforts", ModelRatios[request.Model].SupportedReasoningEfforts),
 		)
 	}
-	openai_compatible.RequestStreamUsage(request)
+	openai_compatible.RequestHiddenStreamUsage(c, request)
 	return request, nil
 }
 

@@ -285,6 +285,9 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 		}
 
 		// Forward the chunk to client (modified or original)
+		if HidesUsageChunk(c, len(streamResponse.Choices), streamResponse.Usage) {
+			continue
+		}
 		if modifiedChunk {
 			// Re-serialize the modified response
 			if modifiedJSON, err := json.Marshal(streamResponse); err == nil {

@@ -86,7 +86,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	// accepts reasoning_effort, while current K2 and K3 models fix sampling.
 	normalizeReasoningEffort(request)
 	stripPinnedSamplingParams(request)
-	openai_compatible.RequestStreamUsage(request)
+	openai_compatible.RequestHiddenStreamUsage(c, request)
 
 	return request, nil
 }

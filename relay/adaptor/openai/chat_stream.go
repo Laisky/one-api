@@ -350,7 +350,7 @@ streamLoop:
 				}
 			}
 
-			if !handledByRewriter {
+			if !handledByRewriter && !openai_compatible.HidesUsageChunk(c, len(streamResponse.Choices), streamResponse.Usage) {
 				if toolNamesRestored {
 					payload, err := json.Marshal(streamResponse)
 					if err != nil {
@@ -385,11 +385,12 @@ streamLoop:
 			}
 
 		case relaymode.Completions:
-			// Send the data immediately for Completions mode
-			render.StringData(c, data)
-
 			var streamResponse CompletionsStreamResponse
 			err := json.Unmarshal([]byte(data[dataPrefixLength:]), &streamResponse)
+			// Send the data as it came, also when it cannot be read
+			if err != nil || !openai_compatible.HidesUsageChunk(c, len(streamResponse.Choices), streamResponse.Usage) {
+				render.StringData(c, data)
+			}
 			if err != nil {
 				lg.Error("error unmarshalling stream response", zap.Error(logger.RedactJSONErrorValue(err)))
 				continue

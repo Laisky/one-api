@@ -5,6 +5,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/config"
+	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -21,6 +22,26 @@ func RequestStreamUsage(request *model.GeneralOpenAIRequest) {
 		request.StreamOptions = &model.StreamOptions{}
 	}
 	request.StreamOptions.IncludeUsage = true
+}
+
+// RequestHiddenStreamUsage asks for the usage like RequestStreamUsage, on a channel whose
+// clients did not receive it before the gateway asked. Unless the client asked too, the
+// chunk that only carries the usage then stays with the gateway (HidesUsageChunk).
+// Parameters: c is the request context and request the request about to be sent.
+func RequestHiddenStreamUsage(c *gin.Context, request *model.GeneralOpenAIRequest) {
+	asked := request != nil && request.StreamOptions != nil && request.StreamOptions.IncludeUsage
+	RequestStreamUsage(request)
+	if c != nil && !asked && request != nil && request.StreamOptions != nil && request.StreamOptions.IncludeUsage {
+		c.Set(ctxkey.ChatStreamUsageHidden, true)
+	}
+}
+
+// HidesUsageChunk reports whether a stream chunk must not reach the client: it has the
+// usage that only the gateway asked for and no choices, and many clients read choices[0]
+// of every chunk. A chunk with choices is always forwarded. Parameters: c is the request
+// context, choices the number of choices in the chunk and usage its usage or nil.
+func HidesUsageChunk(c *gin.Context, choices int, usage *model.Usage) bool {
+	return choices == 0 && usage != nil && c.GetBool(ctxkey.ChatStreamUsageHidden)
 }
 
 // ConvertClaudeRequestWithUsage converts a Claude Messages request for a provider that
