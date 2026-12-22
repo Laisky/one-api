@@ -40,7 +40,7 @@ func flattenCustomFormat(format json.RawMessage) json.RawMessage {
 	if json.Unmarshal(format, &chat) != nil || len(chat.Grammar) == 0 {
 		return format
 	}
-	flat := make(map[string]any, len(chat.Grammar)+1)
+	flat := make(map[string]any)
 	for field, value := range chat.Grammar {
 		flat[field] = value
 	}

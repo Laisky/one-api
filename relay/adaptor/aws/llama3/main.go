@@ -217,7 +217,7 @@ func convertLlamaToConverseRequest(c *gin.Context, llamaReq *Request, modelID st
 	// Create inference configuration
 	inferenceConfig := &types.InferenceConfiguration{}
 	if llamaReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(llamaReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(llamaReq.MaxTokens)
 	}
 
 	if llamaReq.Temperature != nil {

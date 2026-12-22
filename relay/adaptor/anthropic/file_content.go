@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -196,5 +197,5 @@ func fileLabel(value string) string {
 		return "without a name"
 	}
 	runes := []rune(value)
-	return `"` + strings.ToValidUTF8(string(runes[:min(len(runes), maxQuotedFileLabel)]), "") + `"`
+	return strconv.Quote(strings.ToValidUTF8(string(runes[:min(len(runes), maxQuotedFileLabel)]), ""))
 }

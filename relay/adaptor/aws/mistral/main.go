@@ -381,7 +381,7 @@ func convertMistralToConverseRequest(mistralReq *Request, modelID string) (*bedr
 	// Create inference configuration
 	inferenceConfig := &types.InferenceConfiguration{}
 	if mistralReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(mistralReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(mistralReq.MaxTokens)
 		// If-else statement removed as it is already handled in the caller during request conversion
 	}
 
@@ -478,9 +478,9 @@ func convertMistralToConverseStreamRequest(mistralReq *Request, modelID string) 
 	// Create inference configuration
 	inferenceConfig := &types.InferenceConfiguration{}
 	if mistralReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(mistralReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(mistralReq.MaxTokens)
 	} else {
-		inferenceConfig.MaxTokens = aws.Int32(int32(config.DefaultMaxToken))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(config.DefaultMaxToken)
 	}
 
 	if mistralReq.Temperature != nil {

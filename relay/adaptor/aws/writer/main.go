@@ -139,7 +139,7 @@ func convertWriterToConverseRequest(writerReq *Request, modelID string) (*bedroc
 	// Create inference configuration
 	inferenceConfig := &types.InferenceConfiguration{}
 	if writerReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(writerReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(writerReq.MaxTokens)
 	}
 
 	if writerReq.Temperature != nil {

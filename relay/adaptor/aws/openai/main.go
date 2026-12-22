@@ -386,9 +386,9 @@ func convertOpenAIToConverseRequest(openaiReq *Request, modelID string) (*bedroc
 	// Create inference configuration
 	inferenceConfig := &types.InferenceConfiguration{}
 	if openaiReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(openaiReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(openaiReq.MaxTokens)
 	} else {
-		inferenceConfig.MaxTokens = aws.Int32(int32(config.DefaultMaxToken))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(config.DefaultMaxToken)
 	}
 
 	if openaiReq.Temperature != nil {

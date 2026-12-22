@@ -409,9 +409,9 @@ func createInferenceConfig(cohereReq *Request) *types.InferenceConfiguration {
 	inferenceConfig := &types.InferenceConfiguration{}
 
 	if cohereReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(cohereReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(cohereReq.MaxTokens)
 	} else {
-		inferenceConfig.MaxTokens = aws.Int32(int32(config.DefaultMaxToken))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(config.DefaultMaxToken)
 	}
 
 	if cohereReq.Temperature != nil {

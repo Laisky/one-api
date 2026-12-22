@@ -404,9 +404,9 @@ func convertDeepSeekToConverseRequest(deepseekReq *Request, modelID string) (*be
 	// Create inference configuration
 	inferenceConfig := &types.InferenceConfiguration{}
 	if deepseekReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(deepseekReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(deepseekReq.MaxTokens)
 	} else {
-		inferenceConfig.MaxTokens = aws.Int32(int32(config.DefaultMaxToken))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(config.DefaultMaxToken)
 	}
 
 	if deepseekReq.Temperature != nil {
@@ -580,9 +580,9 @@ func convertDeepSeekToConverseStreamRequest(deepseekReq *Request, modelID string
 	// Create inference configuration
 	inferenceConfig := &types.InferenceConfiguration{}
 	if deepseekReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(deepseekReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(deepseekReq.MaxTokens)
 	} else {
-		inferenceConfig.MaxTokens = aws.Int32(int32(config.DefaultMaxToken))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(config.DefaultMaxToken)
 	}
 
 	if deepseekReq.Temperature != nil {

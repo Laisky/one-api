@@ -116,6 +116,18 @@ func (m *Meta) UpstreamEndpointURLOverride() string {
 	return strings.TrimSpace(m.Config.EndpointURLs[name])
 }
 
+// channelBaseURL returns the base URL of the selected channel. The distributor stored it from
+// the channel row, so it is an administrator's setting and never the caller's input.
+// Parameters: c is the routed request. Returns: the URL, or an empty string when none is set.
+func channelBaseURL(c *gin.Context) string {
+	value, _ := c.Get(ctxkey.BaseURL)
+	baseURL, _ := value.(string)
+	return baseURL
+}
+
+// GetByContext returns the routing data of a request, building it once and following a
+// change of channel during a retry. Parameters: c is the routed request. Returns: the
+// request's shared Meta.
 func GetByContext(c *gin.Context) *Meta {
 	lg := gmw.GetLogger(c)
 	if v, ok := c.Get(ctxkey.Meta); ok {
@@ -131,7 +143,7 @@ func GetByContext(c *gin.Context) *Meta {
 			existingMeta.ChannelId = currentChannelId
 			existingMeta.ChannelUUID = c.GetString(ctxkey.ChannelUUID)
 			existingMeta.ChannelName = c.GetString(ctxkey.ChannelName)
-			existingMeta.BaseURL = c.GetString(ctxkey.BaseURL)
+			existingMeta.BaseURL = channelBaseURL(c)
 			existingMeta.APIKey = strings.TrimPrefix(c.Request.Header.Get("Authorization"), "Bearer ")
 			existingMeta.ChannelRatio = c.GetFloat64(ctxkey.ChannelRatio)
 			existingMeta.ModelMapping = c.GetStringMapString(ctxkey.ModelMapping)
@@ -177,7 +189,7 @@ func GetByContext(c *gin.Context) *Meta {
 		ModelMapping:       c.GetStringMapString(ctxkey.ModelMapping),
 		OriginModelName:    c.GetString(ctxkey.RequestModel),
 		ActualModelName:    c.GetString(ctxkey.RequestModel),
-		BaseURL:            c.GetString(ctxkey.BaseURL),
+		BaseURL:            channelBaseURL(c),
 		APIKey:             strings.TrimPrefix(c.Request.Header.Get("Authorization"), "Bearer "),
 		RequestURLPath:     c.Request.URL.String(),
 		ChannelRatio:       c.GetFloat64(ctxkey.ChannelRatio), // add by Laisky

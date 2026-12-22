@@ -351,9 +351,9 @@ func createInferenceConfig(qwenReq *Request) *types.InferenceConfiguration {
 	inferenceConfig := &types.InferenceConfiguration{}
 
 	if qwenReq.MaxTokens != 0 {
-		inferenceConfig.MaxTokens = aws.Int32(int32(qwenReq.MaxTokens))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(qwenReq.MaxTokens)
 	} else {
-		inferenceConfig.MaxTokens = aws.Int32(int32(config.DefaultMaxToken))
+		inferenceConfig.MaxTokens = utils.OutputTokenLimit(config.DefaultMaxToken)
 	}
 
 	if qwenReq.Temperature != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -214,7 +215,7 @@ func encodeRealtimeCallForm(offer RealtimeCallOffer) (string, []byte, error) {
 		if err != nil {
 			return "", nil, errors.Wrap(err, "encode realtime call form")
 		}
-		if _, err := writer.Write(part.value); err != nil {
+		if _, err := io.Copy(writer, bytes.NewReader(part.value)); err != nil {
 			return "", nil, errors.Wrap(err, "encode realtime call form")
 		}
 	}

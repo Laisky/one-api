@@ -241,7 +241,7 @@ func (r *mcpToolRegistry) bindDiscoveryNames(c *gin.Context, source *ClaudeMessa
 	if len(chat.Tools) != len(source.Tools) {
 		return errors.New("validation failed: conversion did not retain the MCP catalog")
 	}
-	r.discoveryNames = make(map[string]string, 2*len(r.toolNameByIndex))
+	r.discoveryNames = make(map[string]string)
 	if chat.ToolChoice == "none" {
 		return nil
 	}

@@ -81,6 +81,7 @@ func TestFileContentRefusesUnreadableFiles(t *testing.T) {
 		"text_base64":    {model.MessageContent{FileData: "data:text/plain;base64,%SECRET%"}, "not valid base64"},
 		"text_blank":     {model.MessageContent{FileData: "data:text/plain;base64,ICAK"}, "file_data is empty"},
 		"text_latin1":    {model.MessageContent{FileData: "data:text/plain;base64,4eE=", Filename: "a.txt"}, `text file "a.txt" is not UTF-8`},
+		"quoted_name":    {model.MessageContent{FileData: "data:text/plain;base64,4eE=", Filename: "a\"b\n.txt"}, `text file "a\"b\n.txt" is not UTF-8`},
 		"bare_garbage":   {model.MessageContent{FileData: "%SECRET%"}, "not valid base64"},
 		"relative_url":   {model.MessageContent{FileURL: "/r.pdf"}, "absolute http or https URL"},
 		"file_scheme":    {model.MessageContent{FileURL: "file:///etc/passwd"}, "absolute http or https URL"},
