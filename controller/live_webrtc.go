@@ -26,6 +26,7 @@ import (
 	relaycontroller "github.com/Laisky/one-api/relay/controller"
 	"github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // WebRTC session-creation bounds.
@@ -73,6 +74,19 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 		return
 	}
 	defer PrometheusMonitor.RecordChannelRequest(relayMeta)()
+
+	// Session creation is a new long-lived upstream resource. Recheck the
+	// routed channel's persisted identity before admission; endpoint metadata
+	// and the Authorization header alone must not authorize this network call.
+	providerMeta, err := resolveLiveWebRTCProvider(relayMeta, c.GetInt64(ctxkey.ChannelUpstreamRevision))
+	if err != nil {
+		lg.Warn("GPT-Live WebRTC: selected channel changed before dispatch", zap.Error(err))
+		respondLiveWebRTCError(c, http.StatusBadGateway, "upstream_connect_failed", "the selected GPT-Live channel is no longer available")
+		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
+		return
+	}
+	// Keep the monitor and best-effort close on the same verified endpoint.
+	relayMeta.BaseURL, relayMeta.APIKey, relayMeta.Config = providerMeta.BaseURL, providerMeta.APIKey, providerMeta.Config
 
 	pricingInput := liveSessionPricing(c, relayMeta)
 	gate, err := newDetachedGPTLiveSpendGate(relayctx.Detach(c), lg, relayMeta.TokenId, relayMeta.UserId, pricingInput, request.OfferHasVideo)
@@ -145,7 +159,7 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 	monitor := &liveSessionMonitor{record: record, relayMeta: snapshotLiveMeta(relayMeta), pricing: pricingInput, gate: gate,
 		identity: identity, ctx: relayctx.Detach(c), lg: lg, started: sessionStart}
-	response, refused, err := createLiveWebRTCSession(ctx, relayMeta, upstreamBody)
+	response, refused, err := createLiveWebRTCSession(ctx, providerMeta, upstreamBody)
 	if refused != nil {
 		// The provider refused the session or was never reached: nothing exists.
 		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
@@ -172,7 +186,7 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 		// cannot be monitored, and another acquisition may already own it.
 		lg.Error("GPT-Live WebRTC: activate session record failed", zap.Error(err))
 		closeCtx, cancelClose := context.WithTimeout(context.WithoutCancel(ctx), liveSpendTopUpTimeout)
-		if closeErr := openai.CloseUnactivatedLiveSession(closeCtx, openai.LiveSidebandTargetFromMeta(relayMeta, response.Session.ID)); closeErr != nil {
+		if closeErr := openai.CloseUnactivatedLiveSession(closeCtx, openai.LiveSidebandTargetFromMeta(providerMeta, response.Session.ID)); closeErr != nil {
 			lg.Warn("GPT-Live WebRTC: close unactivated provider session failed", zap.Error(closeErr))
 		}
 		cancelClose()
@@ -225,6 +239,35 @@ type liveWebRTCResponse struct {
 		SDP  string `json:"sdp"`
 	} `json:"transport"`
 	raw []byte
+}
+
+// resolveLiveWebRTCProvider builds network metadata from a persisted channel,
+// never from the request. It also refuses a stale selected-channel snapshot,
+// so authorization/pricing and the provider endpoint remain bound together.
+func resolveLiveWebRTCProvider(routed *meta.Meta, revision int64) (*meta.Meta, error) {
+	channel, err := model.GetChannelById(routed.ChannelId, true)
+	if err != nil {
+		return nil, errors.Wrap(err, "load selected GPT-Live provider channel")
+	}
+	if channel.UUID != routed.ChannelUUID || channel.Type != channeltype.OpenAI ||
+		channel.Status != model.ChannelStatusEnabled || channel.UpstreamRevision != revision {
+		return nil, errors.New("selected GPT-Live provider identity is stale or unavailable")
+	}
+	cfg, err := channel.LoadConfig()
+	if err != nil {
+		return nil, errors.Wrap(err, "load selected GPT-Live provider settings")
+	}
+	base := channel.GetBaseURL()
+	if base == "" {
+		base = channeltype.ChannelBaseURLs[channeltype.OpenAI]
+	}
+	provider := &meta.Meta{Mode: relaymode.Live, ChannelType: channel.Type,
+		BaseURL: base, APIKey: channel.Key, Config: cfg}
+	if provider.BaseURL != routed.BaseURL || provider.APIKey != routed.APIKey ||
+		provider.UpstreamEndpointURLOverride() != routed.UpstreamEndpointURLOverride() {
+		return nil, errors.New("selected GPT-Live provider endpoint or credential changed")
+	}
+	return provider, nil
 }
 
 // createLiveWebRTCSession posts the admitted request to the provider.

@@ -37,23 +37,24 @@ const webrtcOfferVideo = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r
 // webrtcEnv runs the production WebRTC handler, monitor and recovery against
 // a loopback provider (REST creation plus sideband WebSocket) and SQLite.
 type webrtcEnv struct {
-	t           *testing.T
-	userID      int
-	tokenID     int
-	channelID   int
-	channelUUID string
-	quota       int64
-	gateway     *gin.Engine
-	createdBody atomic.Value
-	creates     atomic.Int64
-	attaches    atomic.Int64
-	closes      atomic.Int64
-	answer      string
-	createCode  int
-	sideband    func(conn *websocket.Conn, env *webrtcEnv) error
-	attachCode  int
-	baseURL     string
-	mu          sync.Mutex
+	t             *testing.T
+	userID        int
+	tokenID       int
+	channelID     int
+	channelUUID   string
+	quota         int64
+	gateway       *gin.Engine
+	createdBody   atomic.Value
+	creates       atomic.Int64
+	attaches      atomic.Int64
+	closes        atomic.Int64
+	answer        string
+	createCode    int
+	sideband      func(conn *websocket.Conn, env *webrtcEnv) error
+	attachCode    int
+	baseURL       string
+	routedBaseURL string
+	mu            sync.Mutex
 }
 
 // newWebRTCEnv provisions the ledger, channel and loopback provider.
@@ -159,7 +160,11 @@ func newWebRTCEnv(t *testing.T, quota int64) *webrtcEnv {
 		c.Set(ctxkey.ChannelName, channel.Name)
 		c.Set(ctxkey.ChannelModel, channel)
 		c.Set(ctxkey.ChannelRatio, 1.0)
-		c.Set(ctxkey.BaseURL, provider.URL)
+		routedBase := provider.URL
+		if env.routedBaseURL != "" {
+			routedBase = env.routedBaseURL
+		}
+		c.Set(ctxkey.BaseURL, routedBase)
 		c.Set(ctxkey.RequestModel, "gpt-live-1.2")
 		c.Request.Header.Set("Authorization", "Bearer webrtc-provider-key")
 		RelayLiveWebRTCSession(c)

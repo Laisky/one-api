@@ -47,11 +47,11 @@ function mockAPI(tokenModels: string) {
 }
 
 const entryPoints = [
-  { name: 'routed playground', hook: usePlaygroundData },
-  { name: 'modular model browser', hook: () => useModelAndTokenBrowser({ t: mocks.t as unknown as TFunction, notify: mocks.notify }) },
+  { name: 'routed playground', useHook: usePlaygroundData },
+  { name: 'modular model browser', useHook: () => useModelAndTokenBrowser({ t: mocks.t as unknown as TFunction, notify: mocks.notify }) },
 ];
 
-describe.each(entryPoints)('$name Live transport selection', ({ hook }) => {
+describe.each(entryPoints)('$name Live transport selection', ({ useHook }) => {
   beforeEach(() => {
     mocks.get.mockReset();
     mocks.load.mockReset().mockImplementation((_key: string, fallback: string) => fallback);
@@ -62,7 +62,7 @@ describe.each(entryPoints)('$name Live transport selection', ({ hook }) => {
   it.each(['token-restricted', 'user-entitlement'])('filters Live-only numeric models from %s and restores a valid selection', async (source) => {
     mockAPI(source === 'token-restricted' ? modelIDs.join(',') : '');
     mocks.load.mockImplementation((key: string, fallback: string) => key === STORAGE_KEYS.MODEL ? 'gpt-live-1.2' : fallback);
-    const { result } = renderHook(hook);
+    const { result } = renderHook(useHook);
 
     await waitFor(() => {
       expect(result.current.isLoadingModels).toBe(false);

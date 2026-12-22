@@ -186,3 +186,28 @@ test(`${theme}: installed semver copies are patched and preserve normal range se
     assert.equal(semver.maxSatisfying(['1.2.0', '1.4.2', '2.0.0'], '^1.2.0'), '1.4.2');
   }
 });
+
+
+// The modern Markdown plugin paths previously resolved parse5 7 independently
+// of jsdom's already-patched parser. Test what each real consumer loads.
+if (theme === 'modern') {
+  test('modern: Markdown parsers accept lone low surrogates without throwing (GHSA-wp8c-jm64-5g84)', async () => {
+    const { pathToFileURL } = require('node:url');
+    const parsers = [
+      ['rehype-raw', consumerRequire('rehype-raw', 'hast-util-raw')],
+      ['rehype-katex', consumerRequire('rehype-katex', 'hast-util-from-html-isomorphic', 'hast-util-from-html')],
+    ];
+    for (const [consumer, load] of parsers) {
+      const { parse, parseFragment, serialize } = await import(pathToFileURL(load.resolve('parse5')).href);
+      const isolated = '\uDC00\uDC00';
+      const validPair = '\uD83D\uDE03';
+      const markup = '<span title="' + isolated + '">before ' + validPair + ' after</span>';
+      for (const parseHTML of [parse, parseFragment]) {
+        const tree = parseHTML(markup);
+        const output = serialize(tree);
+        assert.ok(output.includes('before ' + validPair + ' after'), consumer + ': valid Unicode and HTML must survive parsing');
+        assert.ok(output.includes('title="' + isolated + '"'), consumer + ': invalid standalone units must not crash or corrupt adjacent valid content');
+      }
+    }
+  });
+}
