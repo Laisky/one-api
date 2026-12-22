@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -15,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/relaymode"
+	"github.com/Laisky/one-api/relay/state"
 )
 
 // requireDeferredResponseWebSocket checks that a handshake without a model has bound no
@@ -25,7 +27,7 @@ func requireDeferredResponseWebSocket(t *testing.T, c *gin.Context, requestModel
 	require.True(t, c.GetBool(ctxkey.ResponseWSDeferredChannelSelection))
 	require.Zero(t, c.GetInt(ctxkey.ChannelId), "the model decides the channel, so none is bound before")
 	require.Empty(t, c.Request.Header.Get("Authorization"), "no channel credential is bound either")
-	require.NoError(t, SelectResponseWebSocketChannel(c, requestModel))
+	require.NoError(t, SelectResponseWebSocketChannel(c, requestModel, ""))
 	require.False(t, c.GetBool(ctxkey.ResponseWSDeferredChannelSelection))
 	require.Equal(t, requestModel, c.GetString(ctxkey.RequestModel))
 }
@@ -81,7 +83,7 @@ func TestResponseWebSocketSelectionRules(t *testing.T) {
 				require.Equal(t, openAI.Id, c.GetInt(ctxkey.ChannelId))
 				return
 			}
-			err := SelectResponseWebSocketChannel(c, tc.model)
+			err := SelectResponseWebSocketChannel(c, tc.model, "")
 			require.Equal(t, tc.kind, errkind.Of(err), "%v", err)
 			require.Zero(t, c.GetInt(ctxkey.ChannelId))
 			require.True(t, c.GetBool(ctxkey.ResponseWSDeferredChannelSelection))
@@ -127,6 +129,74 @@ func TestResponseWebSocketDefersOnlyWithoutModel(t *testing.T) {
 			c := newResponseWSRequest(responseWebSocketPath, 0)
 			change(c)
 			require.False(t, namesModelInFirstEvent(c, relaymode.GetByPath(c.Request.URL.Path), ""))
+		})
+	}
+}
+
+// TestResponseWebSocketContinuationSelection proves which channel a first event reaches
+// that continues a stored response: the one that holds it, though another has the higher
+// priority. The preference overrides neither the key's models nor a pinned channel, and a
+// response the caller does not own changes nothing. Parameters: t is the test handle.
+func TestResponseWebSocketContinuationSelection(t *testing.T) {
+	db := setupLiveChannelTestDB(t)
+	require.NoError(t, db.Create(&model.User{Id: 801, Username: "ws-continue", Password: "hashed", Group: "default", Status: model.UserStatusEnabled}).Error)
+	const wsOnly = `{"supported_endpoints": ["response_api"]}`
+	usual := createLiveTestChannel(t, db, 881, channeltype.OpenAI, "gpt-5-mini,gpt-5-nano", 300, wsOnly)
+	holder := createLiveTestChannel(t, db, 882, channeltype.OpenAI, "gpt-5-mini", 200, wsOnly)
+	createLiveTestChannel(t, db, 883, channeltype.Azure, "gpt-5-mini", 100, wsOnly)
+	mine := state.OwnerScope{UserID: 801, TokenID: 901}
+
+	for _, tc := range []struct {
+		name, model, allowed string
+		// continues is the id of the event and owner who has it on channel, 0 for nobody.
+		continues string
+		owner     state.OwnerScope
+		channel   int
+		pinned    int
+		// scope limits the stored state to some channels.
+		scope string
+		want  int
+		kind  errkind.Kind
+	}{
+		{name: "nothing", model: "gpt-5-mini", want: usual.Id},
+		{name: "mine", model: "gpt-5-mini", continues: "resp_1", owner: mine, channel: 882, want: holder.Id},
+		{name: "unknown", model: "gpt-5-mini", continues: "resp_1", want: usual.Id},
+		{name: "of_another_user", model: "gpt-5-mini", continues: "resp_1", owner: state.OwnerScope{UserID: 802, TokenID: 902}, channel: 882, want: usual.Id},
+		{name: "of_another_key", model: "gpt-5-mini", continues: "resp_1", owner: state.OwnerScope{UserID: 801, TokenID: 902}, channel: 882, want: usual.Id},
+		{name: "of_another_user_on_a_missing_channel", model: "gpt-5-mini", continues: "resp_1", owner: state.OwnerScope{UserID: 802, TokenID: 902}, channel: 889, want: usual.Id},
+		{name: "no_channel_known", model: "gpt-5-mini", continues: "resp_1", owner: mine, want: usual.Id},
+		{name: "state_not_used_on_the_channel", model: "gpt-5-mini", continues: "resp_1", owner: mine, channel: 882, scope: "channel:881", want: usual.Id},
+		{name: "oversized_id", model: "gpt-5-mini", continues: "resp_" + strings.Repeat("1", maxContinuedResponseIDLength), owner: mine, channel: 882, want: usual.Id},
+		{name: "channel_is_gone", model: "gpt-5-mini", continues: "resp_1", owner: mine, channel: 889, kind: errkind.Config},
+		{name: "channel_without_the_socket", model: "gpt-5-mini", continues: "resp_1", owner: mine, channel: 883, kind: errkind.Config},
+		{name: "channel_without_the_model", model: "gpt-5-nano", continues: "resp_1", owner: mine, channel: 882, kind: errkind.Config},
+		{name: "model_not_allowed", model: "gpt-5-mini", allowed: "gpt-5-nano", continues: "resp_1", owner: mine, channel: 882, kind: errkind.Forbidden},
+		{name: "pinned_channel", model: "gpt-5-mini", continues: "resp_1", owner: mine, channel: 882, pinned: usual.Id, want: usual.Id},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := state.NewMemoryStore(state.DefaultLimits())
+			state.SetForTest(store, state.WithAllowlist(tc.scope))
+			t.Cleanup(func() { state.SetForTest(nil) })
+			if tc.owner.Valid() {
+				_, err := store.CreateResponse(t.Context(), &state.ResponseStateRecord{GatewayResponseID: tc.continues, Owner: tc.owner,
+					Status: state.StatusCompleted, StoreMode: true, Binding: &state.ProviderBinding{ChannelID: tc.channel}}, "")
+				require.NoError(t, err)
+			}
+			c := newResponseWSRequest(responseWebSocketPath, tc.pinned)
+			if tc.allowed != "" {
+				c.Set(ctxkey.AvailableModels, tc.allowed)
+			}
+			Distribute()(c)
+			require.False(t, c.IsAborted())
+			err := SelectResponseWebSocketChannel(c, tc.model, tc.continues)
+			require.Equal(t, tc.kind, errkind.Of(err), "%v", err)
+			require.Equal(t, tc.want, c.GetInt(ctxkey.ChannelId))
+			require.Equal(t, tc.kind != errkind.Unknown, c.GetBool(ctxkey.ResponseWSDeferredChannelSelection))
+			affinity := 0
+			if tc.want == holder.Id {
+				affinity = holder.Id
+			}
+			require.Equal(t, affinity, c.GetInt(ctxkey.ResponseStateAffinityChannelId))
 		})
 	}
 }

@@ -36,7 +36,7 @@ func connectResponseWebSocket(c *gin.Context) *openai.ResponseWSClient {
 	}
 	requestModel, err := caller.ReadModel(graceful.Draining())
 	if err == nil {
-		err = middleware.SelectResponseWebSocketChannel(c, requestModel)
+		err = middleware.SelectResponseWebSocketChannel(c, requestModel, caller.PreviousResponseID())
 	}
 	if err == nil {
 		caller.Hold(c)

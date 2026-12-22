@@ -118,3 +118,21 @@ func TestResponseWSClientDeliversFirstEventOnce(t *testing.T) {
 	require.Equal(t, first, received[0])
 	require.Equal(t, len(second), len(received[1]))
 }
+
+// TestResponseWSPreviousResponseID proves that the hint for the choice of a channel is the
+// id that the ownership check reads later, and nothing for an event that this check refuses.
+func TestResponseWSPreviousResponseID(t *testing.T) {
+	for field, want := range map[string]string{
+		``:                                       "",
+		`,"previous_response_id":"resp_1"`:       "resp_1",
+		`,"previous_response_id":" resp_1 "`:     "resp_1",
+		`,"previous_response_id":""`:             "",
+		`,"previous_response_id":null`:           "",
+		`,"previous_response_id":7`:              "",
+		`,"previous_response_id":{"id":"resp"}`:  "",
+		`,"Previous_Response_ID":"resp_1"`:       "",
+		`,"input":{"previous_response_id":"no"}`: "",
+	} {
+		require.Equal(t, want, responseWSPreviousResponseID([]byte(`{"type":"response.create","model":"gpt-5.6-terra"`+field+`}`)), field)
+	}
+}

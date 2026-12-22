@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -74,48 +75,72 @@ func responseStateAffinityChannel(c *gin.Context, relayMode int, userGroup, requ
 	if relayMode != relaymode.ResponseAPI {
 		return nil
 	}
-	if !state.Enabled() || state.Store() == nil {
+	owner, ok := responseStateAffinityOwner(c)
+	if !ok {
 		return nil
 	}
-	userID := c.GetInt(ctxkey.Id)
-	tokenID := c.GetInt(ctxkey.TokenId)
-	owner := state.OwnerScope{UserID: userID, TokenID: tokenID}
-	if !owner.Valid() {
-		return nil
-	}
-	// The channel-scoped allowlist check is deferred until the bound channel is
-	// known (below), so a channel-only allowlist still enables affinity for its
-	// channels — a channel is unknown at this pre-routing point.
 
 	prevID, convID := parseResponseStateSelectors(c)
 	if prevID == "" && convID == "" {
 		return nil
 	}
 
-	// A selector is present: from here every non-pin outcome is a recorded
-	// "unpinned" so the pinned-vs-unpinned affinity ratio is derivable (OBS05).
-	unpinned := func() *model.Channel {
-		metrics.RecordStateEvent(metrics.StateCategoryAffinity, metrics.StateOutcomeUnpinned)
-		return nil
-	}
-
-	ctx := gmw.Ctx(c)
 	var binding *state.ProviderBinding
 	switch {
 	case prevID != "" && state.LooksLikeGatewayResponseID(prevID):
-		b, err := state.Store().GetResponseBinding(ctx, owner, prevID)
-		if err != nil {
-			// Fail open to normal selection; the hydration path performs the
-			// authoritative lookup and surfaces the typed error if one is due.
-			return unpinned()
-		}
-		binding = b
+		binding = lookupResponseBinding(c, owner, prevID)
 	case convID != "" && state.LooksLikeGatewayConversationID(convID):
-		conv, err := state.Store().GetConversation(ctx, owner, convID)
-		if err != nil {
-			return unpinned()
+		if conv, err := state.Store().GetConversation(gmw.Ctx(c), owner, convID); err == nil {
+			binding = conv.Binding
 		}
-		binding = conv.Binding
+	}
+	return boundResponseStateChannel(c, owner, binding, relayMode, userGroup, requestModel, isResponseWSHandshake)
+}
+
+// responseStateAffinityOwner returns the wallet whose stored responses may steer the
+// routing of a request. The channel-scoped allowlist is not applied here, because the
+// channel is unknown before the lookup: boundResponseStateChannel applies it. Parameters:
+// c is the authenticated request. Returns: the owner, and false when the feature is off
+// or the request has no owner.
+func responseStateAffinityOwner(c *gin.Context) (state.OwnerScope, bool) {
+	owner := state.OwnerScope{UserID: c.GetInt(ctxkey.Id), TokenID: c.GetInt(ctxkey.TokenId)}
+	return owner, state.Enabled() && state.Store() != nil && owner.Valid()
+}
+
+// lookupResponseBinding returns the provider binding of a stored response. A failed lookup
+// fails open to normal selection: the relay performs the authoritative lookup and answers
+// with the typed error if one is due. Parameters: c is the request, owner the wallet that
+// asks and id the response. Returns: the binding, or nil for a response that owner does
+// not have, whatever the reason.
+func lookupResponseBinding(c *gin.Context, owner state.OwnerScope, id string) *state.ProviderBinding {
+	binding, err := state.Store().GetResponseBinding(gmw.Ctx(c), owner, id)
+	if err != nil {
+		if !errors.Is(err, state.ErrNotFound) {
+			gmw.GetLogger(c).Debug("response state affinity lookup failed; using normal selection", zap.Error(err))
+		}
+		return nil
+	}
+	return binding
+}
+
+// boundResponseStateChannel returns the channel of a binding while normal selection could
+// pick it for this request as well. Every outcome is counted, so that the ratio of pinned
+// to unpinned selectors can be derived (OBS05).
+//
+// Parameters:
+//   - c: the request.
+//   - owner: the wallet the binding was looked up for.
+//   - binding: the binding of the selector, nil when the lookup found none. An unknown
+//     and a foreign selector both arrive as nil and are treated alike.
+//   - relayMode, userGroup, requestModel and isResponseWSHandshake: as for
+//     responseStateAffinityChannel.
+//
+// Returns:
+//   - *model.Channel: the bound channel, or nil for normal selection.
+func boundResponseStateChannel(c *gin.Context, owner state.OwnerScope, binding *state.ProviderBinding, relayMode int, userGroup, requestModel string, isResponseWSHandshake bool) *model.Channel {
+	unpinned := func() *model.Channel {
+		metrics.RecordStateEvent(metrics.StateCategoryAffinity, metrics.StateOutcomeUnpinned)
+		return nil
 	}
 	if binding == nil || binding.ChannelID == 0 {
 		return unpinned()
@@ -127,7 +152,7 @@ func responseStateAffinityChannel(c *gin.Context, relayMode int, userGroup, requ
 	}
 	// Now that the bound channel is known, apply the owner/channel allowlist. This
 	// honors user, token, and channel-scoped allowlists (row O03).
-	if !state.AllowedFor(userID, tokenID, channel.Id) {
+	if !state.AllowedFor(owner.UserID, owner.TokenID, channel.Id) {
 		return unpinned()
 	}
 	if channel.Status != model.ChannelStatusEnabled {
@@ -146,7 +171,7 @@ func responseStateAffinityChannel(c *gin.Context, relayMode int, userGroup, requ
 	// re-sending to that channel.
 	lg := gmw.GetLogger(c)
 	if requestModel != "" {
-		routable, err := model.AbilityRoutable(ctx, userGroup, requestModel, channel.Id)
+		routable, err := model.AbilityRoutable(gmw.Ctx(c), userGroup, requestModel, channel.Id)
 		if err != nil {
 			lg.Debug("response state affinity routability check failed; using normal selection",
 				zap.Int("channel_id", channel.Id), zap.Error(err))
@@ -168,7 +193,7 @@ func responseStateAffinityChannel(c *gin.Context, relayMode int, userGroup, requ
 	metrics.RecordStateEvent(metrics.StateCategoryAffinity, metrics.StateOutcomePinned)
 	lg.Debug("response state affinity pinned bound channel",
 		zap.Int("channel_id", channel.Id),
-		zap.Int("user_id", userID),
+		zap.Int("user_id", owner.UserID),
 	)
 	return channel
 }

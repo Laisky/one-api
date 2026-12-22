@@ -55,6 +55,9 @@ Key principles:
       handshake carrying both a protocol api key and an Authorization header with
       "You must only send one of protocol api key and Authorization header", which
       breaks every browser call. The same rule applies to the Responses WebSocket proxy.
+      Toward the caller, both upgrades confirm the first of the remaining subprotocols,
+      because a browser closes a connection that confirms none of those it offered, and
+      never the one that carries the key.
     - `OpenAI-Beta`: forwarded only when the client explicitly sent it. The relay must
       not default `realtime=v1`. OpenAI removed the Realtime beta interface on
       2026-05-12 and its GA migration guide says to drop the header; sending it
@@ -88,7 +91,9 @@ Key principles:
   `controller.Relay` upgrades the caller, reads the first `response.create` within
   `openai.ResponseWSFirstEventTimeout`, and `middleware.SelectResponseWebSocketChannel`
   applies the allow-list, group, pinned-channel, transport and rate-limit rules to its
-  `model`. The usual relay loop follows: the held caller (`openai.ResponseWSClient`) and its
+  `model`. When the event continues a stored response of the caller
+  (`previous_response_id`), the channel that holds it is selected and is the only one
+  tried, because no other provider can continue it. The usual relay loop follows: the held caller (`openai.ResponseWSClient`) and its
   unread first event survive a failed attempt, so another channel can be tried, and a final
   failure is sent as an `error` event. The relay still refuses a connection without a bound
   model (`response_websocket_missing_model_query`), so no turn runs unpriced. A model in the

@@ -112,6 +112,20 @@ func SelectUntriedLiveSessionChannel(c *gin.Context, requestModel string, tried 
 //   - error: as SelectLiveSessionChannel; errkind.Config when no untried channel
 //     is left.
 func SelectUntriedSessionChannel(c *gin.Context, requestModel string, relayMode int, tried map[int]bool) error {
+	return selectSessionChannel(c, requestModel, relayMode, tried, nil)
+}
+
+// selectSessionChannel is SelectUntriedSessionChannel with a preference.
+//
+// Parameters:
+//   - c, requestModel, relayMode and tried: as for SelectUntriedSessionChannel.
+//   - preferred: returns the channel to use instead of the usual one, nil for the usual
+//     one, or an error that ends the request. It is asked after the model has been
+//     allowed and recorded, unless a channel is pinned. Nil states no preference.
+//
+// Returns:
+//   - error: as for SelectUntriedSessionChannel, or the error of preferred.
+func selectSessionChannel(c *gin.Context, requestModel string, relayMode int, tried map[int]bool, preferred func() (*model.Channel, error)) error {
 	if c == nil || c.Request == nil {
 		return errors.New("live channel selection requires a request context")
 	}
@@ -147,7 +161,14 @@ func SelectUntriedSessionChannel(c *gin.Context, requestModel string, relayMode 
 			return errors.Wrap(err, "validate pinned live channel")
 		}
 		channel = pinned
-	} else {
+	} else if preferred != nil {
+		bound, err := preferred()
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		channel = bound
+	}
+	if channel == nil {
 		selected, err := selectChannelForRequest(c, userGroup, requestModel, relayMode, isResponseAPIWebSocketHandshake(c, relayMode), tried)
 		if err != nil {
 			// WithStack keeps the client-facing "No available channels ..." text.

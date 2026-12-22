@@ -73,10 +73,14 @@ const (
 
 	// ResponseStateAffinityChannelId records the channel that a Responses request was
 	// pinned to by gateway provider affinity (proposal ST-005). Unlike
-	// SpecificChannelId it is a SOFT preference: it never disables retry/failover, so
-	// an ineligible or unhealthy binding transparently falls back to normal selection.
+	// SpecificChannelId it is a SOFT preference over HTTP: it never disables
+	// retry/failover, so an ineligible or unhealthy binding transparently falls back to
+	// normal selection. A Responses WebSocket cannot replay the stored items on another
+	// channel, so its first event is not retried on one.
 	// Set in: middleware/distributor when a referenced gateway response/conversation
-	// resolves to a still-eligible bound channel. Read for observability/tests.
+	// resolves to a still-eligible bound channel, and
+	// middleware.SelectResponseWebSocketChannel for the response a first event continues.
+	// Read in: controller.shouldRetry, observability and tests.
 	ResponseStateAffinityChannelId = "response_state_affinity_channel_id"
 
 	// LiveDeferredChannelSelection (bool) marks a GPT-Live WebSocket handshake

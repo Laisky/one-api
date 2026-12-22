@@ -32,20 +32,27 @@ type responseWSProvider struct {
 	server *httptest.Server
 	// refuse makes it answer the handshake with this HTTP status.
 	refuse int
+	// ids is what its response ids start with.
+	ids string
 
 	mu         sync.Mutex
 	handshakes []string
-	models     []string
+	// protocols are the subprotocols that each handshake offers.
+	protocols []string
+	models    []string
+	// previous are the previous_response_id values of the turns.
+	previous []string
 }
 
 // newResponseWSProvider starts a provider. Parameters: t owns it and refuse is the status
 // of a refused handshake, 0 to accept. Returns: the provider.
 func newResponseWSProvider(t *testing.T, refuse int) *responseWSProvider {
 	t.Helper()
-	p := &responseWSProvider{refuse: refuse}
+	p := &responseWSProvider{refuse: refuse, ids: "resp_ws_"}
 	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
 		p.handshakes = append(p.handshakes, r.Header.Get("Authorization")+" "+r.URL.RequestURI())
+		p.protocols = append(p.protocols, r.Header.Get("Sec-WebSocket-Protocol"))
 		p.mu.Unlock()
 		if p.refuse != 0 {
 			w.WriteHeader(p.refuse)
@@ -63,19 +70,20 @@ func newResponseWSProvider(t *testing.T, refuse int) *responseWSProvider {
 				return
 			}
 			var create struct {
-				Type  string `json:"type"`
-				Model string `json:"model"`
+				Type     string `json:"type"`
+				Model    string `json:"model"`
+				Previous string `json:"previous_response_id"`
 			}
 			if err := json.Unmarshal(frame, &create); err != nil || create.Type != "response.create" {
 				t.Errorf("unexpected provider event %s", frame)
 				return
 			}
 			p.mu.Lock()
-			p.models = append(p.models, create.Model)
+			p.models, p.previous = append(p.models, create.Model), append(p.previous, create.Previous)
 			p.mu.Unlock()
-			if err := conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"type":"response.completed","response":{"id":"resp_ws_%d","object":"response",`+
+			if err := conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"type":"response.completed","response":{"id":"%s%d","object":"response",`+
 				`"status":"completed","model":%q,"service_tier":"default","output":[],"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100,`+
-				`"input_tokens_details":{"cached_tokens":0}}}}`, turn, create.Model)); err != nil {
+				`"input_tokens_details":{"cached_tokens":0}}}}`, p.ids, turn, create.Model)); err != nil {
 				return
 			}
 		}
@@ -151,6 +159,7 @@ type responseWSOutcome struct {
 	Code    string
 	Message string
 	Close   int
+	Reason  string
 }
 
 // read collects one event, or all events until the socket closes. Parameters: t owns the
@@ -162,7 +171,7 @@ func (o *responseWSOutcome) read(t *testing.T, conn *websocket.Conn, all bool) {
 		if err != nil {
 			var closed *websocket.CloseError
 			require.True(t, errors.As(err, &closed), "the gateway must close the socket: %v", err)
-			o.Close = closed.Code
+			o.Close, o.Reason = closed.Code, closed.Text
 			return
 		}
 		var event struct {

@@ -207,7 +207,7 @@ Accepted headers (first match wins):
 1. `Authorization: Bearer sk-…` — OpenAI style (also accepts the bare key without `Bearer`).
 2. `X-Api-Key: sk-…` — Anthropic style.
 3. `Api-Key: sk-…` — Azure / GitHub Copilot BYOK style.
-4. `Sec-WebSocket-Protocol: openai-insecure-api-key.sk-…` — for the Realtime WebSocket endpoint.
+4. `Sec-WebSocket-Protocol: openai-insecure-api-key.sk-…` — for the WebSocket endpoints, because a browser cannot set headers there. Offer a second protocol next to it, such as `realtime`: the gateway answers with that one and never repeats the one with the key, and a browser closes a connection that confirms none of its protocols.
 
 The `sk-` prefix is presentation only — it is configurable (`TOKEN_KEY_PREFIX`, default `sk-`) and is stripped/re-applied at the edge; the stored key is the bare 48 chars.
 
@@ -1015,7 +1015,7 @@ curl -sS -X GET $BASE_URL/v1/responses \
 
 A WebSocket upgrade of `GET /v1/responses` opens a Responses WebSocket session. It is served by OpenAI channels that use OpenAI's own API. The caller sends one `response.create` event per response, and the provider's events are relayed unchanged.
 
-**Auth:** Relay API Key - `Authorization: Bearer $API_KEY`.
+**Auth:** Relay API Key - `Authorization: Bearer $API_KEY`. A browser passes the key as a subprotocol: `new WebSocket(url, ["realtime", "openai-insecure-api-key." + key])`.
 
 **Model:** one connection serves one model, which decides the channel, the permission and the price. Name it in either place:
 
@@ -1023,6 +1023,13 @@ A WebSocket upgrade of `GET /v1/responses` opens a Responses WebSocket session. 
 - In the query, as `?model=gpt-5.6-terra`. The channel is then selected and quota is reserved during the handshake, so refusals are ordinary HTTP responses.
 
 Later events may omit `model` or repeat it. Another model is refused with `model_switch_denied` and close status `1008`: open a second connection for it.
+
+**Continuing a response:** `previous_response_id` accepts any response of the same connection, and a stored response of the same API key when the gateway keeps response state (`RESPONSE_STATE_ENABLED`).
+
+- To continue a stored response on a new connection, name the model in the first event, not in the query. The gateway then connects the channel that holds the response, whatever its priority, and never tries another one, because no other provider knows the response.
+- With `?model=` the channel is selected before the event arrives. The turn works only if that channel happens to hold the response.
+- A response that is unknown, expired, or belongs to another API key is refused with close status `1008` and the reason `response authorization denied`. The gateway does not tell these cases apart.
+- `conversation` is not supported on the WebSocket. Send such a turn to `POST /v1/responses`.
 
 **Example:**
 
@@ -1046,8 +1053,8 @@ wscat -H "Authorization: Bearer $API_KEY" --connect "$BASE_URL/v1/responses"
 | 403 | `insufficient_user_quota` / `insufficient_token_quota` | 1008 | Quota exhausted. |
 | 408 | `first_event_timeout` | 1008 | No event arrived in time. |
 | 429 | `rate_limit_exceeded` | 1013 | The channel's rate limit for this key is spent. |
-| 502 | `upstream_connect_failed` | 1013 | No channel could connect to its provider. |
-| 503 | `model_not_available` | 1013 | No channel of the group serves the model over WebSocket. |
+| 502 | `upstream_connect_failed` | 1013 | No channel could connect to its provider, or not the one that holds the response of `previous_response_id`. |
+| 503 | `model_not_available` | 1013 | No channel of the group serves the model over WebSocket, or the channel that holds the response of `previous_response_id` cannot serve it now. |
 
 An event above the size limit closes the connection with `1009`, and a stopping gateway with `1001` (`gateway_restarting`). A missing or invalid API key, and a group without any channel for this transport, are refused with HTTP `401` and `503` before the upgrade.
 

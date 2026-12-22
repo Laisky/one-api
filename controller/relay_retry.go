@@ -12,6 +12,7 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/asyncvideo"
 	rcontroller "github.com/Laisky/one-api/relay/controller"
 	"github.com/Laisky/one-api/relay/model"
@@ -46,6 +47,12 @@ func shouldRetry(c *gin.Context, bizErr *model.ErrorWithStatusCode) error {
 		return errors.Errorf(
 			"specific channel ID (%d) was provided, retry is unvailable",
 			specificChannelId)
+	}
+
+	if affinityID := c.GetInt(ctxkey.ResponseStateAffinityChannelId); affinityID != 0 && openai.HeldResponseWSClient(c) != nil {
+		// Over HTTP another channel can replay the stored items. A WebSocket sends the
+		// provider only the id, which no other provider knows.
+		return errors.Errorf("channel ID (%d) holds the response that the websocket continues", affinityID)
 	}
 
 	// A Live-only Google model cannot use this selected channel's REST adaptor,

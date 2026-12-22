@@ -63,6 +63,8 @@ type ResponseWSClient struct {
 	// messageType and first are the first event as received.
 	messageType int
 	first       []byte
+	// previousResponseID is the response that the first event continues, if any.
+	previousResponseID string
 	// served is set once the socket belongs to a session, or has been closed.
 	served bool
 }
@@ -79,10 +81,13 @@ func AcceptResponseWSClient(c *gin.Context) (*ResponseWSClient, error) {
 }
 
 // upgradeResponseWSClient upgrades the handshake of a Responses WebSocket. Parameters: c
-// is the request. Returns: the caller's socket or the error of the upgrader.
+// is the request. Returns: the caller's socket or the error of the upgrader. It names one
+// of the subprotocols that the caller offers, as a browser requires, but never the one
+// that carries an API key.
 func upgradeResponseWSClient(c *gin.Context) (*websocket.Conn, error) {
 	upgrader := websocket.Upgrader{
 		CheckOrigin:      func(r *http.Request) bool { return true },
+		Subprotocols:     NegotiateRealtimeSubprotocols(c.Request),
 		HandshakeTimeout: 10 * time.Second,
 	}
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
@@ -127,7 +132,25 @@ func (r *ResponseWSClient) ReadModel(stop <-chan struct{}) (string, error) {
 		return "", err
 	}
 	r.messageType, r.first = messageType, frame
+	r.previousResponseID = responseWSPreviousResponseID(frame)
 	return requestModel, nil
+}
+
+// PreviousResponseID returns the response that the first event continues, or an empty
+// string. It is a hint for the choice of the channel: the ownership is checked when the
+// event is forwarded. It takes no parameters.
+func (r *ResponseWSClient) PreviousResponseID() string { return r.previousResponseID }
+
+// responseWSPreviousResponseID reads the previous_response_id of an event. Parameters:
+// frame is the event, a JSON object. Returns: the id as the ownership check reads it, or
+// an empty string for none and for a value that is no string.
+func responseWSPreviousResponseID(frame []byte) string {
+	var event map[string]json.RawMessage
+	var id string
+	if json.Unmarshal(frame, &event) != nil || json.Unmarshal(event["previous_response_id"], &id) != nil {
+		return ""
+	}
+	return strings.TrimSpace(id)
 }
 
 // explainSilence classifies the failure to read the first event. Parameters: err is the
