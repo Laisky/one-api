@@ -486,6 +486,9 @@ type AudioPricingConfig struct {
 	// while the session carries video input; added to UsdPerSecond for those
 	// seconds. Zero means a video-input surcharge is unpriced, never free.
 	VideoInputUsdPerSecond float64 `json:"video_input_usd_per_second,omitempty"`
+	// SpokenReplyTextFree sells the text tokens of a reply at nothing when the reply also
+	// has audio tokens. Reasoning and tokens without a modality stay charged.
+	SpokenReplyTextFree bool `json:"spoken_reply_text_free,omitempty"`
 }
 
 // HasData reports whether the audio configuration carries any non-zero metadata.
@@ -494,7 +497,7 @@ func (cfg *AudioPricingConfig) HasData() bool {
 		return false
 	}
 	return cfg.PromptRatio != 0 || cfg.CompletionRatio != 0 || cfg.PromptTokensPerSecond != 0 ||
-		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.PausedUsdPerSecond != 0 || cfg.VideoInputUsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
+		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.PausedUsdPerSecond != 0 || cfg.VideoInputUsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0 || cfg.SpokenReplyTextFree
 }
 
 // Clone returns a copy of the audio pricing configuration.

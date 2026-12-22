@@ -170,6 +170,8 @@ A request's `service_tier` (`fast`/`priority`, `flex`, `ultrafast`) multiplies t
 
 An OpenAI channel whose base URL is a data-residency host (such as `https://eu.api.openai.com`) pays OpenAI's 10% surcharge on models released on or after 2026-03-05. OpenAI states the surcharge per endpoint and model without exempting any price, so it applies to tokens, images, audio, video, session time and hosted tools alike. An operator's own price is surcharged too; to keep a price that already includes it, divide it by 1.1.
 
+A Mistral channel whose base URL is a regional host (`https://api.eu.mistral.ai` or `https://api.us.mistral.ai`) pays Mistral's 10% surcharge in the same way, on every model and unit.
+
 Vertex AI publishes prices 1.1 times the global ones for its other locations: for Claude 4.5 and later models, and for Gemini 3 and later models. The gateway sends Gemini 2.5 and later to the global location, so only an endpoint URL of the channel that names another location (`.../locations/us-central1/...`) pays more. Live models cost their listed price everywhere. Google's promotional prices that are paid back as credits are not deducted from the prices of Gemini speech.
 
 ### Incomplete or Inconsistent Provider Usage
@@ -198,7 +200,7 @@ A provider whose counters already add up is never changed, so reasoning inside `
 
 **The reservation as a lower bound.** An estimate never costs less than the reservation, with one exception. When the client set no output limit, the reservation of a tiered model covers the model's maximum output, for example 128,000 tokens. A stream that broke after 50 tokens costs its input, those tokens and the hidden output above instead. Background Responses always keep the whole reservation, because they continue after the connection ends. Unfinished turns of a Responses WebSocket follow the same rules.
 
-**Refunds.** A request that the provider rejected with an HTTP 4xx status, or never received, is refunded in full. After another failure without any usage the reservation stays charged, unless a retry on another channel succeeds.
+**Refunds.** A request that the provider refused with an HTTP 4xx status, or never received, is refunded in full. The statuses 408, 409, 424 and 499 are no such refusal, because the provider may have worked before it sent them. After another failure without any usage the reservation stays charged, unless a retry on another channel succeeds.
 
 ### Requests That Another Model Answers
 
@@ -247,7 +249,7 @@ In Modern UI (`web/modern/src/pages/channels`), billing-relevant fields are:
      - `time_windows`
      - `max_tokens`
      - `video` (`per_second_usd`, `base_resolution`, `resolution_multipliers`)
-     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`, `paused_usd_per_second`, `video_input_usd_per_second`)
+     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`, `paused_usd_per_second`, `video_input_usd_per_second`, `spoken_reply_text_free`)
      - `image` (`price_per_image_usd`, `prompt_ratio`, size/quality multipliers, min/max images, etc.)
      - `embedding` (`text_token_ratio`, modality token ratios, direct USD-per-unit fields)
    - Example:
@@ -313,7 +315,11 @@ Per-model object keys currently accepted/persisted by channel config (`model.Mod
   - A model that sells text and audio at one price needs `prompt_ratio` 1 and a `completion_ratio` equal to the text `completion_ratio`. Its charges are then exact and carry no estimate label.
   - `prompt_tokens_per_second` (`number`, `>=0`): converts the duration of uploaded audio to tokens when the provider reports no usage.
   - `completion_tokens_per_second` (`number`, `>=0`): converts speech or a transcript to output tokens when the provider reports no usage. A speech or transcription model with this rate is billed per token.
-  - `usd_per_second` (`number`, `>=0`)
+  - `usd_per_second` (`number`, `>=0`): price of a second of audio. On `/v1/audio/transcriptions` and `/v1/audio/translations` it is the recording, and on `/v1/audio/speech` the generated speech. A chat model with this price and no `prompt_ratio`, such as `voxtral-small-2507`, charges its recordings by the second and its text by the token. The duration is the one the provider reports, or else the one the gateway measures in the request. A recording that nobody can measure, such as a link, is charged by the reported audio tokens or as the longest one the model's context holds, and the consume log records `billing_estimate_reason` `audio_duration_unknown_at_longest_recording`.
+  - `spoken_reply_text_free` (`boolean`): the text tokens of a reply that also has audio tokens cost nothing, as for `qwen3.5-omni-plus`. Reasoning, tokens without a modality and replies without audio stay charged. An `audio` object of a channel replaces the built-in one, so state it again there.
+  - An audio endpoint refuses a model without any price with HTTP 503 (`model_pricing_not_configured`) before the provider is called, for example `cohere-transcribe-03-2026`. To serve such a model free, state it: `{"input_unit": "seconds", "input_price_usd": 0, "input_price_quantity": 60}`, or `characters` for speech.
+  - An entry with a `ratio` and no `audio` object replaces the price of an audio endpoint and always means **quota per token**: one second is `prompt_tokens_per_second` tokens (10 when the model states none), after the minimum duration and the increment. For speech it is quota per character, or per byte for a model sold by bytes. It is never a price per second, minute or hour; use `usd_per_second` for that. Example: `whisper-1` with `{"ratio": 5}` costs 5 × 10 = 50 quota ($0.0001) per second. The consume log names this unit, and also the catalogue price when the ratio is cheaper.
+  - A `ratio` that only repeats the built-in one is not such a price: the audio endpoint keeps the published price. The same holds for the outdated defaults that earlier releases stored through "load defaults", such as `0.0555` and `0.02` for Groq's `whisper-large-v3` and `whisper-large-v3-turbo`. No action is needed; the price list shows the price in effect.
   - `paused_usd_per_second` (`number`, `>=0`): USD per paused (standby) second of a duration-priced session such as GPT-Live. Zero or omitted never means free: when `usd_per_second` is set, paused seconds are billed at that active rate, an upper bound the consume log records in `billing_estimate_reason` as `paused_duration_priced_at_active_rate`.
   - `video_input_usd_per_second` (`number`, `>=0`): USD surcharge per active second that carries video input, added to `usd_per_second` for those seconds (GPT-Live 1.2: `0.02/60`, so a video second costs `$0.07/min`). OpenAI reports no video duration, so a GPT-Live WebRTC session whose SDP answer accepts video bills the surcharge on every active second, an upper bound the consume log records in `billing_estimate_reason` as `video_input_surcharge_on_all_active_seconds`. Zero or omitted means the surcharge is unpriced, never free: video seconds keep the funded estimate instead of settling at the audio-only rate.
 - `image` (`object`):

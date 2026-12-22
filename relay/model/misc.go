@@ -37,6 +37,9 @@ type Usage struct {
 	// receipts, whose totals and breakdowns no longer show them. It is nil when the
 	// usage is one receipt.
 	Unattributed *UnattributedTokens `json:"-"`
+	// SpokenReplyText counts the output text of the receipts with spoken output in a
+	// usage that sums several receipts. It is nil when the usage is one receipt.
+	SpokenReplyText *int `json:"-"`
 	// PromptCache is the producer's declaration of whether PromptTokens counts
 	// the cache buckets. Adaptors that parse a wire format whose semantics are
 	// fixed set it; readers then never guess from the model name. It is

@@ -94,6 +94,11 @@ func reasoningRequest(request *model.GeneralOpenAIRequest) (any, error) {
 	if err := json.Unmarshal(encoded, &wire); err != nil {
 		return nil, err
 	}
+	if len(request.InputRecordings()) > 0 {
+		if err := flattenRecordings(wire); err != nil {
+			return nil, err
+		}
+	}
 	if seed, ok := wire["seed"]; ok {
 		// An explicit native random_seed in extra_body has precedence.
 		if _, native := wire["random_seed"]; !native {

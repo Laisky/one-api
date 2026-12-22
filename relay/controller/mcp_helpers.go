@@ -177,6 +177,9 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 	}
 	merged.ToolsCost = left.ToolsCost + right.ToolsCost
 	mergeRoundAudioSeconds(&merged, &left, &right)
+	if base != nil && next != nil {
+		merged.SpokenReplyText = new(left.TextOfSpokenReply() + right.TextOfSpokenReply())
+	}
 	mergeRoundCosts(&merged, &left, &right)
 	if left.BillingEstimateQuotaFloor < 0 || right.BillingEstimateQuotaFloor < 0 {
 		return nil, errors.New("MCP billing estimate floor is negative")

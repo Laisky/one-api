@@ -1,6 +1,7 @@
 package pricing
 
 import (
+	"math"
 	"time"
 
 	"github.com/Laisky/one-api/model"
@@ -65,7 +66,7 @@ func ResolveTariff(q TariffQuery) Tariff {
 	tariff := Tariff{
 		Token:              resolveTokenSchedule(q),
 		Video:              resolveVideoTariff(q.Model, q.Configs, q.Provider, time.Time{}, withoutTimeWindow),
-		AudioRatioOverride: AudioRatioOverride(q.Model, q.Configs),
+		AudioRatioOverride: AudioRatioOverride(q.Model, q.Configs, q.Provider),
 		TimeWindows:        full.TimeWindows,
 	}
 	if known {
@@ -86,11 +87,21 @@ func ResolveTariff(q TariffQuery) Tariff {
 // AudioRatioOverride reports whether a channel scalar ratio prices the audio
 // relay's input unit (quota per character, byte or token-converted second)
 // instead of the resolved audio tariff: the channel entry sets a ratio and no
-// audio block. Parameters: modelName is the mapped model and channelConfigs
-// the channel model_configs. Returns: true for the legacy scalar contract.
-func AudioRatioOverride(modelName string, channelConfigs map[string]model.ModelConfigLocal) bool {
+// audio block, and the ratio is the operator's. A copy of the catalogue's own
+// ratio is not: beside a duration price that number only serves token receipts,
+// so as a price of seconds it would be far too cheap. Parameters: modelName is
+// the mapped model, channelConfigs the channel model_configs and provider the
+// pricing adaptor, which may be nil. Returns: true for the legacy scalar contract.
+func AudioRatioOverride(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) bool {
 	local, ok := channelConfigs[modelName]
-	return ok && local.Ratio != 0 && local.Audio == nil
+	if !ok || local.Ratio == 0 || local.Audio != nil {
+		return false
+	}
+	if len(local.TimeWindows) > 0 {
+		return true
+	}
+	catalogue, known := resolveModelConfig(modelName, nil, provider, time.Time{}, withoutTimeWindow)
+	return !known || math.Abs(local.Ratio-catalogue.Ratio) > catalogue.Ratio*1e-9
 }
 
 // resolveTokenSchedule returns the unwindowed token schedule billing settles:

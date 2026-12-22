@@ -46,6 +46,8 @@ func TestAudioTokensInCompute(t *testing.T) {
 	noDiscount := base
 	noDiscount.CachedInputRatio = 0
 	spoken := &model.UsageCompletionTokensDetails{TextTokens: 100, AudioTokens: 400}
+	textFree := base
+	textFree.Audio = &adaptor.AudioPricingConfig{PromptRatio: 8, CompletionRatio: 3, SpokenReplyTextFree: true}
 	audio := func(audio, text, cached int) *model.UsagePromptTokensDetails {
 		return &model.UsagePromptTokensDetails{AudioTokens: audio, TextTokens: text, CachedTokens: cached}
 	}
@@ -79,6 +81,15 @@ func TestAudioTokensInCompute(t *testing.T) {
 		{name: "Realtime session without a ledger", config: base, usage: model.Usage{PromptTokens: 1000, RealtimeUnsettled: &realtime.Unsettled{}, PromptTokensDetails: audio(900, 100, 0)}, want: 100 + 7200},
 		{name: "assumed price is not below text output", config: dearText, usage: model.Usage{PromptTokens: 1000, CompletionTokens: 500, PromptTokensDetails: audio(900, 100, 0), CompletionTokensDetails: spoken}, want: 100 + 900*40 + 500*40, reason: unpricedAudioReason},
 		{name: "assumed speech follows the stated recording price", config: halfPriced, usage: model.Usage{CompletionTokens: 500, CompletionTokensDetails: spoken}, want: 200 + 400*16, reason: unpricedAudioReason},
+		{name: "free text of a spoken reply", config: textFree, usage: model.Usage{PromptTokens: 1000, CompletionTokens: 500, CompletionTokensDetails: spoken}, want: 1000 + 9600},
+		{name: "a reply without audio", config: textFree, usage: model.Usage{PromptTokens: 1000, CompletionTokens: 500, CompletionTokensDetails: &model.UsageCompletionTokensDetails{TextTokens: 500}}, want: 1000 + 1000},
+		{name: "reasoning of a spoken reply", config: textFree, usage: model.Usage{CompletionTokens: 600, CompletionTokensDetails: &model.UsageCompletionTokensDetails{TextTokens: 100, AudioTokens: 400, ReasoningTokens: 100}}, want: 200 + 9600},
+		{name: "reasoning inside the text of a spoken reply", config: textFree, usage: model.Usage{CompletionTokens: 500, CompletionTokensDetails: &model.UsageCompletionTokensDetails{TextTokens: 100, AudioTokens: 400, ReasoningTokens: 60}}, want: 120 + 9600},
+		{name: "unattributed tokens of a spoken reply", config: textFree, usage: model.Usage{CompletionTokens: 550, CompletionTokensDetails: spoken}, want: 450 * 24, reason: audioUnattributedReason},
+		{name: "spoken reply in a group", config: textFree, group: 0.5, usage: model.Usage{PromptTokens: 1000, CompletionTokens: 500, CompletionTokensDetails: spoken}, want: 500 + 4800},
+		{name: "text of several receipts", config: textFree, usage: model.Usage{CompletionTokens: 500, CompletionTokensDetails: spoken, SpokenReplyText: new(30)}, want: 70*2 + 9600},
+		{name: "a session that does not count it", config: textFree, usage: model.Usage{CompletionTokens: 500, CompletionTokensDetails: spoken, Unattributed: &model.UnattributedTokens{}}, want: 200 + 9600},
+		{name: "operator gives the text of spoken replies away", config: base, channel: &modelcfg.AudioPricingLocal{PromptRatio: 8, CompletionRatio: 3, SpokenReplyTextFree: true}, usage: model.Usage{CompletionTokens: 500, CompletionTokensDetails: spoken}, want: 9600},
 		// The provider states its bill, so an assumption must not replace it.
 		{name: "reported cost", config: unpriced, reported: true, usage: model.Usage{PromptTokens: 1000, UpstreamCostUSD: 0.01, PromptTokensDetails: audio(900, 100, 0)}, want: 5000},
 		{name: "reported cost below a stated price", config: base, reported: true, usage: model.Usage{PromptTokens: 1000, UpstreamCostUSD: 0.01, PromptTokensDetails: audio(900, 100, 0)}, want: 7300},

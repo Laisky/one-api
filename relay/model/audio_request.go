@@ -27,6 +27,21 @@ type UnattributedTokens struct {
 	Prompt, Completion int
 }
 
+// TextOfSpokenReply returns how many output tokens are text that came with audio, for a
+// tariff that does not charge them. It takes no parameters. Reasoning is not counted,
+// also where the provider includes it in the text. A usage that sums several receipts
+// must carry the count, because a receipt without audio pays for its text.
+func (u *Usage) TextOfSpokenReply() int {
+	if u.SpokenReplyText != nil {
+		return max(*u.SpokenReplyText, 0)
+	}
+	details := u.CompletionTokensDetails
+	if u.Unattributed != nil || details == nil || details.AudioTokens <= 0 {
+		return 0
+	}
+	return max(min(details.TextTokens, u.CompletionTokens-details.AudioTokens-max(details.ReasoningTokens, 0)), 0)
+}
+
 // RequestedAudio returns the audio that a Chat Completions request exchanges. It
 // takes no parameters and does not modify the request.
 func (r *GeneralOpenAIRequest) RequestedAudio() RequestAudio {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"math/big"
@@ -276,8 +277,13 @@ func quoteAudioInput(mode int, text string, seconds, tokensPerSecond, modelRatio
 			quota, err := decimalQuotaRate(cfg.InputPriceQuantity, float64(quantity), cfg.InputPriceUsd, float64(billingratio.QuotaPerUsd), group)
 			return quota, unit, err
 		}
+		if ratioOverride {
+			unit += " (operator ratio per unit)"
+		} else {
+			unit += " (configured legacy unit ratio)"
+		}
 		quota, err := decimalQuotaProduct(float64(quantity), modelRatio, group)
-		return quota, unit + " (configured legacy unit ratio)", err
+		return quota, unit, err
 	}
 	return quoteAudioSeconds(seconds, tokensPerSecond, modelRatio, group, cfg, ratioOverride)
 }
@@ -316,6 +322,9 @@ func quoteAudioSeconds(seconds, tokensPerSecond, modelRatio, group float64, cfg 
 		}
 	}
 	quota, err := decimalQuotaProduct(seconds, tokensPerSecond, modelRatio, group)
+	if ratioOverride {
+		return quota, fmt.Sprintf("seconds at %g tokens per second (operator ratio per token)", tokensPerSecond), err
+	}
 	return quota, "seconds (configured token conversion)", err
 }
 

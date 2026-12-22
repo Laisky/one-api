@@ -286,6 +286,11 @@ func TestAudioFailuresKeepPaidWork(t *testing.T) {
 	}{
 		{"bad request", audioAnswer(400, "application/json", `{"error":{"message":"no"}}`), 0, ""},
 		{"rate limit", audioAnswer(429, "application/json", `{"error":{"message":"no"}}`), 0, ""},
+		// The provider may have worked before it answers with one of these.
+		{"request timeout", audioAnswer(408, "application/json", `{"error":{"message":"late"}}`), reserved, "retained_reservation_upstream_http_error"},
+		{"conflict", audioAnswer(409, "application/json", `{"error":{"message":"busy"}}`), reserved, "retained_reservation_upstream_http_error"},
+		{"failed dependency", audioAnswer(424, "application/json", `{"error":{"message":"model"}}`), reserved, "retained_reservation_upstream_http_error"},
+		{"closed request", audioAnswer(499, "application/json", `{"error":{"message":"closed"}}`), reserved, "retained_reservation_upstream_http_error"},
 		{"server error", audioAnswer(500, "application/json", `{"error":{"message":"oops"}}`), reserved, "retained_reservation_upstream_http_error"},
 		{"gateway timeout", audioAnswer(504, "text/plain", "timeout"), reserved, "retained_reservation_upstream_http_error"},
 		{"connection lost after the request was sent", func(w http.ResponseWriter, _ *http.Request) {
@@ -328,9 +333,18 @@ func TestAudioFailuresKeepPaidWork(t *testing.T) {
 // failed attempt is returned when another channel serves the request, so the caller
 // pays once.
 func TestRetriedAudioReservationIsRefunded(t *testing.T) {
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusConflict} {
+		t.Run(http.StatusText(status), func(t *testing.T) { testRetriedAudioReservation(t, status) })
+	}
+}
+
+// testRetriedAudioReservation fails one attempt and retries it. Parameters: t is the test
+// and status the answer of the first provider.
+func testRetriedAudioReservation(t *testing.T, status int) {
+	t.Helper()
 	const balance = int64(1_000_000)
 	xaiVideoSetup(t, balance, false)
-	server := httptest.NewTLSServer(audioAnswer(503, "application/json", `{"error":{"message":"busy"}}`))
+	server := httptest.NewTLSServer(audioAnswer(status, "application/json", `{"error":{"message":"busy"}}`))
 	t.Cleanup(server.Close)
 	previous := client.HTTPClient
 	client.HTTPClient = server.Client()
@@ -396,6 +410,33 @@ func TestTranscriptionPaysTheReportedRecordingSeconds(t *testing.T) {
 			require.Equal(t, tc.want, got.charged)
 			require.Equal(t, 1, got.logs)
 			requireAudioLabel(t, got.log, "")
+		})
+	}
+}
+
+// TestSpeechSoldByTheSecond proves that generated speech with a price of 50 quota per
+// second pays its measured length, and that speech nobody can measure pays for slow
+// speech of the whole text, two seconds here, with a label. The 44 header bytes of the
+// file count as audio, and charges are rounded up.
+func TestSpeechSoldByTheSecond(t *testing.T) {
+	config := &model.ModelConfigLocal{Audio: &model.AudioPricingLocal{UsdPerSecond: 0.0001}}
+	for name, tc := range map[string]struct {
+		contentType, response, estimate string
+		config                          *model.ModelConfigLocal
+		want                            int64
+	}{
+		"measured":            {contentType: "audio/wav", response: string(silentWAV(t, 10)), config: config, want: 501},
+		"unknown length":      {contentType: "audio/mpeg", response: "not audio", config: config, want: 100, estimate: "audio_usage_not_reported"},
+		"flat operator ratio": {contentType: "audio/wav", response: string(silentWAV(t, 10)), config: &model.ModelConfigLocal{Ratio: 3}, want: 33},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := audioCall{channel: channeltype.OpenAICompatible, model: "private-voice", speech: `"input":"hello world"`, config: tc.config,
+				answer: audioAnswer(200, tc.contentType, tc.response)}.relay(t)
+			require.Nil(t, got.err)
+			require.Equal(t, tc.want, got.charged)
+			require.Equal(t, 1, got.logs)
+			require.Equal(t, tc.response, got.body)
+			requireAudioLabel(t, got.log, tc.estimate)
 		})
 	}
 }

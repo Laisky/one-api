@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -23,11 +24,13 @@ import (
 
 // loopbackProvider answers every upstream request with one body, whatever host the
 // channel is configured with. Parameters: t is the test, and contentType and body
-// are the provider's 200 answer.
-func loopbackProvider(t *testing.T, contentType, body string) {
+// are the provider's 200 answer. Returns: a function that returns the last request body.
+func loopbackProvider(t *testing.T, contentType, body string) (received func() string) {
 	t.Helper()
+	var last atomic.Value
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+		request, _ := io.ReadAll(r.Body)
+		last.Store(string(request))
 		w.Header().Set("Content-Type", contentType)
 		_, _ = io.WriteString(w, body)
 	}))
@@ -42,11 +45,17 @@ func loopbackProvider(t *testing.T, contentType, body string) {
 	previous := client.HTTPClient
 	client.HTTPClient = &http.Client{Transport: transport}
 	t.Cleanup(func() { client.HTTPClient = previous })
+	return func() string {
+		request, _ := last.Load().(string)
+		return request
+	}
 }
 
 // regionalEndpoint is one paid request that OpenAI serves on regional hosts.
 type regionalEndpoint struct {
 	name, path, model string
+	// channel is the channel type, OpenAI when zero.
+	channel int
 	// exempt is a model released before the surcharge that the same request uses.
 	exempt string
 	// body is the client request; form sends the transcription upload instead.
@@ -137,7 +146,7 @@ func regionalEndpoints() []regionalEndpoint {
 	}
 }
 
-// chargeOn relays the endpoint's request on one OpenAI host. Parameters: t is the
+// chargeOn relays the endpoint's request on one host of the provider. Parameters: t is the
 // test, modelName the mapped model and host the channel's host. Returns: the quota
 // held before the provider call and the settled charge.
 func (e regionalEndpoint) chargeOn(t *testing.T, modelName, host string) (held, charged float64) {
@@ -150,7 +159,11 @@ func (e regionalEndpoint) chargeOn(t *testing.T, modelName, host string) (held, 
 		raw, formType := silentAudioForm(t, 60)
 		body, contentType = string(raw), formType
 	}
-	c, _, requestID := protocolContext(t, channeltype.OpenAI, modelName, e.path, body, "https://"+host, balance, 1, false, e.config)
+	channel := e.channel
+	if channel == 0 {
+		channel = channeltype.OpenAI
+	}
+	c, _, requestID := protocolContext(t, channel, modelName, e.path, body, "https://"+host, balance, 1, false, e.config)
 	c.Request.Header.Set("Content-Type", contentType)
 	c.Set(ctxkey.ContentType, contentType)
 	clearNativeSettledLedger(t, requestID)

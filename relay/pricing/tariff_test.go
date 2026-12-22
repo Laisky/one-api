@@ -100,8 +100,20 @@ func TestAudioRatioOverride(t *testing.T) {
 		"native": {Ratio: 2, Audio: &model.AudioPricingLocal{InputUnit: "characters"}},
 		"meta":   {MaxTokens: 1},
 	}
-	require.True(t, AudioRatioOverride("scalar", configs))
-	require.False(t, AudioRatioOverride("native", configs))
-	require.False(t, AudioRatioOverride("meta", configs))
-	require.False(t, AudioRatioOverride("absent", configs))
+	require.True(t, AudioRatioOverride("scalar", configs, nil))
+	require.False(t, AudioRatioOverride("native", configs, nil))
+	require.False(t, AudioRatioOverride("meta", configs, nil))
+	require.False(t, AudioRatioOverride("absent", configs, nil))
+
+	provider := &localMockAdaptor{pricing: map[string]adaptor.ModelConfig{"whisper": {Ratio: 3, Audio: &adaptor.AudioPricingConfig{UsdPerSecond: 0.0001}}}}
+	for name, tc := range map[string]struct {
+		entry model.ModelConfigLocal
+		want  bool
+	}{
+		"the catalogue's own ratio": {model.ModelConfigLocal{Ratio: 3}, false},
+		"another ratio":             {model.ModelConfigLocal{Ratio: 3.1}, true},
+		"a schedule":                {model.ModelConfigLocal{Ratio: 3, TimeWindows: []model.TimeWindowLocal{{}}}, true},
+	} {
+		require.Equal(t, tc.want, AudioRatioOverride("whisper", map[string]model.ModelConfigLocal{"whisper": tc.entry}, provider), name)
+	}
 }

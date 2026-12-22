@@ -42,6 +42,8 @@ type textTokenPrices struct {
 type audioTokenPrices struct {
 	input, cached, output                      float64
 	inputAssumed, cachedAssumed, outputAssumed bool
+	// replyTextFree reports that the text of a reply with audio costs nothing.
+	replyTextFree bool
 }
 
 // resolveAudioTokenPrices returns what audio tokens cost next to text. Parameters:
@@ -66,7 +68,7 @@ func resolveAudioTokenPrices(input ComputeInput, text textTokenPrices) audioToke
 	if promptRatio == 0 {
 		outputBase, assumedBase = 1, pricing.DefaultAudioPromptRatio
 	}
-	var prices audioTokenPrices
+	prices := audioTokenPrices{replyTextFree: tariff != nil && tariff.SpokenReplyTextFree}
 	catalog, _ := pricing.ResolveModelMetadata(input.ModelName, input.PricingAdaptor, input.RequestTime)
 	if promptRatio == 0 {
 		if slices.Contains(catalog.InputModalities, audioModality) {
@@ -209,7 +211,8 @@ func receiptAudioPrompt(usage *relaymodel.Usage, total, cached int, requested bo
 // audioCompletionSurcharge returns what the output costs above a price that treats
 // all of it as text. Parameters: usage is the receipt, requested tells whether the
 // client asked for speech, and text and audio are the prices. Returns: the
-// difference and the label of a price that is an upper bound.
+// difference, negative for a short reply whose text is free, and the label of a price
+// that is an upper bound.
 func audioCompletionSurcharge(usage *relaymodel.Usage, requested bool, text textTokenPrices, audio audioTokenPrices) (float64, string) {
 	total := max(usage.CompletionTokens-max(usage.ImageTokensBilledSeparately, 0), 0)
 	details := usage.CompletionTokensDetails
@@ -232,7 +235,11 @@ func audioCompletionSurcharge(usage *relaymodel.Usage, requested bool, text text
 	if audio.outputAssumed && audio.output != text.output {
 		reason = unpricedAudioReason
 	}
-	return float64(tokens) * (audio.output - text.output), reason
+	cost := float64(tokens) * (audio.output - text.output)
+	if audio.replyTextFree {
+		cost -= float64(min(usage.TextOfSpokenReply(), total-tokens)) * text.output
+	}
+	return cost, reason
 }
 
 // audioTokenSurcharge returns what a receipt's audio costs above the text price that

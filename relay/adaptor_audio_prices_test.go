@@ -53,6 +53,7 @@ func TestAudioTokenPricesMatchPublishedTariffs(t *testing.T) {
 		{channeltype.Ali, apitype.Ali, "qwen3.5-omni-plus-realtime", cny, 10, 80, 60, 300},
 		{channeltype.Ali, apitype.Ali, "qwen3-omni-flash", cny, 1.8, 15.8, 6.9, 62.6},
 		{channeltype.AliBailian, apitype.OpenAI, "qwen3-omni-flash", cny, 1.8, 15.8, 6.9, 62.6},
+		{channeltype.AliBailian, apitype.OpenAI, "qwen3.5-omni-plus", cny, 7, 53, 40, 213},
 	} {
 		t.Run(channeltype.IdToName(tc.channel)+"/"+tc.model, func(t *testing.T) {
 			provider := GetAdaptor(tc.api)

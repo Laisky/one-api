@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/ali"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/mistral"
+	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	quotautil "github.com/Laisky/one-api/relay/quota"
@@ -192,6 +194,31 @@ func TestMCPRoundsChargeTheirRecordings(t *testing.T) {
 			provider := &mistral.Adaptor{}
 			require.Equal(t, tc.want, quotautil.Compute(quotautil.ComputeInput{Usage: merged, ModelName: name, ModelRatio: provider.GetModelRatio(name),
 				GroupRatio: 1, PricingAdaptor: provider, RequestAudio: relaymodel.RequestAudio{Input: true, InputSeconds: 10}}).TotalQuota)
+		})
+	}
+}
+
+// TestMCPRoundsChargeTextBeforeASpokenReply proves that only the text of the round that
+// speaks is free on qwen3.5-omni-plus, whose output costs CNY 40 per 1M tokens as text
+// and CNY 213 as audio without its text
+// (https://help.aliyun.com/zh/model-studio/model-pricing).
+func TestMCPRoundsChargeTextBeforeASpokenReply(t *testing.T) {
+	const name = "qwen3.5-omni-plus"
+	written := &relaymodel.Usage{CompletionTokens: 10_000, TotalTokens: 10_000, CompletionTokensDetails: &relaymodel.UsageCompletionTokensDetails{TextTokens: 10_000}}
+	spoken := &relaymodel.Usage{CompletionTokens: 50_000, TotalTokens: 50_000, CompletionTokensDetails: &relaymodel.UsageCompletionTokensDetails{TextTokens: 10_000, AudioTokens: 40_000}}
+	for label, rounds := range map[string][]*relaymodel.Usage{"spoken last": {written, written, spoken}, "spoken first": {spoken, written, written}} {
+		t.Run(label, func(t *testing.T) {
+			var merged *relaymodel.Usage
+			for _, usage := range rounds {
+				owned := *usage
+				var err error
+				merged, err = mergeUsage(merged, &owned)
+				require.NoError(t, err)
+			}
+			provider := &ali.Adaptor{}
+			charged := quotautil.Compute(quotautil.ComputeInput{Usage: merged, ModelName: name, ModelRatio: provider.GetModelRatio(name), GroupRatio: 1, PricingAdaptor: provider}).TotalQuota
+			cny := float64(charged) / billingratio.QuotaPerUsd * billingratio.ExchangeRateRmb
+			require.InDelta(t, 0.02*40+0.04*213, cny, 0.0001)
 		})
 	}
 }

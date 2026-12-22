@@ -169,6 +169,7 @@ type AudioDisplayPricing struct {
 	UsdPerSecond              float64 `json:"usd_per_second,omitempty"`               // Direct USD per second pricing
 	PausedUsdPerSecond        float64 `json:"paused_usd_per_second,omitempty"`        // USD per paused (standby) session second; zero is unpriced, not free
 	VideoInputUsdPerSecond    float64 `json:"video_input_usd_per_second,omitempty"`   // USD surcharge per active second with video input; zero is unpriced, not free
+	SpokenReplyTextFree       bool    `json:"spoken_reply_text_free,omitempty"`       // Text tokens of a reply that also has audio tokens cost nothing
 }
 
 // ImageDisplayPricing represents detailed image pricing for display
@@ -330,6 +331,7 @@ func buildAudioDisplayPricing(cfg *adaptorpkg.AudioPricingConfig) *AudioDisplayP
 		InputPriceQuantity:        cfg.InputPriceQuantity,
 		MinimumBillableSeconds:    cfg.MinimumBillableSeconds,
 		BillingIncrementSeconds:   cfg.BillingIncrementSeconds,
+		SpokenReplyTextFree:       cfg.SpokenReplyTextFree,
 	}
 }
 
@@ -538,6 +540,7 @@ func convertLocalDisplayConfig(cfg model.ModelConfigLocal) adaptorpkg.ModelConfi
 			InputPriceQuantity:        cfg.Audio.InputPriceQuantity,
 			MinimumBillableSeconds:    cfg.Audio.MinimumBillableSeconds,
 			BillingIncrementSeconds:   cfg.Audio.BillingIncrementSeconds,
+			SpokenReplyTextFree:       cfg.Audio.SpokenReplyTextFree,
 		}
 	}
 	if cfg.Image != nil {

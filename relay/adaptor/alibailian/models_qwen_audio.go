@@ -38,5 +38,16 @@ func qwenAudioModels() map[string]adaptor.ModelConfig {
 			Quantization:                "bf16",
 			Description:                 "Qwen3-Omni Flash on Bailian: closed-weight multimodal tier; audio input CNY 15.8 and audio output CNY 62.6 per 1M tokens.",
 		},
-	}
+		"qwen3.5-omni-plus": {
+			Ratio:                       nativeRate(7),
+			CompletionRatio:             40.0 / 7.0,
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 53.0 / 7, CompletionRatio: 213.0 / 53, SpokenReplyTextFree: true},
+			ContextLength:               262144,
+			MaxOutputTokens:             8192,
+			InputModalities:             []string{"text", "image", "audio", "video"},
+			OutputModalities:            []string{"text", "audio"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs"},
+			SupportedSamplingParameters: []string{"temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty", "repetition_penalty", "stop", "seed", "max_tokens"},
+			Description:                 "Qwen3.5 Omni Plus on Bailian: closed-weight multimodal model accepting text/image/audio/video inputs with text and audio outputs; 262K context. The text of a spoken reply is not billed, only its audio.",
+		}}
 }

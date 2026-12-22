@@ -90,6 +90,9 @@ type AudioPricingLocal struct {
 	// while the session carries video input; added to UsdPerSecond for those
 	// seconds. Zero means a video-input surcharge is unpriced, never free.
 	VideoInputUsdPerSecond float64 `json:"video_input_usd_per_second,omitempty"`
+	// SpokenReplyTextFree sells the text tokens of a reply at nothing when the reply also
+	// has audio tokens. Reasoning and tokens without a modality stay charged.
+	SpokenReplyTextFree bool `json:"spoken_reply_text_free,omitempty"`
 }
 
 // ImagePricingLocal mirrors adaptor.ImagePricingConfig for persistence.

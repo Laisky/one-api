@@ -261,6 +261,7 @@ func convertLocalAudio(local *model.AudioPricingLocal) *adaptor.AudioPricingConf
 		InputPriceQuantity:        local.InputPriceQuantity,
 		MinimumBillableSeconds:    local.MinimumBillableSeconds,
 		BillingIncrementSeconds:   local.BillingIncrementSeconds,
+		SpokenReplyTextFree:       local.SpokenReplyTextFree,
 	}
 }
 

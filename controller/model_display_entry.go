@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"slices"
 	"time"
 
 	glog "github.com/Laisky/go-utils/v7/log"
@@ -373,7 +374,12 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		}
 		if converted.Audio != nil && converted.Audio.HasData() {
 			audioPricing = buildAudioDisplayPricing(converted.Audio)
-		} else if cfg.Audio == nil && cfg.Ratio != 0 {
+		} else if relaypricing.AudioRatioOverride(actual, map[string]model.ModelConfigLocal{actual: *cfg}, adaptor) {
+			if audioPricing != nil && audioPricing.InputUnit == "" && audioPricing.UsdPerSecond > 0 &&
+				len(inputModalities) > 0 && !slices.Contains(inputModalities, "text") {
+				// The ratio replaces the duration price of a model that only hears.
+				audioPricing.InputUnit = "seconds"
+			}
 			audioPricing = buildLegacyAudioTariffDisplay(audioPricing, priced.Ratio)
 		}
 		hasUnit := perCallPricing != nil || perPagePricing != nil || audioPricing != nil

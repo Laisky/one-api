@@ -28,9 +28,10 @@ type audioChatExchange struct {
 // log were told about it.
 type audioChatOutcome struct {
 	held, charged int64
-	body          string
-	log           model.Log
-	err           *relaymodel.ErrorWithStatusCode
+	// sent is the body that the provider received.
+	sent, body string
+	log        model.Log
+	err        *relaymodel.ErrorWithStatusCode
 }
 
 // relay runs the exchange through the production helper of its path on a fresh
@@ -44,7 +45,7 @@ func (e audioChatExchange) relay(t *testing.T) audioChatOutcome {
 	if e.stream {
 		contentType = "text/event-stream"
 	}
-	loopbackProvider(t, contentType, e.response)
+	received := loopbackProvider(t, contentType, e.response)
 	base := "https://api.openai.com"
 	if e.channel == channeltype.Azure {
 		base = "https://audio-test.openai.azure.com"
@@ -58,7 +59,7 @@ func (e audioChatExchange) relay(t *testing.T) audioChatOutcome {
 	drainCriticalTasks(t)
 	outcome.held = c.GetInt64(ctxkey.PreConsumedQuotaAmount)
 	outcome.charged = balance - reloadUserQuota(t)
-	outcome.body = w.Body.String()
+	outcome.sent, outcome.body = received(), w.Body.String()
 	var logs []model.Log
 	require.NoError(t, model.LOG_DB.Where("request_id = ? AND type = ?", id, model.LogTypeConsume).Find(&logs).Error)
 	if outcome.charged > 0 {
@@ -211,3 +212,23 @@ var silentWAVBase64 = func() string {
 	}
 	return strings.Trim(string(encoded), `"`)
 }()
+
+// TestSpokenReplyTextIsFreeWhereTheProviderSaysSo relays a spoken reply of
+// qwen3.5-omni-plus with the usage of Alibaba's example. Its output is sold as "text +
+// audio, only audio is billed" (https://help.aliyun.com/zh/model-studio/model-pricing):
+// 1,000 text tokens in at CNY 7 and 8,300 audio tokens out at CNY 213 per 1M tokens, at
+// 7 CNY per USD. A reply without audio pays for its text. Only the OpenAI-compatible
+// Bailian channel can return speech; the native protocol serves text.
+func TestSpokenReplyTextIsFreeWhereTheProviderSaysSo(t *testing.T) {
+	spoken := chatAudioUsage(1000, 10_300, `"text_tokens":1000`, `"audio_tokens":8300,"text_tokens":2000`)
+	written := chatAudioUsage(1000, 2000, `"text_tokens":1000`, `"text_tokens":2000`)
+	for _, stream := range []bool{false, true} {
+		for usage, want := range map[string]int64{spoken: 500 + 126279, written: 500 + 5715} {
+			got := audioChatExchange{channel: channeltype.AliBailian, path: "/v1/chat/completions", model: "qwen3.5-omni-plus", group: 1, stream: stream,
+				request: audioChatRequest(stream), response: chatAudioResponse(stream, usage)}.relay(t)
+			require.Nil(t, got.err)
+			require.InDelta(t, want, got.charged, 1, "stream=%t usage=%s", stream, usage)
+			require.NotContains(t, got.log.Metadata, "billing_estimated")
+		}
+	}
+}

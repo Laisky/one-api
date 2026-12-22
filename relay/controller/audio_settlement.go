@@ -98,7 +98,7 @@ func newAudioPlan(mode int, input quotautil.ComputeInput, group float64) audioPl
 	plan := audioPlan{mode: mode, tokens: input, tariff: tariff, tokensPerSecond: pricing.DefaultAudioPromptTokensPerSecond,
 		modelRatio: input.ModelRatio, group: group, speed: 1,
 		// The same rule pricing.ResolveTariff reports as AudioRatioOverride.
-		ratioOverride: pricing.AudioRatioOverride(input.ModelName, input.ChannelModelConfigs)}
+		ratioOverride: pricing.AudioRatioOverride(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor)}
 	if tariff != nil && tariff.PromptTokensPerSecond > 0 {
 		plan.tokensPerSecond = tariff.PromptTokensPerSecond
 	}
@@ -203,6 +203,14 @@ func (p audioPlan) quote() (audioCharge, error) {
 			return charge, errors.Wrapf(errAudioPerGeneration, "model %s", p.tokens.ModelName)
 		}
 		return charge, adaptor.RequestPricingNotConfigured(errors.Errorf("audio model %s has no price", p.tokens.ModelName))
+	}
+	if p.ratioOverride && hasAudioUnit(p.tariff) {
+		// A ratio meant for another unit is far too cheap, so the log shows the difference.
+		catalogue := p
+		catalogue.ratioOverride = false
+		if published, err := catalogue.quote(); err == nil && published.quota > charge.quota {
+			charge.unit += fmt.Sprintf(", cheaper than the catalogue price of %d quota", published.quota)
+		}
 	}
 	return charge, nil
 }
@@ -395,6 +403,25 @@ func audioTransportFailure(c *gin.Context, channelID int, err error, written boo
 	}
 	return openai.ErrorWrapper(errors.Wrapf(adaptor.SanitizeRequestURLError(err), "upstream audio request failed for channel %d", channelID),
 		"do_request_failed", http.StatusInternalServerError), written
+}
+
+// statusClientClosedRequest is the nginx code for a client that left before the answer.
+const statusClientClosedRequest = 499
+
+// audioAnswerMayHaveCost records the provider's error status for the refund and retry
+// rules and reports whether paid work may precede it. Only a client error that refuses
+// the request proves that there was none: 408 and 499 cut the processing off, with 409
+// the same work may already run, and 424 says that the model itself failed. Parameters:
+// c is the attempt's context and status the HTTP status. Returns: true when the
+// reservation must be kept.
+func audioAnswerMayHaveCost(c *gin.Context, status int) bool {
+	recordUpstreamClientRejection(c, status)
+	switch status {
+	case http.StatusRequestTimeout, http.StatusConflict, http.StatusFailedDependency, statusClientClosedRequest:
+		// A kept reservation marked as refused would not be returned on a retry.
+		c.Set(upstreamClientRejectionKey, false)
+	}
+	return !c.GetBool(upstreamClientRejectionKey)
 }
 
 // settleAudioWork prices finished audio work and completes its consume log.

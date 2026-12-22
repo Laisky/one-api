@@ -362,13 +362,11 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		// Only an explicit client error proves that the provider refused the work.
-		retained = resp.StatusCode < http.StatusBadRequest || resp.StatusCode >= http.StatusInternalServerError
+		retained = audioAnswerMayHaveCost(c, resp.StatusCode)
 		if speech != nil && resp.StatusCode < http.StatusBadRequest {
 			retained = false // an unfollowed redirect is a definitive answer
 		}
 		failure = upstreamHTTPErrorReason
-		recordUpstreamClientRejection(c, resp.StatusCode)
 		if speech != nil {
 			if resp.StatusCode >= 400 && resp.StatusCode <= 599 {
 				return openai.UpstreamErrorWrapper(errors.New("Azure Speech rejected the synthesis request"), "azure_speech_upstream_error", resp.StatusCode)
