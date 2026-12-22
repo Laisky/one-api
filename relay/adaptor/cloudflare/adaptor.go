@@ -63,7 +63,7 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, metaInfo
 // ConvertRequest converts supported OpenAI request modes to the schema accepted
 // by the selected Cloudflare OpenAI-compatible endpoint. Chat and legacy
 // Completions requests that set no output limit carry the gateway-resolved
-// default as max_tokens.
+// default as max_tokens, and every Chat message states its content.
 func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("cloudflare request is nil")
@@ -72,6 +72,7 @@ func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.G
 	switch relayMode {
 	case relaymode.ChatCompletions:
 		applyDefaultOutputLimit(request)
+		requireMessageContent(request)
 		return request, nil
 	case relaymode.Embeddings, relaymode.ResponseAPI:
 		return request, nil
@@ -96,6 +97,9 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 	converted, err := openaicompatible.ConvertClaudeRequest(c, request)
 	if err != nil {
 		return nil, errors.Wrap(err, "convert Claude Messages request for Cloudflare")
+	}
+	if chatRequest, ok := converted.(*model.GeneralOpenAIRequest); ok {
+		requireMessageContent(chatRequest)
 	}
 	return converted, nil
 }
