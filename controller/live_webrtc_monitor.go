@@ -259,7 +259,7 @@ func (m *liveSessionMonitor) settle(funding realtimeReservation, state string) {
 		detail.QuotaDelta = total - funding.Reserved
 	}
 	_, committed := m.gate.snapshot()
-	if err := model.MarkLiveSessionSettling(ctx, m.record.ID, m.record.LeaseOwner, state, committed, total); err != nil {
+	if err := m.persistSettlementPlan(ctx, state, committed, total); err != nil {
 		m.lg.Warn("GPT-Live session settling mark failed", zap.String("live_session_id", m.record.ID), zap.Error(err))
 		return
 	}
@@ -278,12 +278,41 @@ func (m *liveSessionMonitor) settle(funding realtimeReservation, state string) {
 		zap.Bool("final_usage_confirmed", m.ledger.Closed()), zap.Int64("quota", total))
 }
 
-// refundRefused atomically returns the admission hold when the provider did
-// not create a session. The provisional-log refund is best effort after commit.
+// persistSettlementPlan retries a confirmed outcome while the acquisition
+// still owns its lease. The plan write is idempotent; a fencing refusal is
+// never retried. If all retries fail (or the process crashes before any write),
+// the durable row deliberately remains conservative, not a guessed refusal.
+func (m *liveSessionMonitor) persistSettlementPlan(ctx context.Context, state string, committed, total int64) error {
+	var err error
+	for attempt := 0; attempt < 6; attempt++ {
+		err = model.MarkLiveSessionSettling(ctx, m.record.ID, m.record.LeaseOwner, state, committed, total)
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, model.ErrLiveSessionLeaseLost) {
+			m.leaseLost.Store(true)
+			return errors.Wrap(err, "persist fenced live session settlement plan")
+		}
+		if attempt == 5 {
+			break
+		}
+		timer := time.NewTimer(time.Duration(min(500, 50*(1<<attempt))) * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Wrap(errors.Join(err, ctx.Err()), "persist live session settlement plan")
+		case <-timer.C:
+		}
+	}
+	return errors.Wrap(err, "persist live session settlement plan after bounded retries")
+}
+
+// refundRefused atomically returns the admission hold and journals the final
+// audit record when the provider did not create a session.
 func (m *liveSessionMonitor) refundRefused() {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), liveSpendTopUpTimeout)
 	defer cancel()
-	if err := model.MarkLiveSessionSettling(ctx, m.record.ID, m.record.LeaseOwner, "", 0, 0); err != nil {
+	if err := m.persistSettlementPlan(ctx, "", 0, 0); err != nil {
 		m.lg.Warn("GPT-Live refusal refund plan failed", zap.String("live_session_id", m.record.ID), zap.Error(err))
 		return
 	}
@@ -292,16 +321,13 @@ func (m *liveSessionMonitor) refundRefused() {
 		m.lg.Warn("GPT-Live refusal refund failed; durable row remains recoverable", zap.String("live_session_id", m.record.ID), zap.Error(err))
 		return
 	}
-	if !applied {
-		return
-	}
-	if err := model.CacheUpdateUserQuota(ctx, m.record.UserID); err != nil {
-		m.lg.Warn("GPT-Live refund cache refresh failed", zap.Error(err))
-	}
-	if m.record.ProvisionalLogID > 0 {
-		if err := model.ReconcileConsumeLog(ctx, m.record.ProvisionalLogID, 0, "refunded: live_session_refused", 0, 0, 0, nil); err != nil {
-			m.lg.Warn("GPT-Live refusal log reconcile failed", zap.Error(err))
+	if applied {
+		if err := model.CacheUpdateUserQuota(ctx, m.record.UserID); err != nil {
+			m.lg.Warn("GPT-Live refund cache refresh failed", zap.Error(err))
 		}
+	}
+	if err := model.DeliverLiveSessionLog(ctx, m.record.ID); err != nil {
+		m.lg.Warn("GPT-Live refusal log remains pending for recovery", zap.Error(err))
 	}
 }
 
@@ -337,6 +363,11 @@ func recoverLiveSessions(ctx context.Context) {
 	if model.DB == nil {
 		return
 	}
+	defer func() {
+		if err := model.FlushLiveSessionLogs(ctx); err != nil {
+			logger.Logger.Warn("GPT-Live pending financial log delivery failed", zap.Error(err))
+		}
+	}()
 	now := time.Now().UTC()
 	claimed, err := model.ClaimExpiredLiveSessions(ctx, newLiveSessionOwner(), now.UnixMilli(), liveSessionLease.Milliseconds(), liveSessionRecoveryBatch)
 	if err != nil {

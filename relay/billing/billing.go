@@ -296,13 +296,35 @@ func PostConsumeQuotaDetailed(detail QuotaConsumeDetail) {
 
 // PostLiveSessionConsumeQuotaDetailed settles a durable live session using
 // its transactionally fenced receipt, returning the actual wallet outcome.
-// A failed wallet transaction remains recoverable; cache and log failures are
-// independent of the committed receipt.
+// A failed wallet/aggregate transaction remains recoverable. The final log
+// is journaled atomically with that receipt and independently delivered.
 func PostLiveSessionConsumeQuotaDetailed(detail QuotaConsumeDetail, id, owner, state string) error {
 	return errors.Wrap(postConsumeQuotaDetailed(detail, func(ctx context.Context, tokenID int, delta, total int64, entry *model.Log, provisional ...int) error {
-		return errors.Wrap(postConsumeQuotaWithSettlement(ctx, tokenID, delta, total, entry, func(ctx context.Context) (bool, error) {
-			return model.SettleLiveSessionQuota(ctx, id, owner, tokenID, entry.UserId, total, state)
-		}, provisional...), "post durable live session settlement")
+		if total < 0 || delta > total {
+			return errors.New("invalid live quota settlement arguments")
+		}
+		start := time.Now()
+		applied, err := model.SettleLiveSessionQuota(ctx, id, owner, tokenID, entry.UserId, total, state, entry)
+		if err != nil {
+			metrics.Recorder().RecordBillingError("database_error", "post_consume_token_quota_with_log", entry.UserId, entry.ChannelId, entry.ModelName)
+			metrics.Recorder().RecordBillingOperation(start, "post_consume_with_log", false, entry.UserId, entry.ChannelId, entry.ModelName, float64(total))
+			return errors.Wrap(err, "post durable live session settlement")
+		}
+		if applied {
+			billingSuccess := true
+			if err := model.CacheUpdateUserQuota(ctx, entry.UserId); err != nil {
+				logger.FromContext(ctx).Warn("live session quota cache refresh failed", zap.Error(err))
+				billingSuccess = false
+			}
+			metrics.Recorder().RecordBillingOperation(start, "post_consume_with_log", billingSuccess, entry.UserId, entry.ChannelId, entry.ModelName, float64(total))
+		}
+		// An exact replay may still need to finish the log journal. Do not
+		// increment aggregates or perform any other wallet adjustment again.
+		if err := model.DeliverLiveSessionLog(ctx, id); err != nil {
+			logger.FromContext(ctx).Warn("live session final log remains pending for recovery", zap.Error(err))
+			metrics.Recorder().RecordBillingError("database_error", "deliver_live_session_log", entry.UserId, entry.ChannelId, entry.ModelName)
+		}
+		return nil
 	}), "bill live session")
 }
 

@@ -85,7 +85,7 @@ func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 // is locked first, so adoption cannot overtake the transaction. An exact replay
 // of a committed receipt returns false without charging or refunding twice.
 // Cache invalidation occurs only after commit and does not affect its outcome.
-func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, userID int, totalQuota int64, terminalState string) (bool, error) {
+func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, userID int, totalQuota int64, terminalState string, finalLog ...*Log) (bool, error) {
 	if DB == nil {
 		return false, errors.New("live session database unavailable")
 	}
@@ -120,7 +120,7 @@ func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, user
 				return errors.WithStack(ErrLiveSessionLeaseLost)
 			}
 			var row LiveSession
-			if err := tx.Select("reserved_quota").Where("id = ?", id).Take(&row).Error; err != nil {
+			if err := tx.Select("id", "reserved_quota", "user_id", "user_uuid", "username", "channel_id", "channel_uuid", "token_name", "token_uuid", "model", "origin_model", "request_id", "trace_id", "provisional_log_id").Where("id = ?", id).Take(&row).Error; err != nil {
 				return errors.Wrap(err, "load live session reservation")
 			}
 			if err := validateLiveSessionQuota(row.ReservedQuota); err != nil {
@@ -136,6 +136,20 @@ func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, user
 					return errors.Wrap(err, "settle live session wallet")
 				}
 				tokenKey = token.Key
+			}
+			// Main-database aggregates are part of the same fenced financial
+			// transaction, not an asynchronous best-effort side effect.
+			if totalQuota > 0 {
+				if err := updateLiveSessionAggregates(tx, &row, totalQuota); err != nil {
+					return errors.Wrap(err, "settle live session usage aggregates")
+				}
+			}
+			var entry *Log
+			if len(finalLog) > 0 {
+				entry = finalLog[0]
+			}
+			if err := journalLiveSessionLog(tx, &row, totalQuota, terminalState, entry); err != nil {
+				return errors.Wrap(err, "journal live session final log")
 			}
 			applied = true
 			return nil

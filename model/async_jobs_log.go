@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -10,7 +11,8 @@ import (
 	"github.com/Laisky/one-api/common/config"
 )
 
-// AsyncTaskLogReceipt serializes versioned log delivery inside LOG_DB. One task
+// AsyncTaskLogReceipt serializes versioned financial log delivery inside LOG_DB.
+// Live sessions reuse the same receipt table with a dedicated key prefix. One task
 // owns one log row, updated from held to settled/refunded, never duplicate charges.
 // Revision fencing prevents a delayed hold writer from overwriting a final bill.
 type AsyncTaskLogReceipt struct {
@@ -183,7 +185,11 @@ func CleanAsyncTaskLogReceipts(ctx context.Context, now time.Time) error {
 	}
 	for _, receipt := range receipts {
 		var count int64
-		if err := DB.WithContext(ctx).Model(&AsyncTask{}).Where("id = ?", receipt.TaskID).Count(&count).Error; err != nil {
+		if id, live := strings.CutPrefix(receipt.TaskID, liveLogReceiptPrefix); live {
+			if err := DB.WithContext(ctx).Model(&LiveSession{}).Where("id = ?", id).Count(&count).Error; err != nil {
+				return errors.Wrap(err, "check retained live session receipt")
+			}
+		} else if err := DB.WithContext(ctx).Model(&AsyncTask{}).Where("id = ?", receipt.TaskID).Count(&count).Error; err != nil {
 			return errors.Wrap(err, "check retained async task")
 		}
 		if count == 0 {

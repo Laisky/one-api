@@ -72,7 +72,7 @@ func newWebRTCEnv(t *testing.T, quota int64) *webrtcEnv {
 	previousLogEnabled := config.IsLogConsumeEnabled()
 	model.LOG_DB, config.BatchUpdateEnabled = model.DB, false
 	config.SetLogConsumeEnabled(true)
-	require.NoError(t, model.DB.AutoMigrate(&model.Log{}, &model.LiveSession{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.Log{}, &model.LiveSession{}, &model.AsyncTaskLogReceipt{}))
 	env := &webrtcEnv{t: t, userID: 9801, tokenID: 9802, channelID: 9803, channelUUID: "018f0000-0000-7000-8000-000000009803",
 		quota: quota, answer: webrtcAnswerAudio, createCode: http.StatusCreated}
 	t.Cleanup(func() {

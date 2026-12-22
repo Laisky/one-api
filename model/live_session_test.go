@@ -49,7 +49,7 @@ func liveSessionTestStore(t *testing.T) liveSessionTestWallet {
 		common.UsingSQLite.Store(oldSQLite)
 		require.NoError(t, sqlDB.Close())
 	})
-	require.NoError(t, db.AutoMigrate(&User{}, &Token{}, &LiveSession{}))
+	require.NoError(t, db.AutoMigrate(&User{}, &Token{}, &Channel{}, &LiveSession{}))
 	user := &User{Id: 991001, UUID: uuid.NewString(), Username: "live-owner", Status: UserStatusEnabled, Quota: 1_000_000}
 	require.NoError(t, db.Create(user).Error)
 	userUUID := user.UUID
@@ -454,6 +454,7 @@ func TestLiveSessionSchemaIndexes(t *testing.T) {
 	liveSessionTestStore(t)
 	require.True(t, DB.Migrator().HasIndex(&LiveSession{}, "idx_live_sessions_due"))
 	require.True(t, DB.Migrator().HasIndex(&LiveSession{}, "idx_live_sessions_provider_session_id"))
+	require.True(t, DB.Migrator().HasIndex(&LiveSession{}, "idx_live_sessions_log_due"))
 }
 
 // TestDeleteFinishedLiveSessionsRetention keeps active and recent rows and
