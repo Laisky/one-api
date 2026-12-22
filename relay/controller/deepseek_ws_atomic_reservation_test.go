@@ -67,7 +67,7 @@ func TestDeepSeekWSConservativeAtomicConcurrentFunding(t *testing.T) {
 		}
 		debit += funded[i].Load()
 	}
-	require.Equal(t, 1, admitted, "the second concurrent socket must not spend the same quota")
+	require.Equal(t, 1, admitted, "exactly one concurrent socket may spend the quota; admission results: %v", results)
 	require.EqualValues(t, 170, debit)
 	var token model.Token
 	require.NoError(t, model.DB.First(&token, fallbackTokenID).Error)

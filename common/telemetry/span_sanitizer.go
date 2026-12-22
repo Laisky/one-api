@@ -16,10 +16,13 @@ import (
 //
 // Why: otelgin copies request-derived values (url.path, user_agent.original,
 // server.address, ...) onto the server span at start time, and URL.Path is
-// percent-decoded, so GET /%c0 yields the attribute value "/\xc0". The OTLP
-// exporter marshals spans with protobuf, which rejects invalid UTF-8 in any
-// string field, and the batch span processor then drops the entire batch (up
-// to hundreds of unrelated spans) for that one request. Sanitizing at OnStart
+// percent-decoded, so GET /%c0 yields the attribute value "/\xc0". Up to
+// otlptrace v1.47.0 the OTLP exporter's protobuf marshaling rejected invalid
+// UTF-8 in any string field, so one request dropped the entire batch (up to
+// hundreds of unrelated spans). Since v1.48.0 the exporter delivers such a value
+// as a bytes attribute instead of a string. Sanitizing keeps these attributes
+// valid UTF-8 strings for every span consumer, whatever the exporter version
+// does with invalid UTF-8. Sanitizing at OnStart
 // covers every start-time attribute, which is where request-controlled bytes
 // enter; ReadOnlySpan is sealed by the SDK so spans cannot be rewritten at
 // export time.
