@@ -405,6 +405,8 @@ class WorkflowTests(unittest.TestCase):
                 "if name == 'op':\n"
                 "    assert os.environ.get('INJECTOR_BOOTSTRAPPED') == 'yes'\n"
                 "    if fail == 'op': sys.exit(24)\n"
+                "    assert 'EDGE_TOKEN' not in os.environ\n"
+                "    if '--env-file=observability/b1-edge.env' in args and fail != 'private_http_vault_missing': os.environ['EDGE_TOKEN'] = 'fixture-token'\n"
                 "    command = args[args.index('--') + 1:]\n"
                 "    os.execvp(command[0], command)\n"
                 "if name == 'curl':\n"
@@ -414,8 +416,12 @@ class WorkflowTests(unittest.TestCase):
                 "        assert sys.stdin.read() == 'Authorization: Bearer fixture-token\\n'\n"
                 "        print({'drift': 401, 'redirect': 307, 'busy': 503}.get(fail, 415))\n"
                 "    else: print(415 if fail == 'open' else 401)\n"
+                "if 'inspect' in args:\n"
+                "    assert args == ['inspect', 'observability-qualification-edge-1']\n"
+                "    alias = ['incorrect'] if fail == 'private_http_alias' else ['observability-edge']\n"
+                "    print(json.dumps([{'State': {'Running': True}, 'Config': {'Labels': {'com.docker.compose.project': 'observability-qualification', 'com.docker.compose.service': 'edge'}}, 'NetworkSettings': {'Networks': {'vps_default': {'Aliases': alias, 'IPAddress': '172.19.0.12'}}}}]))\n"
                 "if 'config' in args:\n"
-                "    assert 'EDGE_TOKEN' not in os.environ\n"
+                "    assert os.environ.get('EDGE_TOKEN') == ('fixture-token' if fail == 'private_http_vault' else None)\n"
                 "    if fail == 'config': sys.exit(9)\n"
                 "    print(os.environ['MODEL'])\n"
                 "if 'pull' in args and fail == 'pull': sys.exit(23)\n"
@@ -437,6 +443,14 @@ class WorkflowTests(unittest.TestCase):
                        "-f", "observability/one-api.override.yml"]
             for failure, status, expected_names in (
                 ("", 0, ["op", "docker", "curl", "curl", "docker", "docker"]),
+                ("private_http", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker"]),
+                ("private_http_vault", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker"]),
+                ("private_http_vault_missing", 1, ["op"]),
+                ("private_http_alias", 1, ["op", "docker", "docker"]),
+                ("private_http_hosts", 1, ["op", "docker"]),
+                ("private_http_ca", 1, ["op", "docker"]),
+                ("private_http_public", 1, ["op", "docker"]),
+                ("private_http_secure", 1, ["op", "docker"]),
                 ("op", 24, ["op"]),
                 ("config", 1, ["op", "docker"]),
                 ("endpoint", 1, ["op", "docker"]),
@@ -451,8 +465,26 @@ class WorkflowTests(unittest.TestCase):
             ):
                 with self.subTest(failure=failure):
                     calls.write_text("")
+                    vault_file = root / "observability/b1-edge.env"
+                    if failure.startswith("private_http_vault"):
+                        vault_file.parent.mkdir(exist_ok=True)
+                        vault_file.write_text("EDGE_TOKEN=op://configs/test/field")
+                    else:
+                        vault_file.unlink(missing_ok=True)
+                    current_compose = [x for x in compose if x not in ("--env-file", "/opt/configs/observability/.env")] if vault_file.exists() else compose
                     candidate = json.loads(json.dumps(model))
                     env = candidate["services"]["oneapi"]["environment"]
+                    if failure.startswith("private_http"):
+                        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://observability-edge:4319"
+                        env["OTEL_EXPORTER_OTLP_INSECURE"] = "true"
+                        if failure != "private_http_ca":
+                            del env["OTEL_EXPORTER_OTLP_CERTIFICATE"]
+                            candidate["services"]["oneapi"]["volumes"] = []
+                        candidate["services"]["oneapi"]["extra_hosts"] = ["observability-edge=192.0.2.1"] if failure == "private_http_hosts" else []
+                        if failure == "private_http_public":
+                            env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://192.0.2.1:14329"
+                        if failure == "private_http_secure":
+                            env["OTEL_EXPORTER_OTLP_INSECURE"] = "false"
                     if failure == "endpoint":
                         env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "https://localhost:14319"
                     if failure == "signal_override":
@@ -465,10 +497,17 @@ class WorkflowTests(unittest.TestCase):
                     actual = [json.loads(line) for line in calls.read_text().splitlines()]
                     self.assertEqual([c[0] for c in actual], expected_names)
                     if len(actual) >= 2:
-                        self.assertEqual(actual[1], compose + ["config", "--format", "json", "oneapi"])
-                    if len(actual) == 6:
-                        self.assertEqual(actual[4], ["docker", "pull", "ppcelery/one-api:latest"])
-                        self.assertEqual(actual[5], compose +
+                        self.assertEqual(actual[1], current_compose + ["config", "--format", "json", "oneapi"])
+                    if failure in ("private_http", "private_http_vault") and len(actual) >= 5:
+                        for probe in actual[3:5]:
+                            self.assertIn("http://observability-edge:4319/v1/metrics", probe)
+                            self.assertNotIn("--cacert", probe)
+                            self.assertIn("observability-edge:4319:172.19.0.12", probe)
+                            self.assertIn("--noproxy", probe)
+                            self.assertNotIn("--location", probe)
+                    if len(actual) in (6, 7):
+                        self.assertEqual(actual[-2], ["docker", "pull", "ppcelery/one-api:latest"])
+                        self.assertEqual(actual[-1], current_compose +
                                          ["up", "-d", "--no-deps", "--force-recreate", "--timeout", "420", "oneapi"])
                     self.assertNotIn("fixture-token", result.stdout + result.stderr + calls.read_text())
             bootstrap.unlink()

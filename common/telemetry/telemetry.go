@@ -388,6 +388,9 @@ func buildTraceExporterOptions() []otlptracehttp.Option {
 
 	if config.OpenTelemetryInsecure {
 		opts = append(opts, otlptracehttp.WithInsecure())
+		if client := privateOTLPHTTPClient(config.OpenTelemetryEndpoint, true); client != nil {
+			opts = append(opts, otlptracehttp.WithHTTPClient(client))
+		}
 	}
 
 	return opts
@@ -401,6 +404,9 @@ func buildMetricExporterOptions() []otlpmetrichttp.Option {
 
 	if config.OpenTelemetryInsecure {
 		opts = append(opts, otlpmetrichttp.WithInsecure())
+		if client := privateOTLPHTTPClient(config.OpenTelemetryEndpoint, true); client != nil {
+			opts = append(opts, otlpmetrichttp.WithHTTPClient(client))
+		}
 	}
 
 	return opts

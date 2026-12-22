@@ -123,6 +123,9 @@ func buildLogExporterOptions() []otlploghttp.Option {
 
 	if config.OpenTelemetryInsecure {
 		opts = append(opts, otlploghttp.WithInsecure())
+		if client := privateOTLPHTTPClient(config.OpenTelemetryEndpoint, true); client != nil {
+			opts = append(opts, otlploghttp.WithHTTPClient(client))
+		}
 	}
 
 	return opts
