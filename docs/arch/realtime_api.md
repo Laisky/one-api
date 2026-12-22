@@ -78,9 +78,21 @@ Key principles:
   Azure-style `deployment` / `api-version` (the channel configuration decides those). A
   request with `call_id` never becomes a new session: it connects to that WebRTC or SIP call
   if the caller started it through this gateway, and is refused otherwise. The Responses WebSocket proxy forwards only a `model` hint rewritten to the
-  mapped model. Every provider WebSocket URL (OpenAI realtime, Responses WebSocket, Gemini
+  mapped model, and no query at all when the caller sent none. Every provider WebSocket URL (OpenAI realtime, Responses WebSocket, Gemini
   Live) is validated before dialing: `ws`/`wss` only, no userinfo, no fragment; a malformed
   channel URL fails with 502 instead of falling back to a default host.
+
+- A Responses WebSocket is bound to one model, like a Realtime session, but its handshake
+  need not name it: OpenAI's endpoint takes no query parameters, and its SDKs send none.
+  `Distribute` then binds no channel (`ctxkey.ResponseWSDeferredChannelSelection`).
+  `controller.Relay` upgrades the caller, reads the first `response.create` within
+  `openai.ResponseWSFirstEventTimeout`, and `middleware.SelectResponseWebSocketChannel`
+  applies the allow-list, group, pinned-channel, transport and rate-limit rules to its
+  `model`. The usual relay loop follows: the held caller (`openai.ResponseWSClient`) and its
+  unread first event survive a failed attempt, so another channel can be tried, and a final
+  failure is sent as an `error` event. The relay still refuses a connection without a bound
+  model (`response_websocket_missing_model_query`), so no turn runs unpriced. A model in the
+  handshake keeps the old order: selection and reservation before the upgrade.
 
 - Transcription sessions (`?intent=transcription`) are forwarded **without** a `model`
   query parameter. The caller still names a model for routing and billing, but the

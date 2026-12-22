@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 )
@@ -23,9 +24,10 @@ const servedModelMetadataKey = "served_model"
 
 // BillingAllowsRetry reports whether another upstream attempt can be made
 // without replaying committed output, a response submitted for settlement or an
-// uncertain paid Jina call. It does not certify that settlement has committed.
+// uncertain paid Jina call. It does not certify that settlement has committed. A
+// caller whose Responses WebSocket is connected but not served has received nothing.
 func BillingAllowsRetry(c *gin.Context) bool {
-	return c != nil && (c.Writer == nil || !c.Writer.Written()) &&
+	return c != nil && (c.Writer == nil || !c.Writer.Written() || openai.HeldResponseWSClient(c) != nil) &&
 		!c.GetBool(responseSettlementKey) && !JinaAttemptMayHaveCost(c)
 }
 

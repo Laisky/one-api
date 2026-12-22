@@ -436,7 +436,7 @@ _Total: 155 active routes across 15 sections (plus 38 reserved OpenAI endpoints 
 | `POST` | [`/v1/completions`](#chat-completions-text-completions--responses-api) | API key | Legacy single-prompt text completion. |
 | `POST` | [`/v1/edits`](#chat-completions-text-completions--responses-api) | API key | Legacy edits; apply an instruction to optional input text (Edits relay mode). |
 | `POST` | [`/v1/responses`](#chat-completions-text-completions--responses-api) | API key | Create a Response API response; native pass-through or chat fallback. |
-| `GET` | [`/v1/responses`](#chat-completions-text-completions--responses-api) | API key | Same body-based handler as POST /v1/responses (RelayResponseAPIHelper); stream toggled by body field, not q… |
+| `GET` | [`/v1/responses`](#chat-completions-text-completions--responses-api) | API key | Same body-based handler as POST /v1/responses (RelayResponseAPIHelper); stream toggled by body field, not q… A WebSocket upgrade opens a [Responses WebSocket](#responses-websocket). |
 | `GET` | [`/v1/responses/:response_id`](#chat-completions-text-completions--responses-api) | API key | Retrieve a stored response (OpenAI channels only); stream query param supported. |
 | `DELETE` | [`/v1/responses/:response_id`](#chat-completions-text-completions--responses-api) | API key | Delete a stored response (OpenAI channels only); upstream body/status forwarded verbatim. |
 | `POST` | [`/v1/responses/:response_id/cancel`](#chat-completions-text-completions--responses-api) | API key | Cancel an in-progress background response (OpenAI channels only). |
@@ -1010,6 +1010,46 @@ curl -sS -X GET $BASE_URL/v1/responses \
 | 400 | `invalid_response_api_request` - missing `model`, or neither/both of `input` and `prompt` provided. |
 | 401 | Missing or invalid API key. |
 | 403 | `insufficient_user_quota` / `insufficient_token_quota` - quota exhausted. |
+
+#### Responses WebSocket
+
+A WebSocket upgrade of `GET /v1/responses` opens a Responses WebSocket session. It is served by OpenAI channels that use OpenAI's own API. The caller sends one `response.create` event per response, and the provider's events are relayed unchanged.
+
+**Auth:** Relay API Key - `Authorization: Bearer $API_KEY`.
+
+**Model:** one connection serves one model, which decides the channel, the permission and the price. Name it in either place:
+
+- In the first `response.create` event. This is how OpenAI's SDKs connect, without any query parameter. The gateway accepts the upgrade, waits up to 5 minutes for that event, and only then selects a channel and reserves quota. The event may be as large as a request body (`MAX_REQUEST_BODY_SIZE_MB`). A channel that cannot be reached is replaced by another one that serves the model, up to `RETRY_TIMES` times, while the caller stays connected.
+- In the query, as `?model=gpt-5.6-terra`. The channel is then selected and quota is reserved during the handshake, so refusals are ordinary HTTP responses.
+
+Later events may omit `model` or repeat it. Another model is refused with `model_switch_denied` and close status `1008`: open a second connection for it.
+
+**Example:**
+
+```bash
+wscat -H "Authorization: Bearer $API_KEY" --connect "$BASE_URL/v1/responses"
+> {"type":"response.create","model":"gpt-5.6-terra","input":"Write a haiku about the sea."}
+```
+
+**Errors** of a connection that names its model in the first event arrive as an `error` event, followed by the close frame. Nothing is charged for them:
+
+```json
+{"type":"error","status":503,"error":{"message":"No available channels for Model gpt-x under Group default (request id: ...)","type":"one_api_error","param":"","code":"model_not_available"}}
+```
+
+| Status | Code | Close | Meaning |
+|--------|------|-------|---------|
+| 400 | `invalid_first_event` | 1008 | The first event is not an unambiguous JSON `response.create`, or its `model` is not a plain string. |
+| 400 | `response_websocket_missing_model_query` | 1008 | Neither the first `response.create` nor the query names a model. |
+| 400 | `invalid_request_error` | 1008 | The pinned channel does not serve the model. |
+| 403 | `model_not_allowed` | 1008 | The API key may not use the model. |
+| 403 | `insufficient_user_quota` / `insufficient_token_quota` | 1008 | Quota exhausted. |
+| 408 | `first_event_timeout` | 1008 | No event arrived in time. |
+| 429 | `rate_limit_exceeded` | 1013 | The channel's rate limit for this key is spent. |
+| 502 | `upstream_connect_failed` | 1013 | No channel could connect to its provider. |
+| 503 | `model_not_available` | 1013 | No channel of the group serves the model over WebSocket. |
+
+An event above the size limit closes the connection with `1009`, and a stopping gateway with `1001` (`gateway_restarting`). A missing or invalid API key, and a group without any channel for this transport, are refused with HTTP `401` and `503` before the upgrade.
 
 ### GET /v1/responses/:response_id
 

@@ -106,7 +106,9 @@ func ResponseAPIWebSocketHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.Erro
 // turn, its socket closes at once while the provider is read on within the bounds
 // of the Drain observer, so this call can outlast the caller. When the gateway stops,
 // a caller without an open turn is told to reconnect at once, and one with open turns
-// as soon as they have ended. It returns the proxy
+// as soon as they have ended. A caller that was upgraded before its channel was known
+// (see ResponseWSClient) stays connected when no provider accepts the session, so that
+// the request can try another channel. It returns the proxy
 // error, aggregated usage, and observed stored responses after both directions have
 // drained. A denial before any dispatch releases the handshake hold through the
 // caller's existing refund path; a later denial retains earlier accepted-work
@@ -119,19 +121,19 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 		}, nil, nil
 	}
 
-	upgrader := websocket.Upgrader{
-		CheckOrigin:      func(r *http.Request) bool { return true },
-		HandshakeTimeout: 10 * time.Second,
-	}
-
-	clientConn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	held := HeldResponseWSClient(c)
+	clientConn, err := held.socket(c)
 	if err != nil {
 		return &rmodel.ErrorWithStatusCode{
 			Error:      rmodel.Error{Message: "websocket upgrade failed: " + err.Error(), Type: rmodel.ErrorTypeOneAPI, Code: "ws_upgrade_failed", RawError: err},
 			StatusCode: http.StatusBadRequest,
 		}, nil, nil
 	}
-	defer func() { _ = clientConn.Close() }()
+	defer func() {
+		if !held.waiting() {
+			_ = clientConn.Close()
+		}
+	}()
 
 	lg := gmw.GetLogger(c)
 	var observed ResponseAPIWebSocketObservers
@@ -142,6 +144,7 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 	caller := &responseWSCaller{conn: clientConn, ownership: ownership}
 	if observed.Drain.stopping() {
 		// No turn may start any more, so the provider is not needed.
+		held.serve()
 		caller.goAway(nil)
 		return nil, &rmodel.Usage{}, nil
 	}
@@ -171,13 +174,16 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: http.ProxyFromEnvironment}
 	upstreamConn, _, dialErr := dialer.Dial(fullRequestURL, requestHeader)
 	if dialErr != nil {
-		_ = clientConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "upstream connect failed"))
+		if !held.waiting() {
+			_ = clientConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "upstream connect failed"))
+		}
 		return &rmodel.ErrorWithStatusCode{
 			Error:      rmodel.Error{Message: "upstream response websocket connect failed: " + dialErr.Error(), Type: rmodel.ErrorTypeUpstream, Code: "upstream_connect_failed", RawError: dialErr},
 			StatusCode: http.StatusBadGateway,
 		}, nil, nil
 	}
 	defer func() { _ = upstreamConn.Close() }()
+	held.serve()
 
 	usage := &rmodel.Usage{}
 	// stored collects the store!=false completed response objects observed on the
@@ -195,7 +201,7 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 	clientDone, upstreamDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(clientDone)
-		clientErr = copyResponseAPIClientToUpstream(requestContext, clientConn, upstreamConn, meta, ownership, admission, fullRequestURL, receipts, observed)
+		clientErr = copyResponseAPIClientToUpstream(requestContext, held, clientConn, upstreamConn, meta, ownership, admission, fullRequestURL, receipts, observed)
 	}()
 	go func() {
 		defer close(upstreamDone)
@@ -369,6 +375,8 @@ func resolveResponseAPIWebSocketUpstreamURL(c *gin.Context, meta *rmeta.Meta) (s
 // All validation and funding finish before dispatch.
 //
 // Parameters:
+//   - held: the caller whose first event was read before its channel was known;
+//     nil for every other caller.
 //   - src: client WebSocket connection (reader).
 //   - dst: upstream WebSocket connection (writer).
 //   - ctx: request cancellation context.
@@ -385,11 +393,11 @@ func resolveResponseAPIWebSocketUpstreamURL(c *gin.Context, meta *rmeta.Meta) (s
 //   - error: the reason the caller's side ended: a *websocket.CloseError
 //     (wrapped) when the client closed, ErrModelSwitchDenied (wrapped) on a
 //     rejected model switch, another refusal, or an I/O failure.
-func copyResponseAPIClientToUpstream(ctx context.Context, src, dst *websocket.Conn, meta *rmeta.Meta, ownership *responseWSSessionOwnership, admission ResponseAPIWebSocketAdmission, upstreamURL string, receipts *responseAPIWSUsageCollector, observed ResponseAPIWebSocketObservers) error {
+func copyResponseAPIClientToUpstream(ctx context.Context, held *ResponseWSClient, src, dst *websocket.Conn, meta *rmeta.Meta, ownership *responseWSSessionOwnership, admission ResponseAPIWebSocketAdmission, upstreamURL string, receipts *responseAPIWSUsageCollector, observed ResponseAPIWebSocketObservers) error {
 	for {
-		mt, msg, err := src.ReadMessage()
+		mt, msg, err := held.next(src)
 		if err != nil {
-			return errors.WithStack(err)
+			return err
 		}
 		if receipts.forwarding() || !isResponseCreateFrame(msg) {
 			err = forwardResponseAPIClientFrame(ctx, src, dst, mt, msg, meta, ownership, admission, upstreamURL, receipts, observed)

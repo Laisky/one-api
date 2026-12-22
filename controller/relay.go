@@ -123,6 +123,13 @@ func relayHelper(c *gin.Context, relayMode int) *model.ErrorWithStatusCode {
 // stops retrying when the current attempt's billing state indicates that replay
 // could duplicate a paid upstream request, and writes the final API error.
 func Relay(c *gin.Context) {
+	if c.GetBool(ctxkey.ResponseWSDeferredChannelSelection) {
+		caller := connectResponseWebSocket(c)
+		if caller == nil {
+			return
+		}
+		defer caller.Close()
+	}
 	ctx := relayctx.Detach(c)
 	lg := gmw.GetLogger(c)
 	relayMode := relaymode.GetByPath(c.Request.URL.Path)

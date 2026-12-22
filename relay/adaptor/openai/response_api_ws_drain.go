@@ -165,9 +165,5 @@ func (c *responseWSCaller) goAway(clientDone <-chan struct{}) {
 		}
 		return
 	}
-	for c.conn.SetReadDeadline(deadline) == nil {
-		if _, _, err := c.conn.NextReader(); err != nil {
-			return
-		}
-	}
+	awaitResponseWSClose(c.conn, deadline)
 }

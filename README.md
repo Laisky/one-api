@@ -1030,7 +1030,7 @@ Response:
 
 #### Support OpenAI Response API
 
-Also support websocket for OpenAI Response API.
+Also support websocket for OpenAI Response API. OpenAI's SDKs work without changes: the model may come from the first `response.create` event or from `?model=`. See [Responses WebSocket](docs/manuals/api_references.md#responses-websocket).
 
 ```sh
 curl --location 'https://oneapi.laisky.com/v1/responses' \

@@ -60,15 +60,17 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 		)
 	}
 
-	// Refuse handshakes that did not pin a model. Without a bound model the
+	// Refuse a connection that is not bound to a model. Without a bound model the
 	// per-event WS guard skips enforcement (the guard's backward-compat
 	// branch), which would let a client send response.create events with
 	// any model and still be billed at whatever default the channel
-	// resolves to. Requiring `?model=` at handshake collapses that gap so
-	// billing is always pinned for the lifetime of the WS connection.
+	// resolves to. The model comes from `?model=` or, when the handshake has
+	// none, from the first response.create event, which the relay reads before
+	// it chooses this channel. Billing is therefore always pinned for the
+	// lifetime of the WS connection.
 	if strings.TrimSpace(meta.ActualModelName) == "" {
 		return true, openai.ErrorWrapper(
-			errors.New("response websocket handshake requires a `model` query parameter so billing can be pinned"),
+			errors.New("a response websocket needs a model in its first response.create event or in the `model` query parameter so billing can be pinned"),
 			"response_websocket_missing_model_query",
 			http.StatusBadRequest,
 		)

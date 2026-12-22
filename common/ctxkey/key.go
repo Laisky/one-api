@@ -89,6 +89,20 @@ const (
 	// Cleared in: middleware.SelectLiveSessionChannel after a channel is selected.
 	LiveDeferredChannelSelection = "live_deferred_channel_selection"
 
+	// ResponseWSDeferredChannelSelection (bool) marks a Responses WebSocket handshake
+	// (GET /v1/responses) without a model. No channel context keys are set while it is
+	// true: the handler reads the model from the first response.create event.
+	// Set in: middleware/distributor.Distribute.
+	// Read in: controller.Relay, which calls middleware.SelectResponseWebSocketChannel.
+	// Cleared in: middleware.SelectResponseWebSocketChannel after a channel is selected.
+	ResponseWSDeferredChannelSelection = "response_ws_deferred_channel_selection"
+	// ResponseWSClient (*openai.ResponseWSClient) is the caller of such a handshake,
+	// connected but not served yet.
+	// Set in: controller.Relay once the first event has named the model.
+	// Read in: relay/adaptor/openai (WebSocket proxy), relay/controller (retry policy)
+	// and controller (final error).
+	ResponseWSClient = "response_ws_client"
+
 	// RequestModel is the model name as requested by the client (e.g., "gpt-4o").
 	// Set in: middleware/auth.TokenAuth (parsed from body/query depending on endpoint) or early in adaptor handlers
 	//         when TokenAuth did not parse the body yet.

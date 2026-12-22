@@ -98,8 +98,9 @@ func SelectUntriedLiveSessionChannel(c *gin.Context, requestModel string, tried 
 
 // SelectUntriedSessionChannel is SelectLiveSessionChannel for a request that may need
 // several channels: accepting an inbound call that only one provider project knows, or
-// opening a Realtime translation session that a provider refused. An admin-pinned
-// channel is tried once.
+// opening a Realtime translation session that a provider refused. A Responses WebSocket
+// uses it once its first event has named the model. An admin-pinned channel is tried
+// once.
 //
 // Parameters:
 //   - c: the request context that passed TokenAuth.
@@ -147,7 +148,7 @@ func SelectUntriedSessionChannel(c *gin.Context, requestModel string, relayMode 
 		}
 		channel = pinned
 	} else {
-		selected, err := selectChannelForRequest(c, userGroup, requestModel, relayMode, false, tried)
+		selected, err := selectChannelForRequest(c, userGroup, requestModel, relayMode, isResponseAPIWebSocketHandshake(c, relayMode), tried)
 		if err != nil {
 			// WithStack keeps the client-facing "No available channels ..." text.
 			return errors.WithStack(err)
@@ -262,7 +263,7 @@ func loadPinnedLiveChannel(c *gin.Context, channelId int, requestModel string, r
 	if !channel.SupportsModel(requestModel) {
 		return nil, errkind.InvalidRequestErr(errors.Errorf("Channel #%d does not support the requested model: %s", channelId, requestModel))
 	}
-	if !channelSupportsEndpointForModel(c, channel, relayMode, requestModel) {
+	if !ChannelSupportsEndpointForRequest(c, channel, relayMode, requestModel) {
 		return nil, errkind.InvalidRequestErr(errors.Errorf("Channel #%d does not support the requested endpoint: %s",
 			channelId, channeltype.RelayModeToEndpointName(relayMode)))
 	}

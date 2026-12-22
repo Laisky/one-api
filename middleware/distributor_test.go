@@ -679,6 +679,7 @@ func TestDistributeResponseWebSocketWithoutModelSelectsEndpointChannel(t *testin
 	Distribute()(c)
 
 	assert.False(t, c.IsAborted(), "websocket handshake should be routable without pre-upgrade model")
+	requireDeferredResponseWebSocket(t, c, "gpt-5-mini")
 	assert.Equal(t, supported.Id, c.GetInt(ctxkey.ChannelId), "should select endpoint-compatible channel")
 }
 
@@ -755,7 +756,7 @@ func TestDistributeResponseWebSocketSkipsNonOpenAIChannel(t *testing.T) {
 		Id:       604,
 		Name:     "ca-channel",
 		Type:     channeltype.Anthropic,
-		Models:   "claude-3-5-sonnet",
+		Models:   "claude-3-5-sonnet,gpt-5-mini",
 		Group:    "default",
 		Status:   model.ChannelStatusEnabled,
 		Priority: &nonOpenAIPriority,
@@ -792,5 +793,6 @@ func TestDistributeResponseWebSocketSkipsNonOpenAIChannel(t *testing.T) {
 	Distribute()(c)
 
 	assert.False(t, c.IsAborted(), "websocket handshake should continue when OpenAI channel exists")
+	requireDeferredResponseWebSocket(t, c, "gpt-5-mini")
 	assert.Equal(t, openAI.Id, c.GetInt(ctxkey.ChannelId), "should skip non-OpenAI channel even if it has higher priority")
 }

@@ -245,14 +245,15 @@ func channelSupportsResponseWebSocket(channel *model.Channel, relayMode int, isR
 
 // Distribute returns the middleware that selects the upstream channel for a relay
 // request (an admin-pinned channel, a Responses affinity binding, or the shared
-// priority/endpoint selection) and binds its context. A model-less GPT-Live
-// WebSocket handshake, pinned or not, is the one request that continues without
-// a channel: it is flagged with ctxkey.LiveDeferredChannelSelection and its
-// handler selects the channel via SelectLiveSessionChannel after reading
-// session.start. GPT-Live WebRTC session creation (POST /v1/live/sessions) and
-// its Instant Connect tickets (POST /v1/live/connections) carry their model in
-// the body and take the normal selection path, limited to channels serving the
-// live endpoint.
+// priority/endpoint selection) and binds its context. Two model-less WebSocket
+// handshakes, pinned or not, continue without a channel. GPT-Live is flagged with
+// ctxkey.LiveDeferredChannelSelection and its handler selects the channel via
+// SelectLiveSessionChannel after reading session.start; Responses is flagged with
+// ctxkey.ResponseWSDeferredChannelSelection, and SelectResponseWebSocketChannel
+// follows the first response.create. GPT-Live WebRTC session creation (POST
+// /v1/live/sessions) and its Instant Connect tickets (POST /v1/live/connections)
+// carry their model in the body and take the normal selection path, limited to
+// channels serving the live endpoint.
 // Returns: the gin handler.
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
@@ -354,6 +355,16 @@ func Distribute() func(c *gin.Context) {
 					return
 				}
 			}
+		}
+		if namesModelInFirstEvent(c, relayMode, requestModel) {
+			// The channel found above only proves that the caller can open such a
+			// socket at all. It is not bound: the model decides the channel, the
+			// price and the permission.
+			c.Set(ctxkey.ResponseWSDeferredChannelSelection, true)
+			lg.Debug("response websocket handshake carries no model; deferring channel selection to the first event",
+				zap.String("group", userGroup))
+			c.Next()
+			return
 		}
 		lg.Debug("selected channel for request",
 			zap.Int("user_id", userId),
@@ -564,5 +575,6 @@ func azureSpeechAllowsMode(channel *model.Channel, relayMode int, requestModel s
 // mode and originalModel the routing snapshot taken before the first attempt,
 // because an adaptor may have rewritten ctxkey.RequestModel since then.
 func ChannelSupportsEndpointForRequest(c *gin.Context, channel *model.Channel, mode int, originalModel string) bool {
-	return channelSupportsEndpointForModel(c, channel, mode, originalModel)
+	return channelSupportsEndpointForModel(c, channel, mode, originalModel) &&
+		channelSupportsResponseWebSocket(channel, mode, isResponseAPIWebSocketHandshake(c, mode))
 }
