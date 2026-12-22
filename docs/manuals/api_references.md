@@ -1028,7 +1028,8 @@ Later events may omit `model` or repeat it. Another model is refused with `model
 
 - To continue a stored response on a new connection, name the model in the first event, not in the query. The gateway then connects the channel that holds the response, whatever its priority, and never tries another one, because no other provider knows the response.
 - With `?model=` the channel is selected before the event arrives. The turn works only if that channel happens to hold the response.
-- A response that is unknown, expired, or belongs to another API key is refused with close status `1008` and the reason `response authorization denied`. The gateway does not tell these cases apart.
+- A turn whose response is unknown, expired, belongs to another API key, or is held by another channel is refused with OpenAI's own event: status `400` and the code `previous_response_not_found`, on which clients such as Codex send the whole input again. The gateway does not tell these cases apart. When the store cannot be read, the status is `503` and the code `state_store_unavailable`. Only the turn is refused, without a charge: the connection stays open for the next one.
+- Each response is stored before its last event is sent, unless the request or the response says `"store": false`. Another connection can continue it at once, and so can `POST /v1/responses`, which prefers the same channel. If that channel cannot be used, another one gets the whole stored conversation.
 - `conversation` is not supported on the WebSocket. Send such a turn to `POST /v1/responses`.
 
 **Example:**
@@ -1036,6 +1037,12 @@ Later events may omit `model` or repeat it. Another model is refused with `model
 ```bash
 wscat -H "Authorization: Bearer $API_KEY" --connect "$BASE_URL/v1/responses"
 > {"type":"response.create","model":"gpt-5.6-terra","input":"Write a haiku about the sea."}
+```
+
+The refusal of a single turn repeats the `stream_id` of its event, if it has one:
+
+```json
+{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"previous_response_not_found","message":"Previous response with id 'resp_abc' not found.","param":"previous_response_id"}}
 ```
 
 **Errors** of a connection that names its model in the first event arrive as an `error` event, followed by the close frame. Nothing is charged for them:

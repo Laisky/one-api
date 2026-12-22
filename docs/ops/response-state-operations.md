@@ -333,6 +333,24 @@ channel is disabled or cooling down, the owner gets a retryable
 `?model=` has selected its channel before the event arrives, so a continuation there
 succeeds only on a channel that happens to hold the response.
 
+A turn that continues a response its connection cannot continue is refused with OpenAI's
+`previous_response_not_found` event (400), and with `state_store_unavailable` (503) when
+the store cannot be read. The connection stays open. The reason, which the caller does not
+learn, is in the log at WARN: "refused a WebSocket turn".
+
+Each `store=true` turn of a WebSocket is stored, with its input, before the caller gets
+its last event. A store that does not answer delays that event by at most 2 seconds per
+turn. The turn is not affected otherwise: the response is stored with a later turn or
+when the session ends, and until then `commit websocket observed response failed` is
+logged at WARN. Up to `RESPONSE_STATE_MAX_RECORD_BYTES` (at least 8 MiB) of input per
+connection waits in memory for this. A response whose input was larger, and one that a
+version before this change stored, continues only on its own channel; elsewhere the
+gateway answers `state_not_portable` (409) instead of replaying an answer without its
+question.
+
+HTTP continuations prefer the channel of any stored response, whichever transport created
+it and whatever its id looks like.
+
 Background creation is temporarily unavailable: HTTP requests with
 `background=true` fail before quota reservation or dispatch, and WebSocket frames
 requesting background execution are rejected before provider execution. This is

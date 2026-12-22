@@ -340,7 +340,8 @@ func TestSecurityResponseWSTerminalOwnershipHTTP(t *testing.T) {
 				require.ErrorIs(t, bindingErr, state.ErrNotFound)
 				require.Nil(t, binding)
 				require.EqualValues(t, 1, fixture.creates.Load(), "unfinished provider ID must not authorize a second same-socket dispatch")
-				require.True(t, websocket.IsCloseError(readErr, websocket.ClosePolicyViolation), "unfinished continuation must be denied on this socket")
+				require.NoError(t, readErr, "only the turn is refused")
+				require.Contains(t, string(reply), `"code":"previous_response_not_found"`, "unfinished continuation must be denied on this socket")
 				assertTerminalWSLedger(t, fixture, terminalWSHold, true, -1)
 			}
 		})

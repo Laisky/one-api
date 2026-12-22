@@ -120,9 +120,18 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	meter := newDeepSeekWSConservativeMeter(c)
 	hostedTools := newResponseWSHostedTools(c, meta)
 	turns := newResponseWSTurns(c, meta, preConsumedQuota)
+	stored := newResponseWSStore(c, meta)
 	var frameFunded atomic.Int64
-	bizErrResult, usage, observedResponses := openai.ResponseAPIWebSocketHandlerWithAdmission(
-		c, meta, responseWebSocketToolAdmission(c, meta, &frameFunded, turns), openai.ResponseAPIWebSocketObservers{
+	admission := responseWebSocketToolAdmission(c, meta, &frameFunded, turns)
+	bizErrResult, usage, _ := openai.ResponseAPIWebSocketHandlerWithAdmission(
+		c, meta, func(ctx context.Context, frame []byte, upstreamURL string) error {
+			if err := admission(ctx, frame, upstreamURL); err != nil {
+				return err
+			}
+			// The frame still names the response it continues by the id the caller knows.
+			stored.admit(frame)
+			return nil
+		}, openai.ResponseAPIWebSocketObservers{
 			OnForwardedCreate: meter.onForwardedCreate,
 			OnUpstreamEvent: func(frame []byte) {
 				meter.onUpstreamEvent(frame)
@@ -138,7 +147,11 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 				}
 				return outbound, tier, err
 			},
-			OnTurnOutcome: turns.settle,
+			OnTurnOutcome: func(outcome openai.ResponseAPIWSTurnOutcome) {
+				turns.settle(outcome)
+				stored.answered(outcome)
+			},
+			OnStoredResponse: stored.keep,
 			Drain: openai.ResponseAPIWebSocketDrain{Limit: responseWSDrainLimit, Stop: responseWSDrainStop,
 				Grace: responseWSDrainGrace()},
 		},
@@ -156,11 +169,7 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 		return true, bizErrResult
 	}
 
-	// Commit store!=false completed responses observed on the socket so their
-	// upstream IDs are retrievable over HTTP afterwards (ST-011). No-op unless the
-	// gateway state feature is active for this owner; store=false responses were
-	// already excluded by the proxy collector (SEC06).
-	commitWebSocketObservedResponses(c, meta, observedResponses)
+	stored.finish()
 
 	if usage == nil {
 		usage = &relaymodel.Usage{}

@@ -62,11 +62,10 @@ func SelectResponseWebSocketChannel(c *gin.Context, requestModel, previousRespon
 }
 
 // responseWebSocketAffinityChannel is responseStateAffinityChannel for the first event of
-// a Responses WebSocket. Three things differ from HTTP. A response that was created over
-// WebSocket keeps the id of its provider, so an id of any shape is looked up. Another
-// channel cannot replay the stored items, so a response whose channel cannot be used now
-// is an error instead of a reason to try one. And a conversation prefers no channel,
-// because the WebSocket refuses it on all of them.
+// a Responses WebSocket. Two things differ from HTTP. Another channel cannot replay the
+// stored items, so a response whose channel cannot be used now is an error instead of a
+// reason to try one. And a conversation prefers no channel, because the WebSocket refuses
+// it on all of them.
 //
 // Parameters:
 //   - c: the request.

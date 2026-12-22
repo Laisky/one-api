@@ -9,6 +9,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/state"
 )
@@ -32,6 +33,9 @@ func newResponseWSContinuation(t *testing.T, id int) *responseWSContinuation {
 		preferred.channel(id, "sk-ws-preferred", 9, "gpt-5.6-terra", ""), holder.channel(id+1, "sk-ws-holder", 1, "gpt-5.6-terra", ""))}
 	state.SetForTest(state.NewMemoryStore(state.DefaultLimits()))
 	t.Cleanup(func() { state.SetForTest(nil) })
+	// Requests over HTTP reach the same two providers. The cleanup of the gateway
+	// restores the client.
+	client.HTTPClient = &http.Client{}
 	return g
 }
 
@@ -56,6 +60,21 @@ func (g *responseWSContinuation) continueFrom(t *testing.T, query, previous stri
 	return g.converse(t, conn, closed, responseWSCreate(`,"model":"gpt-5.6-terra","previous_response_id":"`+previous+`"`))
 }
 
+// onHolder opens a connection that reaches the holder, because the other channel is out of
+// service until it is open. Parameters: t owns the assertions. Returns: the connection.
+func (g *responseWSContinuation) onHolder(t *testing.T) *websocket.Conn {
+	t.Helper()
+	serve := func(status int, enabled bool) {
+		require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", g.holderID-1).Update("status", status).Error)
+		require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", g.holderID-1).Update("enabled", enabled).Error)
+	}
+	serve(model.ChannelStatusManuallyDisabled, false)
+	conn, status, body := g.dial(t, "?model=gpt-5.6-terra", "")
+	require.Equal(t, http.StatusSwitchingProtocols, status, body)
+	serve(model.ChannelStatusEnabled, true)
+	return conn
+}
+
 // disableHolder takes the channel that holds the responses out of service. Parameters: t
 // owns the assertions.
 func (g *responseWSContinuation) disableHolder(t *testing.T) {
@@ -78,16 +97,8 @@ func TestE2EResponsesWebSocketContinuesOnItsChannel(t *testing.T) {
 	mine := state.OwnerScope{UserID: e2eUserID, TokenID: e2eTokenID}
 	t.Run("after_a_reconnect", func(t *testing.T) {
 		g := newResponseWSContinuation(t, 939901)
-		// The first connection reaches the holder because it is the only channel then.
-		preferred := model.DB.Model(&model.Channel{}).Where("id = ?", 939901)
-		abilities := model.DB.Model(&model.Ability{}).Where("channel_id = ?", 939901)
-		require.NoError(t, preferred.Update("status", model.ChannelStatusManuallyDisabled).Error)
-		require.NoError(t, abilities.Update("enabled", false).Error)
-		conn, _, _ := g.dial(t, "", "")
-		first := g.converse(t, conn, false, responseWSCreate(`,"model":"gpt-5.6-terra"`))
+		first := g.converse(t, g.onHolder(t), false, responseWSCreate(`,"model":"gpt-5.6-terra"`))
 		require.Equal(t, []string{g.holder.ids + "1"}, first.Completed)
-		require.NoError(t, preferred.Update("status", model.ChannelStatusEnabled).Error)
-		require.NoError(t, abilities.Update("enabled", true).Error)
 
 		before := g.ledger(t)
 		outcome := g.continueFrom(t, "", first.Completed[0], false)
@@ -98,7 +109,7 @@ func TestE2EResponsesWebSocketContinuesOnItsChannel(t *testing.T) {
 		row := g.requireSettled(t, g.lastRequest(t), before, responseWSTerraTurn, false)
 		require.Equal(t, g.holderID, row.ChannelId)
 
-		conn, _, _ = g.dial(t, "", "")
+		conn, _, _ := g.dial(t, "", "")
 		require.Len(t, g.converse(t, conn, false, responseWSCreate(`,"model":"gpt-5.6-terra"`)).Completed, 1)
 		require.Len(t, g.preferred.previous, 1, "a turn that continues nothing takes the usual channel")
 	})
@@ -118,9 +129,10 @@ func TestE2EResponsesWebSocketContinuesOnItsChannel(t *testing.T) {
 // TestE2EResponsesWebSocketRefusesForeignResponse proves that a response of another user
 // or of another key of the same user is as unknown as an id that never existed: the same
 // channel is connected, even when the one that holds the response is disabled, and the
-// caller reads the same words. No provider sees the turn and nothing is charged.
+// caller reads the same words. No provider sees the turn and nothing is charged. The
+// answer is OpenAI's own event for an unknown response, and as there the connection
+// stays open, so that the caller can send the turn again with its whole input.
 func TestE2EResponsesWebSocketRefusesForeignResponse(t *testing.T) {
-	refused := responseWSOutcome{Close: websocket.ClosePolicyViolation, Reason: "response authorization denied"}
 	for index, tc := range []struct {
 		name  string
 		owner state.OwnerScope
@@ -144,8 +156,10 @@ func TestE2EResponsesWebSocketRefusesForeignResponse(t *testing.T) {
 			if tc.disabled {
 				g.disableHolder(t)
 			}
+			refused := responseWSOutcome{Status: http.StatusBadRequest, Code: "previous_response_not_found",
+				Message: "Previous response with id '" + id + "' not found."}
 			before := g.ledger(t)
-			require.Equal(t, refused, g.continueFrom(t, tc.query, id, true))
+			require.Equal(t, refused, g.continueFrom(t, tc.query, id, false))
 			handshakes, _ := g.preferred.seen()
 			require.Len(t, handshakes, 1, "the usual channel is connected")
 			handshakes, _ = g.holder.seen()
@@ -153,6 +167,14 @@ func TestE2EResponsesWebSocketRefusesForeignResponse(t *testing.T) {
 			preferred, holder := g.turns()
 			require.Zero(t, preferred+holder)
 			g.requireNothingCharged(t, g.lastRequest(t), before)
+
+			conn, status, body := g.dial(t, tc.query, "")
+			require.Equal(t, http.StatusSwitchingProtocols, status, body)
+			outcome := g.converse(t, conn, false, responseWSCreate(`,"model":"gpt-5.6-terra","previous_response_id":"`+id+`"`),
+				responseWSCreate(`,"model":"gpt-5.6-terra"`), responseWSCreate(`,"model":"gpt-5.6-terra","previous_response_id":"`+id+`"`))
+			refused.Completed = []string{g.preferred.ids + "1"}
+			require.Equal(t, refused, outcome, "the turn between the refused ones is answered")
+			g.requireSettled(t, g.lastRequest(t), before, responseWSTerraTurn, false)
 		})
 	}
 }

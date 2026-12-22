@@ -1,6 +1,7 @@
 package router
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -27,7 +28,8 @@ const (
 	responseWSMiniTurn  = int64(105)
 )
 
-// responseWSProvider is a loopback OpenAI that answers every response.create.
+// responseWSProvider is a loopback OpenAI that answers every response.create, and every
+// request over HTTP of a gateway whose HTTP client reaches it.
 type responseWSProvider struct {
 	server *httptest.Server
 	// refuse makes it answer the handshake with this HTTP status.
@@ -42,6 +44,25 @@ type responseWSProvider struct {
 	models    []string
 	// previous are the previous_response_id values of the turns.
 	previous []string
+	// calls are the requests that open no socket.
+	calls []e2eCall
+}
+
+// answerHTTP answers a request that opens no socket with the usage of a scripted turn.
+// Parameters: t owns the assertions and w and r are those of the handler.
+func (p *responseWSProvider) answerHTTP(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	call := e2eCall{Credential: strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), Method: r.Method, Path: r.URL.Path}
+	if err := json.NewDecoder(r.Body).Decode(&call.Body); err != nil {
+		t.Errorf("unexpected provider request %s %s: %v", r.Method, r.URL, err)
+	}
+	p.mu.Lock()
+	p.calls = append(p.calls, call)
+	p.mu.Unlock()
+	reply := e2eSuccess(call, "gpt-5.6-terra", "default", e2eUsage{Input: 1000, Output: 100})
+	w.Header().Set("Content-Type", cmp.Or(reply.ContentType, "application/json"))
+	if _, err := w.Write([]byte(reply.Body)); err != nil {
+		t.Error(err)
+	}
 }
 
 // newResponseWSProvider starts a provider. Parameters: t owns it and refuse is the status
@@ -50,6 +71,10 @@ func newResponseWSProvider(t *testing.T, refuse int) *responseWSProvider {
 	t.Helper()
 	p := &responseWSProvider{refuse: refuse, ids: "resp_ws_"}
 	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !websocket.IsWebSocketUpgrade(r) {
+			p.answerHTTP(t, w, r)
+			return
+		}
 		p.mu.Lock()
 		p.handshakes = append(p.handshakes, r.Header.Get("Authorization")+" "+r.URL.RequestURI())
 		p.protocols = append(p.protocols, r.Header.Get("Sec-WebSocket-Protocol"))
@@ -82,8 +107,9 @@ func newResponseWSProvider(t *testing.T, refuse int) *responseWSProvider {
 			p.models, p.previous = append(p.models, create.Model), append(p.previous, create.Previous)
 			p.mu.Unlock()
 			if err := conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"type":"response.completed","response":{"id":"%s%d","object":"response",`+
-				`"status":"completed","model":%q,"service_tier":"default","output":[],"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100,`+
-				`"input_tokens_details":{"cached_tokens":0}}}}`, p.ids, turn, create.Model)); err != nil {
+				`"status":"completed","model":%q,"service_tier":"default","output":[{"type":"message","id":"msg_%d","status":"completed","role":"assistant",`+
+				`"content":[{"type":"output_text","text":"answer %d","annotations":[]}]}],"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100,`+
+				`"input_tokens_details":{"cached_tokens":0}}}}`, p.ids, turn, create.Model, turn, turn)); err != nil {
 				return
 			}
 		}

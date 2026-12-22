@@ -239,6 +239,13 @@ func hydratePreviousResponseChain(ctx context.Context, store state.ResponseState
 			}
 			return nil, stateErrorf(codeStateStoreUnavailable, http.StatusServiceUnavailable, "load response chain: %v", err)
 		}
+		if len(rec.InputItems) == 0 && rec.Binding != nil && rec.Binding.UpstreamResponseID == rec.GatewayResponseID {
+			// Only the provider knows what this turn was asked. Its answer alone would
+			// silently replay a conversation without the question.
+			metrics.RecordStateEvent(metrics.StateCategoryPortability, metrics.StateOutcomeNotPortable)
+			return nil, stateErrorf(codeStateNotPortable, http.StatusConflict,
+				"the input of a previous response is stored only by its provider, whose channel cannot be used now; send the whole input without previous_response_id")
+		}
 		if len(targets) > 0 {
 			if boundaryErr := validateStoredGoogleMetadata(rec.InputItems, rec.Binding, targets[0]); boundaryErr != nil {
 				return nil, boundaryErr

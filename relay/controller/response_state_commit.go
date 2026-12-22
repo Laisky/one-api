@@ -28,9 +28,11 @@ const ctxPendingStateCommit = "response_state_pending_commit"
 
 // pendingStateCommit is the snapshot captured before hydration.
 type pendingStateCommit struct {
-	owner          state.OwnerScope
-	inputItems     []state.ItemEnvelope
-	instructions   *string
+	owner        state.OwnerScope
+	inputItems   []state.ItemEnvelope
+	instructions *string
+	// parentID is the response the turn continues. A commit follows only on a request
+	// whose parent the store has resolved, so an id of any shape is a stored one.
 	parentID       string
 	conversationID string
 	storeMode      bool
@@ -51,15 +53,6 @@ func capturePendingStateCommit(c *gin.Context, meta *metalib.Meta, req *openai.R
 		return
 	}
 
-	items := make([]state.ItemEnvelope, 0, len(req.Input))
-	for _, raw := range req.Input {
-		env, err := inputItemToEnvelope(raw)
-		if err != nil {
-			continue
-		}
-		items = append(items, env)
-	}
-
 	prevID := ""
 	if req.PreviousResponseId != nil {
 		prevID = strings.TrimSpace(*req.PreviousResponseId)
@@ -67,7 +60,7 @@ func capturePendingStateCommit(c *gin.Context, meta *metalib.Meta, req *openai.R
 
 	c.Set(ctxPendingStateCommit, &pendingStateCommit{
 		owner:          owner,
-		inputItems:     items,
+		inputItems:     inputItemsToEnvelopes(req.Input),
 		instructions:   req.Instructions,
 		parentID:       prevID,
 		conversationID: req.Conversation.ConversationID(),
@@ -90,6 +83,21 @@ func pendingCommitFromContext(c *gin.Context) *pendingStateCommit {
 		}
 	}
 	return nil
+}
+
+// inputItemsToEnvelopes converts the incremental input of a turn for the state store.
+// Parameters: input is the input as decoded. Returns: one envelope for each item that can
+// be encoded.
+func inputItemsToEnvelopes(input openai.ResponseAPIInput) []state.ItemEnvelope {
+	items := make([]state.ItemEnvelope, 0, len(input))
+	for _, raw := range input {
+		env, err := inputItemToEnvelope(raw)
+		if err != nil {
+			continue
+		}
+		items = append(items, env)
+	}
+	return items
 }
 
 // inputItemToEnvelope builds a lossless envelope from a Response API input item,
@@ -163,11 +171,6 @@ func commitFallbackResponseNode(c *gin.Context, commit *pendingStateCommit, outp
 		return result
 	}
 
-	parentID := ""
-	if state.LooksLikeGatewayResponseID(commit.parentID) {
-		parentID = commit.parentID
-	}
-
 	var usageRaw json.RawMessage
 	if usage != nil {
 		if b, err := json.Marshal(usage); err == nil {
@@ -180,7 +183,7 @@ func commitFallbackResponseNode(c *gin.Context, commit *pendingStateCommit, outp
 		Owner:             commit.owner,
 		CreatedAt:         time.Now().Unix(),
 		Status:            status,
-		ParentResponseID:  parentID,
+		ParentResponseID:  commit.parentID,
 		ConversationID:    commit.conversationID,
 		InputItems:        commit.inputItems,
 		Instructions:      commit.instructions,
@@ -242,101 +245,47 @@ func fingerprintID(id string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// commitWebSocketObservedResponses records the store!=false completed responses
-// observed on a native Responses websocket so their upstream IDs are retrievable
-// over HTTP afterwards (proposal ST-011, Section 5.9). The native passthrough
-// leaves connection-local store=false state to the upstream; only store=true
-// responses reach this function. Each record is keyed by (and idempotent on) the
-// raw upstream response ID, so a reconnect that re-observes the same response does
-// not create a duplicate node. Non-terminal (queued/in_progress) responses are
-// skipped. Commit failures are logged, never fatal to the already-completed
-// socket session.
-func commitWebSocketObservedResponses(c *gin.Context, meta *metalib.Meta, responses []*openai.ResponseAPIResponse) {
-	if len(responses) == 0 || !responseStateActive(meta) {
-		return
-	}
-	owner := stateOwnerFromMeta(meta)
-	if !owner.Valid() {
-		return
-	}
-	store := state.Store()
-	if store == nil {
-		return
-	}
-	lg := gmw.GetLogger(c)
-	// Bound the synchronous commit so a slow/hung shared store cannot block the
-	// post-websocket billing path indefinitely (review finding). The context is
-	// detached from request cancellation so a client disconnect after upstream
-	// completion does not abort the commit (STR07).
-	ctx, cancel := context.WithTimeout(detachedCommitContext(c), 5*time.Second)
-	defer cancel()
-
-	for _, resp := range responses {
-		if resp == nil || resp.Id == "" {
+// providerResponseRecord describes a finished response of a native provider for the state
+// store. The provider keeps the response as well, so the record has its id, and its binding
+// lets the same channel continue it with nothing but new input. Parameters: owner is the
+// wallet it belongs to, binding the channel that answered and response the provider's
+// response. Returns: the record, without anything about the request.
+func providerResponseRecord(owner state.OwnerScope, binding state.ProviderBinding, response *openai.ResponseAPIResponse) *state.ResponseStateRecord {
+	outEnvs := make([]state.ItemEnvelope, 0, len(response.Output))
+	for i := range response.Output {
+		raw, err := json.Marshal(response.Output[i])
+		if err != nil {
 			continue
 		}
-		if openai.IsResponseStatusNonTerminal(resp.Status) {
-			// A completion event that still reports unfinished work must not
-			// become a continuation binding (#483).
-			lg.Warn("skipping gateway state commit for non-terminal websocket response",
-				zap.String("status", resp.Status),
-				zap.String("response_id", resp.Id),
-			)
+		env, err := state.NewItemEnvelope(raw, "openai")
+		if err != nil {
 			continue
 		}
-
-		outEnvs := make([]state.ItemEnvelope, 0, len(resp.Output))
-		for i := range resp.Output {
-			raw, err := json.Marshal(resp.Output[i])
-			if err != nil {
-				continue
-			}
-			env, err := state.NewItemEnvelope(raw, "openai")
-			if err != nil {
-				continue
-			}
-			outEnvs = append(outEnvs, env)
+		outEnvs = append(outEnvs, env)
+	}
+	var usageRaw json.RawMessage
+	if response.Usage != nil {
+		if b, err := json.Marshal(response.Usage); err == nil {
+			usageRaw = b
 		}
-
-		var usageRaw json.RawMessage
-		if resp.Usage != nil {
-			if b, err := json.Marshal(resp.Usage); err == nil {
-				usageRaw = b
-			}
-		}
-		status := resp.Status
-		if status == "" {
-			status = state.StatusCompleted
-		}
-
-		rec := &state.ResponseStateRecord{
-			GatewayResponseID: resp.Id,
-			Owner:             owner,
-			CreatedAt:         time.Now().Unix(),
-			Status:            status,
-			RequestedModel:    resp.Model,
-			StoreMode:         true,
-			OutputItems:       outEnvs,
-			Usage:             usageRaw,
-			CompletionStatus:  status,
-			Binding: &state.ProviderBinding{
-				ChannelID:          meta.ChannelId,
-				APIType:            meta.APIType,
-				ActualModel:        meta.ActualModelName,
-				UpstreamResponseID: resp.Id,
-			},
-			ExpiresAt: time.Now().Add(state.ResponseTTLFromConfig()).Unix(),
-		}
-		// Idempotent by the upstream response ID so a socket reconnect that
-		// re-observes the same completed response does not double-write (WS04, S05).
-		if _, err := store.CreateResponse(ctx, rec, resp.Id); err != nil {
-			metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitFailed)
-			// Log a short hash of the upstream id, never the raw provider id (OBS07).
-			lg.Warn("commit websocket observed response failed",
-				zap.Error(err), zap.String("upstream_response_fp", fingerprintID(resp.Id)))
-			continue
-		}
-		metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitted)
+	}
+	status := response.Status
+	if status == "" {
+		status = state.StatusCompleted
+	}
+	binding.UpstreamResponseID = response.Id
+	return &state.ResponseStateRecord{
+		GatewayResponseID: response.Id,
+		Owner:             owner,
+		CreatedAt:         time.Now().Unix(),
+		Status:            status,
+		RequestedModel:    response.Model,
+		StoreMode:         true,
+		OutputItems:       outEnvs,
+		Usage:             usageRaw,
+		CompletionStatus:  status,
+		Binding:           &binding,
+		ExpiresAt:         time.Now().Add(state.ResponseTTLFromConfig()).Unix(),
 	}
 }
 
@@ -367,10 +316,6 @@ func commitResponseNodeWithID(c *gin.Context, commit *pendingStateCommit, gatewa
 		outEnvs = append(outEnvs, env)
 	}
 
-	parentID := ""
-	if state.LooksLikeGatewayResponseID(commit.parentID) {
-		parentID = commit.parentID
-	}
 	var usageRaw json.RawMessage
 	if usage != nil {
 		if b, err := json.Marshal(usage); err == nil {
@@ -383,7 +328,7 @@ func commitResponseNodeWithID(c *gin.Context, commit *pendingStateCommit, gatewa
 		Owner:             commit.owner,
 		CreatedAt:         time.Now().Unix(),
 		Status:            status,
-		ParentResponseID:  parentID,
+		ParentResponseID:  commit.parentID,
 		ConversationID:    commit.conversationID,
 		InputItems:        commit.inputItems,
 		Instructions:      commit.instructions,

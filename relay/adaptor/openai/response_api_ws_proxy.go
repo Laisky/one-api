@@ -73,6 +73,10 @@ type ResponseAPIWebSocketObservers struct {
 	// or without any provider work. A create that is never reported has done work
 	// of unknown extent.
 	OnTurnOutcome func(ResponseAPIWSTurnOutcome)
+	// OnStoredResponse receives each finished response that the provider stores, after
+	// its OnTurnOutcome and before the caller receives its last event. Until it returns,
+	// the caller waits. Without it the handler returns those responses at the end.
+	OnStoredResponse func(*ResponseAPIResponse)
 	// Drain keeps reading the provider for turns that are still open when the
 	// caller's side ends or the gateway stops. The other observers see those events
 	// as well.
@@ -108,8 +112,8 @@ func ResponseAPIWebSocketHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.Erro
 // a caller without an open turn is told to reconnect at once, and one with open turns
 // as soon as they have ended. A caller that was upgraded before its channel was known
 // (see ResponseWSClient) stays connected when no provider accepts the session, so that
-// the request can try another channel. It returns the proxy
-// error, aggregated usage, and observed stored responses after both directions have
+// the request can try another channel. It returns the proxy error, aggregated usage,
+// and the stored responses that no observer has received, after both directions have
 // drained. A denial before any dispatch releases the handshake hold through the
 // caller's existing refund path; a later denial retains earlier accepted-work
 // settlement.
@@ -189,7 +193,7 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 	// stored collects the store!=false completed response objects observed on the
 	// upstream->client leg. It is written only by that single goroutine and read
 	// only after both legs drain below, so no further synchronization is needed.
-	stored := &responseAPIWSStoreCollector{ownership: ownership}
+	stored := &responseAPIWSStoreCollector{ownership: ownership, onStored: observed.OnStoredResponse}
 	requestContext := c.Request.Context()
 	receipts := &responseAPIWSUsageCollector{usage: usage, onOutcome: observed.OnTurnOutcome}
 	if observed.Drain.stopping() {
@@ -261,6 +265,8 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 // (proposal Section 5.9, SEC06).
 type responseAPIWSStoreCollector struct {
 	ownership *responseWSSessionOwnership
+	// onStored, when set, receives each response instead of responses.
+	onStored  func(*ResponseAPIResponse)
 	responses []*ResponseAPIResponse
 	seen      map[string]struct{}
 }
@@ -303,6 +309,10 @@ func (c *responseAPIWSStoreCollector) collect(msg []byte) {
 		return
 	}
 	c.seen[resp.Id] = struct{}{}
+	if c.onStored != nil {
+		c.onStored(&resp)
+		return
+	}
 	c.responses = append(c.responses, &resp)
 }
 
@@ -416,11 +426,22 @@ func copyResponseAPIClientToUpstream(ctx context.Context, held *ResponseWSClient
 // forwardResponseAPIClientFrame applies the rules of copyResponseAPIClientToUpstream
 // to one frame and dispatches it. Parameters: mt and msg are the frame as received,
 // the others are those of copyResponseAPIClientToUpstream. Returns: the reason the
-// session has to end, or nil once the frame was dispatched.
+// session has to end, or nil once the frame was dispatched or only its turn was refused
+// (see refusedContinuationEvent).
 func forwardResponseAPIClientFrame(ctx context.Context, src, dst *websocket.Conn, mt int, msg []byte, meta *rmeta.Meta, ownership *responseWSSessionOwnership, admission ResponseAPIWebSocketAdmission, upstreamURL string, receipts *responseAPIWSUsageCollector, observed ResponseAPIWebSocketObservers) error {
 	boundOriginModel, boundActualModel := meta.OriginModelName, meta.ActualModelName
 	outbound, authorizationErr := ownership.authorize(ctx, meta, msg)
 	if authorizationErr != nil {
+		event, eventErr := refusedContinuationEvent(msg, authorizationErr)
+		if eventErr != nil {
+			return eventErr
+		}
+		if event != nil {
+			// Only the turn fails. A session without another one costs nothing.
+			gmw.GetLogger(ctx).Warn("refused a WebSocket turn: its previous response cannot be continued",
+				zap.String("reason", authorizationErr.Error()))
+			return errors.WithStack(ownership.writeClientMessage(src, websocket.TextMessage, event))
+		}
 		ownership.denied.Store(true)
 		// Control writes are safe alongside the upstream-to-client writer.
 		reason := responseWSAuthorizationCloseReason(authorizationErr)

@@ -79,13 +79,14 @@ func TestSecurityResponseWSNoIDClosureHTTP(t *testing.T) {
 			if scenario == "terminal_then_unidentified_creation" {
 				sendTerminalWSCreate(t, fixture, terminalWSFirstID)
 			}
-			_, _, closeErr := fixture.client.ReadMessage()
+			_, reply, closeErr := fixture.client.ReadMessage()
 			if scenario == "rejected_before_dispatch" {
-				require.True(t, websocket.IsCloseError(closeErr, websocket.ClosePolicyViolation))
+				require.NoError(t, closeErr, "only the turn is refused")
+				require.Contains(t, string(reply), `"code":"previous_response_not_found"`)
+				require.NoError(t, fixture.client.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second)))
 				select {
 				case result := <-fixture.done:
-					require.NotNil(t, result.err)
-					require.Equal(t, "response_websocket_request_rejected", result.err.Code)
+					require.Nil(t, result.err)
 				case <-time.After(5 * time.Second):
 					t.Fatal("controller did not finish pre-dispatch rejection")
 				}

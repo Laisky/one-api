@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -19,8 +20,10 @@ import (
 )
 
 // TestResponseAPIWSOwnership checks real socket dispatch for owner bindings and rejects alternate-path background work.
+// A turn that continues a response which the caller does not have here is answered with OpenAI's event, and the
+// connection stays usable.
 func TestResponseAPIWSOwnership(t *testing.T) {
-	for _, scenario := range []string{"initial", "owner", "foreign", "unknown", "disabled", "other-channel", "background", "binary-foreign"} {
+	for _, scenario := range []string{"initial", "owner", "foreign", "unknown", "disabled", "other-channel", "store-failure", "background", "binary-foreign"} {
 		t.Run(scenario, func(t *testing.T) {
 			store := state.NewMemoryStore(state.DefaultLimits())
 			state.SetForTest(store)
@@ -29,6 +32,9 @@ func TestResponseAPIWSOwnership(t *testing.T) {
 			require.NoError(t, err)
 			if scenario == "disabled" {
 				state.SetForTest(nil)
+			}
+			if scenario == "store-failure" {
+				state.SetForTest(unreadableResponseStore{store})
 			}
 			received := make(chan string, 4)
 			upstream := newOwnershipUpstream(t, received)
@@ -52,7 +58,7 @@ func TestResponseAPIWSOwnership(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 			defer func() { require.NoError(t, conn.Close()) }()
-			payload := `{"type":"response.create","model":"gpt-4o-mini","previous_response_id":"resp_gateway","input":"continue"}`
+			payload := `{"type":"response.create","model":"gpt-4o-mini","stream_id":"main","previous_response_id":"resp_gateway","input":"continue"}`
 			if scenario == "initial" {
 				payload = `{"type":"response.create","model":"gpt-4o-mini","input":"hello"}`
 			}
@@ -68,8 +74,28 @@ func TestResponseAPIWSOwnership(t *testing.T) {
 			}
 			require.NoError(t, conn.WriteMessage(frameType, []byte(payload)))
 			require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
-			_, _, readErr := conn.ReadMessage()
-			if scenario == "owner" || scenario == "initial" {
+			_, answer, readErr := conn.ReadMessage()
+			refused := scenario != "owner" && scenario != "initial" && scenario != "background"
+			if refused {
+				require.NoError(t, readErr, "only the turn is refused")
+				id := "resp_gateway"
+				if scenario == "unknown" {
+					id = "resp_unknown"
+				}
+				event := `{"type":"error","status":400,"stream_id":"main","error":{"type":"invalid_request_error","code":"previous_response_not_found",` +
+					`"message":"Previous response with id '` + id + `' not found.","param":"previous_response_id"}}`
+				if scenario == "store-failure" {
+					event = `{"type":"error","status":503,"stream_id":"main","error":{"type":"server_error","code":"state_store_unavailable","param":"previous_response_id",` +
+						`"message":"The previous response could not be looked up. Send the turn again, or send the whole input without previous_response_id."}}`
+				}
+				require.JSONEq(t, event, string(answer))
+				require.Empty(t, received, "rejected frame reached the provider")
+				require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","input":"the whole input"}`)))
+				_, answer, readErr = conn.ReadMessage()
+				require.NoError(t, readErr)
+				require.Contains(t, string(answer), "response.completed")
+				require.Contains(t, <-received, "the whole input")
+			} else if scenario == "owner" || scenario == "initial" {
 				require.NoError(t, readErr)
 				select {
 				case forwarded := <-received:
@@ -100,7 +126,7 @@ func TestResponseAPIWSOwnership(t *testing.T) {
 			}
 			select {
 			case bizErr := <-done:
-				if scenario == "owner" || scenario == "initial" {
+				if scenario != "background" {
 					require.Nil(t, bizErr)
 				} else {
 					require.NotNil(t, bizErr, "rejection before execution must release the handshake reservation")
@@ -110,6 +136,14 @@ func TestResponseAPIWSOwnership(t *testing.T) {
 			}
 		})
 	}
+}
+
+// unreadableResponseStore is a store whose response lookups fail.
+type unreadableResponseStore struct{ state.ResponseStateStore }
+
+// GetResponseBinding always fails. Its parameters are ignored.
+func (unreadableResponseStore) GetResponseBinding(context.Context, state.OwnerScope, string) (*state.ProviderBinding, error) {
+	return nil, errors.New("connection to the store lost")
 }
 
 // newOwnershipUpstream records every application frame, including binary frames, and returns a terminal fixture response.

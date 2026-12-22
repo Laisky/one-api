@@ -70,7 +70,9 @@ func parseConversationSelector(raw json.RawMessage) string {
 // websocket handshakes — the Responses websocket transport, row R07). Any miss,
 // unhealthy binding, or store error returns nil so the caller falls back to
 // normal selection and the fallback path replays canonical items (rows R02, R05).
-// It is a no-op unless the feature is enabled for this owner.
+// A response that a native provider created, over HTTP or WebSocket, is stored under
+// that provider's id, so an id of any shape is looked up. It is a no-op unless the
+// feature is enabled for this owner.
 func responseStateAffinityChannel(c *gin.Context, relayMode int, userGroup, requestModel string, isResponseWSHandshake bool) *model.Channel {
 	if relayMode != relaymode.ResponseAPI {
 		return nil
@@ -87,7 +89,7 @@ func responseStateAffinityChannel(c *gin.Context, relayMode int, userGroup, requ
 
 	var binding *state.ProviderBinding
 	switch {
-	case prevID != "" && state.LooksLikeGatewayResponseID(prevID):
+	case prevID != "" && len(prevID) <= maxContinuedResponseIDLength:
 		binding = lookupResponseBinding(c, owner, prevID)
 	case convID != "" && state.LooksLikeGatewayConversationID(convID):
 		if conv, err := state.Store().GetConversation(gmw.Ctx(c), owner, convID); err == nil {

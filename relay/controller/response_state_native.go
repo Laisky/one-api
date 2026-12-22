@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -151,7 +150,7 @@ func resolveNativeConversation(c *gin.Context, meta *metalib.Meta, req *openai.R
 // commitNativeResponseState commits the result of a native Responses upstream call
 // to gateway state so its upstream id is retrievable over HTTP and can back a
 // same-provider continuation or a stateless-client checkpoint (ST-021: STR01, M05,
-// PERF02). It mirrors commitWebSocketObservedResponses: the record is keyed by (and
+// PERF02). It mirrors responseWSStore: the record is keyed by (and
 // idempotent on) the raw upstream response id, and its binding carries that id as
 // the upstream handle. It is a no-op when the feature is inactive, store=false, or
 // the completed response object is unavailable. Commit failures are logged, never
@@ -183,53 +182,9 @@ func commitNativeResponseState(c *gin.Context, meta *metalib.Meta) {
 		return
 	}
 	store := state.Store()
-
-	outEnvs := make([]state.ItemEnvelope, 0, len(resp.Output))
-	for i := range resp.Output {
-		raw, err := json.Marshal(resp.Output[i])
-		if err != nil {
-			continue
-		}
-		env, err := state.NewItemEnvelope(raw, "openai")
-		if err != nil {
-			continue
-		}
-		outEnvs = append(outEnvs, env)
-	}
-
-	var usageRaw json.RawMessage
-	if resp.Usage != nil {
-		if b, err := json.Marshal(resp.Usage); err == nil {
-			usageRaw = b
-		}
-	}
-	status := resp.Status
-	if status == "" {
-		status = state.StatusCompleted
-	}
-
-	rec := &state.ResponseStateRecord{
-		GatewayResponseID: resp.Id,
-		Owner:             commit.owner,
-		CreatedAt:         time.Now().Unix(),
-		Status:            status,
-		ParentResponseID:  c.GetString(ctxNativeGatewayParent),
-		ConversationID:    commit.conversationID,
-		InputItems:        commit.inputItems,
-		Instructions:      commit.instructions,
-		RequestedModel:    commit.requestedModel,
-		StoreMode:         true,
-		OutputItems:       outEnvs,
-		Usage:             usageRaw,
-		CompletionStatus:  status,
-		Binding: &state.ProviderBinding{
-			ChannelID:          meta.ChannelId,
-			APIType:            meta.APIType,
-			ActualModel:        meta.ActualModelName,
-			UpstreamResponseID: resp.Id,
-		},
-		ExpiresAt: time.Now().Add(state.ResponseTTLFromConfig()).Unix(),
-	}
+	rec := providerResponseRecord(commit.owner, state.ProviderBinding{ChannelID: meta.ChannelId, APIType: meta.APIType, ActualModel: meta.ActualModelName}, &resp)
+	rec.ParentResponseID, rec.ConversationID = c.GetString(ctxNativeGatewayParent), commit.conversationID
+	rec.InputItems, rec.Instructions, rec.RequestedModel = commit.inputItems, commit.instructions, commit.requestedModel
 
 	// Bound the synchronous commit and detach it from request cancellation so a
 	// client disconnect after upstream completion still commits (STR07). The upstream
@@ -245,7 +200,7 @@ func commitNativeResponseState(c *gin.Context, meta *metalib.Meta) {
 	metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitted)
 
 	if commit.conversationID != "" {
-		appendItems := append(append([]state.ItemEnvelope{}, commit.inputItems...), outEnvs...)
+		appendItems := append(append([]state.ItemEnvelope{}, commit.inputItems...), rec.OutputItems...)
 		if _, err := store.AppendConversationItems(ctx, commit.owner, commit.conversationID, state.AnyVersion, appendItems, resp.Id); err != nil {
 			lg.Warn("append conversation items to gateway conversation failed", zap.Error(err))
 		}

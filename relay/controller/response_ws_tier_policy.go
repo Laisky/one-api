@@ -71,8 +71,8 @@ func newResponseWSTierFunding(c *gin.Context, meta *metalib.Meta, handshakeHold 
 }
 
 // observe accepts provider-confirmed, terminal response usage for continuations
-// within this socket. The gateway persists stored receipts only when the socket
-// finishes, so state.Store cannot resolve an earlier store=false/local turn.
+// within this socket. state.Store cannot resolve every earlier turn: a store=false
+// one is never persisted, and one that a failing store refused only later.
 func (s *responseWSTierFunding) observe(frame []byte) {
 	if s == nil || !s.enabled {
 		return
