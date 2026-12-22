@@ -470,7 +470,9 @@ func (a *Adaptor) getDefaultHostAndLocation(meta *meta.Meta) (baseHost, location
 	location = "us-central1"
 
 	// Check if model requires global endpoint
-	if IsRequireGlobalEndpoint(meta.ActualModelName) {
+	if embedding := geminiEmbeddingLocation(meta.ActualModelName, meta.Config.Region); embedding != "" {
+		location = embedding
+	} else if IsRequireGlobalEndpoint(meta.ActualModelName) {
 		location = globalLocation
 	} else if meta.Config.Region != "" {
 		location = meta.Config.Region

@@ -535,7 +535,10 @@ func postConsumeQuota(ctx context.Context,
 		// Keep what was already debited, less an output limit that only the
 		// reservation assumed: this charges nothing extra and refunds no work.
 		quota = max(unmeasured.floor, usage.BillingEstimateQuotaFloor)
-		usage.BillingEstimateReason = lostUsageReason
+		if quota > 0 || meta.Mode != relaymode.Moderations {
+			// A free moderation model costs nothing whatever its answer omits.
+			usage.BillingEstimateReason = lostUsageReason
+		}
 	}
 
 	quotaDelta := quota - preConsumedQuota - incrementallyCharged
