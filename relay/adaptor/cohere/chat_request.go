@@ -197,14 +197,18 @@ func convertMessage(message *model.Message) (ChatMessage, error) {
 	converted := ChatMessage{Role: message.Role}
 	switch message.Role {
 	case "assistant":
-		if text := message.StringContent(); text != "" || len(message.ToolCalls) == 0 {
-			converted.Content = text
-		}
+		text := message.StringContent()
 		if len(message.ToolCalls) == 0 {
+			converted.Content = text
 			return converted, nil
 		}
-		// The plan is where v2 keeps what the model thought before its calls.
+		// v2 refuses text content beside tool calls. The plan is where it keeps what the
+		// model thought or said before them.
 		converted.ToolPlan = reasoningreplay.Text(message)
+		if converted.ToolPlan != "" && text != "" {
+			converted.ToolPlan += "\n"
+		}
+		converted.ToolPlan += text
 		for i := range message.ToolCalls {
 			call := &message.ToolCalls[i]
 			if call.Function == nil {

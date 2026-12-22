@@ -36,7 +36,9 @@ type PromptTokensDetails struct {
 }
 
 type EmbeddingRequest struct {
-	Model                string      `json:"model"`
+	// Model repeats the model of the batch, which the Gemini API requires and Vertex AI
+	// refuses in this form.
+	Model                string      `json:"model,omitempty"`
 	Content              ChatContent `json:"content"`
 	TaskType             string      `json:"taskType,omitempty"`
 	Title                string      `json:"title,omitempty"`
@@ -53,7 +55,9 @@ type EmbeddingData struct {
 
 type EmbeddingResponse struct {
 	Embeddings []EmbeddingData `json:"embeddings"`
-	Error      *Error          `json:"error,omitempty"`
+	// UsageMetadata is the provider's receipt; an API that states none leaves it empty.
+	UsageMetadata *UsageMetadata `json:"usageMetadata,omitempty"`
+	Error         *Error         `json:"error,omitempty"`
 }
 
 // CountTokensResponse captures Gemini countTokens output for embedding preflight.

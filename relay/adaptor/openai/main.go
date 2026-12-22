@@ -198,8 +198,13 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	return nil, &textResponse.Usage
 }
 
-// EmbeddingHandler processes non-streaming embedding responses from the OpenAI API and derives usage
-// information even when upstream omits the usage block.
+// EmbeddingUsageNotReported labels the charge of an embedding whose provider stated no
+// token count.
+const EmbeddingUsageNotReported = "embedding_usage_not_reported"
+
+// EmbeddingHandler processes non-streaming embedding responses from the OpenAI API. When the
+// provider omits the token count, it charges the gateway's own count plus a quarter, labelled
+// EmbeddingUsageNotReported: a provider's tokenizer was seen to count up to a fifth more.
 func EmbeddingHandler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	logger := gmw.GetLogger(c)
 	responseBody, err := io.ReadAll(resp.Body)
@@ -274,7 +279,8 @@ func EmbeddingHandler(c *gin.Context, resp *http.Response, promptTokens int, mod
 
 	usage := embeddingResponse.Usage
 	if usage.PromptTokens == 0 && promptTokens > 0 {
-		usage.PromptTokens = promptTokens
+		usage.PromptTokens = promptTokens + (promptTokens+3)/4
+		usage.BillingUpperBoundReason = EmbeddingUsageNotReported
 	}
 	if usage.TotalTokens == 0 {
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens

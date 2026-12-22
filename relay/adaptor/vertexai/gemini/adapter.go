@@ -52,6 +52,9 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		if err != nil {
 			return nil, errors.Wrap(err, "convert vertex AI gemini embedding request")
 		}
+		for i := range embeddingRequest.Requests {
+			embeddingRequest.Requests[i].Model = "" // the URL names it; Vertex refuses "models/..."
+		}
 		convertedRequest = embeddingRequest
 	} else {
 		if err := gemini.ValidateNativeToolSupport(c, request); err != nil {

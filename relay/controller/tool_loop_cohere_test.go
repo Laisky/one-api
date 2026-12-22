@@ -63,7 +63,7 @@ var cohereTextStart = cohereEvent("message-start", `{"id":"cohere-2","type":"mes
 
 // cohereV2Fixture answers like POST /v2/chat and refuses what the documented schema
 // refuses: another path, a role or tool_choice that v2 does not have, a tool without
-// parameters and a tool result without its call. Parameters: stream selects SSE.
+// parameters, text beside tool calls (captured 2026-12-22) and a tool result without its call. Parameters: stream selects SSE.
 // Returns: the provider reply function.
 func cohereV2Fixture(stream bool) func(*http.Request, map[string]any) legacyWireReply {
 	refuse := func(status int, message string) legacyWireReply {
@@ -86,6 +86,9 @@ func cohereV2Fixture(stream bool) func(*http.Request, map[string]any) legacyWire
 		for _, message := range wireMessages(body) {
 			for _, call := range asList(message["tool_calls"]) {
 				calls[call.(map[string]any)["id"]] = true
+			}
+			if _, stated := message["content"]; stated && len(asList(message["tool_calls"])) > 0 && message["content"] != "" {
+				return refuse(http.StatusBadRequest, "messages with non-empty 'tool_calls' cannot contain content items of type 'text': 'messages[1].content[0]'")
 			}
 			switch message["role"] {
 			case "system", "user", "assistant":
@@ -147,6 +150,38 @@ func TestCohereToolLoop(t *testing.T) {
 				require.JSONEq(t, `{"city":"Paris"}`, call["function"].(map[string]any)["arguments"].(string))
 				require.Equal(t, call["id"], messages[2]["tool_call_id"])
 				require.Equal(t, "sunny", messages[2]["content"])
+			})
+		}
+	}
+}
+
+// TestCohereReplayedTextBesideToolCalls verifies that a history whose assistant message
+// has text beside its tool calls, as other providers and Claude clients write it, is
+// accepted by Cohere with the text, and any reasoning before it, in the tool plan.
+func TestCohereReplayedTextBesideToolCalls(t *testing.T) {
+	const text = "I will look up the weather."
+	for _, tc := range []struct{ name, protocol, body, plan string }{
+		{"chat", "chat", `{"model":"command-a-reasoning-08-2025","max_tokens":64,"messages":[{"role":"user","content":"Weather in Paris?"},{"role":"assistant","content":"` + text + `","tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]},{"role":"tool","tool_call_id":"c1","content":"sunny"}]`, text},
+		{"chat_reasoning", "chat", `{"model":"command-a-reasoning-08-2025","max_tokens":64,"messages":[{"role":"user","content":"Weather in Paris?"},{"role":"assistant","reasoning_content":"Paris it is.","content":[{"type":"text","text":"` + text + `"}],"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]},{"role":"tool","tool_call_id":"c1","content":"sunny"}]`, "Paris it is.\n" + text},
+		{"messages", "messages", `{"model":"command-a-reasoning-08-2025","max_tokens":64,"messages":[{"role":"user","content":"Weather in Paris?"},{"role":"assistant","content":[{"type":"text","text":"` + text + `"},{"type":"tool_use","id":"c1","name":"get_weather","input":{"city":"Paris"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"sunny"}]}]`, text},
+		{"responses", "responses", `{"model":"command-a-reasoning-08-2025","max_output_tokens":64,"input":[{"role":"user","content":"Weather in Paris?"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"` + text + `"}]},{"type":"function_call","call_id":"c1","name":"get_weather","arguments":"{\"city\":\"Paris\"}"},{"type":"function_call_output","call_id":"c1","output":"sunny"}]`, text},
+	} {
+		for _, stream := range []bool{false, true} {
+			t.Run(tc.name+map[bool]string{false: "/json", true: "/stream"}[stream], func(t *testing.T) {
+				out := runToolLoop(t, toolLoopRun{channel: channeltype.Cohere, model: "command-a-reasoning-08-2025", protocol: tc.protocol, stream: stream,
+					body: tc.body + map[bool]string{false: `}`, true: `,"stream":true}`}[stream], reply: cohereV2Fixture(stream)})
+				require.Nil(t, out.apiErr, "%+v", out.apiErr)
+				require.Equal(t, "ack", parseToolLoopAnswer(t, tc.protocol, stream, out.writer.Body.String()).text)
+				var said strings.Builder
+				for _, message := range wireMessages(out.wire) {
+					if message["role"] != "assistant" {
+						continue
+					}
+					content, _ := message["content"].(string)
+					plan, _ := message["tool_plan"].(string)
+					said.WriteString(content + plan)
+				}
+				require.Equal(t, tc.plan, said.String(), "no replayed text is lost")
 			})
 		}
 	}

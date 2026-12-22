@@ -52,14 +52,14 @@ func GetKnownParameters() map[string]bool {
 // the request to proceed. This ensures forward compatibility when upstream services
 // add new parameters that one-api hasn't explicitly added yet.
 //
-// Note: Unknown parameters will be dropped during deserialization since they're not
-// defined in the struct. If you need a new parameter to be passed through, add it
+// Note: Unknown parameters reach a channel that receives the caller's own Chat body and are
+// dropped where the request is converted. If a parameter must survive a conversion, add it
 // to the appropriate request struct (e.g., GeneralOpenAIRequest).
 func ValidateUnknownParameters(requestBody []byte) error {
 	unknownParams := findUnknownParameters(requestBody)
 	if len(unknownParams) > 0 {
 		// Log warning but don't reject the request
-		logger.FromContext(context.Background()).Warn("request contains unknown parameters that will be ignored",
+		logger.FromContext(context.Background()).Warn("request contains parameters that one-api does not know; a channel that takes the original body still receives them",
 			zap.Strings("unknown_params", unknownParams),
 		)
 	}
@@ -74,7 +74,7 @@ func ValidateUnknownParametersWithContext(c *gin.Context, requestBody []byte) er
 	unknownParams := filterJinaNativeParameters(c, findUnknownParameters(requestBody))
 	if len(unknownParams) > 0 {
 		lg := gmw.GetLogger(c)
-		lg.Warn("request contains unknown parameters that will be ignored",
+		lg.Warn("request contains parameters that one-api does not know; a channel that takes the original body still receives them",
 			zap.Strings("unknown_params", unknownParams),
 		)
 	}

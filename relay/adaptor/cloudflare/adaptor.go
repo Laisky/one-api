@@ -107,15 +107,24 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 	return converted, nil
 }
 
-// DoRequest sends a Cloudflare request using the common adaptor transport.
+// DoRequest sends a Cloudflare request using the common adaptor transport. Text deltas of
+// a streamed answer that Workers AI wrote as numbers or other JSON values become strings
+// again before any reader sees them.
 func (a *Adaptor) DoRequest(c *gin.Context, metaInfo *meta.Meta, requestBody io.Reader) (*http.Response, error) {
-	return adaptor.DoRequestHelper(a, c, metaInfo, requestBody)
+	response, err := adaptor.DoRequestHelper(a, c, metaInfo, requestBody)
+	restoreStreamText(response)
+	return response, err
 }
 
 // DoResponse handles Cloudflare's OpenAI-compatible responses, including native
-// Responses API output and conversion back to Claude Messages when requested.
+// Responses API output and conversion back to Claude Messages when requested. An
+// embedding is charged by the cost that its header states.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, metaInfo *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
-	return (&openaiadaptor.Adaptor{}).DoResponse(c, resp, metaInfo)
+	usage, err = (&openaiadaptor.Adaptor{}).DoResponse(c, resp, metaInfo)
+	if resp != nil && metaInfo.Mode == relaymode.Embeddings {
+		applyStatedEmbeddingCost(resp.Header, metaInfo, usage)
+	}
+	return usage, err
 }
 
 // GetModelList returns the currently supported Cloudflare model identifiers.

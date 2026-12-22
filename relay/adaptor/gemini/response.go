@@ -325,10 +325,19 @@ func embeddingResponseGemini2OpenAI(response *EmbeddingResponse, promptTokens in
 			PromptTokensDetails: details,
 		},
 	}
-	for _, item := range response.Embeddings {
+	if receipt := response.UsageMetadata; receipt != nil && receipt.PromptTokenCount > 0 {
+		// What the provider counted for this answer replaces the count from before it.
+		reported := buildPromptUsageFromCountTokens(&CountTokensResponse{TotalTokens: receipt.PromptTokenCount, PromptTokensDetails: receipt.PromptTokensDetails})
+		openAIEmbeddingResponse.Usage.PromptTokens = reported.PromptTokens
+		openAIEmbeddingResponse.Usage.TotalTokens = reported.PromptTokens
+		if len(receipt.PromptTokensDetails) > 0 {
+			openAIEmbeddingResponse.Usage.PromptTokensDetails = reported.PromptTokensDetails
+		}
+	}
+	for index, item := range response.Embeddings {
 		openAIEmbeddingResponse.Data = append(openAIEmbeddingResponse.Data, openai.EmbeddingResponseItem{
 			Object:    `embedding`,
-			Index:     0,
+			Index:     index,
 			Embedding: item.Values,
 		})
 	}

@@ -482,10 +482,12 @@ func postConsumeQuota(ctx context.Context,
 	unmeasured := settleUnmeasuredOutput(ctx, meta, textRequest.Model, channelModelConfigs, usage, reservation)
 	settledAtEstimate := false
 	if usage == nil {
-		gmw.GetLogger(ctx).Error("post-billing received no usage; settling at the pre-consumed estimate",
-			zap.Int64("pre_consumed_quota", preConsumedQuota),
-			zap.String("model", textRequest.Model),
-		)
+		fields := []zap.Field{zap.Int64("pre_consumed_quota", preConsumedQuota), zap.String("model", textRequest.Model)}
+		if lg := gmw.GetLogger(ctx); meta.Mode == relaymode.Moderations {
+			lg.Debug("a moderation answer states no usage; settling at the pre-consumed estimate", fields...)
+		} else {
+			lg.Error("post-billing received no usage; settling at the pre-consumed estimate", fields...)
+		}
 		usage = &relaymodel.Usage{}
 		settledAtEstimate = true
 	} else if !hasBillableUsage(usage) && preConsumedQuota > 0 {
