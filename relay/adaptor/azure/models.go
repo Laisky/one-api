@@ -39,6 +39,11 @@ import "github.com/Laisky/one-api/relay/adaptor/openai"
 // First-party pricing applies to Foundry standard/global usage; regional/data-zone
 // or negotiated prices require channel overrides. Legacy entries are retained.
 var FoundryClaudeModels = []string{
+	// Verified 2026-12-21: GA. Opus 5.6 is "Hosted on Anthropic" only (Global
+	// Standard, 30-day data retention); Sonnet 5.6 is served by both hostings.
+	// https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/claude-models
+	"claude-opus-5-6",
+	"claude-sonnet-5-6",
 	// Verified 2026-10-12: GA on both Foundry hosting versions.
 	"claude-haiku-5-5",
 	// Generally available; Sonnet 5.5 is Global Standard at launch.

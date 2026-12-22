@@ -32,8 +32,12 @@ func TestClaude52OpaqueReplay(t *testing.T) {
 			require.Equal(t, raw, string(got))
 		}
 	}
-	original := strings.NewReader(`{"speed":"fast"}`)
+	// Unknown models keep their reader, but no model has a fast-mode tariff,
+	// so fast requests are refused for them too (see ValidateStandardSpeed).
+	original := strings.NewReader(`{"speed":"standard"}`)
 	got, err := PrepareRequestBody(nil, "custom-model", original)
 	require.NoError(t, err)
 	require.Same(t, original, got)
+	_, err = PrepareRequestBody(nil, "custom-model", strings.NewReader(`{"speed":"fast"}`))
+	require.ErrorContains(t, err, "fast mode")
 }

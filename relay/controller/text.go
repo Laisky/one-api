@@ -309,7 +309,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, doRequestRefundReason(err))
 		}
 		// ErrorWrapper will log the error, so we don't need to log it here
-		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
+		return wrapDoRequestError(err)
 	}
 	upstreamCapture := wrapUpstreamResponse(resp)
 	// Immediately record a provisional request cost using the estimated base quota

@@ -38,6 +38,22 @@ var gpt6CyberLongContextTier = adaptor.ModelRatioTier{
 	InputTokenThreshold: 272_001,
 }
 
+// gpt62CyberLongContextTier is GPT-6.2 Cyber's tier above 272K input tokens.
+// Unlike GPT-6 Cyber, OpenAI publishes a long-context 30m cache-write price.
+// The model card does not say whether the tier covers the whole request; the
+// pricing page states that long-context rates apply to all input and output
+// tokens of such a request, so the full request is billed at these rates.
+// Sources (verified 2026-12-21):
+//   - https://developers.openai.com/api/docs/models/gpt-6.2-cyber
+//   - https://developers.openai.com/api/docs/pricing
+var gpt62CyberLongContextTier = adaptor.ModelRatioTier{
+	Ratio:               80 * ratio.MilliTokensUsd,
+	CompletionRatio:     300.0 / 80.0,
+	CachedInputRatio:    4 * ratio.MilliTokensUsd,
+	CacheWrite5mRatio:   100 * ratio.MilliTokensUsd,
+	InputTokenThreshold: 272_001,
+}
+
 // gpt6ModelRatios captures Standard pricing and metadata for the GPT-6 family.
 // Sol and Luna were released on 2026-09-22; Terra was released 2026-10-26.
 // Only published model IDs are listed;
@@ -58,6 +74,7 @@ var gpt6CyberLongContextTier = adaptor.ModelRatioTier{
 // Canonical tier rates: https://developers.openai.com/api/docs/pricing.md
 //
 // Cyber source verified 2026-11-16: https://developers.openai.com/api/docs/models/gpt-6-cyber
+// Cyber 6.2 source verified 2026-12-21: https://developers.openai.com/api/docs/models/gpt-6.2-cyber
 var gpt6ModelRatios = map[string]adaptor.ModelConfig{
 	gpt63Astra: {
 		Ratio:             8.0 * ratio.MilliTokensUsd,
@@ -246,5 +263,19 @@ var gpt6ModelRatios = map[string]adaptor.ModelConfig{
 			"reasoning", "streaming", "tools", "structured_outputs", "web_search", "prompt_caching",
 		},
 		Description: "GPT-6 Cyber: reasoning for authorized security research; requires upstream Daybreak Red approval. Standard pricing; inputs over 272K use the long-context tier, where OpenAI publishes no cache-write price, so implicit prompt caching is disabled there unless the channel configures a long-context cache-write tier. 12h cache retention is not supported.",
+	},
+	"gpt-6.2-cyber": {
+		Ratio:             40 * ratio.MilliTokensUsd,
+		CompletionRatio:   200.0 / 40.0,
+		CachedInputRatio:  2 * ratio.MilliTokensUsd,
+		CacheWrite5mRatio: 50 * ratio.MilliTokensUsd, // Legacy field name; OpenAI uses 30m.
+		Tiers:             []adaptor.ModelRatioTier{gpt62CyberLongContextTier},
+		ContextLength:     1_050_000,
+		MaxOutputTokens:   128_000,
+		InputModalities:   []string{"text"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"reasoning", "streaming", "structured_outputs", "prompt_caching"},
+		Description: "GPT-6.2 Cyber (released 2026-12-21): reasoning for authorized security research through the Responses API only. Requires Daybreak Red trusted access plus separate model approval on a named project; access_programs.cyber defaults to daybreak_red upstream. Maximum input is 922,000 tokens. " +
+			"Standard HTTP pricing with 30m cache writes; inputs over 272K use the full-request long-context tier. 12h caching and other service tiers are not supported by this tariff.",
 	},
 }

@@ -104,6 +104,7 @@ The original author stopped maintaining the project, leaving critical PRs and ne
       - [Support gpt-image family for image generation \& edits](#support-gpt-image-family-for-image-generation--edits)
       - [Support o3-mini \& o3 \& o4-mini \& gpt-4.1 \& o3-pro \& reasoning content](#support-o3-mini--o3--o4-mini--gpt-41--o3-pro--reasoning-content)
       - [Support OpenAI Response API](#support-openai-response-api)
+      - [Support gpt-6 family](#support-gpt-6-family)
       - [Support gpt-5 family](#support-gpt-5-family)
       - [Support o3-deep-research \& o4-mini-deep-research](#support-o3-deep-research--o4-mini-deep-research)
       - [Support Codex Cli](#support-codex-cli)
@@ -1071,6 +1072,15 @@ Response:
 }
 ```
 
+#### Support gpt-6 family
+
+- **GPT-6.3**: gpt-6.3-astra
+- **GPT-6.2**: gpt-6.2-astra / gpt-6.2-sol / gpt-6.2-cyber (Daybreak Red trusted access, Responses API only)
+- **GPT-6.1**: gpt-6.1-sol / gpt-6.1-terra
+- **GPT-6**: gpt-6-astra / gpt-6-sol / gpt-6-luna / gpt-6-cyber (Daybreak Red trusted access)
+
+GPT-6 tool calling uses the Responses API; one-api converts Chat Completions and Claude Messages requests automatically. Only the Standard service tier is billed.
+
 #### Support gpt-5 family
 
 - **GPT-5.6** — Sol / Terra / Luna tiers (`gpt-5.6` aliases to `gpt-5.6-sol`; adds the new `max` reasoning effort): gpt-5.6 / gpt-5.6-sol / gpt-5.6-terra / gpt-5.6-luna
@@ -1084,7 +1094,7 @@ Response:
 
 ##### Realtime models
 
-- gpt-realtime-2.1 / gpt-realtime-2.1-mini / gpt-realtime-2 / gpt-realtime-1.5 / gpt-realtime (alias) / gpt-realtime-mini / gpt-realtime-translate / gpt-realtime-whisper
+- gpt-realtime-2.1 / gpt-realtime-2.1-mini / gpt-realtime-2 (retires 2027-06-01) / gpt-realtime-1.5 / gpt-realtime (alias) / gpt-realtime-mini / gpt-realtime-translate / gpt-realtime-whisper
 - ~~gpt-4o-realtime-preview~~ / ~~gpt-4o-realtime-preview-2025-06-03~~ / ~~gpt-4o-mini-realtime-preview~~ / ~~gpt-4o-mini-realtime-preview-2024-12-17~~ (GPT-4o realtime previews retired upstream 2026-05-07)
 
 #### Support o3-deep-research & o4-mini-deep-research
@@ -1304,7 +1314,11 @@ To use it:
 
 ![](https://s3.laisky.com/uploads/2025/09/claude-sonnet-4-5.png)
 
-~~claude-opus-4-0~~ (retired 2026-06-15) / ~~claude-opus-4-1~~ (retires 2026-08-05) / claude-opus-4-5 / claude-opus-4-6 / claude-opus-4-7 / claude-opus-4-8 / claude-opus-5 / ~~claude-sonnet-4-0~~ (retired 2026-06-15) / claude-sonnet-4-5 / claude-sonnet-4-6 / claude-sonnet-5 / claude-haiku-4-5
+~~claude-opus-4-0~~ (retired 2026-06-15) / ~~claude-opus-4-1~~ (retires 2026-08-05) / claude-opus-4-5 (retires 2027-01-22) / claude-opus-4-6 / claude-opus-4-7 / claude-opus-4-8 / ~~claude-sonnet-4-0~~ (retired 2026-06-15) / ~~claude-sonnet-4-5~~ (retired on the Claude API 2026-11-30) / claude-sonnet-4-6 / claude-haiku-4-5
+
+Claude 5.x: claude-opus-5 / claude-opus-5-5 / claude-opus-5-6 / claude-sonnet-5 / claude-sonnet-5-5 / claude-sonnet-5-6 / claude-haiku-5-5 / claude-fable-5 / claude-fable-5-1 / claude-fable-5-2 / claude-mythos-5 / claude-mythos-5-1 / claude-mythos-5-2
+
+Claude fast mode (`speed: "fast"`) is refused before dispatch, because one-api bills Claude models only at their standard-speed tariff.
 
 ### Google (Gemini & Vertex) Features
 

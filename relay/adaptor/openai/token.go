@@ -189,8 +189,8 @@ func CountTokenMessages(ctx context.Context,
 		if deepseekcompat.IsFlashVisionModel(actualModel) {
 			tokenNum += countDeepSeekFileImageTokens(message.Content)
 		}
-		if claudevision.IsSonnet55(actualModel) {
-			tokenNum += countSonnet55FileImages(message.Content) * claudevision.Sonnet55MaxImageTokens
+		if claudevision.UsesHighResolutionImageReservation(actualModel) {
+			tokenNum += countHighResolutionFileImages(message.Content) * claudevision.HighResolutionMaxImageTokens
 		}
 
 		tokenNum += getTokenNum(tokenEncoder, message.Role)
@@ -336,8 +336,8 @@ func getVisionBaseTile(model string) (base int, tile int) {
 // cannot be measured or detail is unsupported, so callers can reserve a
 // conservative allowance instead of admitting the image for free.
 func countImageTokens(url string, detail string, model string) (_ int, err error) {
-	if claudevision.IsSonnet55(model) {
-		return claudevision.Sonnet55MaxImageTokens, nil
+	if claudevision.UsesHighResolutionImageReservation(model) {
+		return claudevision.HighResolutionMaxImageTokens, nil
 	}
 	// DeepSeek's exact image-token count is returned by the API usage object.
 	// For pre-consume estimation, use the documented per-image upper bound rather

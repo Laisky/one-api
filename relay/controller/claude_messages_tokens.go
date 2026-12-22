@@ -48,7 +48,7 @@ func getClaudeMessagesPromptTokens(ctx context.Context, request *ClaudeMessagesR
 	}
 
 	fileImageTokens := countClaudeFileImageTokens(request)
-	if claudevision.IsSonnet55(modelName) {
+	if claudevision.UsesHighResolutionImageReservation(modelName) {
 		// Converted URL images were already counted above; add only missing native blocks.
 		convertedImages := 0
 		for _, message := range openaiRequest.Messages {
@@ -58,7 +58,7 @@ func getClaudeMessagesPromptTokens(ctx context.Context, request *ClaudeMessagesR
 				}
 			}
 		}
-		fileImageTokens = max(0, countClaudeNativeImageAllowance(request)-convertedImages*claudevision.Sonnet55MaxImageTokens)
+		fileImageTokens = max(0, countClaudeNativeImageAllowance(request)-convertedImages*claudevision.HighResolutionMaxImageTokens)
 	}
 	if fileImageTokens > 0 {
 		promptTokens += fileImageTokens

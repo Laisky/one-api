@@ -546,7 +546,7 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 	}
 	resp, err := adaptorInstance.DoRequest(c, meta, strings.NewReader(string(jsonData)))
 	if err != nil {
-		return nil, nil, openai.ErrorWrapper(err, "do_request_failed", 500)
+		return nil, nil, wrapDoRequestError(err)
 	}
 	if isErrorHappened(meta, resp) {
 		// A provider error carrying a usage receipt is accepted, paid work for

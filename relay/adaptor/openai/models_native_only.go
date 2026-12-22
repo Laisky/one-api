@@ -22,6 +22,7 @@ var nativeOnlyModelIDs = map[string]struct{}{
 	"gpt-6.2-astra":          {},
 	"gpt-6.2-sol":            {},
 	"gpt-6-cyber":            {},
+	"gpt-6.2-cyber":          {}, // Bedrock-only for select customers; not on Azure (2026-12-21).
 	"gpt-image-2.6-sunburst": {},
 	"gpt-image-2.6-flare":    {},
 }

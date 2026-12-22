@@ -237,7 +237,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain")) {
 			scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), doRequestRefundReason(err))
 		}
-		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
+		return wrapDoRequestError(err)
 	}
 	upstreamCapture := wrapUpstreamResponse(resp)
 	// Immediately record a provisional request cost even if pre-consume was skipped (trusted path)

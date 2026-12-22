@@ -39,6 +39,9 @@ func applyClaudeRequestRewriteFields(obj map[string]json.RawMessage, request *Cl
 	if err := anthropic.NormalizeSonnet55Controls(name, obj); err != nil {
 		return err
 	}
+	if err := anthropic.NormalizeClaude56Controls(name, obj); err != nil {
+		return err
+	}
 	if request.Model != "" {
 		modelBytes, merr := json.Marshal(request.Model)
 		if merr != nil {

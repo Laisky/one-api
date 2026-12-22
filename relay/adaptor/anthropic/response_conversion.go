@@ -18,6 +18,10 @@ import (
 )
 
 // stopReasonClaude2OpenAI translates an Anthropic termination reason without losing unknown reasons.
+// schema_enforcement_failed (Claude 5.6+) marks structured output or a strict tool call that never
+// matched its schema; the content may be empty or cut short, so it maps to "length" as Anthropic's
+// own OpenAI SDK compatibility layer does, letting clients treat the turn as incomplete.
+// Source: https://platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches
 func stopReasonClaude2OpenAI(reason *string) string {
 	if reason == nil {
 		return ""
@@ -27,7 +31,7 @@ func stopReasonClaude2OpenAI(reason *string) string {
 		return "stop"
 	case "stop_sequence":
 		return "stop"
-	case "max_tokens":
+	case "max_tokens", "schema_enforcement_failed":
 		return "length"
 	case "tool_use":
 		return "tool_calls"

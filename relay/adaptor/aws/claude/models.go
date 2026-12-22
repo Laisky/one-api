@@ -4,6 +4,8 @@ package aws
 // - https://platform.claude.com/docs/en/models/overview
 // - https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html
 // - https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html
+// - https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-6.html
+// - https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-6.html
 
 // AwsModelIDMap maps public Claude IDs to Bedrock invocation IDs.
 var AwsModelIDMap = map[string]string{
@@ -45,4 +47,6 @@ var AwsModelIDMap = map[string]string{
 	"claude-mythos-5-2":          "anthropic.claude-mythos-5-2",
 	"claude-opus-5-5":            "anthropic.claude-opus-5-5",
 	"claude-sonnet-5-5":          "anthropic.claude-sonnet-5-5",
+	"claude-opus-5-6":            "anthropic.claude-opus-5-6",
+	"claude-sonnet-5-6":          "anthropic.claude-sonnet-5-6",
 }

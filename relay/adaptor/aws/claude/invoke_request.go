@@ -65,7 +65,13 @@ func normalizeInvokeBody(c *gin.Context, raw []byte) ([]byte, error) {
 	if payload == nil {
 		return nil, errors.New("Claude Invoke body must be an object")
 	}
+	if err := anthropic.ValidateStandardSpeed(raw); err != nil {
+		return nil, err
+	}
 	if err := anthropic.NormalizeSonnet55Controls(c.GetString(ctxkey.RequestModel), payload); err != nil {
+		return nil, err
+	}
+	if err := anthropic.NormalizeClaude56Controls(c.GetString(ctxkey.RequestModel), payload); err != nil {
 		return nil, err
 	}
 	delete(payload, "model")

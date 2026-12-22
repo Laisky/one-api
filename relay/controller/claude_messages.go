@@ -119,7 +119,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 
 	claudeRequest.CompatibilityModel = anthropic.CompatibilityModel(c, claudeRequest.Model)
-	if anthropic.IsClaudeSonnet55(claudeRequest.CompatibilityModel) {
+	if anthropic.IsClaudeSonnet55(claudeRequest.CompatibilityModel) || anthropic.IsClaude56(claudeRequest.CompatibilityModel) {
 		raw, bodyErr := common.GetRequestBody(c)
 		if bodyErr != nil {
 			return openai.ErrorWrapper(bodyErr, "invalid_claude_messages_request", http.StatusBadRequest)
@@ -129,6 +129,9 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			return openai.ErrorWrapper(bodyErr, "invalid_claude_messages_request", http.StatusBadRequest)
 		}
 		if bodyErr := anthropic.NormalizeSonnet55Controls(claudeRequest.CompatibilityModel, fields); bodyErr != nil {
+			return openai.ErrorWrapper(bodyErr, "invalid_claude_messages_request", http.StatusBadRequest)
+		}
+		if bodyErr := anthropic.NormalizeClaude56Controls(claudeRequest.CompatibilityModel, fields); bodyErr != nil {
 			return openai.ErrorWrapper(bodyErr, "invalid_claude_messages_request", http.StatusBadRequest)
 		}
 	}
@@ -385,7 +388,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) {
 			_ = retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain")
 		}
-		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
+		return wrapDoRequestError(err)
 	}
 	origResp = resp
 	upstreamCapture = wrapUpstreamResponse(resp)

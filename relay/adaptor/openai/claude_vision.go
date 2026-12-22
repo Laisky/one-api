@@ -17,7 +17,7 @@ import (
 // claudeImageReservationModel resolves an Azure deployment alias for admission only.
 // Canonical target model IDs and non-Azure channels keep their own image policy.
 func claudeImageReservationModel(ctx context.Context, name string) string {
-	if ctx == nil || claudevision.IsSonnet55(name) {
+	if ctx == nil || claudevision.UsesHighResolutionImageReservation(name) {
 		return name
 	}
 	m, ok := ctx.Value(ctxkey.Meta).(*meta.Meta)
@@ -33,15 +33,15 @@ func claudeImageReservationModel(ctx context.Context, name string) string {
 	}
 	if ok && m != nil && m.ChannelType == channeltype.Azure &&
 		name == m.ActualModelName &&
-		claudevision.IsSonnet55(m.OriginModelName) {
+		claudevision.UsesHighResolutionImageReservation(m.OriginModelName) {
 		return m.OriginModelName
 	}
 	return name
 }
 
-// countSonnet55FileImages reserves one image allowance for each opaque file part.
+// countHighResolutionFileImages reserves one image allowance for each opaque file part.
 // This is not an estimate of all pages of a PDF; invalid inputs remain provider errors.
-func countSonnet55FileImages(content any) int {
+func countHighResolutionFileImages(content any) int {
 	count := 0
 	switch blocks := content.(type) {
 	case []any:

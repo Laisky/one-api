@@ -50,10 +50,12 @@ var vertexSuggestedModels = []string{
 	"claude-opus-4-8",
 	"claude-opus-5",
 	"claude-opus-5-5",
+	"claude-opus-5-6",
 	"claude-sonnet-4-5@20250929",
 	"claude-sonnet-4-6",
 	"claude-sonnet-5",
 	"claude-sonnet-5-5",
+	"claude-sonnet-5-6",
 	"claude-haiku-4-5@20251001",
 	"claude-haiku-5-5",
 	// Veo 3.1 GA and documented Lite preview ID. Audio billing limits still apply.

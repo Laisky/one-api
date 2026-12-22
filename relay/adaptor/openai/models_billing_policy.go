@@ -17,6 +17,7 @@ var standardServiceTierOnly = []string{"default"}
 //     the HTTP Standard-tier and cache-lifetime admission guards.
 //   - gpt-6.3-astra, gpt-6.2-astra and gpt-6.2-sol: as Terra, with first-party-only default
 //     tariffs and raw receipts preserved through presentation conversion.
+//   - gpt-6.2-cyber: as gpt-6.2-astra; its long-context cache write is published.
 //   - gpt-6-cyber: as Terra, plus OpenAI publishes no long-context cache-write
 //     price, the model is published only for OpenAI's first-party API, and the
 //     raw receipt carries the actual service tier that converters discard.
@@ -26,6 +27,7 @@ var standardServiceTierOnly = []string{"default"}
 //   - https://developers.openai.com/api/docs/models/gpt-6.2-sol
 //   - https://developers.openai.com/api/docs/models/gpt-6.1-terra
 //   - https://developers.openai.com/api/docs/models/gpt-6-cyber
+//   - https://developers.openai.com/api/docs/models/gpt-6.2-cyber (2026-12-21)
 //   - https://developers.openai.com/api/docs/pricing.md
 var modelBillingPolicies = map[string]adaptor.ModelBillingPolicy{
 	gpt63Astra: {
@@ -41,6 +43,12 @@ var modelBillingPolicies = map[string]adaptor.ModelBillingPolicy{
 		CaptureRawUsageReceipt: true,
 	},
 	"gpt-6.2-sol": {
+		SupportedServiceTiers:  standardServiceTierOnly,
+		HTTPOnly:               true,
+		NativeTariffOnly:       true,
+		CaptureRawUsageReceipt: true,
+	},
+	"gpt-6.2-cyber": {
 		SupportedServiceTiers:  standardServiceTierOnly,
 		HTTPOnly:               true,
 		NativeTariffOnly:       true,

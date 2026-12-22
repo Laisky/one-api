@@ -3,15 +3,33 @@ package claudevision
 
 import "strings"
 
-// Sonnet55MaxImageTokens is a reservation allowance for one high-resolution image,
-// not its measured usage. Final billing must use the upstream token receipt.
-// Source: https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide
-const Sonnet55MaxImageTokens = 4784
+// HighResolutionMaxImageTokens is a reservation allowance for one high-resolution image
+// (2,576 px on the long edge), not its measured usage. Final billing must use the
+// upstream token receipt.
+// Sources:
+//   - https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide
+//   - https://platform.claude.com/docs/en/build-with-claude/vision
+const HighResolutionMaxImageTokens = 4784
 
-// IsSonnet55 reports whether name is the documented native Sonnet 5.5 model ID.
-// Unknown names and separately hosted model namespaces retain their own policies.
-func IsSonnet55(name string) bool {
-	return strings.EqualFold(strings.TrimSpace(name), "claude-sonnet-5-5")
+// highResolutionReservationModels lists native model IDs whose migration guides
+// document the high-resolution image tier (up to 4,784 tokens per image).
+// Sources (verified 2026-12-21):
+//   - https://platform.claude.com/docs/en/models/opus-5-6/migration-guide
+//   - https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide
+var highResolutionReservationModels = map[string]struct{}{
+	"claude-sonnet-5-5": {},
+	"claude-opus-5-6":   {},
+	"claude-sonnet-5-6": {},
+}
+
+// UsesHighResolutionImageReservation reports whether name is a documented native
+// model ID that reserves HighResolutionMaxImageTokens per image. Matching ignores
+// casing and surrounding whitespace; unknown names and separately hosted model
+// namespaces retain their own policies. Parameters: name is a requested or
+// mapped model ID. Returns: true for listed models only.
+func UsesHighResolutionImageReservation(name string) bool {
+	_, ok := highResolutionReservationModels[strings.ToLower(strings.TrimSpace(name))]
+	return ok
 }
 
 // CountNativeImages counts image blocks, including images inside tool-result content.

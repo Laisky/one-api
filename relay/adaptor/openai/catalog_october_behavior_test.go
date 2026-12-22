@@ -128,6 +128,8 @@ func TestOpenAIOctoberLifecycleGuidance(t *testing.T) {
 		"gpt-image-1.5":                     "2026-12-01", "gpt-4o-2024-08-06": "2027-01-14",
 		"gpt-3.5-turbo": "2026-10-23", "sora-2": "2026-09-24",
 		"gpt-3.5-turbo-instruct": "2026-09-28", "gpt-5.3-chat-latest": "2026-08-10",
+		// Rechecked 2026-12-21: the October 14 notice lists these bare aliases.
+		"gpt-4o": "2027-01-14", "gpt-4.1": "2027-01-14",
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, ok := ModelRatios[name]
@@ -142,7 +144,7 @@ func TestOpenAIOctoberLifecycleGuidance(t *testing.T) {
 	// No invented lifecycle propagation to similarly named models or aliases.
 	// The November audit explicitly confirms notices for 4-1106-preview and
 	// the 2025-12-15 transcription snapshot; unrelated aliases stay unannotated.
-	for _, name := range []string{"gpt-6.1-sol", "gpt-4o", "gpt-4.1", "gpt-image-2.5-sunburst"} {
+	for _, name := range []string{"gpt-6.1-sol", "gpt-realtime-2.1", "gpt-image-2.5-sunburst"} {
 		require.NotContains(t, ModelRatios[name].Description, "[OpenAI lifecycle:", name)
 	}
 }

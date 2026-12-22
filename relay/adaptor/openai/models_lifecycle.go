@@ -9,7 +9,10 @@ import (
 // openAILifecycleNotices records exact published IDs, without prefix matching
 // or extrapolating a snapshot's date to every alias in its family. Dates describe
 // OpenAI's API, not Azure or another provider's independently operated endpoint.
-// Reviewed 2026-11-16; supersedes the October audit's migration guidance:
+// Reviewed 2026-11-16; supersedes the October audit's migration guidance.
+// Rechecked 2026-12-21: the October 14 notice lists the bare gpt-4o, gpt-4o-mini,
+// gpt-4.1 and gpt-4.1-mini aliases alongside their snapshots, and the December 1
+// notice retires gpt-realtime-2.
 // https://developers.openai.com/api/docs/deprecations
 var openAILifecycleNotices = []struct {
 	models      string
@@ -17,7 +20,8 @@ var openAILifecycleNotices = []struct {
 	replacement string
 }{
 	// The October 14 notice was visible during the October 13 Toronto audit.
-	{"gpt-4o-2024-08-06 gpt-4o-2024-11-20 gpt-4o-mini-2024-07-18 gpt-4.1-2025-04-14 gpt-4.1-mini-2025-04-14", "2027-01-14", "gpt-6-luna"},
+	{"gpt-4o gpt-4o-2024-08-06 gpt-4o-2024-11-20 gpt-4o-mini gpt-4o-mini-2024-07-18 gpt-4.1 gpt-4.1-2025-04-14 gpt-4.1-mini gpt-4.1-mini-2025-04-14", "2027-01-14", "gpt-6-luna"},
+	{"gpt-realtime-2", "2027-06-01", "gpt-realtime-2.1"},
 	{"gpt-5.3-codex gpt-5.1 gpt-5.1-2025-11-13", "2027-04-01", "gpt-6-sol"},
 	{"gpt-5.4-nano", "2027-04-01", "gpt-6-luna"},
 	{"tts-1 tts-1-hd gpt-4o-mini-tts gpt-4o-mini-tts-2025-12-15", "2027-01-06", "gpt-realtime-2.1-mini (Realtime API; not a drop-in audio/speech replacement)"},

@@ -16,6 +16,9 @@ import (
 // - https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing
 // - https://platform.claude.com/docs/en/models/opus-5-5/overview
 // - https://platform.claude.com/docs/en/models/sonnet-5-5/overview
+// - https://docs.cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/opus-5-6
+// - https://docs.cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/sonnet-5-6
+// - https://cloud.google.com/model-garden/partner-models/pricing (Claude 5.6 global rows, 2026-12-21)
 
 // ModelRatios contains complete Vertex Claude defaults and reference metadata.
 var ModelRatios = map[string]adaptor.ModelConfig{
@@ -84,6 +87,8 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 	"claude-fable-5-2":  vertexClaudeReferenceConfig("claude-fable-5-2", "Claude Fable 5.2 on Vertex AI with 1M context, 128K output and always-on adaptive thinking. Requires explicit operator-verified Google endpoint token and cache tariffs; reference metadata is not a verified Google price."),
 	"claude-mythos-5-2": vertexClaudeReferenceConfig("claude-mythos-5-2", "Claude Mythos 5.2 on Vertex AI for verified organizations only. Requires explicit operator-verified Google endpoint token and cache tariffs; reference metadata is not a verified Google price. Entitlement is separate."),
 	"claude-opus-5-5":   vertexClaudeReferenceConfig("claude-opus-5-5", "Claude Opus 5.5 on Vertex AI with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list input/output pricing is $4/$20 per million tokens; cache reads are $0.20 per million tokens. Regional premiums are not included."),
+	"claude-opus-5-6":   vertexClaudeReferenceConfig("claude-opus-5-6", "Claude Opus 5.6 on Vertex AI (global, us and eu endpoints only) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list pricing is $4/$20 input/output per million tokens, $0.20 cache reads and $5/$8 5-minute/1-hour cache writes; us/eu endpoints cost 10% more and need operator overrides. Requests return 403 until data sharing with Anthropic is enabled per location, unless the project has zero data retention. Vertex fast mode (2x) is refused by the gateway."),
+	"claude-sonnet-5-6": vertexClaudeReferenceConfig("claude-sonnet-5-6", "Claude Sonnet 5.6 on Vertex AI (global, us and eu endpoints only) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list pricing is $2/$10 input/output per million tokens, $0.10 cache reads and $2.50/$4 5-minute/1-hour cache writes; us/eu endpoints cost 10% more and need operator overrides. Forced tool choice is not supported."),
 }
 
 // ModelList derives discovery after the complete Claude catalog is assembled.

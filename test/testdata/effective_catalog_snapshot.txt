@@ -4,7 +4,7 @@
 # Resolved at 2026-11-18T04:00:00Z with no channel overrides.
 # Ratios are internal quota units per token (USD/1M = ratio / 0.5); src is the pricing layer that answered.
 # Columns: channel type, channel name, model (* = channel summary), fields. same_as=N repeats channel N verbatim.
-1	openai	*	advertised=185 src.provider=185
+1	openai	*	advertised=186 src.provider=186
 1	openai	babbage-002	src=provider ratio=0.2 completion_ratio=1 context_length=16384 input_modalities=["text"] output_modalities=["text"]
 1	openai	chat-latest	src=provider ratio=2.5 completion_ratio=6 cached_input_ratio=0.25 context_length=400000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["medium"] default_reasoning_effort="medium"
 1	openai	chatgpt-4o-latest	src=provider ratio=2.5 completion_ratio=3 cached_input_ratio=0.25 context_length=128000 max_output_tokens=16384 input_modalities=["text","image"] output_modalities=["text"]
@@ -115,6 +115,7 @@
 1	openai	gpt-6.1-sol	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 tiers[0].ratio=2 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.1 tiers[0].cache_write_5m_ratio=2.5 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 1	openai	gpt-6.1-terra	src=provider ratio=0.5 completion_ratio=5 cached_input_ratio=0.025 cache_write_5m_ratio=0.625 tiers[0].ratio=1 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.05 tiers[0].cache_write_5m_ratio=1.25 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["none","low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 1	openai	gpt-6.2-astra	src=provider ratio=4 completion_ratio=5 cached_input_ratio=0.2 cache_write_5m_ratio=5 tiers[0].ratio=8 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.4 tiers[0].cache_write_5m_ratio=10 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
+1	openai	gpt-6.2-cyber	src=provider ratio=20 completion_ratio=5 cached_input_ratio=1 cache_write_5m_ratio=25 tiers[0].ratio=40 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=2 tiers[0].cache_write_5m_ratio=50 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text"] output_modalities=["text"]
 1	openai	gpt-6.2-sol	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 tiers[0].ratio=2 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.1 tiers[0].cache_write_5m_ratio=2.5 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 1	openai	gpt-6.3-astra	src=provider ratio=4 completion_ratio=5 cached_input_ratio=0.2 cache_write_5m_ratio=5 tiers[0].ratio=8 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.4 tiers[0].cache_write_5m_ratio=10 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 1	openai	gpt-audio	src=provider ratio=1.25 completion_ratio=4 audio.prompt_ratio=12.8 audio.completion_ratio=2 audio.prompt_tokens_per_second=10 context_length=128000 max_output_tokens=16384 input_modalities=["text","audio"] output_modalities=["text","audio"]
@@ -190,7 +191,7 @@
 1	openai	tts-1-hd	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 1	openai	tts-1-hd-1106	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 1	openai	whisper-1	src=provider ratio=3 completion_ratio=1 audio.prompt_ratio=16 audio.prompt_tokens_per_second=10 audio.usd_per_second=0.0001 input_modalities=["audio"] output_modalities=["text"]
-2	openai	*	advertised=184 src.provider=184
+2	openai	*	advertised=185 src.provider=185
 2	openai	babbage-002	src=provider ratio=0.2 completion_ratio=1 context_length=16384 input_modalities=["text"] output_modalities=["text"]
 2	openai	chat-latest	src=provider ratio=2.5 completion_ratio=6 cached_input_ratio=0.25 context_length=400000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["medium"] default_reasoning_effort="medium"
 2	openai	chatgpt-4o-latest	src=provider ratio=2.5 completion_ratio=3 cached_input_ratio=0.25 context_length=128000 max_output_tokens=16384 input_modalities=["text","image"] output_modalities=["text"]
@@ -301,6 +302,7 @@
 2	openai	gpt-6.1-sol	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 tiers[0].ratio=2 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.1 tiers[0].cache_write_5m_ratio=2.5 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 2	openai	gpt-6.1-terra	src=provider ratio=0.5 completion_ratio=5 cached_input_ratio=0.025 cache_write_5m_ratio=0.625 tiers[0].ratio=1 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.05 tiers[0].cache_write_5m_ratio=1.25 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["none","low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 2	openai	gpt-6.2-astra	src=provider ratio=4 completion_ratio=5 cached_input_ratio=0.2 cache_write_5m_ratio=5 tiers[0].ratio=8 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.4 tiers[0].cache_write_5m_ratio=10 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
+2	openai	gpt-6.2-cyber	src=provider ratio=20 completion_ratio=5 cached_input_ratio=1 cache_write_5m_ratio=25 tiers[0].ratio=40 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=2 tiers[0].cache_write_5m_ratio=50 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text"] output_modalities=["text"]
 2	openai	gpt-6.2-sol	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 tiers[0].ratio=2 tiers[0].completion_ratio=3.75 tiers[0].cached_input_ratio=0.1 tiers[0].cache_write_5m_ratio=2.5 tiers[0].input_token_threshold=272001 context_length=1050000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 2	openai	gpt-audio	src=provider ratio=1.25 completion_ratio=4 audio.prompt_ratio=12.8 audio.completion_ratio=2 audio.prompt_tokens_per_second=10 context_length=128000 max_output_tokens=16384 input_modalities=["text","audio"] output_modalities=["text","audio"]
 2	openai	gpt-audio-1.5	src=provider ratio=1.25 completion_ratio=4 audio.prompt_ratio=12.8 audio.completion_ratio=2 audio.prompt_tokens_per_second=10 context_length=128000 max_output_tokens=16384 input_modalities=["text","audio"] output_modalities=["text","audio"]
@@ -375,7 +377,7 @@
 2	openai	tts-1-hd	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 2	openai	tts-1-hd-1106	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 2	openai	whisper-1	src=provider ratio=3 completion_ratio=1 audio.prompt_ratio=16 audio.prompt_tokens_per_second=10 audio.usd_per_second=0.0001 input_modalities=["audio"] output_modalities=["text"]
-3	azure	*	advertised=198 src.provider=198
+3	azure	*	advertised=200 src.provider=200
 3	azure	babbage-002	src=provider ratio=0.2 completion_ratio=1 context_length=16384 input_modalities=["text"] output_modalities=["text"]
 3	azure	chat-latest	src=provider ratio=2.5 completion_ratio=6 cached_input_ratio=0.25 context_length=400000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["medium"] default_reasoning_effort="medium"
 3	azure	chatgpt-4o-latest	src=provider ratio=2.5 completion_ratio=3 cached_input_ratio=0.25 context_length=128000 max_output_tokens=16384 input_modalities=["text","image"] output_modalities=["text"]
@@ -395,10 +397,12 @@
 3	azure	claude-opus-4-8	src=provider ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 3	azure	claude-opus-5	src=provider ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 3	azure	claude-opus-5-5	src=provider ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
+3	azure	claude-opus-5-6	src=provider ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 3	azure	claude-sonnet-4-5	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=200000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
 3	azure	claude-sonnet-4-6	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=1000000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
 3	azure	claude-sonnet-5	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 3	azure	claude-sonnet-5-5	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="high"
+3	azure	claude-sonnet-5-6	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 3	azure	codex-mini-latest	src=provider ratio=0.75 completion_ratio=4 cached_input_ratio=0.1875 context_length=200000 max_output_tokens=100000 input_modalities=["text","image"] output_modalities=["text"]
 3	azure	computer-use-preview	src=provider ratio=1.5 completion_ratio=4 context_length=8192 max_output_tokens=1024 input_modalities=["text","image"] output_modalities=["text"]
 3	azure	computer-use-preview-2025-03-11	src=provider ratio=1.5 completion_ratio=4 context_length=8192 max_output_tokens=1024 input_modalities=["text","image"] output_modalities=["text"]
@@ -574,18 +578,18 @@
 3	azure	tts-1-hd	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 3	azure	tts-1-hd-1106	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 3	azure	whisper-1	src=provider ratio=3 completion_ratio=1 audio.prompt_ratio=16 audio.prompt_tokens_per_second=10 audio.usd_per_second=0.0001 input_modalities=["audio"] output_modalities=["text"]
-4	openai	*	same_as=2 advertised=184 src.provider=184
-5	openai	*	same_as=2 advertised=184 src.provider=184
-6	openai	*	same_as=2 advertised=184 src.provider=184
-7	openai	*	same_as=2 advertised=184 src.provider=184
-8	openai	*	same_as=2 advertised=184 src.provider=184
-9	openai	*	same_as=2 advertised=184 src.provider=184
-10	openai	*	same_as=2 advertised=184 src.provider=184
+4	openai	*	same_as=2 advertised=185 src.provider=185
+5	openai	*	same_as=2 advertised=185 src.provider=185
+6	openai	*	same_as=2 advertised=185 src.provider=185
+7	openai	*	same_as=2 advertised=185 src.provider=185
+8	openai	*	same_as=2 advertised=185 src.provider=185
+9	openai	*	same_as=2 advertised=185 src.provider=185
+10	openai	*	same_as=2 advertised=185 src.provider=185
 11	google palm	*	advertised=1 src.provider=1
 11	google palm	PaLM-2	src=provider ratio=0.5 completion_ratio=1 context_length=8192 max_output_tokens=1024 input_modalities=["text"] output_modalities=["text"]
-12	openai	*	same_as=2 advertised=184 src.provider=184
-13	openai	*	same_as=2 advertised=184 src.provider=184
-14	anthropic	*	advertised=40 src.provider=40
+12	openai	*	same_as=2 advertised=185 src.provider=185
+13	openai	*	same_as=2 advertised=185 src.provider=185
+14	anthropic	*	advertised=42 src.provider=42
 14	anthropic	claude-2.0	src=provider ratio=4 completion_ratio=3 cached_input_ratio=0.4 cache_write_5m_ratio=5 cache_write_1h_ratio=8 context_length=100000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 14	anthropic	claude-2.1	src=provider ratio=4 completion_ratio=3 cached_input_ratio=0.4 cache_write_5m_ratio=5 cache_write_1h_ratio=8 context_length=200000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 14	anthropic	claude-3-5-haiku-20241022	src=provider ratio=0.4 completion_ratio=5 cached_input_ratio=0.04 cache_write_5m_ratio=0.5 cache_write_1h_ratio=0.8 context_length=200000 max_output_tokens=8192 input_modalities=["text","image","file"] output_modalities=["text"]
@@ -619,6 +623,7 @@
 14	anthropic	claude-opus-4-8	src=provider ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 14	anthropic	claude-opus-5	src=provider ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 14	anthropic	claude-opus-5-5	src=provider ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
+14	anthropic	claude-opus-5-6	src=provider ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 14	anthropic	claude-sonnet-4-0	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=200000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
 14	anthropic	claude-sonnet-4-20250514	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=200000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
 14	anthropic	claude-sonnet-4-5	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=200000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
@@ -626,6 +631,7 @@
 14	anthropic	claude-sonnet-4-6	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=1000000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
 14	anthropic	claude-sonnet-5	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 14	anthropic	claude-sonnet-5-5	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="high"
+14	anthropic	claude-sonnet-5-6	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 15	baidu	*	advertised=16 src.provider=16
 15	baidu	BLOOMZ-7B	src=provider ratio=0.02857142857142857 completion_ratio=1 context_length=2048 max_output_tokens=1024 input_modalities=["text"] output_modalities=["text"]
 15	baidu	ERNIE-3.5-4K-0205	src=provider ratio=0.08571428571428572 completion_ratio=1 context_length=4096 max_output_tokens=2048 input_modalities=["text"] output_modalities=["text"]
@@ -1746,7 +1752,7 @@
 21	aiproxy	tts-1-hd	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 21	aiproxy	tts-1-hd-1106	src=provider ratio=15 completion_ratio=1 input_modalities=["text"] output_modalities=["audio"]
 21	aiproxy	whisper-1	src=provider ratio=3 completion_ratio=1 audio.prompt_ratio=16 audio.prompt_tokens_per_second=10 audio.usd_per_second=0.0001 input_modalities=["audio"] output_modalities=["text"]
-22	openai	*	same_as=2 advertised=184 src.provider=184
+22	openai	*	same_as=2 advertised=185 src.provider=185
 23	tencent	*	advertised=20 src.provider=20
 23	tencent	hunyuan-a13b	src=provider ratio=0.03571428571428571 completion_ratio=4 context_length=229376 max_output_tokens=32768 input_modalities=["text"] output_modalities=["text"]
 23	tencent	hunyuan-embedding	src=provider ratio=0.05 completion_ratio=1 context_length=1024 input_modalities=["text"] output_modalities=["text"]
@@ -1991,7 +1997,7 @@
 32	stepfun	step-5	src=provider ratio=0.5 completion_ratio=2.857142857142857 cached_input_ratio=0.05 context_length=1000000 max_output_tokens=64000 input_modalities=["text","image","video"] output_modalities=["text"]
 32	stepfun	step-5-preview	src=provider ratio=0.5 completion_ratio=2.857142857142857 cached_input_ratio=0.025 context_length=1000000 max_output_tokens=64000 input_modalities=["text","image","video"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high"]
 32	stepfun	step-r1-v-mini	src=provider ratio=0.17857142857142858 completion_ratio=3.2 context_length=32768 max_output_tokens=8192 input_modalities=["text","image"] output_modalities=["text"]
-33	aws	*	advertised=67 src.provider=67
+33	aws	*	advertised=69 src.provider=69
 33	aws	claude-2.0	src=provider ratio=4 completion_ratio=3 context_length=100000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 33	aws	claude-2.1	src=provider ratio=4 completion_ratio=3 context_length=200000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 33	aws	claude-3-5-haiku-20241022	src=provider ratio=0.4 completion_ratio=5 cached_input_ratio=0.04 cache_write_5m_ratio=0.5 cache_write_1h_ratio=0.5 context_length=200000 max_output_tokens=8192 input_modalities=["text","image","file"] output_modalities=["text"]
@@ -2023,6 +2029,7 @@
 33	aws	claude-opus-4-8	src=provider ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 33	aws	claude-opus-5	src=provider ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 33	aws	claude-opus-5-5	src=provider ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
+33	aws	claude-opus-5-6	src=provider ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 33	aws	claude-sonnet-4-0	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=1.875 context_length=200000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
 33	aws	claude-sonnet-4-20250514	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=1.875 context_length=200000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
 33	aws	claude-sonnet-4-5	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=200000 max_output_tokens=64000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=60000
@@ -2030,6 +2037,7 @@
 33	aws	claude-sonnet-4-6	src=provider ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] max_reasoning_tokens=120000
 33	aws	claude-sonnet-5	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"]
 33	aws	claude-sonnet-5-5	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="high"
+33	aws	claude-sonnet-5-6	src=provider ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 33	aws	command-r	src=provider ratio=0.25 completion_ratio=3 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 33	aws	command-r-plus	src=provider ratio=1.5 completion_ratio=5 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 33	aws	deepseek-r1	src=provider ratio=0.675 completion_ratio=4 context_length=128000 max_output_tokens=32768 input_modalities=["text"] output_modalities=["text"]
@@ -2465,7 +2473,7 @@
 41	novita	zai-org/glm-5.3-p	src=provider ratio=0.7 completion_ratio=3.142857142857143 cached_input_ratio=0.13 context_length=1048576 max_output_tokens=131072 input_modalities=["text"] output_modalities=["text"]
 41	novita	zai-org/glm-5v-turbo	src=provider ratio=0.6 completion_ratio=3.3333333333333335 cached_input_ratio=0.12 context_length=204800 max_output_tokens=131072 input_modalities=["text","image","video"] output_modalities=["text"]
 41	novita	zai-org/glm-ocr	src=provider ratio=0.015 completion_ratio=1 context_length=8192 max_output_tokens=8192 input_modalities=["text","image"] output_modalities=["text"]
-42	vertexai	*	advertised=47 src.operator_tariff=1 src.provider=46
+42	vertexai	*	advertised=49 src.operator_tariff=1 src.provider=48
 42	vertexai	claude-fable-5	src=provider explicit_realtime=true ratio=5 completion_ratio=5 cached_input_ratio=0.5 cache_write_5m_ratio=6.25 cache_write_1h_ratio=10
 42	vertexai	claude-fable-5-1	src=provider explicit_realtime=true ratio=5 completion_ratio=5 cached_input_ratio=0.125 cache_write_5m_ratio=6.25 cache_write_1h_ratio=10
 42	vertexai	claude-fable-5-2	src=operator_tariff explicit_realtime=true context_length=1000000 max_output_tokens=128000
@@ -2477,10 +2485,12 @@
 42	vertexai	claude-opus-4-8	src=provider explicit_realtime=true ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5
 42	vertexai	claude-opus-5	src=provider explicit_realtime=true ratio=2.5 completion_ratio=5 cached_input_ratio=0.25 cache_write_5m_ratio=3.125 cache_write_1h_ratio=5
 42	vertexai	claude-opus-5-5	src=provider explicit_realtime=true ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
+42	vertexai	claude-opus-5-6	src=provider explicit_realtime=true ratio=2 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=2.5 cache_write_1h_ratio=4 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 42	vertexai	claude-sonnet-4-5@20250929	src=provider explicit_realtime=true ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3
 42	vertexai	claude-sonnet-4-6	src=provider explicit_realtime=true ratio=1.5 completion_ratio=5 cached_input_ratio=0.15 cache_write_5m_ratio=1.875 cache_write_1h_ratio=3
 42	vertexai	claude-sonnet-5	src=provider explicit_realtime=true ratio=1 completion_ratio=5 cached_input_ratio=0.1 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2
 42	vertexai	claude-sonnet-5-5	src=provider explicit_realtime=true ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="high"
+42	vertexai	claude-sonnet-5-6	src=provider explicit_realtime=true ratio=1 completion_ratio=5 cached_input_ratio=0.05 cache_write_5m_ratio=1.25 cache_write_1h_ratio=2 context_length=1000000 max_output_tokens=128000 input_modalities=["text","image","file"] output_modalities=["text"] supported_reasoning_efforts=["low","medium","high","xhigh","max"] default_reasoning_effort="medium"
 42	vertexai	deepseek-ai/deepseek-v4.1-flash-maas	src=provider explicit_realtime=true ratio=0.15 completion_ratio=4 cached_input_ratio=0.015 context_length=1048576 max_output_tokens=1048576 input_modalities=["text","image"] output_modalities=["text"]
 42	vertexai	gemini-2.5-flash-image	src=provider explicit_realtime=true ratio=0.15 completion_ratio=8.333333333333334 image.price_per_image_usd=0.039 image.default_size="1024x1024" image.default_quality="standard" image.min_images=1 image.size_multipliers[1024x1024]=1 context_length=65536 max_output_tokens=32768 input_modalities=["text","image","file"] output_modalities=["text","image"]
 42	vertexai	gemini-3-flash-preview	src=provider explicit_realtime=true ratio=0.25 completion_ratio=6 cached_input_ratio=0.025 audio.prompt_ratio=2 audio.completion_ratio=3 context_length=1048576 max_output_tokens=65536 input_modalities=["text","image","audio","video","file"] output_modalities=["text"] supported_reasoning_efforts=["minimal","low","medium","high"] default_reasoning_effort="high" max_reasoning_tokens=24576
@@ -3019,7 +3029,7 @@
 49	alibailian	vanchin/deepseek-v4.1-flash	src=provider ratio=0.14285714285714285 completion_ratio=4
 49	alibailian	xiaomi/mimo-v2.5-pro	src=provider ratio=0.5 completion_ratio=3 tiers[0].ratio=1 tiers[0].completion_ratio=3 tiers[0].input_token_threshold=256001
 49	alibailian	xiaomi/mimo-v2.6-pro-ultraspeed	src=provider ratio=2.142857142857143 completion_ratio=2 input_modalities=["text"] output_modalities=["text"]
-50	openai	*	same_as=2 advertised=184 src.provider=184
+50	openai	*	same_as=2 advertised=185 src.provider=185
 51	geminiv2	*	advertised=65 src.provider=65
 51	geminiv2	aqa	src=provider ratio=1 completion_ratio=1 context_length=7168 max_output_tokens=1024 input_modalities=["text"] output_modalities=["text"]
 51	geminiv2	gemini-2.0-flash	src=provider ratio=0.075 completion_ratio=4 cached_input_ratio=0.01875 audio.prompt_ratio=6.666666666666667 audio.completion_ratio=0.3 context_length=1048576 max_output_tokens=8192 input_modalities=["text","image","audio","video","file"] output_modalities=["text"]
@@ -3086,7 +3096,7 @@
 51	geminiv2	gemma-2-2b-it	src=provider ratio=0.175 completion_ratio=1.4 context_length=8192 max_output_tokens=8192 input_modalities=["text"] output_modalities=["text"]
 51	geminiv2	gemma-2-9b-it	src=provider ratio=0.175 completion_ratio=1.4 context_length=8192 max_output_tokens=8192 input_modalities=["text"] output_modalities=["text"]
 51	geminiv2	gemma-3-27b-it	src=provider ratio=0.175 completion_ratio=1.4 context_length=128000 max_output_tokens=8192 input_modalities=["text","image","file"] output_modalities=["text"]
-52	anthropic	*	same_as=14 advertised=40 src.provider=40
+52	anthropic	*	same_as=14 advertised=42 src.provider=42
 53	copilot	*	advertised=0
 54	fireworks	*	advertised=68 src.provider=68
 54	fireworks	BAAI/bge-base-en-v1.5	src=provider ratio=0.004 completion_ratio=1 context_length=512 input_modalities=["text"] output_modalities=["text"]
