@@ -8,8 +8,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/relay/channeltype"
 )
+
+// e2eLostUsage labels the charge of an answer without usage.
+const e2eLostUsage = "missing_or_zero_usage_retained_reservation"
 
 // e2eStreamHosts returns the providers of the stream tests: an OpenAI channel with the
 // Responses wire, a compatible one that swaps the wires, and one with the shared Chat
@@ -87,10 +91,55 @@ func TestE2EStreamWithoutAnswer(t *testing.T) {
 						require.NotContains(t, res.Body, `"error":{`)
 						run := e2eRetryRun{env: env, res: res, before: before}
 						run.requireAttempts(t, []int64{hold, host.backupCharge}, []int{channels[0].ID, channels[1].ID},
-							[]string{"abandoned_attempt_unusable_answer", ""})
+							[]string{e2eLostUsage, ""})
 					})
 				}
 			}
+		}
+	}
+}
+
+// TestE2EStreamWithoutAnswerCostsPlausibleOutput checks a request without an output limit,
+// whose reservation covers little more than the prompt: a stream without an answer also
+// costs the output that the provider may have generated, in one final labelled row.
+func TestE2EStreamWithoutAnswerCostsPlausibleOutput(t *testing.T) {
+	host := e2eStreamHosts()[2] // Responses requests are converted to Chat; 1 per input and 2 per output token
+	for path, body := range map[string]string{
+		"/v1/responses":        `{"model":"` + host.model + `","input":"hello","stream":true}`,
+		"/v1/chat/completions": `{"model":"` + host.model + `","messages":[{"role":"user","content":"hello"}],"stream":true}`,
+	} {
+		for _, backup := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/backup=%t", path, backup), func(t *testing.T) {
+				channels := host.channels
+				if !backup {
+					channels = channels[:1]
+				}
+				env := newE2EEnv(t, func(call e2eCall) e2eReply {
+					if call.Credential == host.primary {
+						return e2eStreamReply("data: [DONE]\n\n")
+					}
+					return e2eSuccess(call, host.model, "", host.backupReceipt)
+				}, channels...)
+				before := env.ledger(t)
+				res := env.post(t, path, body)
+				rows := env.logs(t, res.RequestID)
+				require.NotEmpty(t, rows)
+				hold := before.UserQuota - env.upstream.callsFor(host.primary)[0].UserQuota
+				charge := int64(rows[0].Quota)
+				t.Logf("hold %d charge %d", hold, charge)
+				require.GreaterOrEqual(t, charge, max(hold, int64(2*config.DefaultMaxToken)))
+				if !backup {
+					require.Equal(t, http.StatusBadGateway, res.Code, "body=%s", res.Body)
+					row := env.requireSettled(t, res, before, charge, true)
+					require.Equal(t, e2eLostUsage, e2eEstimateReason(row))
+					require.Equal(t, config.DefaultMaxToken, row.CompletionTokens)
+					require.Len(t, rows, 1)
+					return
+				}
+				require.Equal(t, http.StatusOK, res.Code, "body=%s", res.Body)
+				run := e2eRetryRun{env: env, res: res, before: before}
+				run.requireAttempts(t, []int64{charge, host.backupCharge}, []int{channels[0].ID, channels[1].ID}, []string{e2eLostUsage, ""})
+			})
 		}
 	}
 }

@@ -31,7 +31,7 @@ func openStream(ctx context.Context, contentType string, body io.Reader) (*gin.C
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx)
 	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(body)}
-	return c, recorder, resp, awaitStreamOpening(c, &metalib.Meta{IsStream: true, ChannelType: channeltype.OpenAICompatible}, resp)
+	return c, recorder, resp, unansweredStream(c, &metalib.Meta{IsStream: true, ChannelType: channeltype.OpenAICompatible}, resp)
 }
 
 // TestStreamOpeningKeepsAnswerUnchanged checks that every answer with an event, and every

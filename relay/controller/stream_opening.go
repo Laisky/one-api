@@ -18,6 +18,7 @@ import (
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/tooling"
 )
 
 const (
@@ -47,12 +48,29 @@ type streamOpening struct {
 
 // awaitStreamOpening waits for the first event of a provider's stream before anything is
 // sent to the client. Call it right before the adaptor reads the answer; the body stays
-// complete. Parameters: c is the attempt's context, meta its request and resp the answer.
-// Returns: the failure of a stream that ended without an event, for which the client can
-// still get an answer from another channel or an error status. It returns nil for every
-// other answer, for a cancelled request and for a stream that stays silent for
-// streamOpeningWait; such a stream fails while the adaptor reads it.
-func awaitStreamOpening(c *gin.Context, meta *metalib.Meta, resp *http.Response) *relaymodel.ErrorWithStatusCode {
+// complete. Parameters: c is the attempt's context, meta its request, resp the answer and
+// receipt its usage observer. Returns: the failure of a stream that ended without an event,
+// for which the client can still get an answer from another channel or an error status, and
+// the usage to charge: what the answer states, or an empty one, which settles at the output
+// that the provider may have generated (settleUnmeasuredOutput). The usage is nil when the
+// provider reported an error or sent a document instead of a stream, which is often an
+// error in its own format, and for the paid tools of DeepSeek; the retry policy then owns
+// the reservation. It returns no failure for every other answer, for a cancelled request
+// and for a stream that stays silent for streamOpeningWait; such a stream fails while the
+// adaptor reads it.
+func awaitStreamOpening(c *gin.Context, meta *metalib.Meta, resp *http.Response, receipt *answerReceipt) (*relaymodel.Usage, *relaymodel.ErrorWithStatusCode) {
+	failure := unansweredStream(c, meta, resp)
+	usage := receipt.recover(c, nil, failure)
+	if failure == nil || usage != nil || failure.FromUpstream || !isEventStreamResponse(resp) || tooling.ConservativeDeepSeekToolQuota(c) > 0 {
+		return usage, failure
+	}
+	allowRetryAfterSettlement(c)
+	return &relaymodel.Usage{}, failure
+}
+
+// unansweredStream implements awaitStreamOpening without its usage. Parameters and the
+// returned failure are the same.
+func unansweredStream(c *gin.Context, meta *metalib.Meta, resp *http.Response) *relaymodel.ErrorWithStatusCode {
 	if resp == nil || resp.Body == nil || resp.StatusCode/100 != 2 || !meta.IsStream || !answersInEvents(meta, resp) {
 		return nil
 	}

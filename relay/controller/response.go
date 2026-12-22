@@ -238,11 +238,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// do request
 	resp, err := requestAdaptor.DoRequest(c, meta, requestBody)
 	if err != nil {
-		// Refund pre-consumed quota since the upstream request failed before any tokens were consumed
-		if !(c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) &&
-			retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain")) {
-			scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), doRequestRefundReason(err))
-		}
+		settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
 		return wrapDoRequestError(err)
 	}
 	upstreamCapture, receipt := wrapUpstreamResponse(resp), observeAnswerReceipt(resp)
@@ -301,8 +297,8 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	var respErr *relaymodel.ErrorWithStatusCode
 	if paidErrorUsage != nil {
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
-	} else if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
-		usage = receipt.recover(c, nil, respErr)
+	} else if usage, respErr = awaitStreamOpening(c, meta, resp, receipt); respErr != nil {
+		// The client got nothing. Without a usage the retry policy owns the reservation.
 	} else if supportsDeepSeekNativeResponseAPI(meta) {
 		// The dedicated DeepSeek adaptor handles Chat Completions responses. V4
 		// Flash's native Responses endpoint must retain its SSE/JSON wire format,

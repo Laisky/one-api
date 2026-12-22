@@ -136,7 +136,8 @@ func billingTransportAuditFixture(t *testing.T, backend string, first *model.Cha
 }
 
 // billingTransportAuditAssert checks physical conservation and request-row reconciliation after real Relay work drains.
-func billingTransportAuditAssert(t *testing.T, logs *observer.ObservedLogs, debit int64, rowCount int, retained, auditExpected bool) {
+// A retained hold of the terminal attempt must be a labelled charge, and no hold that the policy settles needs an audit.
+func billingTransportAuditAssert(t *testing.T, logs *observer.ObservedLogs, debit int64, rowCount int, retained bool) {
 	t.Helper()
 	billingTransportAuditDrain(t)
 	var user model.User
@@ -152,21 +153,14 @@ func billingTransportAuditAssert(t *testing.T, logs *observer.ObservedLogs, debi
 	var total int64
 	for _, row := range rows {
 		total += int64(row.Quota)
+		require.Equal(t, model.LogTypeConsume, row.Type, "no attempt may leave a stale provisional row")
+		require.NotEqual(t, true, row.Metadata[model.LogMetadataKeyProvisional])
 		if retained {
-			require.Equal(t, model.LogTypeProvisional, row.Type)
-			require.Equal(t, true, row.Metadata[model.LogMetadataKeyProvisional])
-		} else {
-			require.Equal(t, model.LogTypeConsume, row.Type, "proven unforwarded attempts must not leave a stale provisional row")
-			require.NotEqual(t, true, row.Metadata[model.LogMetadataKeyProvisional])
+			require.Equal(t, "retained_reservation_do_request_failed", row.Metadata["billing_estimate_reason"])
 		}
 	}
 	require.Equal(t, debit, total)
-	audit := logs.FilterMessage("CRITICAL BILLING AUDIT: pre-consumed quota was not reconciled (no post-billing or refund)").All()
-	if auditExpected {
-		require.NotEmpty(t, audit, "ambiguous attempts must retain their existing audit signal")
-	} else {
-		require.Empty(t, audit)
-	}
+	require.Empty(t, logs.FilterMessageSnippet("BILLING AUDIT").All())
 }
 
 // billingTransportAuditHold reads the recorded admission estimate without substituting a context forwarding flag for evidence.
@@ -318,16 +312,16 @@ func TestBillingTransportAuditIntegration(t *testing.T) {
 						if kind == "after_write_close" {
 							charged += hold // the first provider read the request and may have worked
 						}
-						billingTransportAuditAssert(t, logs, charged, 2, false, kind == "custom_dial_refused" || kind == "after_write_close")
+						billingTransportAuditAssert(t, logs, charged, 2, false)
 					} else if kind == "success" {
 						require.Equal(t, http.StatusOK, response.Code)
-						billingTransportAuditAssert(t, logs, 15, 1, false, false)
+						billingTransportAuditAssert(t, logs, 15, 1, false)
 					} else if kind == "after_write_close" || kind == "custom_dial_refused" {
 						require.Equal(t, http.StatusInternalServerError, response.Code)
-						billingTransportAuditAssert(t, logs, hold, 1, true, true)
+						billingTransportAuditAssert(t, logs, hold, 1, true)
 					} else {
 						require.Equal(t, http.StatusInternalServerError, response.Code)
-						billingTransportAuditAssert(t, logs, 0, 1, false, false)
+						billingTransportAuditAssert(t, logs, 0, 1, false)
 					}
 				})
 			}
@@ -346,7 +340,7 @@ func TestBillingTransportAuditOpaqueDialErrorRetainsHold(t *testing.T) {
 		billingTransportAuditDrain(t)
 		require.EqualValues(t, 1, transport.calls.Load())
 		require.Equal(t, http.StatusInternalServerError, response.Code)
-		billingTransportAuditAssert(t, logs, billingTransportAuditHold(t, logs), 1, true, true)
+		billingTransportAuditAssert(t, logs, billingTransportAuditHold(t, logs), 1, true)
 	})
 }
 
@@ -366,7 +360,7 @@ func TestBillingTransportAuditRedirectThenDialFailureRetainsHold(t *testing.T) {
 		require.Positive(t, gotConn.Load())
 		require.Positive(t, wrote.Load())
 		require.Equal(t, http.StatusInternalServerError, response.Code)
-		billingTransportAuditAssert(t, logs, billingTransportAuditHold(t, logs), 1, true, true)
+		billingTransportAuditAssert(t, logs, billingTransportAuditHold(t, logs), 1, true)
 	})
 }
 
@@ -413,7 +407,7 @@ func TestBillingTransportAuditCancelledBeforeDoRefunds(t *testing.T) {
 				require.Zero(t, wrote.Load())
 				require.NotEqual(t, http.StatusOK, response.Code)
 				require.Positive(t, billingTransportAuditHold(t, logs))
-				billingTransportAuditAssert(t, logs, 0, 1, false, false)
+				billingTransportAuditAssert(t, logs, 0, 1, false)
 			})
 		}
 	})

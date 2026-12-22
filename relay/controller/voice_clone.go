@@ -103,7 +103,7 @@ func RelayVoiceCloneHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 	resp, err := adaptorImpl.DoRequest(c, meta, requestBody)
 	if err != nil {
-		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "do_request_failed")
+		settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
 		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
 

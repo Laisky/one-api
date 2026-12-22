@@ -419,7 +419,8 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 // detached database context, tokenID identifies the charged token,
 // preConsumedQuota is the provisional debit, provisionalLogID identifies its
 // audit row, and reason labels the failure. Returns: none; persistence errors are
-// logged for manual reconciliation.
+// logged for manual reconciliation. A possibly paid attempt keeps its hold, which
+// SettleTerminalRetainedReservation or the retry loop publishes.
 func reconcileImageFailureBilling(
 	c *gin.Context,
 	bgCtx context.Context,
@@ -439,16 +440,14 @@ func reconcileImageFailureBilling(
 	}
 	if preConsumedQuota > 0 {
 		if shouldSkipPreConsumedRefund(c) && !c.GetBool(relayadaptor.ImageReceiptRejectedKey) {
-			finalQuota = preConsumedQuota
-			requestCost = preConsumedQuota
-			logContent = "request failed, charge retained after forwarding"
-			if reason == "upstream_http_error" {
-				logContent = "upstream error, charge retained after forwarding"
-			}
 			lg.Warn("skip pre-consumed refund to prevent underbilling",
 				zap.Int64("pre_consumed_quota", preConsumedQuota),
 				zap.String("reason", reason),
 			)
+			// The provisional row stays until the relay knows whether another channel
+			// answers; both outcomes publish it as a labelled charge.
+			markRetainedReservationPending(c, reason)
+			return
 		} else if err := model.PostConsumeTokenQuota(bgCtx, tokenID, -preConsumedQuota); err != nil {
 			finalQuota = preConsumedQuota
 			requestCost = preConsumedQuota

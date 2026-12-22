@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
@@ -20,7 +21,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/cohere"
 	"github.com/Laisky/one-api/relay/adaptor/jina"
 	"github.com/Laisky/one-api/relay/adaptor/replicate"
-	"github.com/Laisky/one-api/relay/billing"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/tooling"
@@ -419,9 +419,13 @@ func markBillingReconciled(c *gin.Context) {
 }
 
 // billingAuditSafetyNet should be deferred after pre-consumption. It settles an
-// unresolved, possibly paid Jina reservation as an estimate; otherwise it logs
-// unreconciled quota and attempts an emergency refund only when the request was
-// not forwarded upstream.
+// unresolved, possibly paid Jina reservation as an estimate. For every other handler
+// that returned, or panicked, without settling its reservation it logs an error, which
+// points to a defect, and applies the refund policy itself: a request that was not
+// forwarded is refunded, and a possibly forwarded one is handed to the retry loop or to
+// SettleTerminalRetainedReservation, which publish the hold as a labelled charge. A
+// settlement that the database refused stays open for manual reconciliation. Parameter
+// c is the request context. It returns nothing.
 func billingAuditSafetyNet(c *gin.Context) {
 	if settleJinaRetainedReservation(c) {
 		return
@@ -457,18 +461,28 @@ func billingAuditSafetyNet(c *gin.Context) {
 			zap.Int64("pre_consumed_quota", preConsumed),
 			zap.String("request_id", requestId),
 		)
-		goDetachedBillingWork(relayctx.Detach(c), "billingAuditRefund", func(ctx context.Context) {
-			billing.ReturnPreConsumedQuota(ctx, preConsumed, tokenId)
-		})
-	} else {
-		lg.Error("CRITICAL BILLING AUDIT: cannot refund - request was possibly forwarded upstream, manual reconciliation required",
-			append(refundAccountingFields("reservation_retained", "not_attempted", "not_attempted"),
-				zap.Int64("pre_consumed_quota", preConsumed),
-				zap.String("request_id", requestId),
-			)...,
-		)
+		scheduleConservativeRefund(c, preConsumed, tokenId, unsettledAttemptReason)
+		return
 	}
+	message := "CRITICAL BILLING AUDIT: cannot refund - request was possibly forwarded upstream, manual reconciliation required"
+	if !c.GetBool(responseSettlementKey) {
+		if settleRetainedRequestAdmission(c, preConsumed, tokenId, unsettledAttemptReason) {
+			return
+		}
+		markBillingReconciled(c)
+		markRetainedReservationPending(c, unsettledAttemptReason)
+		message = "billing audit safety net: the request was possibly forwarded upstream; its reservation becomes a labelled charge"
+	}
+	lg.Error(message,
+		append(refundAccountingFields("reservation_retained", "not_attempted", "not_attempted"),
+			zap.Int64("pre_consumed_quota", preConsumed),
+			zap.String("request_id", requestId),
+		)...,
+	)
 }
+
+// unsettledAttemptReason labels a reservation that its handler left open.
+const unsettledAttemptReason = "unsettled_attempt"
 
 // recordProvisionalLog writes a provisional consume log entry at pre-consume time.
 // This ensures every quota deduction has an audit trail in the logs table,
@@ -542,6 +556,23 @@ func recordUpstreamClientRejection(c *gin.Context, statusCode int) {
 	if ProviderRefusedBeforeWork(statusCode, nil) {
 		c.Set(upstreamClientRejectionKey, true)
 	}
+}
+
+// settleDispatchFailure disposes of the reservation of an attempt whose DoRequest failed.
+// Every handler calls it there, so that one rule decides: a request that never left is
+// refunded, and one that may have reached the provider keeps its hold, which a retry on
+// another channel or the end of the request publishes as a labelled charge. The write is
+// done when it returns, so a retry can already reserve the refunded quota. Parameters: c
+// is the attempt's context, amount the reservation, tokenID the debited token and err
+// the DoRequest error. It returns nothing.
+func settleDispatchFailure(c *gin.Context, amount int64, tokenID int, err error) {
+	if c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) &&
+		retainDeepSeekToolAttempt(c, amount, tokenID, "transport_uncertain") {
+		return // the admitted hosted tool may have run before the connection failed
+	}
+	ctx, cancel := context.WithTimeout(relayctx.Detach(c), 30*time.Second)
+	defer cancel()
+	_ = returnPreConsumedQuotaConservative(ctx, c, amount, tokenID, doRequestRefundReason(err))
 }
 
 // doRequestRefundReason labels the refund of an attempt whose DoRequest

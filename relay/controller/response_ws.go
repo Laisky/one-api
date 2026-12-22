@@ -211,7 +211,7 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	// the entire upstream request FREE — which is incorrect.
 	//
 	// Therefore: when usage is zero, we SKIP post-billing entirely and
-	// let the pre-consumed quota stand as the final charge. Explicitly incomplete
+	// publish the pre-consumed quota as the final, estimated charge. Explicitly incomplete
 	// receipts instead use post-billing to finalize the estimated charge and its
 	// provenance in the consume log and request-cost record.
 	//
@@ -222,6 +222,7 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 			zap.String("request_id", c.GetString(ctxkey.RequestId)),
 		)
 		markBillingReconciled(c)
+		markRetainedReservationPending(c, "ws_usage_missing")
 		return true, nil
 	}
 

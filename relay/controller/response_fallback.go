@@ -460,10 +460,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 
 	resp, err := requestAdaptor.DoRequest(c, meta, requestBody)
 	if err != nil {
-		if !(c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) &&
-			retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain")) {
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, doRequestRefundReason(err))
-		}
+		settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
 		return wrapDoRequestError(err)
 	}
 	upstreamCapture, receipt := wrapUpstreamResponse(resp), observeAnswerReceipt(resp)
@@ -506,8 +503,8 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	unanswered := false
 	if paidErrorUsage != nil {
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
-	} else if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
-		unanswered = true // the client got nothing, so the retry policy owns the reservation
+	} else if usage, respErr = awaitStreamOpening(c, meta, resp, receipt); respErr != nil {
+		unanswered = true // the client got nothing; without a usage the retry policy owns the reservation
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 		usage = openai_compatible.CompleteDeliveredUsage(c, usage)
@@ -544,7 +541,8 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	}
 	usage, incrementalCharged, respErr := finalizeStreamingUsage(tracker, usage, respErr)
 	answer.attach(c, meta, usage) // the tracker estimates the usage of a broken stream
-	if respErr != nil {
+	// A client that received nothing gets an error status instead of a failed stream.
+	if respErr != nil && (!unanswered || c.Writer.Written()) {
 		openai_compatible.FailStreamWithBridge(c, respErr, usage)
 	}
 

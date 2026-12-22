@@ -130,6 +130,9 @@ func Relay(c *gin.Context) {
 		}
 		defer caller.Close()
 	}
+	// No further attempt runs after this function, however it ends: publish a retained
+	// reservation of the last attempt, so that the debit is visible in every ledger.
+	defer rcontroller.SettleTerminalRetainedReservation(c)
 	ctx := relayctx.Detach(c)
 	lg := gmw.GetLogger(c)
 	relayMode := relaymode.GetByPath(c.Request.URL.Path)
@@ -522,9 +525,6 @@ func Relay(c *gin.Context) {
 		bizErr = lastDispatchErr
 	}
 	if bizErr != nil {
-		// No further attempt will run: publish a retained reservation of the
-		// final failed attempt so the debit is visible in every ledger.
-		rcontroller.SettleTerminalRetainedReservation(c)
 		// Every attempted candidate was refused before any upstream contact
 		// because its channel lacks a required tariff (a real dispatch failure
 		// would have replaced bizErr above). Answer the billing-configuration

@@ -15,14 +15,17 @@ const e2eGatewayTool = "e2e-kb.lookup"
 
 // runE2ELoopRetry sends a request with a gateway tool whose first round fails on the first
 // channel; the second channel answers without calling the tool. Parameters: t owns the
-// fixture, protocol and stream select the request and fail answers the first channel's
-// call. Returns: the observed run.
-func runE2ELoopRetry(t *testing.T, protocol string, stream bool, fail func() e2eReply) e2eRetryRun {
+// fixture, protocol and stream select the request, backup says whether there is a second
+// channel and fail answers the first channel's call. Returns: the observed run.
+func runE2ELoopRetry(t *testing.T, protocol string, stream, backup bool, fail func() e2eReply) e2eRetryRun {
 	t.Helper()
 	host := e2ePaidHosts[0]
 	admitted := &model.Channel{}
 	require.NoError(t, admitted.SetToolingConfig(&model.ChannelToolingConfig{Pricing: map[string]model.ToolPricingLocal{e2eGatewayTool: {}}}))
 	channels := append([]e2eChannel(nil), host.channels...)
+	if !backup {
+		channels = channels[:1]
+	}
 	for i := range channels {
 		channels[i].Config = admitted.Config
 	}
@@ -79,7 +82,7 @@ func TestE2ERetryOfFirstToolLoopRound(t *testing.T) {
 	} {
 		for _, protocol := range e2eProtocols {
 			t.Run(tc.name+"/"+protocol, func(t *testing.T) {
-				run := runE2ELoopRetry(t, protocol, false, tc.fail)
+				run := runE2ELoopRetry(t, protocol, false, true, tc.fail)
 				require.Equal(t, http.StatusOK, run.res.Code, "body=%s", run.res.Body)
 				require.Len(t, run.second, 1)
 				hold := run.before.UserQuota - run.first[0].UserQuota

@@ -332,18 +332,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// do request
 	resp, err := requestAdaptor.DoRequest(c, meta, requestBody)
 	if err != nil {
-		// A transport error after dispatch does not prove Cohere rejected work.
-		// Settle the existing allowance once before the outer retry decision.
-		if c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) &&
-			retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain") {
-			// The admitted hosted tool may have run before transport failure.
-		} else if shouldSkipPreConsumedRefund(c) {
-			settleRetainedRequestAdmission(c, preConsumedQuota, meta.TokenId, "do_request_failed")
-		} else {
-			// Own both the refund and ledger reconciliation before the deferred audit.
-			// The detached lifecycle survives cancellation without duplicate credits.
-			scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, doRequestRefundReason(err))
-		}
+		settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
 		// ErrorWrapper will log the error, so we don't need to log it here
 		return wrapDoRequestError(err)
 	}
@@ -394,8 +383,8 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	unanswered := false
 	if paidErrorUsage != nil {
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
-	} else if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
-		unanswered = true // the client got nothing, so the retry policy owns the reservation
+	} else if usage, respErr = awaitStreamOpening(c, meta, resp, receipt); respErr != nil {
+		unanswered = true // the client got nothing; without a usage the retry policy owns the reservation
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 		usage = openai_compatible.CompleteDeliveredUsage(c, usage)

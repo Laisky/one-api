@@ -394,8 +394,8 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// do request
 	resp, err = adaptorInstance.DoRequest(c, meta, requestBody)
 	if err != nil {
-		if c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) {
-			_ = retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain")
+		if c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) { // or settleUnforwardedClaudeReservation refunds
+			settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
 		}
 		return wrapDoRequestError(err)
 	}
@@ -447,8 +447,12 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 						zap.Int("removed_assistant_messages", retryStats.RemovedAssistantMessages),
 					)
 
+					c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false) // the refused request cost nothing
 					resp, err = adaptorInstance.DoRequest(c, meta, bytes.NewReader(retryBody))
 					if err != nil {
+						if c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) {
+							settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
+						}
 						return openai.ErrorWrapper(err, "retry_claude_request_failed", http.StatusInternalServerError)
 					}
 					origResp, receipt = resp, observeAnswerReceipt(resp)
@@ -529,8 +533,8 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 handleResponse:
 
-	if respErr = awaitStreamOpening(c, meta, resp); respErr != nil {
-		// The client got nothing: usage stays nil unless the answer states it below.
+	if usage, respErr = awaitStreamOpening(c, meta, resp, receipt); respErr != nil {
+		// The client got nothing. Without a usage the retry policy owns the reservation.
 	} else if passthrough, ok := c.Get(ctxkey.ClaudeDirectPassthrough); ok && passthrough.(bool) && meta.IsStream {
 		// Streaming direct passthrough: forward Claude SSE events verbatim
 		// For AWS Bedrock, resp might be nil since it uses SDK calls
