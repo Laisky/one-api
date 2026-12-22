@@ -127,7 +127,9 @@ func ResponseAPIHandler(c *gin.Context, resp *http.Response, promptTokens int, m
 	}
 
 	// Convert Response API response to ChatCompletion format
-	chatCompletionResp := ConvertResponseAPIToChatCompletion(&responseAPIResp)
+	answer := responseAPIResp
+	answer.Output = withoutProviderCalls(c, responseAPIResp.Output)
+	chatCompletionResp := ConvertResponseAPIToChatCompletion(&answer)
 	chatCompletionResp.Model = modelName
 
 	// Surface the rendered assistant turn so a stateless-client checkpoint can key on

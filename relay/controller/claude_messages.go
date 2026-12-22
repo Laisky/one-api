@@ -161,6 +161,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if adaptorInstance == nil {
 		return openai.ErrorWrapper(errors.New("invalid api type"), "invalid_api_type", http.StatusBadRequest)
 	}
+	adaptorInstance = adaptorForServerTools(meta, adaptorInstance, claudeDeclaresServerTool(claudeRequest))
 	adaptorInstance.Init(meta)
 	if pricingErr := validateClaudeRequestPricing(c, meta, adaptorInstance); pricingErr != nil {
 		return pricingErr

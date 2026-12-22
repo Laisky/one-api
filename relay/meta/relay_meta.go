@@ -64,10 +64,14 @@ type Meta struct {
 	ActualModelName     string
 	RequestURLPath      string
 	ResponseAPIFallback bool
-	PromptTokens        int // only for DoResponse
-	ChannelRatio        float64
-	ForcedSystemPrompt  string
-	StartTime           time.Time
+	// ServerToolsOnResponses reports that this attempt sends a Chat Completions or
+	// Claude Messages request to the provider's Responses API, because it declares tools
+	// that the provider runs only there. Every attempt decides it anew.
+	ServerToolsOnResponses bool
+	PromptTokens           int // only for DoResponse
+	ChannelRatio           float64
+	ForcedSystemPrompt     string
+	StartTime              time.Time
 	// UpstreamRequestURL is the final URL sent to the upstream provider.
 	// Populated by the relay layer before/after the request is dispatched.
 	UpstreamRequestURL string
@@ -165,6 +169,7 @@ func GetByContext(c *gin.Context) *Meta {
 			// The previous channel's processing tier says nothing about this one.
 			existingMeta.ServiceTier, existingMeta.ObserveServiceTier = "", false
 			existingMeta.ModelChoice = nil
+			existingMeta.ServerToolsOnResponses = false
 
 			// Update config
 			if cfg, ok := c.Get(ctxkey.Config); ok {

@@ -74,11 +74,10 @@ func chargeHostedReceipt(ctx context.Context, source HostedToolPolicy, modelName
 		if detail[name] > 0 {
 			summary.CostByTool[name] = saturatingAdd(summary.CostByTool[name], detail[name])
 		}
-		summary.Entries = append(summary.Entries, model.ToolUsageEntry{
-			Tool: name, Source: estimateSource(receipt.Estimates[name]), Count: count, Cost: detail[name],
-		})
+		source := estimateSource(policy.estimateOf(receipt, name))
+		summary.Entries = append(summary.Entries, model.ToolUsageEntry{Tool: name, Source: source, Count: count, Cost: detail[name]})
 		lg.Debug("applied hosted tool cost", zap.String("tool", name), zap.Int("count", count),
-			zap.Int64("quota_cost", detail[name]), zap.String("source", estimateSource(receipt.Estimates[name])))
+			zap.Int64("quota_cost", detail[name]), zap.String("source", source))
 	}
 	return cost
 }

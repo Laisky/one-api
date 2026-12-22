@@ -143,3 +143,14 @@ func (p toolPolicy) receiptUnits(receipt HostedToolReceipt) map[string]int64 {
 	}
 	return units
 }
+
+// estimateOf returns why the charge of a tool is an upper bound. Parameters: receipt is
+// the observed work and name a price name. Returns: the label, empty for an exact
+// charge, as that of a container on a provider that charges the counted calls.
+func (p toolPolicy) estimateOf(receipt HostedToolReceipt, name string) string {
+	reason := receipt.Estimates[name]
+	if !p.containerSessions && (reason == EstimateContainerSession || reason == EstimateContainerSize) {
+		return ""
+	}
+	return reason
+}

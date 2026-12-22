@@ -66,8 +66,11 @@ func convertedHostedTools(request *relaymodel.GeneralOpenAIRequest, meta *metali
 	}
 	var types []string
 	for _, tool := range request.Tools {
-		if tool.Function == nil || strings.TrimSpace(tool.Type) == "" || NormalizeBuiltinType(tool.Type) == BuiltinWebSearch {
+		if strings.TrimSpace(tool.Type) == "" || NormalizeBuiltinType(tool.Type) == BuiltinWebSearch {
 			continue
+		}
+		if _, kept := openai.XAIServerTool(tool.Type); tool.Function == nil && !(meta.ServerToolsOnResponses && kept) {
+			continue // the conversion drops it, which refuses the request
 		}
 		if kind, _ := ClassifyResponseTool(tool.Type); kind != ResponseToolUnmetered {
 			types = append(types, tool.Type)

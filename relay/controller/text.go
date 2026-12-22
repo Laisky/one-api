@@ -110,6 +110,8 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		}
 	}
 
+	requestAdaptor = adaptorForServerTools(meta, requestAdaptor, chatDeclaresServerTool(textRequest))
+
 	// get model ratio using three-layer pricing system
 	pricingAdaptor := resolvePricingAdaptor(meta)
 	modelRatio := pricing.ResolveModelRatioAt(textRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)

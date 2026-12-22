@@ -92,6 +92,8 @@ func shouldForceResponseAPI(metaInfo *meta.Meta) bool {
 			return false
 		}
 		return channeltype.UseOpenAICompatibleResponseAPI(metaInfo.Config.APIFormat)
+	case channeltype.XAI:
+		return metaInfo.ServerToolsOnResponses
 	default:
 		return false
 	}

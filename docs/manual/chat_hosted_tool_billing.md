@@ -34,6 +34,9 @@ sent; the unused part is refunded at settlement.
 | DeepSeek | `deepseek_web_search`, `deepseek_read_url` | free | — |
 | Mistral | connectors on Chat | not published for Chat | refused without an operator price |
 | iFlytek Spark V2 | `web_search` tool, `web_search_options` | not published | refused without an operator price |
+| xAI | `web_search`, `web_search_options`, `code_interpreter` | USD 0.005 per call | `usage.server_side_tool_usage_details` |
+| xAI | `x_search` | USD 0.005 per returned post, 0.01 per profile | the same; without it ten posts for each call |
+| xAI | `file_search`, a search in an attached file | USD 0.0025, 0.005 per call | the same |
 
 Some providers do not read `web_search_options` as OpenAI does:
 
@@ -50,6 +53,21 @@ Every charge that is not proven by the answer is labelled in the consume log: `e
 `true` and `billing_estimated_tools` lists the tools with the reason
 (`tool_uses_not_reported`, `tool_run_time_not_reported`, `tool_kind_unknown`).
 
+## xAI: Chat and Messages requests with its tools use the Responses API
+
+xAI runs its tools only on `/v1/responses` and refuses them on `/v1/chat/completions`. A Chat or
+Messages request that declares one of the tools above is therefore converted to the Responses API and
+its answer back; every other request still uses Chat Completions. What differs from a plain request:
+
+- The calls that xAI runs itself are not part of the answer, so a client never tries to answer them.
+- `search_context_size` and `metadata` are not sent, because xAI refuses them. `blocked_domains` of a
+  search becomes `excluded_domains`.
+- A search that `tool_choice` demands is forced only if it is the only tool. Otherwise the model
+  decides, because xAI accepts no choice of one of its own tools.
+- xAI's settings, such as `allowed_x_handles` and `from_date` of `x_search`, are passed on from Chat.
+- To charge another price for profiles than twice the one of a post, set `x_search_profile` in the
+  channel's tooling beside `x_search`.
+
 ## `max_uses` of a Claude web search
 
 Claude Code sends `max_uses` with its web search. The limit reaches the provider where one exists:
@@ -58,6 +76,7 @@ Claude Code sends `max_uses` with its web search. The limit reaches the provider
 | --- | --- |
 | Claude Messages | forwarded unchanged |
 | Responses API | becomes `max_tool_calls` |
+| xAI | becomes `max_turns`, a limit on rounds; one round may hold several searches |
 | OpenRouter Chat | becomes `parameters.max_uses` of `openrouter:web_search` |
 | gateway MCP tool that replaces the search | enforced by the gateway |
 | any other Chat upstream | **not enforced**: these APIs have no such field |
@@ -81,5 +100,6 @@ next round of a tool call. The cost that a provider reports in `usage` stays in 
   broken answers, reservations and OpenRouter.
 - `relay/controller/chat_hosted_tool_wire_test.go`: settings on the wire, converted Claude searches,
   gateway tool loops and retries.
+- `relay/controller/xai_search_test.go`: xAI's tools in all three formats.
 - `relay/controller/chat_provider_fields_test.go`: members of the answer that explain a tool.
 - `relay/controller/provider_search_fields_test.go`: searches of Bailian, iFlytek, SiliconFlow and StepFun.

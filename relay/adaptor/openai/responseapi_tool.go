@@ -50,9 +50,16 @@ type ResponseAPITool struct {
 	// ClaudeDefinition is the client's own JSON of a tool whose type Anthropic defines,
 	// which has settings that the Responses API does not know. MarshalJSON writes it.
 	ClaudeDefinition json.RawMessage `json:"-"`
+
+	// ProviderDefinition is the complete JSON of a tool that a conversion prepared for
+	// one provider, whose settings have no field here. MarshalJSON writes it as it is.
+	ProviderDefinition json.RawMessage `json:"-"`
 }
 
 func (t ResponseAPITool) MarshalJSON() ([]byte, error) {
+	if len(t.ProviderDefinition) > 0 {
+		return t.ProviderDefinition, nil
+	}
 	switch strings.ToLower(strings.TrimSpace(t.Type)) {
 	case "function":
 		fn := sanitizeFunctionForRequest(t)

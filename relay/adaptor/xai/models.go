@@ -132,17 +132,17 @@ var ModelRatios = adaptor.JoinModelCatalogs(chatModels(), imageModels(), videoMo
 // ModelList derived from ModelRatios for backward compatibility
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
-// XAIToolingDefaults captures xAI's published tool invocation fees.
-// Source: https://docs.x.ai/developers/tools/web-search
-//
-//	https://docs.x.ai/developers/models  (toolings section)
+// XAIToolingDefaults captures the published prices of the tools that xAI runs itself.
+// Its Responses API counts them in usage.server_side_tool_usage_details.
+// Source: https://docs.grok.com/developers/pricing (checked 2026-12-22)
 var XAIToolingDefaults = adaptor.ChannelToolConfig{
 	Pricing: map[string]adaptor.ToolPricingConfig{
 		"web_search":         {UsdPerCall: 0.005},  // $5 / 1k calls
-		"x_search":           {UsdPerCall: 0.005},  // $5 / 1k calls
+		"x_search":           {UsdPerCall: 0.005},  // $5 / 1k posts returned
+		"x_search_profile":   {UsdPerCall: 0.01},   // $10 / 1k profiles returned
 		"code_execution":     {UsdPerCall: 0.005},  // $5 / 1k calls
 		"code_interpreter":   {UsdPerCall: 0.005},  // alias of code_execution in Responses API
-		"attachment_search":  {UsdPerCall: 0.01},   // $10 / 1k calls (File Attachments)
+		"attachment_search":  {UsdPerCall: 0.005},  // $5 / 1k calls (files attached to a request)
 		"collections_search": {UsdPerCall: 0.0025}, // $2.50 / 1k calls
 		"file_search":        {UsdPerCall: 0.0025}, // alias of collections_search in Responses API
 	},

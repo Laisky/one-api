@@ -37,4 +37,6 @@ type ResponseAPIRequest struct {
 	User               *string                        `json:"user,omitempty"`                 // Optional: Stable identifier for end-users
 	// MaxToolCalls is the most calls of all built-in tools together that the provider may run.
 	MaxToolCalls *int64 `json:"max_tool_calls,omitempty"`
+	// MaxTurns is xAI's limit on the rounds in which the provider runs its own tools.
+	MaxTurns *int64 `json:"max_turns,omitempty"`
 }

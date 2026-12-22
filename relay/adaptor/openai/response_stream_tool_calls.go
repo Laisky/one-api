@@ -61,12 +61,15 @@ func (s *responseStreamToolCall) complete(full string) {
 // of text exactly once, whichever event carried it.
 type responseStreamToolCalls struct {
 	// restore returns the caller's spelling of a tool name.
-	restore    func(string) string
-	calls      []*responseStreamToolCall
-	byItem     map[string]*responseStreamToolCall
-	byCall     map[string]*responseStreamToolCall
-	byPosition map[int]*responseStreamToolCall
-	emitted    int
+	restore func(string) string
+	// ranByProvider reports the custom calls that the client must not answer; see
+	// providerRunCalls. Nil means none.
+	ranByProvider func(name string) bool
+	calls         []*responseStreamToolCall
+	byItem        map[string]*responseStreamToolCall
+	byCall        map[string]*responseStreamToolCall
+	byPosition    map[int]*responseStreamToolCall
+	emitted       int
 }
 
 // newResponseStreamToolCalls returns an empty tracker. Parameters: restore returns
@@ -227,7 +230,7 @@ func (s *responseStreamToolCalls) observeResponse(response *ResponseAPIResponse,
 // the name, which a Chat client accepts only in the first chunk of a call.
 // Parameters: call is the call. Returns: no or one delta.
 func (s *responseStreamToolCalls) take(call *responseStreamToolCall) []model.Tool {
-	if !call.started && (call.callID == "" || call.name == "") {
+	if !call.started && (call.callID == "" || call.name == "" || s.hides(call)) {
 		return nil
 	}
 	text := call.received.String()[call.sent:]
@@ -253,10 +256,15 @@ func (s *responseStreamToolCalls) take(call *responseStreamToolCall) []model.Too
 	return []model.Tool{delta}
 }
 
+// hides reports whether the provider ran the call itself. Parameters: call has its name.
+func (s *responseStreamToolCalls) hides(call *responseStreamToolCall) bool {
+	return call.custom && s.ranByProvider != nil && s.ranByProvider(call.name)
+}
+
 // cutOff reports whether the limit that ended the response interrupted a call.
 func (s *responseStreamToolCalls) cutOff() bool {
 	for _, call := range s.calls {
-		if call.cut {
+		if call.cut && !s.hides(call) {
 			return true
 		}
 	}

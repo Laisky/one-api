@@ -372,6 +372,7 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 	if adaptorInstance == nil {
 		return nil, nil, nil, 0, openai.ErrorWrapper(errors.New("invalid api type"), "invalid_api_type", 400)
 	}
+	adaptorInstance = adaptorForServerTools(meta, adaptorInstance, chatDeclaresServerTool(request))
 	adaptorInstance.Init(meta)
 	registry.limits.limitTotal(request.MaxToolCalls)
 	tooling.StartHostedToolRounds(c)

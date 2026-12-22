@@ -50,6 +50,7 @@ func (m *containerSizeMemory) resolve(id string, declared int) int {
 type hostedItem struct {
 	ID          string `json:"id"`
 	Type        string `json:"type"`
+	Name        string `json:"name"`
 	Status      string `json:"status"`
 	ContainerID string `json:"container_id"`
 	Size        string `json:"size"`
@@ -77,6 +78,9 @@ type hostedResponse struct {
 		} `json:"web_search"`
 		ImageGen *hostedImageUsage `json:"image_gen"`
 	} `json:"tool_usage"`
+	Usage *struct {
+		ServerTools *serverToolCounters `json:"server_side_tool_usage_details"`
+	} `json:"usage"`
 }
 
 // hostedImageUsage is response.tool_usage.image_gen.
@@ -371,7 +375,7 @@ func (i hostedItem) hosted() bool {
 	case "web_search_call", "file_search_call", "code_interpreter_call", "shell_call", "image_generation_call":
 		return true
 	default:
-		return false
+		return i.searchesX()
 	}
 }
 
@@ -380,7 +384,7 @@ func (i hostedItem) hosted() bool {
 // repetitions, and declared its hosted tools. Returns: the receipt.
 func responseReceipt(response hostedResponse, items []hostedItem, declared hostedDeclarations) HostedToolReceipt {
 	var receipt HostedToolReceipt
-	var searches int64
+	var searches, postSearches int64
 	var images []hostedItem
 	containers := make(map[string]hostedContainer)
 	for _, item := range items {
@@ -407,8 +411,18 @@ func responseReceipt(response hostedResponse, items []hostedItem, declared hoste
 			addContainer(containers, BuiltinShell, id, declared)
 		case "image_generation_call":
 			images = append(images, item)
+		default:
+			if item.searchesX() && declared.declares(BuiltinXSearch) {
+				postSearches++
+			}
 		}
 	}
+	if response.Usage != nil && response.Usage.ServerTools != nil {
+		receipt = response.Usage.ServerTools.receipt()
+		receipt.addImages(response, images, declared)
+		return receipt
+	}
+	receipt.addUncountedPosts(postSearches)
 
 	search := BuiltinWebSearch
 	if declared.declares(BuiltinWebSearchPreview) {

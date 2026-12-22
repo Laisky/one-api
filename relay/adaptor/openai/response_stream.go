@@ -34,6 +34,7 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 	webSearchCount := 0
 	lifecycle := beginResponseStream(c, resp)
 	toolCalls := newResponseStreamToolCalls(func(name string) string { return toolnamesafe.RestoreToolName(c, name) })
+	toolCalls.ranByProvider = providerRunCalls(c)
 	defer func() {
 		if derived, fallback := deriveWebSearchInvocationCount(webSearchCount, lastUsage); fallback {
 			webSearchCount = derived

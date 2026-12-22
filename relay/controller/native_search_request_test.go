@@ -146,10 +146,10 @@ func TestSearchOptionsCostWhatIsReported(t *testing.T) {
 		charge int64
 	}{
 		"nothing_reported": {},
-		"two_searches":     {usage: `,"server_side_tool_usage_details":{"web_search_calls":2}`, charge: 2 * 2500},
+		"two_searches":     {usage: `,"server_side_tool_usage_details":{"web_search_calls":2}`, charge: 2 * 15000},
 	} {
 		t.Run(name, func(t *testing.T) {
-			options := mapChatModel(chatToolOptions(channeltype.XAI, `,"web_search_options":{}`, false))
+			options := mapChatModel(chatToolOptions(channeltype.Mistral, `,"web_search_options":{}`, false))
 			options.Response, _ = chatToolAnswer("", tc.usage)
 			run := runHostedHTTP(t, options)
 			require.Nil(t, run.Err, fmt.Sprint(run.Err))

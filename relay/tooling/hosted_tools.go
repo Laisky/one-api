@@ -73,7 +73,7 @@ func ClassifyResponseTool(toolType string) (ResponseToolKind, string) {
 	case "function", "custom", "namespace", "computer", "computer_use", "computer_use_preview",
 		"apply_patch", "local_shell", "mcp", "tool_search", "clock", "programmatic_tool_calling", "video_read":
 		return ResponseToolUnmetered, ""
-	case BuiltinFileSearch, BuiltinCodeInterpreter, BuiltinShell, BuiltinImageGeneration:
+	case BuiltinFileSearch, BuiltinCodeInterpreter, BuiltinShell, BuiltinImageGeneration, BuiltinXSearch:
 		return ResponseToolHosted, normalized
 	}
 	if NormalizeBuiltinType(normalized) == BuiltinWebSearch || datedWebSearchTool.MatchString(normalized) {
@@ -228,6 +228,10 @@ func (p toolPolicy) hostedPrice(name, modelName string) (int64, bool) {
 			return p.pricing[variant], true
 		}
 		name = BuiltinWebSearch
+	}
+	if name == xSearchProfile && p.hasPricing(BuiltinXSearch) &&
+		(!p.hasPricing(name) || (p.hasChannelPricing(BuiltinXSearch) && !p.hasChannelPricing(name))) {
+		return SaturatingToolAllowance(p.pricing[BuiltinXSearch], 2), true // the provider's own proportion
 	}
 	if p.hasPricing(name) {
 		return p.pricing[name], true
