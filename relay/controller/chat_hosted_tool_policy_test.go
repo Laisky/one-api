@@ -150,6 +150,34 @@ func TestChatSearchOptionsStayAccepted(t *testing.T) {
 	}
 }
 
+// TestMoonshotSearchIsRefused proves that a request for Moonshot's $web_search, which its
+// Chat API ended, is answered with a clear refusal before anything is sent, and that an
+// operator who prices the tool still decides.
+func TestMoonshotSearchIsRefused(t *testing.T) {
+	const (
+		fields = `,"tools":[{"type":"builtin_function","function":{"name":"$web_search"}}]`
+		call   = `,"tool_calls":[{"index":0,"id":"call_1","type":"builtin_function","function":{"name":"$web_search","arguments":"{}"}}]`
+	)
+	for _, stream := range []bool{false, true} {
+		run := runChatTool(t, channeltype.Moonshot, fields, nil, stream, "", "")
+		require.NotNil(t, run.Err)
+		require.Equal(t, http.StatusBadRequest, run.Err.StatusCode)
+		require.Contains(t, run.Err.Message, "Moonshot ended $web_search on Chat Completions")
+		require.Zero(t, run.Calls)
+		require.Zero(t, run.Charge)
+
+		priced := chatToolPrices(map[string]int64{"$web_search": 700})
+		run = runChatTool(t, channeltype.Moonshot, fields, priced, stream, call, "")
+		require.Nil(t, run.Err, fmt.Sprint(run.Err))
+		require.Equal(t, chatToolTokens+700, run.Charge)
+		require.Empty(t, chatToolEstimates(t, run))
+	}
+	provider := ResolveChannelPricingAdaptor(channeltype.Moonshot)
+	for name, listed := range provider.GetDefaultModelPricing() {
+		require.NotContains(t, listed.SupportedFeatures, "web_search", name)
+	}
+}
+
 // TestChatHostedToolBrokenAnswer proves that an answer that breaks off before it could
 // report the uses costs the most uses its request can have caused.
 func TestChatHostedToolBrokenAnswer(t *testing.T) {
@@ -159,11 +187,10 @@ func TestChatHostedToolBrokenAnswer(t *testing.T) {
 		charge         int64
 		message, label string
 	}{
-		"browser":  {channel: channeltype.Groq, fields: `,"tools":[{"type":"browser_search"}]`, charge: 10 * 2500, label: "browser_search: tool_uses_not_reported"},
-		"listed":   {channel: channeltype.Groq, fields: `,"tools":[{"type":"browser_search"}]`, charge: 10 * 2500, label: "browser_search: tool_uses_not_reported", message: `,"executed_tools":[{"index":0,"name":"browser.search"}]`},
-		"code":     {channel: channeltype.Groq, fields: `,"tools":[{"type":"code_interpreter"}]`, charge: 10 * 25, label: "code_interpreter_second: tool_uses_not_reported"},
-		"doubao":   {channel: channeltype.Doubao, fields: `,"web_search_options":{}`, charge: 10 * 1429, label: "web_search: tool_uses_not_reported"},
-		"moonshot": {channel: channeltype.Moonshot, fields: `,"tools":[{"type":"builtin_function","function":{"name":"$web_search"}}]`, charge: 10 * 2143, label: "$web_search: tool_uses_not_reported"},
+		"browser": {channel: channeltype.Groq, fields: `,"tools":[{"type":"browser_search"}]`, charge: 10 * 2500, label: "browser_search: tool_uses_not_reported"},
+		"listed":  {channel: channeltype.Groq, fields: `,"tools":[{"type":"browser_search"}]`, charge: 10 * 2500, label: "browser_search: tool_uses_not_reported", message: `,"executed_tools":[{"index":0,"name":"browser.search"}]`},
+		"code":    {channel: channeltype.Groq, fields: `,"tools":[{"type":"code_interpreter"}]`, charge: 10 * 25, label: "code_interpreter_second: tool_uses_not_reported"},
+		"doubao":  {channel: channeltype.Doubao, fields: `,"web_search_options":{}`, charge: 10 * 1429, label: "web_search: tool_uses_not_reported"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			relay := func(fields string) hostedHTTPRun {

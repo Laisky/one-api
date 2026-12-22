@@ -22,14 +22,13 @@ const (
 )
 
 var (
-	moonshotTextInputs         = []string{"text"}
-	moonshotVisionInputs       = []string{"text", "image"}
-	moonshotMultimodalInputs   = []string{"text", "image", "video"}
-	moonshotTextOutputs        = []string{"text"}
-	moonshotChatFeatures       = []string{"tools", "json_mode", "structured_outputs"}
-	moonshotReasoningFeatures  = []string{"tools", "json_mode", "structured_outputs", "reasoning"}
-	moonshotMultimodalFeatures = []string{"tools", "json_mode", "structured_outputs", "reasoning", "web_search"}
-	moonshotSamplingParams     = []string{"temperature", "top_p", "max_tokens", "stop", "frequency_penalty", "presence_penalty", "seed"}
+	moonshotTextInputs        = []string{"text"}
+	moonshotVisionInputs      = []string{"text", "image"}
+	moonshotMultimodalInputs  = []string{"text", "image", "video"}
+	moonshotTextOutputs       = []string{"text"}
+	moonshotChatFeatures      = []string{"tools", "json_mode", "structured_outputs"}
+	moonshotReasoningFeatures = []string{"tools", "json_mode", "structured_outputs", "reasoning"}
+	moonshotSamplingParams    = []string{"temperature", "top_p", "max_tokens", "stop", "frequency_penalty", "presence_penalty", "seed"}
 	// Current K2 and K3 models fix temperature/top_p/penalties. Keep the
 	// historical sampling metadata above only for retained legacy models.
 	moonshotK2SamplingParams   = []string{"max_tokens", "max_completion_tokens", "stop"}
@@ -102,7 +101,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		CachedInputRatio: 0.7 * ratio.MilliTokensRmb,
 		ContextLength:    262144, MaxOutputTokens: 32768,
 		InputModalities: moonshotMultimodalInputs, OutputModalities: moonshotTextOutputs,
-		SupportedFeatures: moonshotMultimodalFeatures, SupportedSamplingParameters: moonshotSamplingParams,
+		SupportedFeatures: moonshotReasoningFeatures, SupportedSamplingParameters: moonshotSamplingParams,
 		MaxReasoningTokens: 49152, HuggingFaceID: "moonshotai/Kimi-K2.5",
 		Description: "Moonshot Kimi K2.5 multimodal model with 256K context." + moonshotRetiredNotice,
 	},
@@ -153,12 +152,10 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 // ModelList retains the compatibility list derived from ModelRatios.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
-// MoonshotToolingDefaults holds the CNY 0.03 price of one web search, which the
-// builtin_function $web_search runs. Client-executed Formula tools are not
-// server-side metered calls; their absence does not imply that they are free.
-// Source checked 2026-12-21: https://platform.kimi.com/docs/pricing/websearch
-var MoonshotToolingDefaults = adaptor.ChannelToolConfig{
-	Pricing: map[string]adaptor.ToolPricingConfig{
-		"$web_search": {UsdPerCall: 0.03 / float64(ratio.ExchangeRateRmb)},
-	},
-}
+// MoonshotToolingDefaults has no prices. Chat Completions answers $web_search with
+// "no longer supported on /v1/chat/completions" (seen 2026-12-22 for K2.6, K2.7 and K3),
+// and Moonshot sells its search on other endpoints: the web_search tool of its Responses
+// API and /v1/tools/search. Client-executed Formula tools are not server-side metered
+// calls; their absence does not imply that they are free.
+// Source checked 2026-12-22: https://platform.kimi.com/docs/pricing/websearch
+var MoonshotToolingDefaults = adaptor.ChannelToolConfig{}

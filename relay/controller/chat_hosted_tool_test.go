@@ -119,10 +119,6 @@ func TestChatHostedToolCharges(t *testing.T) {
 		"alibaba_uncounted":   {channel: channeltype.AliBailian, fields: `,"enable_search":true`, charge: 215, estimate: "web_search_turbo: tool_uses_not_reported"},
 		"alibaba_agent_blind": {channel: channeltype.AliBailian, fields: `,"enable_search":true,"search_options":{"search_strategy":"agent_max"}`, charge: 10 * 286, estimate: "web_search_agent: tool_uses_not_reported"},
 		"alibaba_off":         {channel: channeltype.AliBailian, fields: `,"enable_search":false`},
-		// CNY 0.03 per search.
-		"moonshot": {channel: channeltype.Moonshot, fields: `,"tools":[{"type":"builtin_function","function":{"name":"$web_search"}}]`,
-			message: `,"tool_calls":[{"index":0,"id":"call_1","type":"builtin_function","function":{"name":"$web_search","arguments":"{}"}}]`, charge: 2143},
-		"moonshot_unused": {channel: channeltype.Moonshot, fields: `,"tools":[{"type":"builtin_function","function":{"name":"$web_search"}}]`},
 		// No fee since 2026-11-18.
 		"deepseek_free": {channel: channeltype.DeepSeek, fields: `,"tools":[{"type":"deepseek_read_url"}]`},
 	} {

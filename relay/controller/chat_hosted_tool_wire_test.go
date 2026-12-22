@@ -47,6 +47,9 @@ func TestHostedToolSettingsReachChatProvider(t *testing.T) {
 			options.Body = strings.Replace(options.Body, `"model":"`+options.Model+`"`, `"model":"alias"`, 1)
 			options.Unmapped = false
 			options.Response, _ = chatToolAnswer("", `,"cost":0.0001`)
+			if tc.channel == channeltype.Moonshot {
+				options.Tooling = chatToolPrices(map[string]int64{"$web_search": 700}) // refused without a price
+			}
 			run := runHostedHTTP(t, options)
 			require.Nil(t, run.Err, fmt.Sprint(run.Err))
 			require.JSONEq(t, tc.tools, sentTools(t, run.Sent))

@@ -30,7 +30,7 @@ sent; the unused part is refunded at settlement.
 | Alibaba | `enable_search`, `-internet` models, on Bailian also `web_search_options` | CNY 0.003 (turbo), 0.004 (others) | `x_tools.search.count` with `include_tool_usage: true`; else one use, or ten for the agent strategies |
 | Volcengine Ark | `web_search_options` | CNY 0.02 | `usage.tool_usage.web_search` |
 | Baidu Qianfan | `web_search_options`, `web_search.enable` | CNY 0.005 | `usage.prompt_tokens_details.web_search` |
-| Moonshot | `builtin_function` `$web_search` | CNY 0.03 | `tool_calls` of the message |
+| Moonshot | `builtin_function` `$web_search` | none: Moonshot ended it on Chat Completions | refused without an operator price |
 | DeepSeek | `deepseek_web_search`, `deepseek_read_url` | free | — |
 | Mistral | connectors on Chat | not published for Chat | refused without an operator price |
 | iFlytek Spark V2 | `web_search` tool, `web_search_options` | not published | refused without an operator price |

@@ -50,6 +50,8 @@ const (
 	// groqOpenPage that of a page its browser_search opens.
 	groqCodeSecond = "code_interpreter_second"
 	groqOpenPage   = "browser_search_open"
+	// moonshotSearch is the name of Moonshot's search among its builtin functions.
+	moonshotSearch = "$web_search"
 )
 
 // deepSeekChatTools holds DeepSeek's own Chat tools, which have no fee since
@@ -92,6 +94,9 @@ type chatToolUse struct {
 	// inBody marks a switch in the request body, which the turns of a gateway tool
 	// loop do not forward.
 	inBody bool
+	// refusal tells the caller why the provider does not run the tool on Chat and what
+	// to use instead. It is empty for other tools and unused when the operator set a price.
+	refusal string
 }
 
 // chatToolPlan is what one attempt has to charge for hosted tools on Chat.
@@ -155,6 +160,8 @@ func admitChatTools(c *gin.Context, request *relaymodel.GeneralOpenAIRequest, me
 			continue
 		} else if use.report == chatToolInCost && !policy.hasPricing(use.price) {
 			use.price = openRouterSearch // stands for every tool when no cost is reported
+		} else if use.refusal != "" {
+			return nil, errors.Wrap(ErrBuiltinToolBillingUnsupported, use.refusal)
 		} else if !policy.hasPricing(use.price) {
 			return nil, UnsupportedToolError(use.spelling)
 		}
@@ -331,6 +338,9 @@ func providerChatTool(meta *metalib.Meta, request *relaymodel.GeneralOpenAIReque
 		if tool.Function != nil && name == "builtin_function" {
 			use.tool = strings.ToLower(tool.Function.Name)
 			use.price = use.tool
+			if use.tool == moonshotSearch {
+				use.refusal = "Moonshot ended $web_search on Chat Completions; declare a function tool and run the search yourself, or use a web_search tool of the gateway"
+			}
 		}
 	case channeltype.XunfeiV2:
 		var definition struct {
