@@ -212,6 +212,9 @@ func mergePricing(base adaptor.ModelConfig, overlay adaptor.ModelConfig) adaptor
 	return merged
 }
 
+// mergeScalarPricing merges a window's token prices and processing-tier
+// multipliers onto base. Parameters: base is the config to update, a private
+// copy, and overlay the window's sparse overlay. Returns: nothing.
 func mergeScalarPricing(base *adaptor.ModelConfig, overlay adaptor.ModelConfig) {
 	if overlay.Ratio != 0 {
 		base.Ratio = overlay.Ratio
@@ -227,6 +230,16 @@ func mergeScalarPricing(base *adaptor.ModelConfig, overlay adaptor.ModelConfig) 
 	}
 	if overlay.CacheWrite1hRatio != 0 {
 		base.CacheWrite1hRatio = overlay.CacheWrite1hRatio
+	}
+	if overlay.CacheWrite12hRatio != 0 {
+		base.CacheWrite12hRatio = overlay.CacheWrite12hRatio
+	}
+	if len(overlay.ServiceTiers) > 0 {
+		// A window states only the processing tiers it reprices.
+		tiers := make(map[string]adaptor.ServiceTierPricing, len(base.ServiceTiers)+len(overlay.ServiceTiers))
+		maps.Copy(tiers, base.ServiceTiers)
+		maps.Copy(tiers, overlay.ServiceTiers)
+		base.ServiceTiers = tiers
 	}
 }
 

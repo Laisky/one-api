@@ -136,7 +136,8 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// against, selects the unit with the same resolver.
 	tariff := pricing.ResolveVideoTariff(meta.ActualModelName, channelModelConfigs, pricingAdaptor, meta.StartTime)
 
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
+	billed := billedGroupFor(c, meta)
+	groupRatio := billed.Ratio
 
 	// Per-call video models (e.g. Zhipu Vidu) are billed as a flat price per
 	// invocation. The upstream fixes the clip duration, so the client is not
@@ -164,7 +165,7 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	usedQuota := int64(0)
 	if perCallQuota != nil {
 		usedQuota = *perCallQuota
-		logContent = fmt.Sprintf("video per-call quota %d, group rate %.2f", usedQuota, groupRatio)
+		logContent = billed.audit(fmt.Sprintf("video per-call quota %d, group rate %.2f", usedQuota, billed.Group))
 	} else {
 		if durationSeconds <= 0 {
 			return openai.ErrorWrapper(errors.New("seconds must be positive for video generation"), "invalid_video_duration", http.StatusBadRequest)
@@ -180,7 +181,7 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if quotaErr != nil {
 			return openai.ErrorWrapper(quotaErr, "invalid_video_pricing", http.StatusBadRequest)
 		}
-		logContent = fmt.Sprintf("video seconds %.2f, usd %.3f, multiplier %.2f, input images %d at usd %.4f, group rate %.2f", durationSeconds, videoPricing.PerSecondUsd, multiplier, inputImages, videoPricing.InputImageUsd, groupRatio)
+		logContent = billed.audit(fmt.Sprintf("video seconds %.2f, usd %.3f, multiplier %.2f, input images %d at usd %.4f, group rate %.2f", durationSeconds, videoPricing.PerSecondUsd, multiplier, inputImages, videoPricing.InputImageUsd, billed.Group))
 	}
 
 	tokenId := c.GetInt(ctxkey.TokenId)
@@ -239,6 +240,7 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			RequestId:   requestId,
 			TraceId:     traceId,
 			ElapsedTime: helper.CalcElapsedTime(meta.StartTime),
+			Metadata:    billed.metadata(nil),
 		}
 
 		bgctx, cancel := context.WithTimeout(detachForBilling(c), time.Minute)

@@ -99,25 +99,48 @@ func TestE2EGPTLiveSDKHandshakeWithoutModel(t *testing.T) {
 	require.Equal(t, before.UserQuota-25_000, after.UserQuota)
 }
 
-// TestE2EGPTLiveUnsupportedTransportsRefused checks that the session-control,
-// sideband and connection endpoints answer the documented refusal without
-// reaching any provider. WebRTC session creation (POST /v1/live/sessions) is
-// served and is covered by its own tests.
-func TestE2EGPTLiveUnsupportedTransportsRefused(t *testing.T) {
+// TestE2EGPTLiveSessionOperationsStayWithTheOwner drives the operations on existing
+// sessions through the production relay router. A session of another user is unknown,
+// and an ended one of the caller refuses control but can still be downloaded with the
+// credential of its own channel. None of it is charged.
+func TestE2EGPTLiveSessionOperationsStayWithTheOwner(t *testing.T) {
 	env := newE2EEnv(t, func(call e2eCall) e2eReply {
-		t.Errorf("unexpected provider call %s %s", call.Method, call.Path)
-		return e2eReply{}
+		return e2eReply{Status: http.StatusOK, ContentType: "audio/ogg", Body: "recording"}
 	}, e2eChannel{ID: 939702, Type: channeltype.OpenAI, Key: "sk-live-provider", BaseURL: e2eNativeOpenAIBase, Models: "gpt-live-1.2"})
-	for _, tc := range []struct{ method, path string }{
-		{http.MethodPost, "/v1/live/sessions/live_1/hangup"},
-		{http.MethodGet, "/v1/live/sessions/live_1/attach"},
-		{http.MethodPost, "/v1/live/connections"},
+	before := env.ledger(t)
+	var channel model.Channel
+	require.NoError(t, model.DB.First(&channel, 939702).Error)
+	seed := func(id, provider string, userID int) {
+		require.NoError(t, model.DB.Create(&model.LiveSession{ID: id, ProviderSessionID: provider, State: model.LiveSessionSettled,
+			Transport: model.LiveTransportWebRTC, UserID: userID, ChannelID: channel.Id, ChannelUUID: channel.UUID, ChannelType: channeltype.OpenAI,
+			Model: "gpt-live-1.2", OriginModel: "gpt-live-1.2", GroupRatio: 1, StartedAtMs: time.Now().UTC().UnixMilli()}).Error)
+	}
+	seed("row-mine", "live_mine", e2eUserID)
+	seed("row-theirs", "live_theirs", e2eUserID+1)
+	for _, tc := range []struct {
+		method, path string
+		code         int
+	}{
+		{http.MethodPost, "/v1/live/sessions/live_theirs/hangup", http.StatusNotFound},
+		{http.MethodGet, "/v1/live/sessions/live_theirs/content", http.StatusNotFound},
+		{http.MethodPost, "/v1/live/sessions/live_theirs/fork", http.StatusNotFound},
+		{http.MethodPost, "/v1/live/sessions/live_mine/hangup", http.StatusConflict},
+		{http.MethodPost, "/v1/live/sessions/live_mine/refer", http.StatusConflict},
 	} {
-		res := env.do(t, tc.method, tc.path, `{"session":{"model":"gpt-live-1.2"},"transport":{"type":"webrtc","sdp":"v=0"}}`, nil)
-		require.Equal(t, http.StatusBadRequest, res.Code, "%s %s body=%s", tc.method, tc.path, res.Body)
-		require.Contains(t, res.Body, "unsupported_live_transport")
+		res := env.do(t, tc.method, tc.path, `{"transport":{"type":"webrtc","sdp":"v=0"}}`, nil)
+		require.Equal(t, tc.code, res.Code, "%s %s body=%s", tc.method, tc.path, res.Body)
 	}
 	require.Zero(t, env.upstream.total())
+
+	res := env.do(t, http.MethodGet, "/v1/live/sessions/live_mine/content", "", nil)
+	require.Equal(t, http.StatusOK, res.Code, res.Body)
+	require.Equal(t, "recording", res.Body)
+	calls := env.upstream.callsFor("sk-live-provider")
+	require.Len(t, calls, 1)
+	require.Equal(t, "/v1/live/sessions/live_mine/content", calls[0].Path)
+	after := env.ledger(t)
+	require.Equal(t, before.UserQuota, after.UserQuota)
+	require.Equal(t, before.TokenUsed, after.TokenUsed)
 }
 
 // TestE2EGPTLiveRESTRefusedBeforeDispatch checks that Chat Completions and
@@ -145,9 +168,12 @@ func TestE2EGPTLiveRESTRefusedBeforeDispatch(t *testing.T) {
 	require.Equal(t, before.UserQuota, after.UserQuota)
 }
 
+// TestE2EGPTLiveDelegatedModelPermission checks through the production relay router
+// that a token which may use the Live model, but not the model its session delegates
+// to, is refused before the provider is dialed and without a charge.
 func TestE2EGPTLiveDelegatedModelPermission(t *testing.T) {
 	var calls atomic.Int64
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		http.Error(w, "fixture refused", http.StatusBadRequest)
 	}))
@@ -155,16 +181,19 @@ func TestE2EGPTLiveDelegatedModelPermission(t *testing.T) {
 	env := newE2EEnv(t, func(call e2eCall) e2eReply {
 		t.Errorf("unexpected REST provider call %s", call.Path)
 		return e2eReply{}
-	}, e2eChannel{ID: 939705, Type: channeltype.OpenAI, Key: "sk-live-provider", BaseURL: upstream.URL, Models: "gpt-live-1.2"})
+	}, e2eChannel{ID: 939705, Type: channeltype.OpenAI, Key: "sk-live-provider", BaseURL: upstream.URL, Models: "gpt-live-1.2,gpt-6-sol"})
 	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", e2eTokenID).Update("models", "gpt-live-1.2").Error)
 	before := env.ledger(t)
 	gateway := httptest.NewServer(env.engine)
 	t.Cleanup(gateway.Close)
-	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gateway.URL, "http")+"/v1/live/sessions", http.Header{"Authorization": []string{"Bearer sk-" + env.key}})
+	client, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gateway.URL, "http")+"/v1/live/sessions",
+		http.Header{"Authorization": []string{"Bearer sk-" + env.key}})
 	require.NoError(t, err)
+	_ = response.Body.Close()
 	defer client.Close()
 	require.NoError(t, client.SetReadDeadline(time.Now().Add(10*time.Second)))
-	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.start","session":{"model":"gpt-live-1.2","delegation":{"type":"responses","responses":{"model":"gpt-6-sol"}}}}`)))
+	require.NoError(t, client.WriteMessage(websocket.TextMessage,
+		[]byte(`{"type":"session.start","session":{"model":"gpt-live-1.2","delegation":{"type":"responses","responses":{"model":"gpt-6-sol"}}}}`)))
 	_, message, err := client.ReadMessage()
 	require.NoError(t, err)
 	require.Contains(t, string(message), "model_not_allowed")

@@ -16,15 +16,11 @@ import (
 	"github.com/Laisky/one-api/relay/quota"
 )
 
-// TestGPT6CyberEntryOmittedWritePrices pins the provider write rule on the one
-// catalog family whose long-context write tier is unpriced. OpenAI publishes
-// GPT-6 Cyber 30-minute writes at 1.25x input ($25/M over $20/M) below
-// 272,001 input tokens and no write price above. An explicit channel entry
-// that omits write prices bills short-context writes at its ratio times 1.25
-// when its own tiers all start in the unpriced range, while an unpriced
-// long-context write stays a flagged estimate at OpenAI's generic 1.25x rule;
-// an entry with an own tier below that range keeps its pre-existing schedule
-// so no tier write price qualifies the unpriced range.
+// TestGPT6CyberEntryOmittedWritePrices pins the provider write rule on channel
+// entries of a model with context tiers. OpenAI publishes GPT-6 Cyber 30-minute
+// writes at 1.25x input in both contexts ($25/M over $20/M, $50/M over $40/M), so
+// an entry that omits write prices bills every write at 1.25x its own input price
+// in the tier that applies, and the charge is exact.
 func TestGPT6CyberEntryOmittedWritePrices(t *testing.T) {
 	provider := &openai.Adaptor{ChannelType: channeltype.OpenAI}
 	m := ratio.MilliTokensUsd
@@ -36,23 +32,21 @@ func TestGPT6CyberEntryOmittedWritePrices(t *testing.T) {
 	short := model.Usage{PromptTokens: 10_000, CompletionTokens: 100, CacheWrite5mTokens: 3000}
 	long := model.Usage{PromptTokens: 300_000, CacheWrite5mTokens: 1000}
 	for _, tc := range []struct {
-		name     string
-		local    modelcfg.ModelConfigLocal
-		usage    model.Usage
-		want     int64
-		unpriced bool
+		name  string
+		local modelcfg.ModelConfigLocal
+		usage model.Usage
+		want  int64
 	}{
 		// 7000*$20 + 3000*$25 + 100*$100 per 1M tokens.
 		{name: "flat_entry_short_writes", local: flat, usage: short, want: 112_500},
-		// No tier: the unpriced write keeps the generic 1.25x rule: 299000*$20 + 1000*$25.
-		{name: "flat_entry_long_writes", local: flat, usage: long, want: 3_002_500, unpriced: true},
+		// The entry has no tier, so its flat price holds: 299000*$20 + 1000*$25.
+		{name: "flat_entry_long_writes", local: flat, usage: long, want: 3_002_500},
 		{name: "long_tier_entry_short_writes", local: longTier, usage: short, want: 112_500},
-		// 299000*$40 + 1000*$50 (1.25x the tier input), still unpriced.
-		{name: "long_tier_entry_long_writes", local: longTier, usage: long, want: 6_005_000, unpriced: true},
-		// An own tier below the unpriced range keeps writes at input: 10000*$20 + 100*$100.
-		{name: "mid_tier_entry_unchanged", local: midTier, usage: short, want: 105_000},
-		// 299000*$30 + 1000*$37.5 (1.25x the mid-tier input), unpriced.
-		{name: "mid_tier_entry_long_writes_unpriced", local: midTier, usage: long, want: 4_503_750, unpriced: true},
+		// 299000*$40 + 1000*$50 (1.25x the tier input).
+		{name: "long_tier_entry_long_writes", local: longTier, usage: long, want: 6_005_000},
+		{name: "mid_tier_entry_short_writes", local: midTier, usage: short, want: 112_500},
+		// 299000*$30 + 1000*$37.5 (1.25x the mid-tier input).
+		{name: "mid_tier_entry_long_writes", local: midTier, usage: long, want: 4_503_750},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			usage := tc.usage
@@ -61,7 +55,7 @@ func TestGPT6CyberEntryOmittedWritePrices(t *testing.T) {
 				ChannelCompletionRatio: map[string]float64{"gpt-6-cyber": tc.local.CompletionRatio}, GroupRatio: 1,
 				ChannelModelConfigs: map[string]modelcfg.ModelConfigLocal{"gpt-6-cyber": tc.local}, PricingAdaptor: provider})
 			require.Equal(t, tc.want, result.TotalQuota)
-			require.Equal(t, tc.unpriced, result.UnpricedUsage, "a long-context Cyber write stays unpriced")
+			require.False(t, result.UnpricedUsage, "every write has a price")
 		})
 	}
 }
@@ -93,8 +87,7 @@ func TestTierAdmissionFundsOmittedWritePrices(t *testing.T) {
 // keeps the provider's own tiers and windows, whose omitted write price keeps
 // the earlier (base) write price, so every catalog tier or window that
 // reprices input above the write price in force must publish its own write
-// price; a tier in a range the billing policy declares unpriced is exempt,
-// since settlement floors those writes at the publisher's generic rule.
+// price.
 func TestCatalogScheduledInputNeverOutpricesInheritedWrite(t *testing.T) {
 	type bucket struct {
 		name   string
@@ -106,19 +99,16 @@ func TestCatalogScheduledInputNeverOutpricesInheritedWrite(t *testing.T) {
 			tier: func(t adaptor.ModelRatioTier) float64 { return t.CacheWrite5mRatio }},
 		{name: "1h", config: func(c adaptor.ModelConfig) float64 { return c.CacheWrite1hRatio },
 			tier: func(t adaptor.ModelRatioTier) float64 { return t.CacheWrite1hRatio }},
+		{name: "12h", config: func(c adaptor.ModelConfig) float64 { return c.CacheWrite12hRatio },
+			tier: func(t adaptor.ModelRatioTier) float64 { return t.CacheWrite12hRatio }},
 	}
 	checkTiers := func(where, name string, tiers []adaptor.ModelRatioTier, b bucket, write float64) {
-		unpricedFrom := 0
-		if policy, declared := adaptor.LookupModelBillingPolicy(name); declared {
-			unpricedFrom = policy.CacheWriteUnpricedFromInputTokens
-		}
 		for _, tier := range tiers {
 			if stated := b.tier(tier); stated != 0 {
 				write = stated
 				continue
 			}
-			exempt := unpricedFrom > 0 && tier.InputTokenThreshold >= unpricedFrom
-			require.False(t, tier.Ratio > write && !exempt, "%s %s tier %d bills %s writes below its input", where, name, tier.InputTokenThreshold, b.name)
+			require.False(t, tier.Ratio > write, "%s %s tier %d bills %s writes below its input", where, name, tier.InputTokenThreshold, b.name)
 		}
 	}
 	for channelType := channeltype.Unknown + 1; channelType < channeltype.Dummy; channelType++ {

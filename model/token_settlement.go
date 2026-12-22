@@ -3,16 +3,12 @@ package model
 import (
 	"context"
 	"math"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	"gorm.io/gorm"
 
-	"github.com/Laisky/zap"
-
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
-	"github.com/Laisky/one-api/common/logger"
+	"github.com/Laisky/one-api/common/identity"
 )
 
 // SettleConsumedTokenQuota durably applies the remaining charge for work already
@@ -27,12 +23,9 @@ func SettleConsumedTokenQuota(ctx context.Context, tokenID int, userID int, quot
 	if tokenID <= 0 || userID <= 0 || quota == math.MinInt64 {
 		return errors.New("invalid consumed quota settlement")
 	}
-	token, err := GetTokenById(tokenID)
+	token, err := loadSettlementToken(ctx, tokenID, userID)
 	if err != nil {
-		return errors.Wrap(err, "load token for consumed quota settlement")
-	}
-	if token.UserId != userID {
-		return errors.New("settlement token does not belong to the billed user")
+		return err
 	}
 	if quota == 0 {
 		return nil
@@ -48,8 +41,48 @@ func SettleConsumedTokenQuota(ctx context.Context, tokenID int, userID int, quot
 	return nil
 }
 
+// permanentSettlementError marks a settlement failure that no retry can repair.
+type permanentSettlementError struct{ error }
+
+// Unwrap returns the marked error for errors.Is and errors.As.
+func (e *permanentSettlementError) Unwrap() error { return e.error }
+
+// permanentSettlement marks err as impossible to repair by a retry and returns it
+// with an unchanged message.
+func permanentSettlement(err error) error {
+	return errors.WithStack(&permanentSettlementError{error: err})
+}
+
+// isPermanentSettlementError reports whether err, or an error it wraps, was marked
+// by permanentSettlement.
+func isPermanentSettlementError(err error) bool {
+	var permanent *permanentSettlementError
+	return errors.As(err, &permanent)
+}
+
+// loadSettlementToken reads the token that pays for finished work and checks that
+// it belongs to userID. A missing token and a foreign token are permanent errors;
+// a database failure is not.
+func loadSettlementToken(ctx context.Context, tokenID int, userID int) (*Token, error) {
+	token := Token{Id: tokenID}
+	if err := DB.WithContext(ctx).First(&token, "id = ?", tokenID).Error; err != nil {
+		wrapped := errors.Wrap(identity.Tag(
+			errors.Wrapf(err, "failed to get token by id=%d", tokenID),
+			identity.NewTokenRef(tokenID, "", "")), "load token for consumed quota settlement")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, permanentSettlement(wrapped)
+		}
+		return nil, wrapped
+	}
+	if token.UserId != userID {
+		return nil, permanentSettlement(errors.New("settlement token does not belong to the billed user"))
+	}
+	return &token, nil
+}
+
 // adjustSettledQuota applies a signed debit inside tx with representability
-// guards. It permits debt, but never a partial write or integer wraparound.
+// guards. It permits debt, but never a partial write or integer wraparound. A
+// missing row or an overflow is a permanent error; a failed statement is not.
 func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 	user := tx.Model(&User{}).Where("id = ?", token.UserId)
 	if quota > 0 {
@@ -62,7 +95,7 @@ func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 		return errors.Wrap(result.Error, "settle user balance")
 	}
 	if result.RowsAffected != 1 {
-		return errors.New("missing user or user balance overflow in settlement")
+		return permanentSettlement(errors.New("missing user or user balance overflow in settlement"))
 	}
 	if token.UnlimitedQuota {
 		return nil
@@ -79,115 +112,7 @@ func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 		return errors.Wrap(result.Error, "settle token balance")
 	}
 	if result.RowsAffected != 1 {
-		return errors.New("missing token or token balance overflow in settlement")
+		return permanentSettlement(errors.New("missing token or token balance overflow in settlement"))
 	}
 	return nil
-}
-
-// SettleLiveSessionQuota atomically commits the frozen session receipt, signed
-// wallet adjustment and terminal state under the active lease. The session row
-// is locked first, so adoption cannot overtake the transaction. An exact replay
-// of a committed receipt returns false without charging or refunding twice.
-// Cache invalidation occurs only after commit and does not affect its outcome.
-func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, userID int, totalQuota int64, terminalState string, finalLog ...*Log) (bool, error) {
-	if DB == nil {
-		return false, errors.New("live session database unavailable")
-	}
-	if err := validateLiveSessionKey(id, owner); err != nil {
-		return false, errors.Wrap(err, "settle live session")
-	}
-	if err := validateLiveSessionQuota(totalQuota); err != nil {
-		return false, errors.Wrap(err, "settle live session total quota")
-	}
-	if tokenID <= 0 || userID <= 0 || (terminalState != LiveSessionSettled && terminalState != LiveSessionFailed) {
-		return false, errors.New("invalid live session settlement")
-	}
-	var legacyTokenKey string
-	var applied bool
-	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
-		applied = false
-		legacyTokenKey = ""
-		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// Acquire the session-row write lock before touching any wallet row.
-			result := tx.Model(&LiveSession{}).Where("id = ? AND state = ? AND lease_owner = ? AND lease_until_ms > ? AND token_id = ? AND user_id = ? AND final_quota = ?", id, LiveSessionSettling, owner, time.Now().UTC().UnixMilli(), tokenID, userID, totalQuota).Updates(map[string]any{"state": terminalState, "lease_until_ms": int64(0)})
-			if result.Error != nil {
-				return errors.Wrap(result.Error, "commit live session receipt")
-			}
-			if result.RowsAffected != 1 {
-				var count int64
-				if err := tx.Model(&LiveSession{}).Where("id = ? AND state = ? AND lease_owner = ? AND token_id = ? AND user_id = ? AND final_quota = ?", id, terminalState, owner, tokenID, userID, totalQuota).Count(&count).Error; err != nil {
-					return errors.Wrap(err, "read committed live session receipt")
-				}
-				if count == 1 {
-					return nil
-				}
-				return errors.WithStack(ErrLiveSessionLeaseLost)
-			}
-			var row LiveSession
-			if err := tx.Select("id", "reserved_quota", "user_id", "user_uuid", "username", "channel_id", "channel_uuid", "token_name", "token_uuid", "model", "origin_model", "request_id", "trace_id", "provisional_log_id").Where("id = ?", id).Take(&row).Error; err != nil {
-				return errors.Wrap(err, "load live session reservation")
-			}
-			if err := validateLiveSessionQuota(row.ReservedQuota); err != nil {
-				return errors.Wrap(err, "validate live session reservation")
-			}
-			var token Token
-			if err := tx.Where("id = ? AND user_id = ?", tokenID, userID).Take(&token).Error; err != nil {
-				return errors.Wrap(err, "load live session settlement token")
-			}
-			delta := totalQuota - row.ReservedQuota
-			if delta != 0 {
-				if err := adjustSettledQuota(tx, &token, delta); err != nil {
-					return errors.Wrap(err, "settle live session wallet")
-				}
-				if row.TokenUUID == "" && token.UUID == "" {
-					legacyTokenKey = token.Key
-				}
-			}
-			// A terminal receipt also records whether shared quota caches need
-			// invalidation, independently of the optional consume log. The
-			// immutable UUID makes a later token lookup safe without storing
-			// the API key in this journal.
-			if common.IsRedisEnabled() {
-				fields := map[string]any{"cache_next_attempt_at": int64(0)}
-				if row.TokenUUID == "" && token.UUID != "" {
-					fields["token_uuid"] = token.UUID
-				}
-				if err := tx.Model(&LiveSession{}).Where("id = ?", id).Updates(fields).Error; err != nil {
-					return errors.Wrap(err, "journal live session cache invalidation")
-				}
-			}
-			// Main-database aggregates are part of the same fenced financial
-			// transaction, not an asynchronous best-effort side effect.
-			if totalQuota > 0 {
-				if err := updateLiveSessionAggregates(tx, &row, totalQuota); err != nil {
-					return errors.Wrap(err, "settle live session usage aggregates")
-				}
-			}
-			var entry *Log
-			if len(finalLog) > 0 {
-				entry = finalLog[0]
-			}
-			if err := journalLiveSessionLog(tx, &row, totalQuota, terminalState, entry); err != nil {
-				return errors.Wrap(err, "journal live session final log")
-			}
-			applied = true
-			return nil
-		}))
-	})
-	if err != nil {
-		return false, errors.Wrap(err, "commit live session settlement")
-	}
-	if applied && legacyTokenKey != "" {
-		// Preserve immediate invalidation for a pre-UUID token; no safe exact
-		// identity exists for that key in durable recovery.
-		clearTokenCache(ctx, legacyTokenKey)
-	}
-	if common.IsRedisEnabled() {
-		cacheCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveCacheTimeout)
-		defer cancel()
-		if err := DeliverLiveSessionCache(cacheCtx, id); err != nil {
-			logger.FromContext(cacheCtx).Warn("live session cache invalidation remains pending for recovery", zap.Error(err))
-		}
-	}
-	return applied, nil
 }

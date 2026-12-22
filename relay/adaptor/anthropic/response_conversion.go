@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
@@ -78,7 +79,8 @@ func StreamResponseClaude2OpenAI(c *gin.Context, claudeResponse *StreamResponse)
 						Name:      toolName,
 						Arguments: "",
 					},
-					Index: &index, // Set index for streaming delta accumulation
+					Index:       &index, // Set index for streaming delta accumulation
+					ToolsetName: claudeResponse.ContentBlock.ToolsetName,
 				})
 			}
 		}
@@ -191,11 +193,14 @@ func ResponseClaude2OpenAI(c *gin.Context, claudeResponse *Response) *openai.Tex
 	var responseText string
 	var reasoningText string
 
+	rememberServerToolTurn(c, claudeResponse.Content)
 	tools := make([]model.Tool, 0)
 	// Server-side blocks (web search and other provider tools) never become
 	// caller tool calls; web searches are carried as WebSearchCalls.
 	var searches webSearchCallCollector
 	separatorPending := false
+	var annotations model.Annotations
+	textLength := 0 // characters of responseText, the unit of the annotations
 	for i, v := range claudeResponse.Content {
 		if searches.observe(v) {
 			separatorPending = separatorPending || responseText != ""
@@ -233,9 +238,13 @@ func ResponseClaude2OpenAI(c *gin.Context, claudeResponse *Response) *openai.Tex
 		case "text":
 			if separatorPending && v.Text != "" {
 				responseText += claudeServerTextSeparator
+				textLength += utf8.RuneCountInString(claudeServerTextSeparator)
 				separatorPending = false
 			}
+			start := textLength
 			responseText += v.Text
+			textLength += utf8.RuneCountInString(v.Text)
+			annotations = append(annotations, citedSpan(start, textLength, claudeCitationList(v.rawFields["citations"]))...)
 		case "tool_use":
 			// handled below when building tool call payloads
 		default:
@@ -254,6 +263,7 @@ func ResponseClaude2OpenAI(c *gin.Context, claudeResponse *Response) *openai.Tex
 					Name:      toolName,
 					Arguments: string(args),
 				},
+				ToolsetName: v.ToolsetName,
 			})
 		}
 	}
@@ -268,6 +278,7 @@ func ResponseClaude2OpenAI(c *gin.Context, claudeResponse *Response) *openai.Tex
 			ToolCalls: tools,
 
 			WebSearchCalls: searches.calls,
+			Annotations:    annotations,
 		},
 		FinishReason: stopReasonClaude2OpenAI(claudeResponse.StopReason),
 	}

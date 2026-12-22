@@ -124,12 +124,14 @@ func TestLedgerCacheAndTotalNormalization(t *testing.T) {
 		name, details string
 		want          Tokens
 	}{
-		{"text", `{"cached_tokens":2}`, Tokens{Input: 3, Text: 3, CachedText: 2}},
+		{"text", `{"text_tokens":3,"cached_tokens":2}`, Tokens{Input: 3, Text: 3, CachedText: 2}},
+		{"no_modality", `{"cached_tokens":2}`, Tokens{Input: 3, Unallocated: 3}},
 		{"audio", `{"audio_tokens":3,"cached_tokens":2}`, Tokens{Input: 3, Audio: 3, CachedAudio: 2}},
 		{"image", `{"image_tokens":3,"cached_tokens":2}`, Tokens{Input: 3, Image: 3, CachedImage: 2}},
 		{"mixed", `{"text_tokens":1,"audio_tokens":1,"image_tokens":1,"cached_tokens":3,"cached_tokens_details":{"text_tokens":1,"audio_tokens":1,"image_tokens":1}}`, Tokens{Input: 3, Text: 1, Audio: 1, Image: 1, CachedText: 1, CachedAudio: 1, CachedImage: 1}},
 		{"full_cache_without_split", `{"text_tokens":1,"audio_tokens":1,"image_tokens":1,"cached_tokens":3}`, Tokens{Input: 3, Text: 1, Audio: 1, Image: 1, CachedText: 1, CachedAudio: 1, CachedImage: 1}},
-		{"overhead", `{"text_tokens":1,"audio_tokens":1}`, Tokens{Input: 3, Text: 2, Audio: 1}},
+		{"overhead", `{"text_tokens":1,"audio_tokens":1}`, Tokens{Input: 3, Text: 1, Audio: 1, Unallocated: 1}},
+		{"overhead_with_cache", `{"text_tokens":1,"audio_tokens":1,"cached_tokens":3}`, Tokens{Input: 3, Text: 1, Audio: 1, Unallocated: 1, CachedText: 1, CachedAudio: 1}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

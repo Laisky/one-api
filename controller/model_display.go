@@ -90,6 +90,7 @@ func GetModelsDisplay(c *gin.Context) {
 			convert:        convertRatioToPrice,
 			now:            displayNow,
 			lg:             lg,
+			config:         cfg,
 		}
 		// Display follows runtime billing per model: a model that routes to
 		// Azure Speech is priced only by its own character tariff.

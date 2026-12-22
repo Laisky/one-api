@@ -13,16 +13,15 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/builtinname"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 )
 
-const (
-	claudeToolTypeWebSearch        = "web_search"
-	claudeToolTypeWebSearchPreview = "web_search_preview"
-)
+// claudeToolTypeWebSearch is the undated name of the web search tool.
+const claudeToolTypeWebSearch = "web_search"
 
 // ConvertClaudeRequest converts Claude Messages API request to OpenAI format for OpenAI-compatible adapters
 func ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
@@ -211,22 +210,17 @@ func structuredPromotionDisabled(metaInfo *meta.Meta) bool {
 	return false
 }
 
-// normalizeClaudeBuiltinToolType maps Anthropic server-tool identifiers to
-// OpenAI-compatible built-in types while preserving unknown tool names.
+// normalizeClaudeBuiltinToolType maps the web search tool, whose documented types
+// carry a version date such as web_search_20250305, to the name OpenAI-compatible
+// upstreams use. Parameters: toolType is the declared type. Returns: "web_search",
+// or the trimmed type of any other tool.
 func normalizeClaudeBuiltinToolType(toolType string) string {
-	normalized := strings.TrimSpace(toolType)
-	if normalized == "" {
-		return normalized
-	}
-
-	switch strings.ToLower(normalized) {
-	case claudeToolTypeWebSearch, claudeToolTypeWebSearchPreview:
+	if builtinname.Normalize(toolType) == claudeToolTypeWebSearch {
 		return claudeToolTypeWebSearch
-	default:
-		// Deferred tool discovery is not a web search. Keep its type so
-		// local tool planning and admission can handle it explicitly.
-		return normalized
 	}
+	// Every other type keeps its spelling, so local tool planning and admission
+	// handle it explicitly. Deferred tool discovery is not a web search.
+	return strings.TrimSpace(toolType)
 }
 
 type pendingOpenAIMessage struct {

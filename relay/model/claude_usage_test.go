@@ -28,9 +28,9 @@ func TestClaudeUsageFromUsageOpenAISemantics(t *testing.T) {
 		{name: "cache_read", usage: Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: 800}}, input: 200, read: 800, prompt: 1000, wantOutput: true},
 		{name: "fully_cached", usage: Usage{PromptTokens: 800, CompletionTokens: 40, PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: 800}}, input: 0, read: 800, prompt: 800, wantOutput: true},
 		{name: "read_and_writes", usage: Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: 600}, CacheWrite5mTokens: 150, CacheWrite1hTokens: 50}, input: 200, read: 600, w5m: 150, w1h: 50, prompt: 1000, wantCreationObject: true, wantOutput: true},
-		// Writes beyond the uncached remainder are trimmed 1h first, exactly as
-		// quota.Compute trims them, so the buckets still sum to the prompt.
-		{name: "writes_exceed_remainder", usage: Usage{PromptTokens: 100, PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: 60}, CacheWrite5mTokens: 30, CacheWrite1hTokens: 30}, input: 0, read: 60, w5m: 30, w1h: 10, prompt: 100, wantCreationObject: true},
+		// Reads give way to the dearer writes, exactly as quota.Compute fits
+		// them, so the buckets still sum to the prompt.
+		{name: "writes_exceed_remainder", usage: Usage{PromptTokens: 100, PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: 60}, CacheWrite5mTokens: 30, CacheWrite1hTokens: 30}, input: 0, read: 40, w5m: 30, w1h: 30, prompt: 100, wantCreationObject: true},
 		// 12h writes have no Anthropic bucket and remain ordinary input.
 		{name: "write_12h_stays_input", usage: Usage{PromptTokens: 1000, CompletionTokens: 1, CacheWrite12hTokens: 300}, input: 1000, prompt: 1000, wantOutput: true},
 		{name: "negative_counters_ignored", usage: Usage{PromptTokens: 10, PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: -4}, CacheWrite5mTokens: -2}, input: 10, prompt: 10},
@@ -93,9 +93,9 @@ func TestClaudeUsageFromUsageNilAndWire(t *testing.T) {
 	require.JSONEq(t, `{"input_tokens":9,"output_tokens":2}`, string(encoded))
 }
 
-// TestConvertedClaudeBillingUsage verifies the settlement receipt keeps exactly
-// the counters the controller historically re-parsed from converted bodies and
-// is nil when the upstream reported no positive counter.
+// TestConvertedClaudeBillingUsage verifies the settlement receipt keeps every
+// counter with its own price and the breakdown of a side with audio, and is nil when
+// the upstream reported no positive counter.
 func TestConvertedClaudeBillingUsage(t *testing.T) {
 	t.Parallel()
 	require.Nil(t, ConvertedClaudeBillingUsage(nil))
@@ -110,10 +110,17 @@ func TestConvertedClaudeBillingUsage(t *testing.T) {
 	}
 	receipt := ConvertedClaudeBillingUsage(source)
 	require.Equal(t, &Usage{
-		PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040, CacheWrite5mTokens: 150, CacheWrite1hTokens: 50,
-		PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: 600},
+		PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040, CacheWrite5mTokens: 150, CacheWrite1hTokens: 50, CacheWrite12hTokens: 9,
+		PromptTokensDetails: &UsagePromptTokensDetails{CachedTokens: 600, AudioTokens: 20, TextTokens: 980},
 	}, receipt)
 	require.NotSame(t, source.PromptTokensDetails, receipt.PromptTokensDetails, "the receipt must not alias the upstream details")
+
+	source.PromptTokensDetails.AudioTokens = 0
+	source.CompletionTokensDetails.AudioTokens = 30
+	receipt = ConvertedClaudeBillingUsage(source)
+	require.Equal(t, &UsagePromptTokensDetails{CachedTokens: 600}, receipt.PromptTokensDetails, "a text prompt keeps only the priced counters")
+	require.Equal(t, source.CompletionTokensDetails, receipt.CompletionTokensDetails)
+	require.NotSame(t, source.CompletionTokensDetails, receipt.CompletionTokensDetails)
 
 	outputOnly := ConvertedClaudeBillingUsage(&Usage{CompletionTokens: 3, CacheWrite5mTokens: -4})
 	require.Equal(t, &Usage{CompletionTokens: 3, TotalTokens: 3}, outputOnly)

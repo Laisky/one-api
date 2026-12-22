@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -286,4 +287,52 @@ func TestCopyWSRealtimeUsageFullEvent(t *testing.T) {
 	require.Equal(t, 150, usage.PromptTokens)
 	require.Equal(t, 75, usage.CompletionTokens)
 	require.Equal(t, 225, usage.TotalTokens)
+}
+
+// TestRealtimeReceiptUnattributedTokens verifies that tokens without a modality are
+// counted per receipt: neither the other receipts of a session nor a breakdown that
+// contradicts its total can hide them.
+func TestRealtimeReceiptUnattributedTokens(t *testing.T) {
+	t.Parallel()
+	const total = `"input_tokens":100,"output_tokens":50`
+	for _, tc := range []struct {
+		name                       string
+		receipts                   []string
+		prompt, completion         int
+		audioIn, textIn            int
+		audioOut, textOut          int
+		wantPrompt, wantCompletion int
+	}{
+		{name: "complete", receipts: []string{total + `,"input_token_details":{"audio_tokens":80,"text_tokens":20},"output_token_details":{"audio_tokens":50}`},
+			prompt: 100, completion: 50, audioIn: 80, textIn: 20, audioOut: 50},
+		{name: "none", receipts: []string{total}, prompt: 100, completion: 50, wantPrompt: 100, wantCompletion: 50},
+		{name: "speech and none", receipts: []string{total + `,"input_token_details":{"audio_tokens":100},"output_token_details":{"audio_tokens":50}`, total},
+			prompt: 200, completion: 100, audioIn: 100, audioOut: 50, wantPrompt: 100, wantCompletion: 50},
+		{name: "partial", receipts: []string{total + `,"input_token_details":{"audio_tokens":60},"output_token_details":{"text_tokens":20}`},
+			prompt: 100, completion: 50, audioIn: 60, textOut: 20, wantPrompt: 40, wantCompletion: 30},
+		{name: "more than the total", receipts: []string{total + `,"input_token_details":{"audio_tokens":90,"text_tokens":90},"output_token_details":{"audio_tokens":51}`},
+			prompt: 100, completion: 50, wantPrompt: 100, wantCompletion: 50},
+		{name: "no totals", receipts: []string{`"input_token_details":{"audio_tokens":90,"text_tokens":10},"output_token_details":{"audio_tokens":5}`},
+			prompt: 100, completion: 5, audioIn: 90, textIn: 10, audioOut: 5},
+		{name: "negative", receipts: []string{`"input_tokens":-5,"output_tokens":3,"input_token_details":{"audio_tokens":-7}`}, completion: 3, wantCompletion: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			usage, counted := &rmodel.Usage{}, map[string]struct{}{}
+			for i, receipt := range tc.receipts {
+				maybeParseRealtimeUsage(fmt.Appendf(nil, `{"type":"response.done","response":{"id":"r%d","usage":{%s}}}`, i, receipt), usage, counted)
+			}
+			require.Equal(t, tc.prompt, usage.PromptTokens)
+			require.Equal(t, tc.completion, usage.CompletionTokens)
+			require.Equal(t, &rmodel.UnattributedTokens{Prompt: tc.wantPrompt, Completion: tc.wantCompletion}, usage.Unattributed)
+			prompt, completion := rmodel.UsagePromptTokensDetails{}, rmodel.UsageCompletionTokensDetails{}
+			if usage.PromptTokensDetails != nil {
+				prompt = *usage.PromptTokensDetails
+			}
+			if usage.CompletionTokensDetails != nil {
+				completion = *usage.CompletionTokensDetails
+			}
+			require.Equal(t, rmodel.UsagePromptTokensDetails{AudioTokens: tc.audioIn, TextTokens: tc.textIn}, prompt)
+			require.Equal(t, rmodel.UsageCompletionTokensDetails{AudioTokens: tc.audioOut, TextTokens: tc.textOut}, completion)
+		})
+	}
 }

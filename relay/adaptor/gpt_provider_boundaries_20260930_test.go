@@ -1,6 +1,8 @@
 package adaptor_test
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,7 +54,22 @@ func TestGPT61InheritedCatalogDefaults(t *testing.T) {
 			require.Contains(t, provider.GetModelList(), modelName)
 			cfg, exists := provider.GetDefaultModelPricing()[modelName]
 			require.True(t, exists)
-			require.Equal(t, openai.ModelRatios[modelName], cfg)
+			// Only the standard prices are shared; processing tiers and 12-hour
+			// cache writes are sold by each provider separately.
+			sold := slices.Sorted(maps.Keys(cfg.ServiceTiers))
+			require.Equal(t, map[string][]string{"openai": {"flex", "priority", "ultrafast"}, "azure": {"flex"}}[name], sold)
+			if name == "openai" {
+				require.InDelta(t, 5.0, cfg.CacheWrite12hRatio/ratio.MilliTokensUsd, 1e-9)
+				require.InDelta(t, 10.0, cfg.Tiers[0].CacheWrite12hRatio/ratio.MilliTokensUsd, 1e-9)
+			}
+			shared := cfg.Clone()
+			shared.ServiceTiers, shared.CacheWrite12hRatio = nil, 0
+			for i := range shared.Tiers {
+				require.True(t, name == "openai" || shared.Tiers[i].CacheWrite12hRatio == 0)
+				shared.Tiers[i].CacheWrite12hRatio = 0
+			}
+			require.Equal(t, openai.ModelRatios[modelName], shared)
+			require.True(t, name == "openai" || cfg.CacheWrite12hRatio == 0, "%s has no 12h price", name)
 			require.InDelta(t, 2.0, provider.GetModelRatio(modelName)/ratio.MilliTokensUsd, 1e-9)
 			require.InDelta(t, 10.0, provider.GetModelRatio(modelName)*provider.GetCompletionRatio(modelName)/ratio.MilliTokensUsd, 1e-9)
 			for _, alias := range []string{"gpt-6.1-sol-pro", "openai/gpt-6.1-sol-pro", "openai/gpt-6.1-sol:batch"} {

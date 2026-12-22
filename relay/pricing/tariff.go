@@ -163,6 +163,7 @@ func providerUnitWindows(token, provider []adaptor.TimeWindow) []adaptor.TimeWin
 			own := token[i].Overlay
 			overlay.Ratio, overlay.CompletionRatio, overlay.CachedInputRatio = own.Ratio, own.CompletionRatio, own.CachedInputRatio
 			overlay.CacheWrite5mRatio, overlay.CacheWrite1hRatio = own.CacheWrite5mRatio, own.CacheWrite1hRatio
+			overlay.CacheWrite12hRatio, overlay.ServiceTiers = own.CacheWrite12hRatio, own.ServiceTiers
 			overlay.Tiers, overlay.Embedding = own.Tiers, own.Embedding
 		}
 		window.Overlay = overlay

@@ -41,8 +41,22 @@ func responseFallbackCatalogForRender(c *gin.Context, request *openai.ResponseAP
 	return catalog
 }
 
+// fallbackToolCallItem renders a Chat tool call as a Responses output item. Parameters:
+// catalog holds the declared tools, callID is the normalized call ID, name the called
+// tool, toolset the client toolset it is a member of, if any, and arguments the complete
+// JSON arguments. Returns: the item, in which the toolset is the namespace of the call.
+func fallbackToolCallItem(catalog *openai.ResponseFallbackToolCatalog, callID, name, toolset, arguments string) openai.OutputItem {
+	if toolset != "" {
+		return openai.OutputItem{Type: "function_call", Status: "completed", Id: callID, CallId: callID, Name: name, Namespace: toolset, Arguments: arguments}
+	}
+	return catalog.ResponseFallbackToolCallItem(callID, name, arguments)
+}
+
 // toolKind reports how the bridge must render the tool call held in state.
 func (h *chatToResponseStreamBridge) toolKind(state *streamToolCallState) openai.ResponseFallbackToolKind {
+	if state.toolset != "" {
+		return openai.ResponseFallbackToolFunction
+	}
 	if binding, ok := h.toolCatalog.Binding(state.name); ok {
 		return binding.Kind
 	}
@@ -56,7 +70,7 @@ func (h *chatToResponseStreamBridge) toolItem(state *streamToolCallState, status
 	if final {
 		arguments = state.arguments.String()
 	}
-	item := h.toolCatalog.ResponseFallbackToolCallItem(state.id, state.name, arguments)
+	item := fallbackToolCallItem(h.toolCatalog, state.id, state.name, state.toolset, arguments)
 	item.ExtraContent = state.extraContent
 	item.Status = status
 	if !final {

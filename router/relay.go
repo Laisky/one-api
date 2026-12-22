@@ -13,6 +13,15 @@ import (
 
 // SetRelayRouter registers the public inference and MCP relay endpoints.
 func SetRelayRouter(router *gin.Engine) {
+	relayEntryMws := []gin.HandlerFunc{
+		// Track in-flight requests for graceful shutdown/drain
+		func(c *gin.Context) { done := graceful.BeginRequest(); defer done(); c.Next() },
+		middleware.RelayPanicRecover(),
+	}
+	// The provider signs the raw bytes of a GPT-Live webhook. The route is therefore
+	// registered before the middlewares below, which decode, detect or rewrite bodies.
+	router.POST("/v1/live/webhooks/:channel_uuid", append(slices.Clone(relayEntryMws), controller.RelayLiveWebhook)...)
+
 	// Rewrite various Claude Code prefixes to the canonical /v1/messages path.
 	// Put this before other middlewares to avoid double-running them on redispatch.
 	router.Use(
@@ -23,6 +32,22 @@ func SetRelayRouter(router *gin.Engine) {
 	)
 
 	router.Use(middleware.CORS())
+	// The WebRTC side of Realtime translation cannot be metered. The answer is the same
+	// for everybody, so it needs neither the body nor a channel.
+	for _, resource := range []string{"calls", "client_secrets"} {
+		router.POST("/v1/realtime/translations/"+resource, append(slices.Clone(relayEntryMws), controller.RefuseRealtimeTranslationWebRTC)...)
+	}
+	// The same holds for the ephemeral tokens of Gemini Live, at the paths that Google's
+	// SDKs request.
+	for _, version := range []string{"v1beta", "v1alpha"} {
+		router.POST("/"+version+"/auth_tokens", append(slices.Clone(relayEntryMws), controller.RefuseGeminiLiveTokens)...)
+	}
+	// An ephemeral credential would let a browser start calls that the gateway never sees.
+	// The refusal names the metered endpoints.
+	for _, resource := range []string{"client_secrets", "sessions", "transcription_sessions"} {
+		router.POST("/v1/realtime/"+resource, append(slices.Clone(relayEntryMws), controller.RelayRealtimeSessions)...)
+	}
+
 	// Bound the upload before anything reads it, then bound the decompressed stream
 	// inside the gzip middleware. Order matters: the cap has to be installed on the
 	// raw body first.
@@ -53,11 +78,6 @@ func SetRelayRouter(router *gin.Engine) {
 	// requests and transparently delegates legacy initialize/session clients.
 	router.Any("/mcp", middleware.TokenAuth(), controller.MCPProxyLatest)
 
-	relayEntryMws := []gin.HandlerFunc{
-		// Track in-flight requests for graceful shutdown/drain
-		func(c *gin.Context) { done := graceful.BeginRequest(); defer done(); c.Next() },
-		middleware.RelayPanicRecover(),
-	}
 	tokenAuth := middleware.TokenAuth()
 	relayDistributionMws := []gin.HandlerFunc{
 		middleware.GlobalRelayRateLimit(),
@@ -89,17 +109,18 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router.Use(relayMws...)
 
 	relayV1Router.POST("/systemone", relaycontroller.RelaySystemOne)
-	relayV1Router.GET("/realtime", controller.RelayRealtime)
+	relayV1Router.GET("/realtime/translations", controller.RelayRealtimeTranslation)
 	// GPT-Live WebSocket transport. Official SDKs connect with no query string and
 	// name the model in the first session.start frame, so Distribute defers channel
 	// selection to the handler for a model-less handshake.
 	relayV1Router.GET("/live/sessions", controller.RelayLiveSession)
-	// GPT-Live WebRTC session creation. The model is read from session.model of the
-	// JSON body, so TokenAuth enforces the token allow-list and Distribute selects a
-	// live-capable channel before the handler creates and meters the session.
-	relayV1Router.POST("/live/sessions", controller.RelayLiveWebRTCSession)
-	// Ephemeral credentials authorize upstream usage that this gateway cannot bill.
-	// Keep Realtime traffic on the metered WebSocket relay only.
+	// GPT-Live creation of WebRTC sessions and outbound SIP calls. The model is read
+	// from session.model of the JSON body, so TokenAuth enforces the token allow-list
+	// and Distribute selects a live-capable channel before the handler creates and
+	// meters the session.
+	relayV1Router.POST("/live/sessions", controller.RelayLiveCreateSession)
+	// GPT-Live Instant Connect tickets name their model the same way.
+	relayV1Router.POST("/live/connections", controller.RelayLiveConnect)
 	relayV1Router.Any("/oneapi/proxy/:channelid/*target", controller.Relay)
 	relayV1Router.POST("/completions", controller.Relay)
 	relayV1Router.POST("/chat/completions", controller.Relay)
@@ -143,6 +164,7 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router.GET("/fine_tuning/jobs/:id/events", controller.RelayNotImplemented)
 	relayV1Router.DELETE("/models/:model", controller.RelayNotImplemented)
 	relayV1Router.POST("/moderations", controller.Relay)
+	relayV1Router.POST("/decisions", controller.Relay)
 	relayV1Router.POST("/assistants", controller.RelayNotImplemented)
 	relayV1Router.GET("/assistants/:id", controller.RelayNotImplemented)
 	relayV1Router.POST("/assistants/:id", controller.RelayNotImplemented)
@@ -171,18 +193,44 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router.GET("/threads/:id/runs/:runsId/steps", controller.RelayNotImplemented)
 
 	// -------------------------------------
-	// Every other GPT-Live endpoint is refused before authentication, body parsing
-	// or channel selection. SIP calls, sideband attach, forks, Instant Connect
-	// connections, call control and recording download would act on or read
-	// provider sessions with the channel's upstream key, or create billable time
-	// outside the gateway's metering, so the gateway could neither bill nor stop
-	// it. Only the WebSocket transport and WebRTC session creation (GET and POST
-	// /v1/live/sessions, above) are served.
-	liveUnsupported := append(slices.Clone(relayEntryMws), controller.RelayLiveUnsupportedTransport)
-	router.Any("/v1/live/sessions/:session_id", liveUnsupported...)
-	router.Any("/v1/live/sessions/:session_id/*action", liveUnsupported...)
-	router.Any("/v1/live/connections", liveUnsupported...)
-	router.Any("/v1/live/connections/:connection_id", liveUnsupported...)
+	// Realtime over WebSocket. With ?call_id= it connects to a running call of the caller,
+	// which belongs to the channel that started it, so no channel is selected.
+	router.GET("/v1/realtime", slices.Concat(relayEntryMws, []gin.HandlerFunc{tokenAuth, middleware.GlobalRelayRateLimit(), divertRealtimeCall},
+		relayDistributionMws[1:], []gin.HandlerFunc{controller.RelayRealtime})...)
+	// Realtime calls over WebRTC and SIP. The handlers read the model from the form or the
+	// session and select a channel themselves, or use the channel of the caller's call.
+	realtimeCallRouter := router.Group("/v1/realtime/calls")
+	realtimeCallRouter.Use(slices.Concat(relayEntryMws, []gin.HandlerFunc{tokenAuth, middleware.BindUserGroup(), middleware.GlobalRelayRateLimit()})...)
+	{
+		// These start billable calls.
+		realtimeCallRouter.POST("", middleware.LowBalanceRelayRateLimit(), controller.RelayRealtimeCall)
+		realtimeCallRouter.POST("/:call_id/accept", middleware.LowBalanceRelayRateLimit(), controller.RelayRealtimeCallAccept)
+		realtimeCallRouter.POST("/:call_id/reject", controller.RelayRealtimeCallReject)
+		realtimeCallRouter.POST("/:call_id/refer", controller.RelayRealtimeCallRefer)
+		realtimeCallRouter.POST("/:call_id/hangup", controller.RelayRealtimeCallHangup)
+	}
+
+	// -------------------------------------
+	// GPT-Live operations on an existing session. They name no model, and every
+	// session belongs to the channel that created it, so they authenticate without
+	// channel distribution: the handlers check the owner and use that channel, or
+	// select one for an inbound call.
+	liveSessionRouter := router.Group("/v1/live/sessions/:session_id")
+	liveSessionRouter.Use(slices.Concat(relayEntryMws, []gin.HandlerFunc{tokenAuth, middleware.BindUserGroup(), middleware.GlobalRelayRateLimit()})...)
+	{
+		liveSessionRouter.GET("/attach", controller.RelayLiveAttach)
+		liveSessionRouter.GET("/content", controller.RelayLiveContent)
+		liveSessionRouter.POST("/reject", controller.RelayLiveReject)
+		liveSessionRouter.POST("/refer", controller.RelayLiveRefer)
+		liveSessionRouter.POST("/hangup", controller.RelayLiveHangup)
+		// These start billable sessions.
+		liveSessionRouter.POST("/accept", middleware.LowBalanceRelayRateLimit(), controller.RelayLiveAccept)
+		liveSessionRouter.POST("/fork", middleware.LowBalanceRelayRateLimit(), controller.RelayLiveFork)
+		liveSessionRouter.GET("/fork", middleware.LowBalanceRelayRateLimit(), controller.RelayLiveForkWebSocket)
+	}
+	// A refreshed ticket stays with the channel that issued it.
+	router.POST("/v1/live/connections/:connection_id", slices.Concat(relayEntryMws, []gin.HandlerFunc{tokenAuth, middleware.BindUserGroup(),
+		middleware.GlobalRelayRateLimit(), middleware.LowBalanceRelayRateLimit(), controller.RelayLiveRefreshConnection})...)
 
 	// -------------------------------------
 	// Gateway Conversations API. These endpoints are owner-scoped state CRUD that
@@ -219,4 +267,14 @@ func SetRelayRouter(router *gin.Engine) {
 	relayZhipuRouter.Use(relayMws...)
 	relayZhipuRouter.POST("/layout_parsing", controller.Relay)
 	relayZhipuRouter.POST("/voice/clone", controller.Relay)
+}
+
+// divertRealtimeCall serves a Realtime WebSocket that names a running call and ends the
+// chain, so that no channel is selected for it. Parameters: c is the authenticated request.
+// Returns: none; every other request continues.
+func divertRealtimeCall(c *gin.Context) {
+	if c.Query("call_id") != "" {
+		controller.RelayRealtimeCallAttach(c)
+		c.Abort()
+	}
 }

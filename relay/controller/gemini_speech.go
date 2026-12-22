@@ -110,7 +110,8 @@ func geminiSpeechURL(m *meta.Meta, streaming bool) (string, error) {
 }
 
 // relayGeminiSpeech converts and settles one speech attempt using the shared audio ledger.
-// All validation precedes reservation; accepted audio is charged even on client disconnect.
+// All validation precedes reservation; every answer that Google bills is charged, even
+// if it holds no audio or the client has left.
 func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	ctx, cancel := context.WithCancel(gmw.Ctx(c))
 	stopCancellation := context.AfterFunc(c.Request.Context(), cancel)
@@ -132,12 +133,16 @@ func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
 	}
-	plan, err := tts.Prepare(body, m.ActualModelName)
+	provider := tts.GeminiAPI
+	if m.ChannelType == channeltype.VertextAI {
+		provider = tts.VertexAI
+	}
+	plan, err := tts.Prepare(body, m.ActualModelName, provider)
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
 	}
 	m.IsStream = plan.Stream
-	target, err := geminiSpeechURL(m, plan.Stream)
+	target, err := geminiSpeechURL(m, plan.UpstreamStream)
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_speech_channel", http.StatusBadRequest)
 	}
@@ -170,32 +175,30 @@ func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if plan.Stream {
+	if plan.UpstreamStream {
 		req.Header.Set("Accept", "text/event-stream")
 	}
 	userID, tokenID := c.GetInt(ctxkey.Id), c.GetInt(ctxkey.TokenId)
-	balance, err := model.CacheGetUserQuota(ctx, userID)
-	if err != nil {
-		return openai.ErrorWrapper(err, "get_user_quota_failed", http.StatusInternalServerError)
-	}
-	if balance < reservation {
-		return openai.ErrorWrapper(errors.New("user quota is not enough for the speech output budget"), "insufficient_user_quota", http.StatusForbidden)
-	}
-	prepaid := reservation
-	if prepaid < balance/100 && (c.GetBool(ctxkey.TokenQuotaUnlimited) || prepaid < c.GetInt64(ctxkey.TokenQuota)/100) {
-		prepaid = 0
+	prepaid, reserveErr := reservePaidRequestQuota(c, m, reservation, "gemini_speech_preconsume")
+	if reserveErr != nil {
+		return reserveErr
 	}
 	if prepaid > 0 {
-		if err := model.PreConsumeTokenQuota(ctx, tokenID, prepaid); err != nil {
-			return openai.ErrorWrapper(err, "pre_consume_token_quota_failed", http.StatusForbidden)
-		}
-		syncUserQuotaCacheAfterPreConsume(ctx, userID, prepaid, "gemini_speech_preconsume")
 		markPreConsumed(c, prepaid)
 		defer billingAuditSafetyNet(c)
 		c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, m, request.Model, prepaid))
 	}
-	var receipt tts.Receipt
-	defer func() { settleGeminiSpeech(c, m, prices, receipt, prepaid) }()
+	// Until Google answers 200 the attempt failed and costs owed. An answer costs what
+	// its receipt says, and a panic while reading it leaves an unknown output.
+	answered, owed, failure := false, int64(0), "audio_request_failed"
+	receipt := tts.Receipt{PromptUnknown: true, OutputUnknown: true}
+	defer func() {
+		if answered {
+			settleGeminiSpeech(c, m, plan, prices, receipt, prepaid)
+			return
+		}
+		failAudioAttempt(c, tokenID, prepaid, owed, failure)
+	}()
 	// Do not log the transcript, style, upstream response body, or voicekey_ credentials.
 	lg.Debug("sending Gemini speech request", zap.String("model", m.ActualModelName), zap.String("format", plan.Format), zap.Bool("stream", plan.Stream))
 	m.UpstreamRequestURL = target
@@ -203,9 +206,16 @@ func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// A redirect could leak a Google key to a different host. Do not follow it.
 	httpClient := *client.HTTPClient
 	httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	req, written := traceAudioWrite(req)
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return openai.ErrorWrapper(errors.Wrap(err, "Gemini speech request failed"), "do_request_failed", http.StatusBadGateway)
+		failure = "do_request_failed"
+		if !written() {
+			c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
+		} else if !geminiSpeechUnbilled(m, plan.UpstreamStream && ctx.Err() != nil) {
+			owed = lostGeminiSpeechCharge(plan, m, prices, prepaid)
+		}
+		return openai.ErrorWrapper(errors.Wrap(adaptor.SanitizeRequestURLError(err), "Gemini speech request failed"), "do_request_failed", http.StatusBadGateway)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -216,6 +226,11 @@ func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		lg.Warn("record provisional speech cost", zap.Error(err))
 	}
 	if resp.StatusCode != http.StatusOK {
+		// Google bills no answer but a 200, server errors included, so the hold is
+		// refunded. https://ai.google.dev/gemini-api/docs/billing#am-i-charged-for-failed-requests
+		// https://cloud.google.com/vertex-ai/generative-ai/pricing
+		failure = upstreamHTTPErrorReason
+		recordUpstreamClientRejection(c, resp.StatusCode)
 		status := resp.StatusCode
 		if status < 400 || status > 599 {
 			status = http.StatusBadGateway
@@ -224,6 +239,7 @@ func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		// provenance for the channel cooldown and error classifier.
 		return openai.UpstreamErrorWrapper(errors.New("Gemini speech upstream rejected the request"), "gemini_speech_upstream_error", status)
 	}
+	answered = true
 	receipt, err = plan.Forward(ctx, resp, c.Writer, func(accepted tts.Receipt) {
 		receipt = accepted
 		c.Set(adaptor.AudioReceiptAcceptedKey, true)
@@ -234,40 +250,67 @@ func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	return nil
 }
 
-// settleGeminiSpeech reconciles one immutable receipt, with detached lifecycle-tracked writes.
-func settleGeminiSpeech(c *gin.Context, m *meta.Meta, prices *geminiSpeechPrices, receipt tts.Receipt, prepaid int64) {
+// geminiSpeechUnbilled reports whether an answer is free. Parameters: m is the
+// attempt and unbilled tells that the Gemini API does not charge for it. Vertex AI
+// publishes other rules: it charges the input of every filtered response with status
+// 200 (https://cloud.google.com/vertex-ai/generative-ai/pricing) and does not say that
+// a cancelled one is free.
+func geminiSpeechUnbilled(m *meta.Meta, unbilled bool) bool {
+	return unbilled && m.ChannelType != channeltype.VertextAI
+}
+
+// lostGeminiSpeechCharge estimates speech whose answer was lost after the request was
+// sent. Parameters: plan and prices describe the request m, and held is its
+// reservation. Returns: the estimate, or held when it cannot be priced.
+func lostGeminiSpeechCharge(plan *tts.Plan, m *meta.Meta, prices *geminiSpeechPrices, held int64) int64 {
+	receipt, _ := completeGeminiSpeechReceipt(plan, m.ActualModelName, tts.Receipt{PromptUnknown: true, OutputUnknown: true})
+	charge, err := prices.charge(receipt)
+	if err != nil {
+		return held
+	}
+	return min(charge, held)
+}
+
+// completeGeminiSpeechReceipt estimates the counts that an answer left out, at the
+// upper end. Parameters: plan is the request, modelName the provider model and receipt
+// what the answer proves. Returns: the receipt to charge and the label of an estimated
+// or incomplete count, empty when all counts are the provider's.
+func completeGeminiSpeechReceipt(plan *tts.Plan, modelName string, receipt tts.Receipt) (tts.Receipt, string) {
+	label := ""
+	if !receipt.UsageComplete {
+		label = audioUsageIncompleteReason
+	}
+	if receipt.PromptUnknown {
+		receipt.PromptTokens, label = openai.CountTokenText(plan.Prompt, modelName), audioUsageMissingReason
+	}
+	if receipt.OutputUnknown {
+		// The speed is applied by the gateway, so it does not change the provider's work.
+		seconds := estimatedSpeechSeconds(plan.Prompt, 1)
+		receipt.OutputTokens, label = min(audioTokensFor(seconds, tts.TokensPerSecond), plan.OutputLimit), audioUsageMissingReason
+	}
+	return receipt, label
+}
+
+// settleGeminiSpeech charges one answer with status 200. Parameters: c is the request
+// context, m the attempt, plan and prices describe the request, receipt is what the
+// answer proves and prepaid the reservation. The ledger writes are detached from the
+// request and tracked by the server lifecycle.
+func settleGeminiSpeech(c *gin.Context, m *meta.Meta, plan *tts.Plan, prices *geminiSpeechPrices, receipt tts.Receipt, prepaid int64) {
 	lg := gmw.GetLogger(c)
 	userID, tokenID, logID := c.GetInt(ctxkey.Id), c.GetInt(ctxkey.TokenId), c.GetInt(ctxkey.ProvisionalLogId)
 	requestID := c.GetString(ctxkey.RequestId)
-	if !receipt.Accepted {
-		if logID > 0 {
-			if err := model.ReconcileConsumeLog(detachForBilling(c), logID, 0, "Gemini speech failed before audio receipt, refunded", 0, 0, 0, nil); err != nil {
-				lg.Warn("reconcile rejected speech log", zap.Error(err))
-			}
-		}
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, 0); err != nil {
-			lg.Warn("reconcile rejected speech cost", zap.Error(err))
-		}
-		markBillingReconciled(c)
-		if prepaid > 0 {
-			goAudioRollbackPreConsumed(c, tokenID, prepaid)
-		}
+	if geminiSpeechUnbilled(m, receipt.Unbilled) {
+		failAudioAttempt(c, tokenID, prepaid, 0, "unbilled_by_provider")
 		return
 	}
+	// Paid work is never replayed, even if the client got no audio.
 	c.Set(adaptor.AudioReceiptAcceptedKey, true)
-	var total int64
-	if !receipt.EncodingFailed {
-		var err error
-		total, err = prices.charge(receipt)
-		if err != nil {
-			// Keep the reservation unresolved for billingAuditSafetyNet.
-			lg.Error("Gemini speech receipt needs billing reconciliation", zap.Error(err))
-			return
-		}
+	receipt, estimate := completeGeminiSpeechReceipt(plan, m.ActualModelName, receipt)
+	total, err := prices.charge(receipt)
+	if err != nil {
+		lg.Error("price Gemini speech receipt failed; keeping the reservation", zap.Error(err))
+		total, estimate = prepaid, "audio_settlement_failed"
 	}
-	// An internal encoder failure before delivery is a full customer credit,
-	// not a claim that Google did no work. Keep the receipt and replay guard,
-	// and settle total=0 through the same ledger (including trusted/no-hold paths).
 	var traceID string
 	if id, err := gmw.TraceID(c); err == nil {
 		traceID = id.String()
@@ -280,10 +323,11 @@ func settleGeminiSpeech(c *gin.Context, m *meta.Meta, prices *geminiSpeechPrices
 		CachedPromptTokens: receipt.CachedTokens, IsStream: m.IsStream,
 		ModelName: m.OriginModelName, RequestId: requestID, TraceId: traceID,
 		ElapsedTime: helper.CalcElapsedTime(m.StartTime),
-		Content:     fmt.Sprintf("Gemini speech token billing: cached_input=%d usage_complete=%t output_estimated_from_pcm=%t pcm_bytes=%d truncated=%t encoding_failed_refund=%t", receipt.CachedTokens, receipt.UsageComplete, receipt.EstimatedOutput, receipt.AudioBytes, receipt.Truncated, receipt.EncodingFailed),
+		Metadata:    billingEstimateMetadata(billedGroupFor(c, m).metadata(nil), estimate),
+		Content:     fmt.Sprintf("Gemini speech token billing: cached_input=%d usage_complete=%t output_estimated_from_pcm=%t pcm_bytes=%d truncated=%t encoding_failed=%t", receipt.CachedTokens, receipt.UsageComplete, receipt.EstimatedOutput, receipt.AudioBytes, receipt.Truncated, receipt.EncodingFailed),
 	}
-	if !receipt.UsageComplete {
-		lg.Warn("Gemini speech usage is incomplete; recording received-audio estimate", zap.Int("pcm_bytes", receipt.AudioBytes), zap.Int("prompt_tokens", receipt.PromptTokens), zap.Int("output_tokens", receipt.OutputTokens))
+	if estimate != "" {
+		lg.Warn("Gemini speech usage is incomplete; recording an estimate", zap.String("reason", estimate), zap.Int("pcm_bytes", receipt.AudioBytes), zap.Int("prompt_tokens", receipt.PromptTokens), zap.Int("output_tokens", receipt.OutputTokens))
 	}
 	bg := detachForBilling(c)
 	graceful.GoCritical(bg, "geminiSpeechPostConsume", func(ctx context.Context) {

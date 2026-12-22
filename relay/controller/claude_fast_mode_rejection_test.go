@@ -21,10 +21,10 @@ import (
 )
 
 // TestClaudeFastModeRejectedBeforeDispatch drives native Claude Messages
-// admission with speed controls. The gateway has no fast-mode tariff for any
-// Claude model, so a fast request must be refused before the upstream call
-// (where Anthropic would bill the premium rate) and every hold refunded;
-// standard speed must still reach the provider.
+// admission with speed controls. A fast request for a model that the channel's
+// platform does not serve at fast speed must be refused before the upstream call
+// and every hold refunded; a served fast request and standard speed must reach
+// the provider.
 func TestClaudeFastModeRejectedBeforeDispatch(t *testing.T) {
 	ensureResponseFallbackFixtures(t)
 	oldRedis := common.IsRedisEnabled()
@@ -41,10 +41,12 @@ func TestClaudeFastModeRejectedBeforeDispatch(t *testing.T) {
 		speed    string
 		rejected bool
 	}{
-		// Opus 5.5 sells fast mode at 2x on the first-party API.
-		{"native_opus55_fast", channeltype.Anthropic, "claude-opus-5-5", `"fast"`, true},
-		// Opus 5.6 sells fast mode at 2x on Vertex AI.
-		{"vertex_opus56_fast", channeltype.VertextAI, "claude-opus-5-6", `"fast"`, true},
+		// Opus 5.5 sells fast mode at 2x on the first-party API and not on the clouds.
+		{"native_opus55_fast", channeltype.Anthropic, "claude-opus-5-5", `"fast"`, false},
+		{"vertex_opus55_fast", channeltype.VertextAI, "claude-opus-5-5", `"fast"`, true},
+		{"bedrock_opus55_fast", channeltype.AwsClaude, "claude-opus-5-5", `"fast"`, true},
+		{"foundry_opus55_fast", channeltype.Azure, "claude-opus-5-5", `"fast"`, true},
+		// Opus 5.6 sells fast mode at 2x on Vertex AI only.
 		{"native_opus56_fast", channeltype.Anthropic, "claude-opus-5-6", `"fast"`, true},
 		{"native_sonnet56_fast", channeltype.Anthropic, "claude-sonnet-5-6", `"fast"`, true},
 		{"native_opus5_fast_uppercase", channeltype.Anthropic, "claude-opus-5", `"FAST"`, true},
@@ -79,7 +81,7 @@ func TestClaudeFastModeRejectedBeforeDispatch(t *testing.T) {
 
 			failure := RelayClaudeMessagesHelper(c)
 			if !tc.rejected {
-				require.Positive(t, hits.Load(), "standard speed must reach the provider")
+				require.Positive(t, hits.Load(), "a served speed must reach the provider")
 				if failure != nil {
 					require.NotContains(t, failure.RawError.Error(), "fast mode")
 				}

@@ -23,6 +23,7 @@ import (
 	"github.com/Laisky/one-api/relay/billing"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
+	"github.com/Laisky/one-api/relay/tooling"
 )
 
 // shouldSkipPreConsumedRefund reports whether a refund should be skipped because
@@ -317,6 +318,7 @@ func ResetPerAttemptBillingForRetry(ctx context.Context, c *gin.Context) {
 	c.Set(ctxkey.ProvisionalLogId, 0)
 	c.Set(ctxkey.BillingReconciled, false)
 	c.Set(retainedReservationPendingKey, "")
+	c.Set(retainedReservationChargeKey, int64(0))
 	c.Set(upstreamClientRejectionKey, false)
 	// Built-in tool counters describe the abandoned attempt's upstream receipts;
 	// the retry must bill only the invocations its own provider reports.
@@ -325,6 +327,7 @@ func ResetPerAttemptBillingForRetry(ctx context.Context, c *gin.Context) {
 	c.Set(ctxkey.ToolInvocationSummary, (*model.ToolUsageSummary)(nil))
 	c.Set(ctxkey.DeepSeekConservativeToolAllowance, nil)
 	c.Set(ctxkey.ResponseFallbackToolAllowanceQuota, int64(0))
+	tooling.ResetHostedTools(c)
 	anthropic.SetConvertedWebSearchTool(c, nil)
 }
 

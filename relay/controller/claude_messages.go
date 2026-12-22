@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/Laisky/errors/v2"
-	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -25,6 +24,7 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 	"github.com/Laisky/one-api/relay/relaymode"
+	"github.com/Laisky/one-api/relay/tooling"
 )
 
 // ClaudeMessagesRequest is an alias for the model.ClaudeRequest to follow DRY principle
@@ -170,10 +170,10 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return wrapConvertRequestError(err)
 	}
 	convertedRequest = sanitizeConvertedChatFields(convertedRequest)
-	// Preserve the original request/converted quote for Claude-native Tool
-	// Search. Injected deferred MCP tool definitions are a separate internal
-	// round and are funded by executeClaudeToolSearchMCPLoop, not twice via
-	// the initial client-facing reservation.
+	// Preserve the original request/converted quote for the native Claude MCP
+	// loop. The definitions of gateway tools are funded with the first internal
+	// round by executeClaudeToolSearchMCPLoop, not twice via the initial
+	// client-facing reservation.
 	originalToolSearchQuote := *claudeRequest
 	originalToolSearchQuote.Tools = append([]relaymodel.ClaudeTool(nil), claudeRequest.Tools...)
 	originalConvertedQuote := convertedRequest
@@ -185,7 +185,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if planErr != nil {
 		return planErr
 	}
-	if mcpPlan.toolSearch != nil || (mcpPlan.registry != nil && hasToolSearchInClaudeRequest(&originalToolSearchQuote)) {
+	if mcpPlan.native != nil || (mcpPlan.registry != nil && hasToolSearchInClaudeRequest(&originalToolSearchQuote)) {
 		// Refresh provider validation and media estimation after catalog
 		// expansion. Only native Claude may defer the injected schemas.
 		convertedRequest, err = adaptorInstance.ConvertClaudeRequest(c, claudeRequest)
@@ -217,7 +217,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	quoteRequest := claudeRequest
 	quoteConverted := convertedRequest
-	if mcpPlan.toolSearch != nil {
+	if mcpPlan.native != nil {
 		// Keep the pre-injection quote, matching the existing Claude MCP
 		// reservation contract. The actual converted payload above still
 		// receives tool admission, and every internal round funds its own
@@ -255,28 +255,29 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		resp                  *http.Response
 		origResp              *http.Response
 		upstreamCapture       *loggingReadCloser
+		reportedTier          *serviceTierObserver
 		requestBody           io.Reader
 		passthroughBody       []byte
 	)
 
-	// Tool Search + MCP integration: when the request contains a tool_search_tool and
-	// there are MCP tools in the catalog, inject them as deferred tools and run a
-	// Claude-native MCP execution loop that handles tool discovery and execution.
-	if toolSearchRegistry := mcpPlan.toolSearch; toolSearchRegistry != nil {
-		lg.Debug("tool search with MCP tools detected, using Claude-native MCP loop")
+	// A Claude upstream runs gateway tools in rounds of its own Messages format,
+	// both the tools the request names and those its tool search may discover.
+	if nativeRegistry := mcpPlan.native; nativeRegistry != nil {
+		lg.Debug("gateway MCP tools detected, using Claude-native MCP loop")
 
-		// Disable streaming for the MCP loop
+		// Every round and the final reply are buffered.
 		noStream := false
-		claudeRequest.Stream = &noStream
+		claudeRequest.Stream, meta.IsStream = &noStream, false
+		metalib.Set2Context(c, meta)
 
 		response, mcpUsage, mcpSummary, incrementalCharged, execErr := executeClaudeToolSearchMCPLoop(
-			c, meta, claudeRequest, toolSearchRegistry, adaptorInstance, preConsumedQuota,
+			c, meta, claudeRequest, nativeRegistry, adaptorInstance, preConsumedQuota,
 		)
 		if execErr != nil && mcpUsage == nil {
 			if refundClaudeAdmission(c, execErr, preConsumedQuota, c.GetInt(ctxkey.TokenId)) {
 				return execErr
 			}
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "tool_search_mcp_loop_failed")
+			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota+incrementalCharged, c.GetInt(ctxkey.TokenId), "tool_search_mcp_loop_failed")
 			return execErr
 		}
 		recordMCPSummary(c, mcpSummary)
@@ -284,7 +285,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		mcpIncrementalCharged = incrementalCharged
 		respErr = execErr
 		if execErr == nil && response != nil {
-			if errResp := writeClaudeResponse(c, response); errResp != nil {
+			if errResp := writeClaudeResponse(c, response, meta.ActualModelName); errResp != nil {
 				respErr = openai.ErrorWrapper(errResp, "write_tool_search_response_failed", http.StatusInternalServerError)
 			}
 		}
@@ -301,7 +302,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			if refundClaudeAdmission(c, execErr, preConsumedQuota, c.GetInt(ctxkey.TokenId)) {
 				return execErr
 			}
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "mcp_tool_loop_failed")
+			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota+incrementalCharged, c.GetInt(ctxkey.TokenId), "mcp_tool_loop_failed")
 			return execErr
 		}
 		recordMCPSummary(c, mcpSummary)
@@ -392,6 +393,8 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	origResp = resp
 	upstreamCapture = wrapUpstreamResponse(resp)
+	tooling.ObserveHostedTools(c, meta, resp)
+	reportedTier = observeReportedServiceTier(meta, resp)
 	// Immediately record a provisional request cost using estimated base quota
 	// even if the trusted path skipped physical pre-consume.
 	{
@@ -402,10 +405,8 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if claudeRequest.MaxTokens > 0 {
 			completionQuota = float64(claudeRequest.MaxTokens) * ratio * completionRatio
 		}
-		estimated := int64(promptQuota + completionQuota)
-		if estimated <= 0 {
-			estimated = preConsumedQuota
-		}
+		// The reservation also covers the requested processing and other models.
+		estimated := max(int64(promptQuota+completionQuota), preConsumedQuota)
 		if estimated > 0 {
 			if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, estimated); err != nil {
 				lg.Warn("record provisional user request cost failed", zap.Error(err))
@@ -444,6 +445,8 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 					}
 					origResp = resp
 					upstreamCapture = wrapUpstreamResponse(resp)
+					tooling.ObserveHostedTools(c, meta, resp)
+					reportedTier = observeReportedServiceTier(meta, resp)
 
 					if resp != nil && resp.StatusCode != http.StatusOK {
 						retryResponseBody, retryReadErr := readAndRestoreResponseBody(resp)
@@ -593,7 +596,7 @@ handleResponse:
 				// the cache buckets), so re-deriving billing from it would undercount.
 				// Converters that record no receipt keep the body-parsing fallback.
 				if receipt := convertedResponseBillingUsage(c); receipt != nil {
-					usage = receipt
+					usage = completeConvertedClaudeUsage(receipt, body, promptTokens, meta.ActualModelName)
 					cachedTokens := 0
 					if receipt.PromptTokensDetails != nil {
 						cachedTokens = receipt.PromptTokensDetails.CachedTokens
@@ -620,6 +623,7 @@ handleResponse:
 		}
 	}
 
+	reportedTier.attach(c, usage)
 	if respErr != nil {
 		lg.Error("Claude native response handler failed",
 			zap.Int("status_code", respErr.StatusCode),
@@ -695,68 +699,4 @@ func convertedResponseBillingUsage(c *gin.Context) *relaymodel.Usage {
 	}
 	settled := *receipt
 	return &settled
-}
-
-// convertedClaudeBodyUsage derives billing usage from a converted Claude body
-// for converters that record no receipt: a Claude JSON usage object (read with
-// the OpenAI-semantics counters those converters emit), an SSE stream, or a
-// prompt-only estimate. Missing counters keep the prepared admission quote and
-// mark the usage as estimated. Parameters: lg is the request logger, body the
-// converted payload, contentType its media type, promptTokens the admission
-// estimate, and modelName the upstream model. Returns: the usage to settle.
-func convertedClaudeBodyUsage(lg glog.Logger, body []byte, contentType string, promptTokens int, modelName string) *relaymodel.Usage {
-	// 1) Try Claude JSON body with usage
-	var claudeResp relaymodel.ClaudeResponse
-	if parseErr := json.Unmarshal(body, &claudeResp); parseErr != nil {
-		// 2) If not Claude JSON, it may be SSE (OpenAI-compatible). Detect and compute from stream text.
-		if strings.Contains(strings.ToLower(contentType), "text/event-stream") || bytes.HasPrefix(body, []byte("data:")) || bytes.Contains(body, []byte("\ndata:")) {
-			return extractConvertedClaudeSSEUsage(body, promptTokens, modelName)
-		}
-		// 3) Fallback: estimate prompt only
-		return &relaymodel.Usage{
-			PromptTokens:          promptTokens,
-			CompletionTokens:      0,
-			TotalTokens:           promptTokens,
-			BillingEstimateReason: "converted_claude_usage_unknown_payload",
-		}
-	}
-	if claudeResp.Usage.InputTokens <= 0 && claudeResp.Usage.OutputTokens <= 0 {
-		// No receipt provided: preserve the prepared admission quote and
-		// mark inferred completion usage so settlement cannot refund uncertain work.
-		accumulated := ""
-		for _, part := range claudeResp.Content {
-			if part.Type == "text" && part.Text != "" {
-				accumulated += part.Text
-			}
-		}
-		completion := openai.CountTokenText(accumulated, modelName)
-		return &relaymodel.Usage{
-			PromptTokens:          promptTokens,
-			CompletionTokens:      completion,
-			TotalTokens:           promptTokens + completion,
-			BillingEstimateReason: "converted_claude_usage_missing_counters",
-		}
-	}
-	usage := &relaymodel.Usage{
-		PromptTokens:     claudeResp.Usage.InputTokens,
-		CompletionTokens: claudeResp.Usage.OutputTokens,
-		TotalTokens:      claudeResp.Usage.InputTokens + claudeResp.Usage.OutputTokens,
-	}
-	if creation := claudeResp.Usage.CacheCreation; creation != nil {
-		usage.CacheWrite5mTokens = creation.Ephemeral5mInputTokens
-		usage.CacheWrite1hTokens = creation.Ephemeral1hInputTokens
-	} else {
-		usage.CacheWrite5mTokens = claudeResp.Usage.CacheCreationInputTokens
-	}
-	if claudeResp.Usage.CacheReadInputTokens > 0 {
-		usage.PromptTokensDetails = &relaymodel.UsagePromptTokensDetails{CachedTokens: claudeResp.Usage.CacheReadInputTokens}
-	}
-	lg.Debug("using converted Claude body usage for billing",
-		zap.Int("input_tokens", usage.PromptTokens),
-		zap.Int("output_tokens", usage.CompletionTokens),
-		zap.Int("cache_read_input_tokens", claudeResp.Usage.CacheReadInputTokens),
-		zap.Int("cache_write_5m_tokens", usage.CacheWrite5mTokens),
-		zap.Int("cache_write_1h_tokens", usage.CacheWrite1hTokens),
-	)
-	return usage
 }

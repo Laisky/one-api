@@ -3,9 +3,11 @@ package gemini
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -14,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/providerlink"
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
@@ -25,12 +28,35 @@ type livePumpOptions struct {
 	writeTimeout time.Duration
 	drainTimeout time.Duration
 	lifetime     time.Duration
+	// link bounds the silence of the provider, and stopping closes when this instance
+	// shuts down; nil never stops the session.
+	link     providerlink.Timings
+	stopping <-chan struct{}
+	// session holds what both directions need besides the budget; nil allows neither
+	// provider-run tools nor resumption handles.
+	session *liveSession
 }
 
+// liveSession is the validated state of one connection that its messages can refer to.
+type liveSession struct {
+	gate   realtime.SpendGate
+	plan   *realtime.GeminiToolPlan
+	resume *liveResumption
+	// async means that the model waits for no function.
+	async bool
+}
+
+// liveMaxLifetime ends a connection that nothing else ended. Google closes its own much
+// earlier, after about 10 minutes for Gemini 3.8 and 60 for newer models, and limits a
+// session without context window compression to 15 minutes of audio or 2 of video. The
+// budget must cover every turn in advance, so a longer session never runs unpaid.
+// Source, read 2026-12-22:
+// https://ai.google.dev/gemini-api/docs/live-api/session-management
+const liveMaxLifetime = 24 * time.Hour
+
 // defaultLivePumpOptions returns production safety bounds. Parameters: none.
-// Returns: bounded options; each connection is limited to fifteen minutes.
 func defaultLivePumpOptions() livePumpOptions {
-	return livePumpOptions{writeTimeout: 10 * time.Second, drainTimeout: 2 * time.Second, lifetime: 15 * time.Minute}
+	return livePumpOptions{writeTimeout: 10 * time.Second, drainTimeout: 2 * time.Second, lifetime: liveMaxLifetime}
 }
 
 // LiveTransport carries provider-owned connection settings into the shared
@@ -106,63 +132,135 @@ func LiveHandlerWithTransport(c *gin.Context, m *meta.Meta, transport LiveTransp
 	}
 	defer upstream.Close()
 	m.UpstreamRequestURL = endpoint
+	client, data, resumed, err := acceptLiveClient(c)
+	if err != nil {
+		lg.Debug("Gemini Live client sent no setup", zap.Error(err))
+		return nil, liveLedgerUsage(realtime.NewLedger())
+	}
+	session := &liveSession{gate: gate, resume: newLiveResumption(m, transport.ModelResource, lg)}
+	setup, err := parseLiveSetup(data, liveSetupRules{actual: m.ActualModelName, original: m.OriginModelName,
+		resource: transport.ModelResource, gate: gate, resume: session.resume})
+	var other *liveOtherChannel
+	if errors.As(err, &other) && !resumed {
+		// Nothing was sent to this channel's provider. The controller binds the channel of
+		// the session and calls the handler again with the same caller.
+		c.Set(liveHandoffKey, &LiveHandoff{ChannelID: other.handle.Channel, ChannelUUID: other.handle.ChannelUUID,
+			Model: m.OriginModelName, client: client, setup: data})
+		return openai.ErrorWrapper(err, "gemini_live_other_channel", http.StatusConflict), nil
+	}
+	defer client.Close()
+	if err != nil {
+		reason := liveRefusalReason("gemini_live_invalid_setup", err)
+		lg.Debug("Gemini Live setup refused", zap.String("close_reason", reason))
+		liveClose(client, websocket.ClosePolicyViolation, reason)
+		return nil, liveLedgerUsage(realtime.NewLedger())
+	}
+	session.plan, session.async = setup.plan, setup.async
+	spend, err := newLiveSpend(gate, setup.priced, lg)
+	if err != nil {
+		lg.Warn("Gemini Live setup cannot be priced before forwarding", zap.Error(err))
+		liveClose(client, websocket.ClosePolicyViolation, liveSpendCloseReason(err))
+		return nil, liveLedgerUsage(realtime.NewLedger())
+	}
+	spend.continueFrom(setup.resumed)
+	if realtime.TranscribesOnly(m.ActualModelName) {
+		spend.transcribe(setup.priced)
+	}
+	if !openLiveSession(lg, client, upstream, setup.frame, session.resume) {
+		return nil, liveLedgerUsage(realtime.NewLedger())
+	}
+	options, control := defaultLivePumpOptions(), openai.GetRealtimeSessionControl(c)
+	options.link, options.stopping = control.Link.For(endpoint, providerlink.UnprovenSilence), control.Stopping
+	options.session = session
+	usage := runLivePump(client, upstream, options, spend, liveBlockingFunctions(setup.frame))
+	spend.finish()
+	lg.Debug("Gemini Live session finished", zap.Int("receipts", len(usage.Realtime.Records)),
+		zap.Bool("resumed", setup.resumed != nil), zap.Bool("usage_gap", usage.Realtime.HasUsageGap()),
+		zap.Int("billing_issues", len(usage.Realtime.Issues)), zap.Bool("budget_exhausted", spend.isExhausted()))
+	return nil, usage
+}
+
+// acceptLiveClient upgrades the caller and reads its setup, or takes over a caller that
+// an earlier attempt of this request already accepted. Parameters: c is the request.
+// Returns: the socket, which the caller of this function must close, the first frame and
+// whether it was taken over. After an error the socket is closed.
+func acceptLiveClient(c *gin.Context) (*websocket.Conn, []byte, bool, error) {
+	if handoff := takeLiveHandoff(c, liveClaimedKey); handoff != nil {
+		return handoff.client, handoff.setup, true, nil
+	}
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: 10 * time.Second,
 		Subprotocols:     openai.NegotiateRealtimeSubprotocols(c.Request),
 	}
 	client, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		return nil, liveLedgerUsage(realtime.NewLedger())
+		return nil, nil, false, errors.Wrap(err, "upgrade the Live caller")
 	}
-	defer client.Close()
 	client.SetReadLimit(liveMessageLimit)
-	upstream.SetReadLimit(liveMessageLimit)
 	_ = client.SetReadDeadline(time.Now().Add(10 * time.Second))
 	kind, data, err := client.ReadMessage()
-	if err != nil {
-		return nil, liveLedgerUsage(realtime.NewLedger())
-	}
-	if kind != websocket.TextMessage && kind != websocket.BinaryMessage {
+	if err == nil && kind != websocket.TextMessage && kind != websocket.BinaryMessage {
 		liveClose(client, websocket.ClosePolicyViolation, "gemini_live_setup_required")
-		return nil, liveLedgerUsage(realtime.NewLedger())
+		err = errors.WithStack(ErrLiveProtocol)
 	}
-	setup, err := prepareLiveSetupForResource(data, m.ActualModelName, m.OriginModelName, transport.ModelResource)
 	if err != nil {
-		liveClose(client, websocket.ClosePolicyViolation, "gemini_live_invalid_setup")
-		return nil, liveLedgerUsage(realtime.NewLedger())
+		_ = client.Close()
+		return nil, nil, false, errors.Wrap(err, "read the Live setup")
 	}
-	spend, err := newLiveSpend(gate, setup, lg)
-	if err != nil {
-		lg.Warn("Gemini Live setup cannot be priced before forwarding", zap.Error(err))
-		liveClose(client, websocket.ClosePolicyViolation, liveSpendCloseReason(err))
-		return nil, liveLedgerUsage(realtime.NewLedger())
-	}
+	_ = client.SetReadDeadline(time.Time{})
+	return client, data, false, nil
+}
+
+// openLiveSession sends the setup and passes the provider's acknowledgement on.
+// Parameters: lg is the request logger, client and upstream are the sockets, setup is the
+// validated frame and resume protects a handle in the answer. Returns: false when the
+// provider refused the setup, after the caller was told.
+func openLiveSession(lg glog.Logger, client, upstream *websocket.Conn, setup []byte, resume *liveResumption) bool {
+	upstream.SetReadLimit(liveMessageLimit)
 	if err := liveWrite(upstream, websocket.TextMessage, setup, 10*time.Second); err != nil {
 		liveClose(client, websocket.CloseTryAgainLater, "gemini_live_setup_failed")
-		return nil, liveLedgerUsage(realtime.NewLedger())
+		return false
 	}
 	_ = upstream.SetReadDeadline(time.Now().Add(10 * time.Second))
 	kind, ack, err := upstream.ReadMessage()
 	if err != nil {
-		liveClose(client, websocket.CloseTryAgainLater, "gemini_live_setup_rejected")
-		return nil, liveLedgerUsage(realtime.NewLedger())
+		code, reason := liveSetupRejection(err)
+		// The provider's own words stay in the log: they can name the operator's project.
+		lg.Warn("Gemini Live setup rejected by the provider", zap.String("close_reason", reason), zap.Error(err))
+		liveClose(client, code, reason)
+		return false
 	}
 	var envelope map[string]json.RawMessage
 	if err := realtime.ValidateGeminiJSON(ack); err != nil || json.Unmarshal(ack, &envelope) != nil || envelope["setupComplete"] == nil || string(envelope["setupComplete"]) == "null" {
 		liveClose(client, websocket.CloseProtocolError, "gemini_live_setup_not_acknowledged")
-		return nil, liveLedgerUsage(realtime.NewLedger())
+		return false
+	}
+	if len(envelope) > 1 {
+		ack = resume.rewrite(ack, 0)
 	}
 	if err := liveWrite(client, kind, ack, 10*time.Second); err != nil {
-		return nil, liveLedgerUsage(realtime.NewLedger())
+		return false
 	}
-	_ = client.SetReadDeadline(time.Time{})
 	_ = upstream.SetReadDeadline(time.Time{})
-	usage := runLivePump(client, upstream, defaultLivePumpOptions(), spend, liveBlockingFunctions(setup))
-	spend.finish()
-	lg.Debug("Gemini Live session finished", zap.Int("receipts", len(usage.Realtime.Records)),
-		zap.Bool("usage_gap", usage.Realtime.HasUsageGap()), zap.Int("billing_issues", len(usage.Realtime.Issues)),
-		zap.Bool("budget_exhausted", spend.isExhausted()))
-	return nil, usage
+	return true
+}
+
+// liveSetupRejection tells the caller why the provider did not accept a setup.
+// Parameters: err ended the wait for the acknowledgement. Returns: the close code and the
+// reason with the provider's close code: 1007 and 1008 mean that the setup itself is
+// wrong, so trying again cannot help. Source, read 2026-12-22:
+// https://ai.google.dev/api/live#websocket-close-codes
+func liveSetupRejection(err error) (int, string) {
+	const reason = "gemini_live_setup_rejected"
+	var closed *websocket.CloseError
+	if !errors.As(err, &closed) || closed.Code == websocket.CloseAbnormalClosure {
+		return websocket.CloseTryAgainLater, reason
+	}
+	detailed := reason + ": provider close code " + strconv.Itoa(closed.Code)
+	if closed.Code == websocket.CloseInvalidFramePayloadData || closed.Code == websocket.ClosePolicyViolation {
+		return websocket.ClosePolicyViolation, detailed
+	}
+	return websocket.CloseTryAgainLater, detailed
 }
 
 // liveWrite performs one bounded data write. Parameters: conn, kind, data and

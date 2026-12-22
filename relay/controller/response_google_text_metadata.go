@@ -22,13 +22,14 @@ func (h *chatToResponseStreamBridge) choiceContents(choice *responseChoiceState)
 		return append([]openai.OutputContent(nil), choice.contentParts...)
 	}
 	text := ""
+	var annotations []any
 	if choice != nil {
-		text = choice.text.String()
+		text, annotations = choice.text.String(), choice.annotations
 	}
 	if choice == nil || choice.index == h.primaryChoiceIndex {
 		text = h.textBuilder.String()
 	}
-	return []openai.OutputContent{{Type: "output_text", Text: text}}
+	return []openai.OutputContent{{Type: "output_text", Text: text, Annotations: annotations}}
 }
 
 // appendChoiceMetadataText emits a native Google text part and keeps its exact metadata boundary for terminal replay.
@@ -46,7 +47,7 @@ func (h *chatToResponseStreamBridge) appendChoiceMetadataText(c *gin.Context, ch
 			choice.contentParts = append(choice.contentParts, openai.OutputContent{Type: "output_text", Text: previous})
 		}
 	}
-	if extra != nil || len(choice.contentParts) == 0 || choice.contentDone == len(choice.contentParts) {
+	if extra != nil || len(choice.contentParts) == 0 || choice.contentDone == len(choice.contentParts) || choice.contentParts[len(choice.contentParts)-1].Type == refusalPartType {
 		h.emitChoiceContentDone(c, choice)
 		index := len(choice.contentParts)
 		part := openai.OutputContent{Type: "output_text", ExtraContent: extra}
@@ -88,7 +89,11 @@ func (h *chatToResponseStreamBridge) emitChoiceContentDone(c *gin.Context, choic
 	}
 	for i := first; i < len(contents); i++ {
 		part := contents[i]
-		h.emitEvent(c, "response.output_text.done", openai.ResponseAPIStreamEvent{ItemId: id, OutputIndex: index, ContentIndex: i, Text: part.Text})
+		if part.Type == refusalPartType {
+			h.emitEvent(c, "response.refusal.done", openai.ResponseAPIStreamEvent{ItemId: id, OutputIndex: index, ContentIndex: i, Refusal: part.Refusal})
+		} else {
+			h.emitEvent(c, "response.output_text.done", openai.ResponseAPIStreamEvent{ItemId: id, OutputIndex: index, ContentIndex: i, Text: part.Text})
+		}
 		h.emitEvent(c, "response.content_part.done", openai.ResponseAPIStreamEvent{ItemId: id, OutputIndex: index, ContentIndex: i, Part: &part})
 	}
 	if choice != nil && choice.contentParts != nil {

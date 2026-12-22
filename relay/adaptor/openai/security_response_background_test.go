@@ -49,7 +49,7 @@ func TestSecurityResponseNonTerminalReplyUsage(t *testing.T) {
 				}
 				require.Equal(t, 40, usage.PromptTokens, "terminal replies keep the synthesized prompt fallback")
 				require.Positive(t, usage.CompletionTokens, "terminal replies keep the synthesized completion fallback")
-				require.Empty(t, usage.BillingEstimateReason)
+				require.NotEmpty(t, usage.BillingEstimateReason, "counts that the provider did not report are labeled")
 			})
 		}
 	}

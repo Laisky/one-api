@@ -139,6 +139,12 @@ func convertMessageToResponseAPIFormat(message model.Message) map[string]any {
 		}
 	}
 
+	if message.Role == "assistant" && message.Refusal != "" {
+		// Chat has a field for what is a content part here.
+		parts, _ := responseMsg["content"].([]map[string]any)
+		responseMsg["content"] = append(parts, map[string]any{"type": "refusal", "refusal": string(message.Refusal)})
+	}
+
 	// Add other message fields if present
 	if message.Name != nil {
 		responseMsg["name"] = *message.Name
@@ -176,6 +182,10 @@ func sanitizeResponseAPIContentItem(item map[string]any, textContentType string)
 		}
 		// Drop unverifiable reasoning items if no readable summary is available.
 		return nil
+	}
+
+	if refusal, ok := item["refusal"].(string); ok && normalizedType == "refusal" && textContentType == "output_text" && refusal != "" {
+		return []map[string]any{{"type": "refusal", "refusal": refusal}}
 	}
 
 	if textItem := sanitizeResponseAPITextContent(item, normalizedType, textContentType); textItem != nil {
@@ -335,7 +345,7 @@ func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *Re
 	}
 
 	// Convert messages to input - Response API expects messages directly in the input array
-	toolNameByID := make(map[string]string)
+	customCalls := make(map[string]bool)
 	// leadingSystemItem records whether the leading system message produced an
 	// input item; an empty system message produces none and must not consume
 	// the following turn when it moves to instructions.
@@ -351,8 +361,10 @@ func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *Re
 				continue
 			}
 			for _, toolCall := range message.ToolCalls {
-				if toolCall.Function != nil && toolCall.Function.Name != "" && toolCall.Id != "" {
-					toolNameByID[toolCall.Id] = toolCall.Function.Name
+				if item, ok := convertChatCustomCall(toolCall); ok {
+					customCalls[toolCall.Id] = true
+					responseReq.Input = append(responseReq.Input, item)
+					continue
 				}
 				fcID, callID := convertToolCallIDToResponseAPI(toolCall.Id)
 				item := map[string]any{
@@ -378,6 +390,9 @@ func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *Re
 			fcID, callID := convertToolCallIDToResponseAPI(message.ToolCallId)
 			item := map[string]any{
 				"type": "function_call_output",
+			}
+			if customCalls[message.ToolCallId] {
+				item["type"], fcID = customToolOutputType, ""
 			}
 			if fcID != "" {
 				item["id"] = fcID
@@ -440,16 +455,20 @@ func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *Re
 					AllowedTools:    tool.AllowedTools,
 					Headers:         tool.Headers,
 				})
-			case "web_search":
-				responseAPITools = append(responseAPITools, ResponseAPITool{
-					Type:              "web_search",
-					SearchContextSize: tool.SearchContextSize,
-					Filters:           tool.Filters,
-					UserLocation:      tool.UserLocation,
-				})
-				webSearchAdded = true
 			default:
+				if search, ok := convertHostedSearchTool(tool, request.WebSearchOptions); ok {
+					responseAPITools = append(responseAPITools, search)
+					responseReq.limitToolCalls(tool.MaxUses)
+					webSearchAdded = true
+					continue
+				}
+				if custom, ok := convertChatCustomTool(tool); ok {
+					responseAPITools = append(responseAPITools, custom)
+					continue
+				}
 				if tool.Function == nil {
+					// The API has no such tool; the caller of the conversion
+					// refuses the request, see tooling.TypedTools.
 					continue
 				}
 				responseAPITool := ResponseAPITool{
@@ -473,7 +492,9 @@ func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *Re
 			}
 		}
 		if request.ToolChoice != nil {
-			if normalized, changed := NormalizeToolChoiceForResponse(request.ToolChoice); changed {
+			if forced, ok := forcedSearchChoice(request.ToolChoice, responseAPITools); ok {
+				responseReq.ToolChoice = forced
+			} else if normalized, changed := NormalizeToolChoiceForResponse(request.ToolChoice); changed {
 				responseReq.ToolChoice = normalized
 			} else {
 				responseReq.ToolChoice = request.ToolChoice
@@ -512,12 +533,17 @@ func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *Re
 	}
 
 	if !webSearchAdded && request.WebSearchOptions != nil {
-		responseAPITools = append(responseAPITools, convertWebSearchOptionsToTool(request.WebSearchOptions))
+		search, _ := convertHostedSearchTool(model.Tool{Type: webSearchToolType}, request.WebSearchOptions)
+		responseAPITools = append(responseAPITools, search)
 		webSearchAdded = true
 	}
 
 	if len(responseAPITools) > 0 {
 		responseReq.Tools = responseAPITools
+	}
+	// The request's own limit counts the calls of all tools, as the provider does.
+	if request.MaxToolCalls != nil {
+		responseReq.MaxToolCalls = request.MaxToolCalls
 	}
 
 	// Handle thinking/reasoning
@@ -580,17 +606,6 @@ func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *Re
 	}
 
 	return responseReq
-}
-
-func convertWebSearchOptionsToTool(options *model.WebSearchOptions) ResponseAPITool {
-	tool := ResponseAPITool{Type: "web_search"}
-	if options == nil {
-		return tool
-	}
-	tool.SearchContextSize = options.SearchContextSize
-	tool.Filters = options.Filters
-	tool.UserLocation = options.UserLocation
-	return tool
 }
 
 func sanitizeToolChoiceAgainstTools(choice any, tools []model.Tool) any {

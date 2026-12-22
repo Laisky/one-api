@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"github.com/Laisky/one-api/relay/adaptor/jina"
@@ -13,9 +12,9 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/billing"
@@ -29,6 +28,7 @@ import (
 // Jina requests reject unbounded tool calls and reserve their complete prepared
 // allowance; every other paid request also reserves its complete quote.
 func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesRequest, promptTokens int, ratio float64, completionRatio float64, meta *metalib.Meta) (int64, *relaymodel.ErrorWithStatusCode) {
+	recordOutputAdmission(c, nil)
 	if meta.ChannelType == channeltype.Jina {
 		if len(request.Tools) > 0 {
 			return 0, openai.ErrorWrapper(errors.New("Jina OCR tool calls have no bounded billing contract"), "unbounded_jina_request", http.StatusBadRequest)
@@ -48,6 +48,7 @@ func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesReques
 		meta.PromptTokens = promptUsage.PromptTokens
 		return preConsumeJinaQuota(c, meta)
 	}
+	recordOutputAdmission(c, &outputAdmission{payload: request, capped: request.MaxTokens > 0})
 	baseQuota, err := checkedClaudeQuotaEstimate(promptTokens, request.MaxTokens, ratio, completionRatio)
 	if err != nil {
 		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
@@ -64,60 +65,72 @@ func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesReques
 	provider := resolvePricingAdaptor(meta)
 	modelRatio := pricing.ResolveModelRatioAt(request.Model, channelModelConfigs, channelModelRatio, provider, meta.StartTime)
 	cfg, _ := pricing.ResolveModelConfigRatioOnly(request.Model, channelModelConfigs, provider, meta.StartTime)
+	requested, err := claudeRequestedInference(c, request.Model)
+	if err != nil {
+		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
+	}
+	// Every quote below prices the same tariff: the requested processing, the
+	// admitted service tier and the channel's residency surcharge included.
+	input := quotautil.ComputeInput{
+		Usage:     &relaymodel.Usage{PromptTokens: promptTokens, Speed: requested.Speed, InferenceGeo: requested.InferenceGeo},
+		ModelName: request.Model, ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio,
+		GroupRatio: c.GetFloat64(ctxkey.ChannelRatio), ChannelModelConfigs: channelModelConfigs,
+		ChannelCompletionRatio: channelCompletionRatio, PricingAdaptor: provider, RequestTime: meta.StartTime,
+		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
+	}
 	contract := promptCacheContractFor(meta, request.Model)
+	quoted := false
 	if contract.completeAdmission(cfg) {
-		payload := tierAdmissionPreparedPayload(c, request)
-		if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
-			raw, rawErr := common.GetRequestBody(c)
-			if rawErr != nil {
-				return 0, openai.ErrorWrapper(rawErr, "invalid_claude_quota_quote", http.StatusBadRequest)
-			}
-			sanitized, _, sanitizeErr := rewriteAndSanitizeClaudeRequestBody(raw, request)
-			if sanitizeErr != nil {
-				return 0, openai.ErrorWrapper(sanitizeErr, "invalid_claude_quota_quote", http.StatusBadRequest)
-			}
-			payload = json.RawMessage(sanitized)
+		payload, payloadErr := claudeAdmissionPayload(c, request)
+		if payloadErr != nil {
+			return 0, openai.ErrorWrapper(payloadErr, "invalid_claude_quota_quote", http.StatusBadRequest)
 		}
-		promptUsage := &relaymodel.Usage{PromptTokens: promptTokens}
 		if isNativeGoogleChannel(meta) {
 			if raw, exists := c.Get(nativeGoogleMediaUsageKey); exists {
 				if measured, valid := raw.(*relaymodel.Usage); valid && measured != nil {
-					promptUsage = measured
+					input.Usage = measured
 				}
 			}
 		}
-		write5m, write1h, cacheErr := tierAdmissionCacheWritesForDispatch(c, meta, request.Model, payload, promptUsage.PromptTokens, channelModelConfigs, provider)
+		cache, cacheErr := decideTierAdmissionCacheWrites(meta, request.Model, payload)
 		if cacheErr != nil {
 			if apiErr, ok := unbillableRequestControlError(cacheErr); ok {
 				return 0, apiErr
 			}
 			return 0, openai.ErrorWrapper(cacheErr, "invalid_claude_quota_quote", http.StatusBadRequest)
 		}
-		tierQuote, applies, quoteErr := quotautil.EstimateTierAdmission(quotautil.ComputeInput{
-			Usage: promptUsage, ModelName: request.Model,
-			ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio,
-			GroupRatio: c.GetFloat64(ctxkey.ChannelRatio), ChannelModelConfigs: channelModelConfigs,
-			ChannelCompletionRatio: channelCompletionRatio, PricingAdaptor: provider, RequestTime: meta.StartTime,
-		}, request.MaxTokens, 0, contract.admissionOptions(write5m, write1h, 0))
+		tierQuote, applies, quoteErr := quotautil.EstimateTierAdmission(input, request.MaxTokens, 0, contract.quoteOptions(cache, 0))
 		if applies {
 			if quoteErr != nil {
 				return 0, openai.ErrorWrapper(quoteErr, "invalid_claude_quota_quote", http.StatusBadRequest)
 			}
-			baseQuota = tierQuote
+			baseQuota, quoted = tierQuote, true
 		}
+	}
+	writes, err := claudeRequestedCacheWrites(c, request)
+	if err != nil {
+		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
+	}
+	if !quoted {
+		if writes.any() {
+			baseQuota, err = checkedFlatQuotaEstimate(promptTokens, request.MaxTokens, ratio, writes.flatPromptRate(input, ratio), completionRatio)
+			if err != nil {
+				return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
+			}
+		}
+		baseQuota = scaleProcessingQuote(baseQuota, quotautil.ProcessingAdmissionFactor(input))
 	}
 	if isNativeGoogleChannel(meta) && len(cfg.Tiers) == 0 {
 		if raw, exists := c.Get(nativeGoogleMediaUsageKey); exists {
 			if usage, ok := raw.(*relaymodel.Usage); ok {
-				baseQuota = withMediaPromptQuota(baseQuota, quotautil.ComputeInput{
-					Usage: usage, ModelName: request.Model, ModelRatio: modelRatio,
-					ChannelModelRatio: channelModelRatio, GroupRatio: c.GetFloat64(ctxkey.ChannelRatio),
-					ChannelModelConfigs: channelModelConfigs, ChannelCompletionRatio: channelCompletionRatio,
-					PricingAdaptor: provider, RequestTime: meta.StartTime,
-				})
+				media := input
+				media.Usage = usage
+				baseQuota = saturatingQuotaAdd(baseQuota, quotautil.AdmissionAudioQuota(media, request.MaxTokens))
 			}
 		}
 	}
+	stream := request.Stream != nil && *request.Stream
+	baseQuota = saturatingQuotaAdd(baseQuota, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream))
 	if ratio != 0 && baseQuota <= 0 {
 		baseQuota = 1
 	}
@@ -132,7 +145,9 @@ func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesReques
 // usage retains the reservation and incremental charges; Jina usage uses exact
 // settlement pricing. It returns the total quota submitted for settlement.
 func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId string, traceId string, usage *relaymodel.Usage, meta *metalib.Meta, request *ClaudeMessagesRequest, ratio float64, preConsumedQuota int64, incrementalCharged int64, modelRatio float64, channelModelRatio map[string]float64, groupRatio float64, channelModelConfigs map[string]model.ModelConfigLocal, channelCompletionRatio map[string]float64) int64 {
-	if usage == nil {
+	reservation := preConsumedQuota + incrementalCharged
+	unmeasured := settleUnmeasuredOutput(ctx, meta, request.Model, channelModelConfigs, usage, reservation)
+	if usage = unmeasured.usage; usage == nil {
 		usage = &relaymodel.Usage{BillingEstimateReason: "missing_usage_retained_reservation"}
 	}
 
@@ -147,17 +162,19 @@ func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId st
 		ChannelCompletionRatio: channelCompletionRatio,
 		PricingAdaptor:         pricingAdaptor,
 		RequestTime:            meta.StartTime,
+		ServiceTier:            meta.ServiceTier,
+		ResidencyMultiplier:    adaptor.ResidencyMultiplier(pricingAdaptor, meta),
 	})
 	retainUnpricedUsage(ctx, usage, computeResult)
 
-	quota := exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, preConsumedQuota+incrementalCharged,
+	quota := exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, reservation,
 		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, groupRatio, nil)
 	if !hasBillableUsage(usage) {
-		quota = preConsumedQuota + incrementalCharged
-		usage.BillingEstimateReason = "missing_or_zero_usage_retained_reservation"
+		quota = reservation
+		usage.BillingEstimateReason = lostUsageReason
 	}
 	if usage.BillingEstimateReason != "" {
-		quota = max(quota, preConsumedQuota+incrementalCharged)
+		quota = max(quota, reservation)
 	}
 
 	metadata := reportedCostFloorMetadata(billingEstimateMetadata(model.AppendCacheWriteTokensMetadata(nil, usage.CacheWrite5mTokens, usage.CacheWrite1hTokens), usage.BillingEstimateReason), usage, computeResult)
@@ -169,6 +186,7 @@ func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId st
 	// here: this runs inside a post-billing goroutine and gin recycles c.
 	billingID := billingIdentityFromContext(ctx)
 	provisionalLogId := billingID.provisionalLogID
+	metadata = unmeasured.label(toolEstimateMetadata(metadata, billingID.toolSummary))
 	if requestId == "" {
 		requestId = billingID.requestID
 	}

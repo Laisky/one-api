@@ -83,16 +83,18 @@ func TestProviderWebSocketBuildersFailClosed(t *testing.T) {
 	require.Empty(t, resolved)
 }
 
+// TestLiveRESTProviderURLPolicy checks that a malformed channel URL never receives the
+// provider key, and that errors do not repeat credentials.
 func TestLiveRESTProviderURLPolicy(t *testing.T) {
 	t.Parallel()
 	for _, bad := range []string{"https://user:synthetic-secret@example.com", "http:///missing-host", "https:opaque", "ftp://example.com"} {
-		got, err := LiveSessionsRESTURL(&rmeta.Meta{BaseURL: bad})
-		require.Error(t, err)
+		got, err := LiveTargetFromMeta(&rmeta.Meta{BaseURL: bad}).RESTURL()
+		require.Error(t, err, bad)
 		require.Empty(t, got)
 		require.NotContains(t, err.Error(), "synthetic-secret")
 	}
 	for _, good := range []string{"http://127.0.0.1:8080", "https://proxy.example.com", "http://[::1]:8080"} {
-		got, err := LiveSessionsRESTURL(&rmeta.Meta{BaseURL: good})
+		got, err := LiveTargetFromMeta(&rmeta.Meta{BaseURL: good}).RESTURL()
 		require.NoError(t, err)
 		require.Equal(t, good+"/v1/live/sessions", got)
 	}

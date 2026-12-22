@@ -89,6 +89,9 @@ type Channel struct {
 	InferenceProfileArnMap *string         `json:"inference_profile_arn_map" gorm:"type:text"` // JSON string mapping model names to AWS Bedrock Inference Profile ARNs
 	HiddenModelsProvided   bool            `json:"-" gorm:"-"`
 	NullableFieldsProvided map[string]bool `json:"-" gorm:"-"`
+	// LiveWebhookSecretProvided is true when the submitted config names the webhook
+	// secret, even to remove it.
+	LiveWebhookSecretProvided bool `json:"-" gorm:"-"`
 }
 
 var channelSortFields = map[string]string{
@@ -144,6 +147,10 @@ type ChannelConfig struct {
 	// (including the realtime endpoint); SDK-based channels (e.g. AWS Bedrock,
 	// Vertex AI) ignore it.
 	EndpointURLs map[string]string `json:"endpoint_urls,omitempty"`
+	// LiveWebhookSecret is the signing secret of the OpenAI project webhook that
+	// announces GPT-Live Instant Connect sessions. It is write-only: see
+	// NormalizeLiveWebhookSecret.
+	LiveWebhookSecret string `json:"live_webhook_secret,omitempty"`
 }
 
 type ModelConfig struct {
@@ -524,6 +531,9 @@ func (channel *Channel) UpdateWithContext(ctx context.Context) error {
 		var upstreamBefore Channel
 		if err := tx.Select(abilityUpstreamColumns).First(&upstreamBefore, "id = ?", persisted.Id).Error; err != nil {
 			return errors.Wrapf(err, "read upstream configuration of channel %d before update", persisted.Id)
+		}
+		if err := persisted.resolveLiveWebhookSecret(upstreamBefore.Config); err != nil {
+			return errors.Wrapf(err, "keep webhook secret of channel %d", persisted.Id)
 		}
 		// The reload below gives persisted its whole list back, so the staged column
 		// copy needs no restore.

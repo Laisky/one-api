@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"slices"
+
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -38,9 +40,14 @@ func chatProviderMetadataScope(meta *metalib.Meta) relaymodel.ProviderMetadataSc
 
 // scopeChatRequestForDestination scopes the Chat request's provider metadata to the selected channel.
 // The request object is kept (adaptors normalize it in place and billing reads those fields); only
-// its message and tool slices are replaced by clones when a carrier changes. Parameters: c carries
-// the request logger, meta the selected channel and request the destination-bound request.
+// its message and tool slices are replaced by clones when a carrier changes. The annotations of
+// replayed answers go to no provider. Parameters: c carries the request logger, meta the selected
+// channel and request the destination-bound request.
 func scopeChatRequestForDestination(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest) {
+	request.Messages = withoutAnnotations(request.Messages)
+	if !responseFallbackLowersToClaude(meta) {
+		request.Messages = withoutToolsets(request.Messages)
+	}
 	scope := chatProviderMetadataScope(meta)
 	if count := relaymodel.ScopeChatRequestProviderMetadata(request, scope); count > 0 {
 		lg := gmw.GetLogger(c)
@@ -49,4 +56,40 @@ func scopeChatRequestForDestination(c *gin.Context, meta *metalib.Meta, request 
 			zap.Int("scoped_carriers", count),
 		)
 	}
+}
+
+// withoutAnnotations removes the web sources of replayed answers. They describe an answer, and
+// providers refuse message members they do not know. Parameters: messages is the history. Returns:
+// messages itself when it has no annotation, else a copy.
+func withoutAnnotations(messages []relaymodel.Message) []relaymodel.Message {
+	cited := func(message relaymodel.Message) bool { return len(message.Annotations) > 0 }
+	if !slices.ContainsFunc(messages, cited) {
+		return messages
+	}
+	messages = slices.Clone(messages)
+	for i := range messages {
+		messages[i].Annotations = nil
+	}
+	return messages
+}
+
+// withoutToolsets removes the toolsets of replayed tool calls, which only Claude knows.
+// Parameters: messages is the history. Returns: messages itself when no call has a toolset,
+// else a copy.
+func withoutToolsets(messages []relaymodel.Message) []relaymodel.Message {
+	member := func(call relaymodel.Tool) bool { return call.ToolsetName != "" }
+	copied := false
+	for i := range messages {
+		if !slices.ContainsFunc(messages[i].ToolCalls, member) {
+			continue
+		}
+		if !copied {
+			messages, copied = slices.Clone(messages), true
+		}
+		messages[i].ToolCalls = slices.Clone(messages[i].ToolCalls)
+		for j := range messages[i].ToolCalls {
+			messages[i].ToolCalls[j].ToolsetName = ""
+		}
+	}
+	return messages
 }

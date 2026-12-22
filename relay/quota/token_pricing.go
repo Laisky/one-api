@@ -12,6 +12,9 @@ import (
 type tokenPricing struct {
 	effective         pricing.EffectivePricing
 	input, completion float64
+	// serviceTier and processing are the charged tier and its combined factor.
+	serviceTier string
+	processing  float64
 }
 
 // resolveTokenPricing selects usage tiers while retaining channel scalar overrides
@@ -40,6 +43,12 @@ func resolveTokenPricing(input ComputeInput, resolvedModelCfg adaptor.ModelConfi
 			CompletionRatio: completionRatioResolved,
 		}
 	}
+
+	// Processing tier, speed and residency scale the whole tariff, including a
+	// flat channel override, before the context tier is selected.
+	rates, _ := resolveProcessingRates(input, resolvedModelCfg)
+	resolvedModelCfg = rates.Apply(resolvedModelCfg)
+	baseRatio *= rates.Token
 
 	tierPromptTokens := promptTokensForTier(input.ModelName, input.Usage)
 	eff := pricing.ResolveEffectivePricingForUsageFromConfig(tierPromptTokens, input.Usage.CompletionTokens, resolvedModelCfg)
@@ -90,7 +99,8 @@ func resolveTokenPricing(input ComputeInput, resolvedModelCfg adaptor.ModelConfi
 		}
 	}
 
-	return tokenPricing{effective: eff, input: usedModelRatio, completion: usedCompletionRatio}
+	return tokenPricing{effective: eff, input: usedModelRatio, completion: usedCompletionRatio,
+		serviceTier: billedServiceTier(input, resolvedModelCfg), processing: rates.Token}
 }
 
 // floorOmittedWritesAtFlatRatio keeps a legacy flat ratio override from
@@ -104,15 +114,18 @@ func resolveTokenPricing(input ComputeInput, resolvedModelCfg adaptor.ModelConfi
 func floorOmittedWritesAtFlatRatio(eff pricing.EffectivePricing, flatRatio float64, modelName string, configs map[string]modelcfg.ModelConfigLocal) pricing.EffectivePricing {
 	below := func(write float64) bool { return write > 0 && write < flatRatio }
 	local, ok := configs[modelName]
-	if !ok || (!below(eff.CacheWrite5mRatio) && !below(eff.CacheWrite1hRatio)) {
+	if !ok || (!below(eff.CacheWrite5mRatio) && !below(eff.CacheWrite1hRatio) && !below(eff.CacheWrite12hRatio)) {
 		return eff
 	}
-	states5m, states1h := pricing.EntryStatesCacheWrites(local)
+	states5m, states1h, states12h := pricing.EntryStatesCacheWrites(local)
 	if !states5m && eff.CacheWrite5mRatio > 0 {
 		eff.CacheWrite5mRatio = max(eff.CacheWrite5mRatio, flatRatio)
 	}
 	if !states1h && eff.CacheWrite1hRatio > 0 {
 		eff.CacheWrite1hRatio = max(eff.CacheWrite1hRatio, flatRatio)
+	}
+	if !states12h && eff.CacheWrite12hRatio > 0 {
+		eff.CacheWrite12hRatio = max(eff.CacheWrite12hRatio, flatRatio)
 	}
 	return eff
 }

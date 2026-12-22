@@ -20,6 +20,10 @@ type GeminiLedger struct {
 	invalid    bool
 	finished   bool
 	unanchored bool
+	// transcribes means that the session has no turns, see DeclareTranscription.
+	transcribes bool
+	// tools counts provider-run tools that are charged besides tokens.
+	tools geminiToolMeter
 }
 
 // NewGeminiLedger creates an independent collector. Parameters: none. Returns:
@@ -30,6 +34,16 @@ func NewGeminiLedger() *GeminiLedger { return &GeminiLedger{Ledger: NewLedger()}
 // Parameters: none. Returns: true from that turn boundary until a receipt
 // commits it or new model work starts the next turn without one.
 func (g *GeminiLedger) AwaitingReceipt() bool { return g.waiting }
+
+// Settled reports whether receipts cover every turn that was seen. Parameters: none.
+// Returns: true before Finish while no turn is running and nothing was ever missing. In a
+// session that only transcribes, open speech is no gap: the audio sent tells what it can cost.
+func (g *GeminiLedger) Settled() bool {
+	if g.transcribes {
+		return !g.finished && !g.invalid && !g.Ledger.HasUsageGap()
+	}
+	return !g.finished && !g.active && !g.waiting && !g.inProgress && !g.invalid && !g.unanchored && g.pending == nil && !g.Ledger.HasUsageGap()
+}
 
 // Observe accepts only a trusted upstream JSON frame. Parameters: message is the
 // frame. Returns: a classifiable error; valid earlier records remain billable.
@@ -58,6 +72,10 @@ func (g *GeminiLedger) Observe(message []byte) error {
 	if err := json.Unmarshal(message, &event); err != nil {
 		return g.MarkIncomplete("invalid Gemini server event")
 	}
+	if g.transcribes {
+		text := event.Content != nil && (event.Content.Input != nil || event.Content.Interim != nil)
+		return g.observeTranscript(event.Usage, text)
+	}
 	// A new model turn after a completed receipt starts a new deduplication
 	// scope. Equal token counts on two different turns are both chargeable.
 	modelWork := event.Tool != nil || (event.Content != nil && event.Content.Model != nil)
@@ -68,7 +86,9 @@ func (g *GeminiLedger) Observe(message []byte) error {
 		}
 		if g.waiting {
 			_ = g.MarkIncomplete("Gemini turn ended without usage")
+			g.tools.miss()
 		}
+		g.tools.begin()
 		g.last, g.waiting = nil, false
 		g.active = true
 	}
@@ -92,6 +112,7 @@ func (g *GeminiLedger) Observe(message []byte) error {
 			g.active = true
 		}
 	}
+	g.tools.observe(message, !g.active)
 	// An independent IDLE event, without a second spoken turnComplete, also
 	// ends Extended Thinking background work. Repeated idle notifications do
 	// not create phantom turns. A later receipt can fill the waiting boundary.
@@ -150,9 +171,12 @@ func (g *GeminiLedger) commit() error {
 	if g.pending == nil {
 		return nil
 	}
-	if err := g.Ledger.appendRecord(*g.pending); err != nil {
+	record := *g.pending
+	record.Tools = g.tools.uses(&g.tools.open, false).Counts()
+	if err := g.Ledger.appendRecord(record); err != nil {
 		return err
 	}
+	g.tools.take()
 	if g.invalid {
 		// A valid snapshot in a later turn cannot repair this rejected final
 		// receipt. Keep measured work, but preserve its reconciliation gap.
@@ -194,5 +218,6 @@ func (g *GeminiLedger) Finish(pendingInput bool) *Ledger {
 	if g.active || g.waiting || g.inProgress || g.invalid || pendingInput {
 		_ = g.MarkIncomplete("Gemini connection ended with unresolved work")
 	}
+	g.finishTools(g.active || g.waiting || g.inProgress)
 	return g.Ledger
 }

@@ -7,12 +7,14 @@ import (
 	"strconv"
 	"strings"
 
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -24,6 +26,48 @@ func deriveWebSearchInvocationCount(current int, usage *ResponseAPIUsage) (int, 
 		return count, true
 	}
 	return current, false
+}
+
+// finishedResponseUsage returns the usage of a finished answer. Reported counts are
+// kept; a missing one is counted from everything the answer contains (text, reasoning
+// and tool calls), which labels the usage as an estimate. Parameters: lg is the
+// request logger, response the answer, modelName selects the tokenizer, and
+// promptTokens is the admitted prompt. Returns: the usage, never nil.
+func finishedResponseUsage(lg glog.Logger, response *ResponseAPIResponse, modelName string, promptTokens int) *model.Usage {
+	reported := response.Usage.ToModelUsage()
+	if reported == nil {
+		reported = &model.Usage{}
+	}
+	if reported.PromptTokens > 0 && reported.CompletionTokens > 0 {
+		return reported
+	}
+	var visible openai_compatible.VisibleOutput
+	if reported.CompletionTokens == 0 {
+		visible.Tokens = CountTokenText(responseStreamSnapshotText(response.Output), modelName)
+		visible.Reasoning = showsRawReasoning(response.Output)
+	}
+	if reported.PromptTokens > 0 && visible.Tokens == 0 && reported.TotalTokens == reported.PromptTokens {
+		return reported
+	}
+	usage := openai_compatible.CompleteUsage(lg, *reported, promptTokens, visible, modelName)
+	return &usage
+}
+
+// showsRawReasoning reports whether an answer contains reasoning text itself. A
+// reasoning summary does not count, because it is much shorter than the reasoning.
+// Parameters: outputs are the output items. Returns: true for raw reasoning.
+func showsRawReasoning(outputs []OutputItem) bool {
+	for _, item := range outputs {
+		if item.Type != "reasoning" {
+			continue
+		}
+		for _, content := range item.Content {
+			if content.Text != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ResponseAPIHandler processes non-streaming responses from Response API format and converts them back to ChatCompletion format
@@ -119,24 +163,8 @@ func ResponseAPIHandler(c *gin.Context, resp *http.Response, promptTokens int, m
 
 	if IsResponseStatusNonTerminal(responseAPIResp.Status) {
 		finalUsage = nonTerminalResponseUsage(c, &responseAPIResp)
-	} else if responseAPIResp.Usage != nil {
-		if convertedUsage := responseAPIResp.Usage.ToModelUsage(); convertedUsage != nil {
-			// Check if the converted usage has meaningful token counts
-			if convertedUsage.PromptTokens > 0 || convertedUsage.CompletionTokens > 0 {
-				finalUsage = convertedUsage
-			}
-		}
-	}
-
-	// If we don't have valid usage data, calculate it from the response content
-	if finalUsage == nil {
-		var responseText string
-		if len(chatCompletionResp.Choices) > 0 {
-			if content, ok := chatCompletionResp.Choices[0].Message.Content.(string); ok {
-				responseText = content
-			}
-		}
-		finalUsage = ResponseText2Usage(responseText, modelName, promptTokens)
+	} else {
+		finalUsage = finishedResponseUsage(lg, &responseAPIResp, modelName, promptTokens)
 	}
 
 	chatCompletionResp.Usage = *finalUsage
@@ -232,29 +260,11 @@ func ResponseAPIDirectHandler(c *gin.Context, resp *http.Response, promptTokens 
 	var finalUsage *model.Usage
 	if IsResponseStatusNonTerminal(responseAPIResp.Status) {
 		finalUsage = nonTerminalResponseUsage(c, &responseAPIResp)
-	} else if responseAPIResp.Usage != nil {
-		if convertedUsage := responseAPIResp.Usage.ToModelUsage(); convertedUsage != nil {
-			// Check if the converted usage has meaningful token counts
-			if convertedUsage.PromptTokens > 0 || convertedUsage.CompletionTokens > 0 {
-				finalUsage = convertedUsage
-			}
-		}
+	} else {
+		finalUsage = finishedResponseUsage(lg, &responseAPIResp, modelName, promptTokens)
 	}
 
-	// If we don't have valid usage data, calculate it from the response content
-	if finalUsage == nil {
-		var responseText string
-		for _, output := range responseAPIResp.Output {
-			if output.Type == "message" {
-				for _, content := range output.Content {
-					if content.Type == "output_text" {
-						responseText += content.Text
-					}
-				}
-			}
-		}
-		finalUsage = ResponseText2Usage(responseText, modelName, promptTokens)
-	}
+	responseBody = responseAPIResp.Usage.restatedBody(responseBody)
 
 	// Forward all response headers
 	for k, values := range resp.Header {

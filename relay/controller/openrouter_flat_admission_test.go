@@ -43,7 +43,7 @@ func TestOpenRouterFlatPromptCacheAdmission(t *testing.T) {
 				"host %d must retain its effective flat tariff at %d tokens", host, prompt)
 			require.Equal(t, host == channeltype.OpenRouter, cache.write5m)
 			require.False(t, cache.write1h)
-			require.False(t, cache.pinExplicit)
+			require.False(t, cache.write12h)
 		}
 	}
 

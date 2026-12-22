@@ -12,10 +12,13 @@ type Metadata struct {
 	UserId string `json:"user_id"`
 }
 
+// ImageSource is the source of an image or document block. Url is set for a
+// source the provider fetches itself, which has no media type and no data.
 type ImageSource struct {
 	Type      string `json:"type"`
-	MediaType string `json:"media_type"`
-	Data      string `json:"data"`
+	MediaType string `json:"media_type,omitempty"`
+	Data      string `json:"data,omitempty"`
+	Url       string `json:"url,omitempty"`
 }
 
 type Content struct {
@@ -28,6 +31,8 @@ type Content struct {
 	Input     any    `json:"input,omitempty"`
 	Content   string `json:"content,omitempty"`
 	ToolUseId string `json:"tool_use_id,omitempty"`
+	// ToolsetName is the client toolset of a member call and of its result.
+	ToolsetName string `json:"toolset_name,omitempty"`
 	// ContentBlocks, when non-empty, is serialized as this block's "content"
 	// array in place of the string Content. tool_result blocks use it to carry
 	// ordered text and image results; see Content.MarshalJSON.
@@ -36,6 +41,11 @@ type Content struct {
 	Thinking  *string `json:"thinking,omitempty"`
 	Signature *string `json:"signature,omitempty"`
 	Data      *string `json:"data,omitempty"`
+	// CacheControl is the block's prompt-cache breakpoint, a JSON object.
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
+	// Title names a document block built by a conversion; see
+	// Content.MarshalJSON. A decoded block keeps its title in rawFields.
+	Title string `json:"-"`
 
 	// Raw fields and an immutable typed snapshot preserve provider-owned content
 	// without allowing retained bytes to undo explicit public field mutations.
@@ -53,6 +63,8 @@ type Tool struct {
 	Name        string      `json:"name"`
 	Description string      `json:"description,omitempty"`
 	InputSchema InputSchema `json:"input_schema"`
+	// CacheControl is the definition's prompt-cache breakpoint, a JSON object.
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 
 	// Server-tool declaration fields. A non-empty Type marks a provider-executed
 	// tool (for example web_search_20250305); see Tool.MarshalJSON.
@@ -61,6 +73,15 @@ type Tool struct {
 	AllowedDomains []string               `json:"allowed_domains,omitempty"`
 	BlockedDomains []string               `json:"blocked_domains,omitempty"`
 	UserLocation   *WebSearchUserLocation `json:"user_location,omitempty"`
+	// AllowedCallers states whether the model or its code calls the search, and
+	// ResponseInclusion whether results that only the code read are returned.
+	AllowedCallers    json.RawMessage `json:"allowed_callers,omitempty"`
+	ResponseInclusion json.RawMessage `json:"response_inclusion,omitempty"`
+	// DeferLoading keeps a caller tool out of the prompt until tool search finds it.
+	DeferLoading *bool `json:"defer_loading,omitempty"`
+
+	// definition is the caller's own declaration of a typed tool, which is sent as it is.
+	definition json.RawMessage
 }
 
 // WebSearchUserLocation localizes Claude server-side web search results.
@@ -81,21 +102,38 @@ type InputSchema struct {
 
 // Request is anthropic's request body
 type Request struct {
-	Model         string    `json:"model"`
-	Messages      []Message `json:"messages"`
-	System        string    `json:"system,omitempty"`
-	MaxTokens     int       `json:"max_tokens,omitempty"`
-	StopSequences []string  `json:"stop_sequences,omitempty"`
-	Stream        bool      `json:"stream,omitempty"`
-	Temperature   *float64  `json:"temperature,omitempty"`
-	TopP          *float64  `json:"top_p,omitempty"`
-	TopK          *int      `json:"top_k,omitempty"`
-	Tools         []Tool    `json:"tools,omitempty"`
-	ToolChoice    any       `json:"tool_choice,omitempty"`
+	Model    string    `json:"model"`
+	Messages []Message `json:"messages"`
+	// System is nil, a string, or text blocks when one of them carries a
+	// prompt-cache control.
+	System any `json:"system,omitempty"`
+	// CacheControl asks for automatic prompt caching of the conversation.
+	CacheControl  json.RawMessage `json:"cache_control,omitempty"`
+	MaxTokens     int             `json:"max_tokens,omitempty"`
+	StopSequences []string        `json:"stop_sequences,omitempty"`
+	Stream        bool            `json:"stream,omitempty"`
+	Temperature   *float64        `json:"temperature,omitempty"`
+	TopP          *float64        `json:"top_p,omitempty"`
+	TopK          *int            `json:"top_k,omitempty"`
+	Tools         []Tool          `json:"tools,omitempty"`
+	ToolChoice    any             `json:"tool_choice,omitempty"`
 	//Metadata    `json:"metadata,omitempty"`
 	Thinking         *model.Thinking `json:"thinking,omitempty"`
 	OutputConfig     json.RawMessage `json:"output_config,omitempty"`
 	AnthropicVersion string          `json:"anthropic_version,omitempty"`
+	// Speed and InferenceGeo are the processing controls the caller asked for,
+	// checked against the platform's ProcessingPolicy.
+	Speed        string `json:"speed,omitempty"`
+	InferenceGeo string `json:"inference_geo,omitempty"`
+}
+
+// RequestedProcessing returns the inference speed and location the request asks
+// for, each empty when it leaves the choice to the provider.
+func (r *Request) RequestedProcessing() (speed, inferenceGeo string) {
+	if r == nil {
+		return "", ""
+	}
+	return r.Speed, r.InferenceGeo
 }
 
 // Usage is the token usage information in the response
@@ -109,6 +147,12 @@ type Usage struct {
 	OutputTokens             int            `json:"output_tokens"`
 	CacheCreation            *CacheCreation `json:"cache_creation,omitempty"`
 	ServiceTier              string         `json:"service_tier,omitempty"`
+	// Speed, InferenceGeo and Iterations report how and on which models the
+	// tokens were processed. They are kept for the caller; billing reads the raw
+	// receipt (see httpUsageReceipt).
+	Speed        string          `json:"speed,omitempty"`
+	InferenceGeo string          `json:"inference_geo,omitempty"`
+	Iterations   json.RawMessage `json:"iterations,omitempty"`
 }
 
 type CacheCreation struct {
@@ -150,6 +194,10 @@ type Response struct {
 	Usage                Usage                  `json:"usage"`
 	InputTransformations *[]InputTransformation `json:"input_transformations,omitempty"`
 	Error                Error                  `json:"error"`
+	// Received is the message as the provider sent it. Encoding a Response writes
+	// only the fields above, so a caller that returns the message unchanged sends
+	// Received instead.
+	Received []byte `json:"-"`
 }
 
 type Delta struct {

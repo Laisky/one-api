@@ -33,7 +33,7 @@ type invokeContentBlock struct {
 }
 
 type invokeStreamState struct {
-	receipt   invokeUsageReceipt
+	receipt   *anthropic.UsageReceipt
 	started   bool
 	stopped   bool
 	finished  bool
@@ -94,7 +94,7 @@ func StreamHandler(c *gin.Context, client *bedrockruntime.Client) (result *relay
 	c.Writer = writer
 	defer func() { c.Writer = original }()
 	common.SetEventStreamHeaders(c)
-	state := &invokeStreamState{blocks: map[int]*invokeContentBlock{}, id: tracing.GenerateChatCompletionID(c), created: helper.GetTimestamp()}
+	state := &invokeStreamState{receipt: anthropic.NewUsageReceipt(c), blocks: map[int]*invokeContentBlock{}, id: tracing.GenerateChatCompletionID(c), created: helper.GetTimestamp()}
 	if !c.GetBool(ctxkey.ClaudeMessagesNative) {
 		state.thinking = anthropic.NewThinkingBlockTracker(c)
 	}
@@ -108,28 +108,28 @@ func StreamHandler(c *gin.Context, client *bedrockruntime.Client) (result *relay
 	}()
 	for {
 		if err := gmw.Ctx(c).Err(); err != nil {
-			return invokeError(errors.WithStack(err)), state.receipt.snapshot()
+			return invokeError(errors.WithStack(err)), state.receipt.Snapshot()
 		}
 		select {
 		case <-gmw.Ctx(c).Done():
-			return invokeError(errors.WithStack(gmw.Ctx(c).Err())), state.receipt.snapshot()
+			return invokeError(errors.WithStack(gmw.Ctx(c).Err())), state.receipt.Snapshot()
 		case event, ok := <-stream.Events():
 			if !ok {
 				if err := stream.Err(); err != nil {
-					return invokeError(errors.Wrap(err, "read Claude EventStream")), state.receipt.snapshot()
+					return invokeError(errors.Wrap(err, "read Claude EventStream")), state.receipt.Snapshot()
 				}
-				if !state.stopped || !state.finished || state.receipt.input == nil || state.receipt.output == nil {
-					return invokeError(errors.Wrap(io.ErrUnexpectedEOF, "incomplete Claude stream")), state.receipt.snapshot()
+				if !state.stopped || !state.finished || !state.receipt.Complete() {
+					return invokeError(errors.Wrap(io.ErrUnexpectedEOF, "incomplete Claude stream")), state.receipt.Snapshot()
 				}
 				err := stream.Close()
 				closed = true
 				if err != nil {
-					return invokeError(errors.Wrap(err, "close Claude EventStream")), state.receipt.snapshot()
+					return invokeError(errors.Wrap(err, "close Claude EventStream")), state.receipt.Snapshot()
 				}
 				if err := gmw.Ctx(c).Err(); err != nil {
-					return invokeError(errors.WithStack(err)), state.receipt.snapshot()
+					return invokeError(errors.WithStack(err)), state.receipt.Snapshot()
 				}
-				usage = state.receipt.snapshot()
+				usage = state.receipt.Snapshot()
 				if c.GetBool(ctxkey.ClaudeMessagesNative) {
 					if err := writeInvokeSSE(c, "message_stop", state.stopEvent); err != nil {
 						return invokeError(err), usage
@@ -149,13 +149,13 @@ func StreamHandler(c *gin.Context, client *bedrockruntime.Client) (result *relay
 			}
 			chunk, ok := event.(*types.ResponseStreamMemberChunk)
 			if !ok || chunk == nil {
-				return invokeError(errors.New("unsupported Claude EventStream frame")), state.receipt.snapshot()
+				return invokeError(errors.New("unsupported Claude EventStream frame")), state.receipt.Snapshot()
 			}
 			if err := state.consume(c, chunk.Value.Bytes); err != nil {
-				return invokeError(err), state.receipt.snapshot()
+				return invokeError(err), state.receipt.Snapshot()
 			}
 			if writer.err != nil {
-				return invokeError(writer.err), state.receipt.snapshot()
+				return invokeError(writer.err), state.receipt.Snapshot()
 			}
 		}
 	}
@@ -192,6 +192,7 @@ func (s *invokeStreamState) consume(c *gin.Context, raw []byte) error {
 		}
 		var message struct {
 			ID    string          `json:"id"`
+			Model string          `json:"model"`
 			Usage json.RawMessage `json:"usage"`
 		}
 		if err := decodeInvokeJSON(envelope.Message, &message); err != nil {
@@ -200,7 +201,8 @@ func (s *invokeStreamState) consume(c *gin.Context, raw []byte) error {
 		if message.ID == "" {
 			return errors.New("Claude message_start has no message ID")
 		}
-		if err := s.receipt.apply(message.Usage); err != nil {
+		s.receipt.SetModel(message.Model)
+		if err := s.receipt.Apply(message.Usage); err != nil {
 			return err
 		}
 		s.started = true
@@ -216,7 +218,7 @@ func (s *invokeStreamState) consume(c *gin.Context, raw []byte) error {
 		if !s.started {
 			return errors.New("Claude delta precedes message_start")
 		}
-		if err := s.receipt.apply(envelope.Usage); err != nil {
+		if err := s.receipt.Apply(envelope.Usage); err != nil {
 			return err
 		}
 		if err := decodeInvokeJSON(raw, &event); err != nil {

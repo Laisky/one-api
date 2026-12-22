@@ -11,10 +11,13 @@ import (
 // Ledger is a per-connection, single-writer collector. Only upstream server
 // frames may be passed to Observe. Read it after the upstream pump has stopped.
 type Ledger struct {
-	Records               []Record `json:"records,omitempty"`
-	Issues                []string `json:"issues,omitempty"`
-	InputTokens           int64    `json:"input_tokens"`
-	OutputTokens          int64    `json:"output_tokens"`
+	Records      []Record `json:"records,omitempty"`
+	Issues       []string `json:"issues,omitempty"`
+	InputTokens  int64    `json:"input_tokens"`
+	OutputTokens int64    `json:"output_tokens"`
+	// Unacknowledged counts requested responses that the provider neither started nor
+	// refused. The transport sets it before Finish, because server frames cannot show it.
+	Unacknowledged        int `json:"unacknowledged,omitempty"`
 	transcriptionModel    string
 	itemModels            map[string]string
 	seen                  map[string]struct{}
@@ -22,6 +25,11 @@ type Ledger struct {
 	pendingTranscriptions map[string]struct{}
 	unkeyedUsageGap       bool
 	stopped               bool
+	// doubts names a second model that may have transcribed an item, and dearer chooses
+	// between two such models for one receipt. Only a call, whose settings can change
+	// without the gateway seeing it, uses them.
+	doubts map[string]string
+	dearer func(record Record, a, b string) string
 }
 
 type wireDetails struct {
@@ -152,6 +160,10 @@ func (l *Ledger) Observe(message []byte) error {
 			return nil
 		}
 		model, bound := l.itemModels[event.ItemID]
+		other := l.doubts[event.ItemID]
+		if model == "" {
+			model, other = other, ""
+		}
 		if !bound || model == "" {
 			l.unkeyedUsageGap = true
 			return l.issue("transcription lacks acknowledged item model")
@@ -164,6 +176,9 @@ func (l *Ledger) Observe(message []byte) error {
 			return l.recordIssue(err)
 		}
 		record.Model = model
+		if other != "" && l.dearer != nil {
+			record.Model = l.dearer(record, model, other)
+		}
 		return l.acceptRecord(record, key, l.pendingTranscriptions, event.ItemID, err)
 	default:
 		// Transcript/audio deltas, playback, truncation, deletion, rate limits,
@@ -200,12 +215,28 @@ func (l *Ledger) Finish() {
 	if len(l.pendingTranscriptions) != 0 {
 		_ = l.issue("connection ended before final transcription usage")
 	}
+	if l.Unacknowledged != 0 {
+		_ = l.issue("connection ended before a requested response was acknowledged")
+	}
 }
 
 // HasUsageGap reports missing evidence, not mere uncertainty about a cache split.
 // A corrected receipt clears its keyed gap even though diagnostic history remains.
 func (l *Ledger) HasUsageGap() bool {
-	return l != nil && (l.unkeyedUsageGap || len(l.pendingResponses) > 0 || len(l.pendingTranscriptions) > 0)
+	return l.Unsettled() != Unsettled{}
+}
+
+// Unsettled counts the work without final usage. A gap that belongs to no known response
+// counts as one acknowledged response. It takes no parameters.
+func (l *Ledger) Unsettled() Unsettled {
+	if l == nil {
+		return Unsettled{}
+	}
+	result := Unsettled{Acknowledged: len(l.pendingResponses), Unacknowledged: l.Unacknowledged}
+	if result.Acknowledged == 0 && (l.unkeyedUsageGap || len(l.pendingTranscriptions) > 0) {
+		result.Acknowledged = 1
+	}
+	return result
 }
 
 // issue records a bounded diagnostic under a classifiable sentinel error.
@@ -327,16 +358,16 @@ func decodeUsage(usage *wireUsage, transcription bool) (Record, error) {
 		if d.Text < 0 || d.Audio < 0 || d.Image < 0 || d.Text > t.Input || d.Audio > t.Input-d.Text || d.Image > t.Input-d.Text-d.Audio {
 			return Record{}, errors.Wrap(ErrInvalidUsage, "invalid realtime input detail")
 		}
-		t.Audio, t.Image = d.Audio, d.Image
+		t.Text, t.Audio, t.Image = d.Text, d.Audio, d.Image
 	}
-	t.Text = t.Input - t.Audio - t.Image
+	t.Unallocated = t.Input - t.Text - t.Audio - t.Image
 	if d := usage.OutputDetails; d != nil {
 		if d.Text < 0 || d.Audio < 0 || d.Text > t.Output || d.Audio > t.Output-d.Text {
 			return Record{}, errors.Wrap(ErrInvalidUsage, "invalid realtime output detail")
 		}
-		t.OutputAudio = d.Audio
+		t.OutputText, t.OutputAudio = d.Text, d.Audio
 	}
-	t.OutputText = t.Output - t.OutputAudio
+	t.OutputUnallocated = t.Output - t.OutputText - t.OutputAudio
 	if transcription && t.Input > 0 && usage.InputDetails == nil {
 		return Record{}, errors.Wrap(ErrIncompleteUsage, "transcription token usage lacks audio/text split")
 	}
@@ -353,9 +384,10 @@ func decodeUsage(usage *wireUsage, transcription bool) (Record, error) {
 				return Record{}, errors.Wrap(ErrInvalidUsage, "inconsistent realtime cache total")
 			}
 		} else if d.Cached != nil && *d.Cached != 0 {
-			cached := *d.Cached
+			// Cache reads among the tokens without a modality stay at full price.
+			cached := min(*d.Cached, t.Text+t.Audio+t.Image)
 			switch {
-			case cached == t.Input:
+			case cached == t.Text+t.Audio+t.Image:
 				t.CachedText, t.CachedAudio, t.CachedImage = t.Text, t.Audio, t.Image
 			case t.Text == t.Input:
 				t.CachedText = cached

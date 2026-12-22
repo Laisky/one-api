@@ -237,12 +237,13 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		describe("Vidu 2 (reference-to-video) on Z.AI: 4s 720P clips from 1-3 reference images, $0.40 per video.")),
 
 	// ---- audio --------------------------------------------------------------
-	// Z.AI bills ASR per token, not per minute; the relay estimates audio tokens
-	// as duration * PromptTokensPerSecond, so Ratio stays a per-token rate.
+	// Z.AI quotes ASR as $0.03 per 1M tokens, "equivalent to approximately
+	// $0.0024/minute" (https://docs.z.ai/guides/overview/pricing), and states no
+	// token rate of audio, so the relay bills the published price per minute.
 	// Z.AI has no text-to-speech and no realtime surface.
 	"glm-asr-2512": derive("glm-asr-2512", usdPrice{Input: 0.03, Output: 0.03}, func(cfg *adaptor.ModelConfig) {
-		cfg.Audio = &adaptor.AudioPricingConfig{PromptTokensPerSecond: 10}
-		cfg.Description = "GLM-ASR-2512 on Z.AI: multilingual speech recognition via /api/paas/v4/audio/transcriptions; wav/mp3 up to 25MB and 30 seconds. Billed per token at a flat $0.03 per 1M (Z.AI quotes this as roughly $0.0024 per audio minute)."
+		cfg.Audio = &adaptor.AudioPricingConfig{UsdPerSecond: 0.0024 / 60}
+		cfg.Description = "GLM-ASR-2512 on Z.AI: multilingual speech recognition via /api/paas/v4/audio/transcriptions; wav/mp3 up to 25MB and 30 seconds. Billed per audio second at the published $0.0024 per minute."
 	}),
 
 	// ---- Z.AI-only ids (no BigModel counterpart to derive from) --------------

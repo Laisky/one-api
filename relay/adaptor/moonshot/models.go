@@ -153,6 +153,12 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 // ModelList retains the compatibility list derived from ModelRatios.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
-// MoonshotToolingDefaults does not configure client-executed Formula tools as
-// server-side metered calls. Empty defaults do not imply that tool use is free.
-var MoonshotToolingDefaults = adaptor.ChannelToolConfig{}
+// MoonshotToolingDefaults holds the CNY 0.03 price of one web search, which the
+// builtin_function $web_search runs. Client-executed Formula tools are not
+// server-side metered calls; their absence does not imply that they are free.
+// Source checked 2026-12-21: https://platform.kimi.com/docs/pricing/websearch
+var MoonshotToolingDefaults = adaptor.ChannelToolConfig{
+	Pricing: map[string]adaptor.ToolPricingConfig{
+		"$web_search": {UsdPerCall: 0.03 / float64(ratio.ExchangeRateRmb)},
+	},
+}

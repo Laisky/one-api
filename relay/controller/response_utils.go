@@ -67,6 +67,9 @@ func getAndValidateResponseAPIRequest(c *gin.Context) (*openai.ResponseAPIReques
 	if responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens < 0 {
 		return nil, errors.New("max_output_tokens must not be negative")
 	}
+	if responseAPIRequest.MaxToolCalls != nil && *responseAPIRequest.MaxToolCalls < 0 {
+		return nil, errors.New("max_tool_calls must not be negative")
+	}
 	if responseAPIRequest.Background != nil && *responseAPIRequest.Background {
 		return nil, errors.WithStack(openai.ErrResponseBackgroundUnsupported)
 	}
@@ -219,6 +222,12 @@ func countResponseAPIInputMapTokens(ctx context.Context, itemMap map[string]any,
 				total += countResponseAPIEmbeddedContentTokens(ctx, content, model)
 			}
 			return total
+		case "video_read_call_output":
+			if media, ok := openai.EstimateVideoReadTokens(itemMap["output"], func(url string) int {
+				return openai.EstimateImageTokens(ctx, url, "", model)
+			}); ok {
+				return total + media
+			}
 		}
 	}
 
@@ -306,6 +315,9 @@ func countResponseAPIContentPartTokens(ctx context.Context, partMap map[string]a
 		}
 		return openai.EstimateImageTokens(ctx, url, detail, model)
 	case "input_audio":
+		if partMap["audio_url"] != nil || partMap["file_id"] != nil {
+			return openai.EstimateResponseAudioTokens(partMap)
+		}
 		if inputAudio, ok := partMap["input_audio"].(map[string]any); ok {
 			if data, ok := inputAudio["data"].(string); ok && data != "" {
 				return countResponseAPIAudioTokens(ctx, data, model)

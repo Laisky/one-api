@@ -1,6 +1,8 @@
 package vertexai
 
 import (
+	"slices"
+
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/billing/ratio"
@@ -65,7 +67,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedFeatures:           []string{"tools", "reasoning"},
 		SupportedSamplingParameters: []string{"stop", "max_tokens"},
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"}, DefaultReasoningEffort: "medium",
-		Description: "Claude Haiku 5.5 on Vertex AI, global Standard inference. 1M context, 128K output and medium default effort. All prompt buckets count toward the 100K tier threshold. Input/output prices are USD 0.10/0.50 per million through 100K and 0.50/2.50 above it. Regional and multi-region prices carry a separately configured 10% premium; Batch rates and account entitlements are not inferred.",
+		Description: "Claude Haiku 5.5 on Vertex AI, global Standard inference. 1M context, 128K output and medium default effort. All prompt buckets count toward the 100K tier threshold. Input/output prices are USD 0.10/0.50 per million through 100K and 0.50/2.50 above it. Regional and multi-region endpoints cost 10% more, which the gateway applies from the channel region; Batch rates and account entitlements are not inferred.",
 	},
 	"claude-sonnet-5-5": {
 		Ratio:             2 * ratio.MilliTokensUsd,
@@ -82,23 +84,28 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: []string{"stop", "max_tokens"},
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "high",
-		Description:                 "Claude Sonnet 5.5 on Vertex AI with 1M-token context and 128K output. Adaptive thinking defaults to high effort. Forced tool choice is not supported. Global standard input/output pricing is $2/$10 per million tokens; cache reads $0.10, 5-minute writes $2.50, and 1-hour writes $4. Regional and multi-region premiums are not included.",
+		Description:                 "Claude Sonnet 5.5 on Vertex AI with 1M-token context and 128K output. Adaptive thinking defaults to high effort. Forced tool choice is not supported. Global standard input/output pricing is $2/$10 per million tokens; cache reads $0.10, 5-minute writes $2.50, and 1-hour writes $4. Regional and multi-region endpoints cost 10% more, which the gateway applies from the channel region.",
 	},
 	"claude-fable-5-2":  vertexClaudeReferenceConfig("claude-fable-5-2", "Claude Fable 5.2 on Vertex AI with 1M context, 128K output and always-on adaptive thinking. Requires explicit operator-verified Google endpoint token and cache tariffs; reference metadata is not a verified Google price."),
 	"claude-mythos-5-2": vertexClaudeReferenceConfig("claude-mythos-5-2", "Claude Mythos 5.2 on Vertex AI for verified organizations only. Requires explicit operator-verified Google endpoint token and cache tariffs; reference metadata is not a verified Google price. Entitlement is separate."),
-	"claude-opus-5-5":   vertexClaudeReferenceConfig("claude-opus-5-5", "Claude Opus 5.5 on Vertex AI with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list input/output pricing is $4/$20 per million tokens; cache reads are $0.20 per million tokens. Regional premiums are not included."),
-	"claude-opus-5-6":   vertexClaudeReferenceConfig("claude-opus-5-6", "Claude Opus 5.6 on Vertex AI (global, us and eu endpoints only) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list pricing is $4/$20 input/output per million tokens, $0.20 cache reads and $5/$8 5-minute/1-hour cache writes; us/eu endpoints cost 10% more and need operator overrides. Requests return 403 until data sharing with Anthropic is enabled per location, unless the project has zero data retention. Vertex fast mode (2x) is refused by the gateway."),
-	"claude-sonnet-5-6": vertexClaudeReferenceConfig("claude-sonnet-5-6", "Claude Sonnet 5.6 on Vertex AI (global, us and eu endpoints only) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list pricing is $2/$10 input/output per million tokens, $0.10 cache reads and $2.50/$4 5-minute/1-hour cache writes; us/eu endpoints cost 10% more and need operator overrides. Forced tool choice is not supported."),
+	"claude-opus-5-5":   vertexClaudeReferenceConfig("claude-opus-5-5", "Claude Opus 5.5 on Vertex AI with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list input/output pricing is $4/$20 per million tokens; cache reads are $0.20 per million tokens. The us/eu endpoints cost 10% more, which the gateway applies from the channel region."),
+	"claude-opus-5-6":   vertexClaudeReferenceConfig("claude-opus-5-6", "Claude Opus 5.6 on Vertex AI (global, us and eu endpoints only) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list pricing is $4/$20 input/output per million tokens, $0.20 cache reads and $5/$8 5-minute/1-hour cache writes; us/eu endpoints cost 10% more, which the gateway applies from the channel region. Requests return 403 until data sharing with Anthropic is enabled per location, unless the project has zero data retention. Fast mode (speed \"fast\") costs 2x every token rate."),
+	"claude-sonnet-5-6": vertexClaudeReferenceConfig("claude-sonnet-5-6", "Claude Sonnet 5.6 on Vertex AI (global, us and eu endpoints only) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Global list pricing is $2/$10 input/output per million tokens, $0.10 cache reads and $2.50/$4 5-minute/1-hour cache writes; us/eu endpoints cost 10% more, which the gateway applies from the channel region. Forced tool choice is not supported."),
 }
 
 // ModelList derives discovery after the complete Claude catalog is assembled.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
 // vertexClaudeReferenceConfig returns native Claude reference limits and prices
-// for name with Vertex's feature profile and description. It does not establish
-// a Google tariff or advertise Anthropic-only hosted tools.
+// for name with Vertex's feature profile, fast-speed price and description. It
+// does not establish a Google tariff or advertise Anthropic-only hosted tools,
+// and drops the price of inference_geo, which Vertex replaces by its endpoints.
 func vertexClaudeReferenceConfig(name, description string) adaptor.ModelConfig {
 	config := anthropic.ModelRatios[name]
+	config.GeoMultipliers, config.ServiceTiers = nil, nil
+	if slices.Contains(anthropic.VertexFastSpeedModels, name) {
+		config.ServiceTiers = anthropic.FastSpeedTariff()
+	}
 	config.SupportedFeatures = []string{"tools", "reasoning"}
 	config.Description = description
 	return config

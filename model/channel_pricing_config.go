@@ -12,21 +12,27 @@ import (
 // ModelConfigLocal represents the local definition of ModelConfig to avoid import cycles
 // This should match the structure in relay/adaptor/interface.go
 type ModelConfigLocal struct {
-	PerCall           *PerCallPricingLocal   `json:"per_call,omitempty"`
-	PerPage           *PerPagePricingLocal   `json:"per_page,omitempty"`
-	Ratio             float64                `json:"ratio"`
-	CompletionRatio   float64                `json:"completion_ratio,omitempty"`
-	CachedInputRatio  float64                `json:"cached_input_ratio,omitempty"`
-	CacheWrite5mRatio float64                `json:"cache_write_5m_ratio,omitempty"`
-	CacheWrite1hRatio float64                `json:"cache_write_1h_ratio,omitempty"`
-	Tiers             []ModelRatioTierLocal  `json:"tiers,omitempty"`
-	MaxTokens         int32                  `json:"max_tokens,omitempty"`
-	ContextLength     int32                  `json:"context_length,omitempty"`
-	Video             *VideoPricingLocal     `json:"video,omitempty"`
-	Audio             *AudioPricingLocal     `json:"audio,omitempty"`
-	Image             *ImagePricingLocal     `json:"image,omitempty"`
-	Embedding         *EmbeddingPricingLocal `json:"embedding,omitempty"`
-	TimeWindows       []TimeWindowLocal      `json:"time_windows,omitempty"`
+	PerCall           *PerCallPricingLocal `json:"per_call,omitempty"`
+	PerPage           *PerPagePricingLocal `json:"per_page,omitempty"`
+	Ratio             float64              `json:"ratio"`
+	CompletionRatio   float64              `json:"completion_ratio,omitempty"`
+	CachedInputRatio  float64              `json:"cached_input_ratio,omitempty"`
+	CacheWrite5mRatio float64              `json:"cache_write_5m_ratio,omitempty"`
+	CacheWrite1hRatio float64              `json:"cache_write_1h_ratio,omitempty"`
+	// CacheWrite12hRatio prices input tokens written to a 12-hour cache; zero
+	// inherits the provider's multiple of the input price.
+	CacheWrite12hRatio float64 `json:"cache_write_12h_ratio,omitempty"`
+	// ServiceTiers prices provider processing tiers as multipliers of this entry's
+	// standard token prices; an entry that omits it inherits the provider's.
+	ServiceTiers  map[string]ServiceTierPricingLocal `json:"service_tiers,omitempty"`
+	Tiers         []ModelRatioTierLocal              `json:"tiers,omitempty"`
+	MaxTokens     int32                              `json:"max_tokens,omitempty"`
+	ContextLength int32                              `json:"context_length,omitempty"`
+	Video         *VideoPricingLocal                 `json:"video,omitempty"`
+	Audio         *AudioPricingLocal                 `json:"audio,omitempty"`
+	Image         *ImagePricingLocal                 `json:"image,omitempty"`
+	Embedding     *EmbeddingPricingLocal             `json:"embedding,omitempty"`
+	TimeWindows   []TimeWindowLocal                  `json:"time_windows,omitempty"`
 }
 
 // TimeWindowLocal mirrors adaptor.TimeWindow for channel JSON persistence.
@@ -50,12 +56,15 @@ type ClockRangeLocal struct {
 	End   string `json:"end"`
 }
 
+// ModelRatioTierLocal mirrors adaptor.ModelRatioTier for channel JSON
+// persistence: the token prices from one input/output token threshold.
 type ModelRatioTierLocal struct {
 	Ratio                float64 `json:"ratio"`
 	CompletionRatio      float64 `json:"completion_ratio,omitempty"`
 	CachedInputRatio     float64 `json:"cached_input_ratio,omitempty"`
 	CacheWrite5mRatio    float64 `json:"cache_write_5m_ratio,omitempty"`
 	CacheWrite1hRatio    float64 `json:"cache_write_1h_ratio,omitempty"`
+	CacheWrite12hRatio   float64 `json:"cache_write_12h_ratio,omitempty"`
 	InputTokenThreshold  int     `json:"input_token_threshold"`
 	OutputTokenThreshold int     `json:"output_token_threshold,omitempty"`
 }
@@ -135,21 +144,27 @@ func normalizeModelConfigLocal(cfg ModelConfigLocal) (ModelConfigLocal, error) {
 	if err != nil {
 		return ModelConfigLocal{}, errors.Wrap(err, "normalize image pricing")
 	}
+	serviceTiers, err := normalizeServiceTiersLocal(cfg.ServiceTiers)
+	if err != nil {
+		return ModelConfigLocal{}, errors.Wrap(err, "normalize service tiers")
+	}
 	timeWindows, err := normalizeTimeWindowsLocal(cfg.TimeWindows)
 	if err != nil {
 		return ModelConfigLocal{}, errors.Wrap(err, "normalize time windows")
 	}
 
 	normalized := ModelConfigLocal{
-		PerCall:           perCall,
-		PerPage:           perPage,
-		Ratio:             cfg.Ratio,
-		CompletionRatio:   cfg.CompletionRatio,
-		CachedInputRatio:  cfg.CachedInputRatio,
-		CacheWrite5mRatio: cfg.CacheWrite5mRatio,
-		CacheWrite1hRatio: cfg.CacheWrite1hRatio,
-		MaxTokens:         cfg.MaxTokens,
-		ContextLength:     cfg.ContextLength,
+		PerCall:            perCall,
+		PerPage:            perPage,
+		Ratio:              cfg.Ratio,
+		CompletionRatio:    cfg.CompletionRatio,
+		CachedInputRatio:   cfg.CachedInputRatio,
+		CacheWrite5mRatio:  cfg.CacheWrite5mRatio,
+		CacheWrite1hRatio:  cfg.CacheWrite1hRatio,
+		CacheWrite12hRatio: cfg.CacheWrite12hRatio,
+		ServiceTiers:       serviceTiers,
+		MaxTokens:          cfg.MaxTokens,
+		ContextLength:      cfg.ContextLength,
 	}
 	if len(cfg.Tiers) > 0 {
 		normalized.Tiers = append([]ModelRatioTierLocal(nil), cfg.Tiers...)
@@ -284,6 +299,10 @@ func (channel *Channel) validateModelPriceConfigs(configs map[string]ModelConfig
 		if config.CacheWrite1hRatio < 0 {
 			return errors.Errorf("negative cache_write_1h_ratio for model %s: %f", modelName, config.CacheWrite1hRatio)
 		}
+		hasProcessingData, err := validateProcessingPricesLocal(config, modelName)
+		if err != nil {
+			return errors.Wrap(err, "validate processing prices")
+		}
 		for _, tier := range config.Tiers {
 			if tier.InputTokenThreshold < 0 {
 				return errors.Errorf("negative input_token_threshold for model %s tier: %d", modelName, tier.InputTokenThreshold)
@@ -340,6 +359,7 @@ func (channel *Channel) validateModelPriceConfigs(configs map[string]ModelConfig
 			config.CachedInputRatio == 0 &&
 			config.CacheWrite5mRatio == 0 &&
 			config.CacheWrite1hRatio == 0 &&
+			!hasProcessingData &&
 			len(config.Tiers) == 0 &&
 			config.MaxTokens == 0 &&
 			config.PerCall == nil && config.PerPage == nil &&
@@ -431,6 +451,9 @@ func validateTimeWindowOverlayLocal(overlay ModelConfigLocal, modelName string, 
 	if overlay.CacheWrite1hRatio < 0 {
 		return errors.Errorf("model %s time window %d overlay cache_write_1h_ratio cannot be negative", modelName, windowIdx)
 	}
+	if _, err := validateProcessingPricesLocal(overlay, modelName); err != nil {
+		return errors.Wrapf(err, "validate processing prices of time window %d overlay", windowIdx)
+	}
 	for _, tier := range overlay.Tiers {
 		if tier.InputTokenThreshold < 0 {
 			return errors.Errorf("model %s time window %d overlay tier threshold cannot be negative", modelName, windowIdx)
@@ -482,6 +505,8 @@ func hasOverlayPricingData(cfg ModelConfigLocal) bool {
 		cfg.CachedInputRatio != 0 ||
 		cfg.CacheWrite5mRatio != 0 ||
 		cfg.CacheWrite1hRatio != 0 ||
+		cfg.CacheWrite12hRatio != 0 ||
+		len(cfg.ServiceTiers) > 0 ||
 		len(cfg.Tiers) > 0 ||
 		hasVideoPricingData(cfg.Video) ||
 		hasAudioPricingData(cfg.Audio) ||
@@ -498,79 +523,6 @@ func validateAudioPricingLocal(cfg *AudioPricingLocal, modelName string) (bool, 
 		return false, errors.Wrapf(err, "audio pricing for model %s", modelName)
 	}
 	return hasAudioPricingData(cfg), nil
-}
-
-func validateImagePricingLocal(cfg *ImagePricingLocal, modelName string) (bool, error) {
-	if cfg == nil {
-		return false, nil
-	}
-	if cfg.PricePerImageUsd < 0 {
-		return false, errors.Errorf("image price_per_image_usd cannot be negative for model %s", modelName)
-	}
-	if cfg.PromptRatio < 0 {
-		return false, errors.Errorf("image prompt_ratio cannot be negative for model %s", modelName)
-	}
-	if cfg.PromptTokenLimit < 0 {
-		return false, errors.Errorf("image prompt_token_limit cannot be negative for model %s", modelName)
-	}
-	if cfg.MinImages < 0 {
-		return false, errors.Errorf("image min_images cannot be negative for model %s", modelName)
-	}
-	if cfg.MaxImages < 0 {
-		return false, errors.Errorf("image max_images cannot be negative for model %s", modelName)
-	}
-	if cfg.MinImages > 0 && cfg.MaxImages > 0 && cfg.MinImages > cfg.MaxImages {
-		return false, errors.Errorf("image min_images cannot exceed max_images for model %s", modelName)
-	}
-	if len(cfg.SizeMultipliers) > 0 {
-		for key, value := range cfg.SizeMultipliers {
-			if strings.TrimSpace(key) == "" {
-				return false, errors.Errorf("image size multiplier key cannot be empty for model %s", modelName)
-			}
-			if value <= 0 {
-				return false, errors.Errorf("image size multiplier for %s (%s) must be positive", modelName, key)
-			}
-		}
-	}
-	if len(cfg.QualityMultipliers) > 0 {
-		for key, value := range cfg.QualityMultipliers {
-			if strings.TrimSpace(key) == "" {
-				return false, errors.Errorf("image quality multiplier key cannot be empty for model %s", modelName)
-			}
-			if value <= 0 {
-				return false, errors.Errorf("image quality multiplier for %s (%s) must be positive", modelName, key)
-			}
-		}
-	}
-	if len(cfg.QualitySizeMultipliers) > 0 {
-		for quality, sizeMap := range cfg.QualitySizeMultipliers {
-			if strings.TrimSpace(quality) == "" {
-				return false, errors.Errorf("image quality-size multiplier quality cannot be empty for model %s", modelName)
-			}
-			for size, value := range sizeMap {
-				if strings.TrimSpace(size) == "" {
-					return false, errors.Errorf("image quality-size multiplier size cannot be empty for model %s quality %s", modelName, quality)
-				}
-				if value <= 0 {
-					return false, errors.Errorf("image quality-size multiplier for %s (%s/%s) must be positive", modelName, quality, size)
-				}
-			}
-		}
-	}
-	return hasImagePricingData(cfg), nil
-}
-
-func hasImagePricingData(cfg *ImagePricingLocal) bool {
-	if cfg == nil {
-		return false
-	}
-	if cfg.PricePerImageUsd > 0 || cfg.PromptRatio > 0 || cfg.PromptTokenLimit > 0 {
-		return true
-	}
-	if cfg.MinImages > 0 || cfg.MaxImages > 0 {
-		return true
-	}
-	return len(cfg.SizeMultipliers) > 0 || len(cfg.QualityMultipliers) > 0 || len(cfg.QualitySizeMultipliers) > 0
 }
 
 // validateEmbeddingPricingLocal validates channel-scoped embedding pricing metadata.
@@ -622,6 +574,9 @@ func hasEmbeddingPricingData(cfg *EmbeddingPricingLocal) bool {
 		cfg.UsdPerAudioSecond != 0 || cfg.UsdPerVideoFrame != 0 || cfg.UsdPerDocumentPage != 0
 }
 
+// normalizeVideoResolutionKey returns the canonical landscape WxH spelling of a
+// video resolution, or the trimmed lower-case value when it is not a WxH pair.
+// Parameters: value is the operator's spelling.
 func normalizeVideoResolutionKey(value string) string {
 	trimmed := strings.TrimSpace(strings.ToLower(value))
 	if trimmed == "" {
@@ -657,108 +612,9 @@ func normalizeAudioPricingLocal(cfg *AudioPricingLocal) (*AudioPricingLocal, err
 	return &normalized, nil
 }
 
-func normalizeImagePricingLocal(cfg *ImagePricingLocal) (*ImagePricingLocal, error) {
-	if cfg == nil {
-		return nil, nil
-	}
-	if cfg.PricePerImageUsd < 0 {
-		return nil, errors.New("image price_per_image_usd cannot be negative")
-	}
-	if cfg.PromptRatio < 0 {
-		return nil, errors.New("image prompt_ratio cannot be negative")
-	}
-	if cfg.PromptTokenLimit < 0 {
-		return nil, errors.New("image prompt_token_limit cannot be negative")
-	}
-	if cfg.MinImages < 0 {
-		return nil, errors.New("image min_images cannot be negative")
-	}
-	if cfg.MaxImages < 0 {
-		return nil, errors.New("image max_images cannot be negative")
-	}
-	if cfg.MinImages > 0 && cfg.MaxImages > 0 && cfg.MinImages > cfg.MaxImages {
-		return nil, errors.New("image min_images cannot exceed max_images")
-	}
-	normalized := &ImagePricingLocal{
-		PricePerImageUsd: cfg.PricePerImageUsd,
-		PromptRatio:      cfg.PromptRatio,
-		PromptTokenLimit: cfg.PromptTokenLimit,
-		MinImages:        cfg.MinImages,
-		MaxImages:        cfg.MaxImages,
-	}
-	if trimmed := strings.TrimSpace(cfg.DefaultSize); trimmed != "" {
-		normalized.DefaultSize = normalizeImageSizeKey(trimmed)
-	}
-	if trimmedQuality := strings.TrimSpace(cfg.DefaultQuality); trimmedQuality != "" {
-		normalized.DefaultQuality = normalizeImageQualityKey(trimmedQuality)
-	}
-	if len(cfg.SizeMultipliers) > 0 {
-		normalized.SizeMultipliers = make(map[string]float64, len(cfg.SizeMultipliers))
-		for raw, value := range cfg.SizeMultipliers {
-			key := normalizeImageSizeKey(raw)
-			if key == "" {
-				return nil, errors.Errorf("image size multiplier key cannot be empty (input: %q)", raw)
-			}
-			if value <= 0 {
-				return nil, errors.Errorf("image size multiplier for %s must be positive", raw)
-			}
-			normalized.SizeMultipliers[key] = value
-		}
-	}
-	if len(cfg.QualityMultipliers) > 0 {
-		normalized.QualityMultipliers = make(map[string]float64, len(cfg.QualityMultipliers))
-		for raw, value := range cfg.QualityMultipliers {
-			key := normalizeImageQualityKey(raw)
-			if key == "" {
-				return nil, errors.Errorf("image quality multiplier key cannot be empty (input: %q)", raw)
-			}
-			if value <= 0 {
-				return nil, errors.Errorf("image quality multiplier for %s must be positive", raw)
-			}
-			normalized.QualityMultipliers[key] = value
-		}
-	}
-	if len(cfg.QualitySizeMultipliers) > 0 {
-		normalized.QualitySizeMultipliers = make(map[string]map[string]float64, len(cfg.QualitySizeMultipliers))
-		for rawQuality, sizeMap := range cfg.QualitySizeMultipliers {
-			qualityKey := normalizeImageQualityKey(rawQuality)
-			if qualityKey == "" {
-				return nil, errors.Errorf("image quality-size multiplier quality cannot be empty (input: %q)", rawQuality)
-			}
-			if len(sizeMap) == 0 {
-				continue
-			}
-			normalizedSizes := make(map[string]float64, len(sizeMap))
-			for rawSize, value := range sizeMap {
-				sizeKey := normalizeImageSizeKey(rawSize)
-				if sizeKey == "" {
-					return nil, errors.Errorf("image quality-size multiplier size cannot be empty (quality: %s)", rawQuality)
-				}
-				if value <= 0 {
-					return nil, errors.Errorf("image quality-size multiplier for %s/%s must be positive", rawQuality, rawSize)
-				}
-				normalizedSizes[sizeKey] = value
-			}
-			if len(normalizedSizes) > 0 {
-				normalized.QualitySizeMultipliers[qualityKey] = normalizedSizes
-			}
-		}
-	}
-	return normalized, nil
-}
-
-func normalizeImageSizeKey(value string) string {
-	trimmed := strings.TrimSpace(strings.ToLower(value))
-	trimmed = strings.ReplaceAll(trimmed, "×", "x")
-	trimmed = strings.ReplaceAll(trimmed, "*", "x")
-	trimmed = strings.ReplaceAll(trimmed, " ", "")
-	return trimmed
-}
-
-func normalizeImageQualityKey(value string) string {
-	return strings.TrimSpace(strings.ToLower(value))
-}
-
+// floatFromAny converts a decoded JSON or Go number, or a numeric string, to a
+// float64. Parameters: value is the raw value. Returns: the number and whether
+// value was numeric.
 func floatFromAny(value any) (float64, bool) {
 	switch v := value.(type) {
 	case json.Number:

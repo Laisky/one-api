@@ -3,140 +3,80 @@ package realtime
 import (
 	"encoding/json"
 	"math"
-	"sort"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
 )
 
+// GPT-Live accounting bounds. Every retained key counts toward maxLiveKeys, and a
+// ledger that reaches it stops the session. One record slot stays free for duration.
+const (
+	maxLiveKeys = MaxRecords - 1
+	// maxLiveRestored bounds the keys of a restored ledger. A full ledger still accepts
+	// the receipts of the work that runs while the session ends, so it exports more keys
+	// than those that stopped it, but by far not twice as many.
+	maxLiveRestored = 2 * MaxRecords
+	// maxLiveRecentEvents bounds the replay window of decision event IDs. A
+	// sideband replays only the preceding seconds.
+	maxLiveRecentEvents = 512
+	// maxLiveDecisionInput splits aggregated decision usage before a sum of many
+	// small evaluations could reach a long-context price tier none of them is in.
+	maxLiveDecisionInput = 128_000
+	// LiveDecisionModel is the only model that runs GPT-Live Decisions.
+	// https://developers.openai.com/api/docs/guides/decisions
+	LiveDecisionModel = "gpt-6-luna"
+)
+
+// OpenAILiveCall describes one delegated Responses backend call, or the
+// session's current backend settings when ID is empty.
+type OpenAILiveCall struct {
+	ID          string `json:"id,omitempty"`
+	Model       string `json:"model,omitempty"`
+	MaxOutput   int64  `json:"max_output,omitempty"`
+	ServiceTier string `json:"service_tier,omitempty"`
+}
+
+// OpenAILiveProgress is what one observed frame changed. Records are newly
+// accepted receipts, Started and Finished list backend calls whose work began
+// or ended (with or without usage), and Closed is true once session.closed
+// confirmed the final duration.
+type OpenAILiveProgress struct {
+	Records  []Record
+	Started  []OpenAILiveCall
+	Finished []string
+	Closed   bool
+}
+
+// Changed reports whether the frame altered billable state worth persisting.
+// It takes no parameters and returns true for any receipt or lifecycle change.
+func (p OpenAILiveProgress) Changed() bool {
+	return len(p.Records) > 0 || len(p.Started) > 0 || len(p.Finished) > 0 || p.Closed
+}
+
 // OpenAILiveLedger collects the billable usage of one OpenAI GPT-Live session
 // from trusted upstream frames only. The voice session is billed by duration:
 // session.usage.updated and session.closed carry cumulative snapshots whose
-// latest value replaces the previous one. Delegated Responses backend work is
-// billed separately from the nested response.event receipts, once per backend
-// response ID, under the backend model. It is single-writer; read it only
-// after the upstream reader has stopped.
+// latest value replaces the previous one. Delegated Responses work is billed
+// from the nested response.event receipts, once per response ID, under the
+// backend model; Decisions are billed from decision.event receipts, once per
+// event. It is single-writer: callers serialize every method.
 // Sources (verified 2026-12-22):
 //   - https://developers.openai.com/api/reference/resources/live/primary-websocket
 //   - https://developers.openai.com/api/docs/guides/voice-latency-cost?api=live
+//   - https://developers.openai.com/api/docs/guides/live-delegation
 type OpenAILiveLedger struct {
-	Ledger *Ledger
-	// seconds, active and paused are the latest cumulative usage snapshot.
-	seconds, active, paused float64
-	split                   bool
-	snapshot                bool
-	started                 bool
-	rejected                bool
-	closed                  bool
-	finished                bool
-	backendModel            string
-	backendMaxOutput        int64
-	pendingBackend          map[string]OpenAILiveBackendSettings
-	// video marks a session whose WebRTC answer accepted video input. The
-	// provider reports no video duration, so every active second carries the
-	// video surcharge (an upper bound).
-	video bool
+	state   openAILiveState
+	seen    map[string]struct{}
+	calls   map[string]*liveCallState
+	recent  map[string]struct{}
+	stopped bool
 }
 
-// SetVideo marks the session as carrying video input. Parameters: video is
-// whether the SDP answer accepted video. Returns: none.
-func (l *OpenAILiveLedger) SetVideo(video bool) { l.video = video }
-
-// OpenAILiveProgress is the funding-relevant state after one observed frame.
-// Parameters are not applicable. Fields: NewRecords are backend receipts
-// accepted by that frame, Delegated is true when a backend response started,
-// and Closed is true once the provider confirmed final session usage.
-type OpenAILiveProgress struct {
-	NewRecords []Record
-	Delegated  bool
-	Closed     bool
-	// A non-nil Pending is the complete current funding snapshot, including
-	// an empty slice when the last outstanding call ends without usage.
-	Pending []OpenAILiveBackendSettings
-	// Backend reports the acknowledged session default, not a client patch.
-	Backend *OpenAILiveBackendSettings
-	// FinalDuration freezes elapsed-time funding at the actual final receipt.
-	FinalDuration *Record
-}
-
-// OpenAILiveBackendSettings snapshots the billed model and output token cap
-// for one backend response. It contains no request content or credentials.
-type OpenAILiveBackendSettings struct {
-	Model     string `json:"model,omitempty"`
-	MaxOutput int64  `json:"max_output,omitempty"`
-}
-
-// SetBackend seeds the admitted session defaults before any provider event,
-// including a WebRTC adoption which may not replay session.started.
-func (l *OpenAILiveLedger) SetBackend(model string, maxOutput int64) {
-	l.backendModel, l.backendMaxOutput = model, maxOutput
-	// Old checkpoints stored only response IDs. Materialize their saved
-	// defaults at adoption before any later acknowledgement can change them.
-	for key := range l.Ledger.pendingResponses {
-		if l.pendingBackend == nil {
-			l.pendingBackend = make(map[string]OpenAILiveBackendSettings)
-		}
-		settings := l.pendingBackend[key]
-		if settings.Model == "" {
-			settings.Model = model
-		}
-		if settings.MaxOutput <= 0 {
-			settings.MaxOutput = maxOutput
-		}
-		l.pendingBackend[key] = settings
-	}
-}
-
-// BackendSettings returns the latest acknowledged delegation settings.
-func (l *OpenAILiveLedger) BackendSettings() OpenAILiveBackendSettings {
-	return OpenAILiveBackendSettings{Model: l.backendModel, MaxOutput: l.backendMaxOutput}
-}
-
-// PendingBackendSettings returns a stable snapshot for funding and recovery.
-// Legacy persisted keys without metadata fall back to the saved default.
-func (l *OpenAILiveLedger) PendingBackendSettings() []OpenAILiveBackendSettings {
-	keys := make([]string, 0, len(l.Ledger.pendingResponses))
-	for key := range l.Ledger.pendingResponses {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	out := make([]OpenAILiveBackendSettings, 0, len(keys))
-	for _, key := range keys {
-		settings, ok := l.pendingBackend[key]
-		if !ok {
-			settings = l.BackendSettings()
-		}
-		out = append(out, settings)
-	}
-	return out
-}
-
-// trackBackend retains the first configuration of each outstanding response.
-func (l *OpenAILiveLedger) trackBackend(key, model string, maxOutput int64) error {
-	if _, ok := l.Ledger.pendingResponses[key]; ok {
-		return nil
-	}
-	settings := l.BackendSettings()
-	if model != "" && len(model) <= MaxModelBytes {
-		settings.Model = model
-	}
-	if maxOutput > 0 {
-		settings.MaxOutput = maxOutput
-	}
-	if l.pendingBackend == nil {
-		l.pendingBackend = make(map[string]OpenAILiveBackendSettings)
-	}
-	l.pendingBackend[key] = settings
-	return l.Ledger.trackResponse(key)
-}
-
-// durationRecord is the latest provider duration split and video surcharge.
-func (l *OpenAILiveLedger) durationRecord() Record {
-	record := Record{Duration: true, Seconds: l.active, PausedSeconds: l.paused}
-	if l.video {
-		record.VideoSeconds = l.active
-	}
-	return record
+// liveCallState is one unfinished backend call with its observed hosted tools.
+type liveCallState struct {
+	OpenAILiveCall
+	Tools map[string]int64    `json:"tools,omitempty"`
+	Items map[string]struct{} `json:"items,omitempty"`
 }
 
 // openAILiveUsage is the GPT-Live SessionUsage object.
@@ -146,393 +86,573 @@ type openAILiveUsage struct {
 	Paused  *float64 `json:"paused_seconds"`
 }
 
-// openAIResponsesUsage is the Responses API usage object nested in backend receipts.
-type openAIResponsesUsage struct {
-	Input        *int64 `json:"input_tokens"`
-	Output       *int64 `json:"output_tokens"`
-	Total        *int64 `json:"total_tokens"`
-	InputDetails *struct {
-		Cached *int64 `json:"cached_tokens"`
-		Audio  int64  `json:"audio_tokens"`
-		Image  int64  `json:"image_tokens"`
-	} `json:"input_tokens_details"`
-	OutputDetails *struct {
-		Reasoning int64 `json:"reasoning_tokens"`
-		Audio     int64 `json:"audio_tokens"`
-	} `json:"output_tokens_details"`
-}
-
 // NewOpenAILiveLedger returns an empty collector. Parameters: none. Returns: a
 // ledger for which a session that never starts and sends no usage has no charge.
-func NewOpenAILiveLedger() *OpenAILiveLedger { return &OpenAILiveLedger{Ledger: NewLedger()} }
+func NewOpenAILiveLedger() *OpenAILiveLedger {
+	return &OpenAILiveLedger{seen: map[string]struct{}{}, calls: map[string]*liveCallState{}, recent: map[string]struct{}{}}
+}
+
+// SetVideo marks the session as carrying video input. The provider reports no
+// video duration, so every active second then carries the video surcharge.
+// Parameters: video is whether the SDP answer accepted video. Returns: none.
+func (l *OpenAILiveLedger) SetVideo(video bool) { l.state.Video = video }
+
+// SetStarted records that the provider confirmed the session outside the event
+// stream (a successful creation response). Parameters: none. Returns: none.
+func (l *OpenAILiveLedger) SetStarted() { l.state.Started = true }
+
+// SetBackend records the admitted session backend settings used until the
+// provider acknowledges its own. Parameters: call holds the settings. Returns:
+// none.
+func (l *OpenAILiveLedger) SetBackend(call OpenAILiveCall) {
+	call.ID = ""
+	l.state.Backend = call
+}
 
 // Observe accepts one trusted upstream text frame. Parameters: message is the
-// raw frame. Returns: the funding progress and a classifiable error; earlier
-// records stay billable. ErrLedgerLimit requires the transport to stop.
+// raw frame. Returns: what it changed and a classifiable error; earlier
+// receipts stay billable. ErrLedgerLimit requires the transport to stop, while
+// final usage is still accepted during the drain.
 func (l *OpenAILiveLedger) Observe(message []byte) (OpenAILiveProgress, error) {
 	var progress OpenAILiveProgress
-	if l.finished {
-		return progress, errors.WithStack(ErrLedgerLimit)
-	}
 	var event struct {
-		Type       string          `json:"type"`
-		Usage      json.RawMessage `json:"usage"`
-		Session    json.RawMessage `json:"session"`
-		Event      json.RawMessage `json:"event"`
-		Delegation *struct {
-			Target     string `json:"target"`
-			ResponseID string `json:"response_id"`
-		} `json:"delegation"`
+		Type         string          `json:"type"`
+		EventID      string          `json:"event_id"`
+		DelegationID string          `json:"delegation_id"`
+		Usage        json.RawMessage `json:"usage"`
+		Session      json.RawMessage `json:"session"`
+		Event        json.RawMessage `json:"event"`
+		Delegation   json.RawMessage `json:"delegation"`
 	}
-	if err := json.Unmarshal(message, &event); err != nil {
-		l.Ledger.unkeyedUsageGap = true
-		return progress, l.Ledger.issue("invalid GPT-Live server event")
-	}
-	// Capacity stops new backend accounting, but the bounded drain still
-	// accepts the final duration snapshot to preserve exact settlement.
-	if l.Ledger.stopped && event.Type != "session.closed" && event.Type != "session.usage.updated" {
-		if event.Type == "response.event" || event.Type == "session.delegation.created" {
-			l.Ledger.unkeyedUsageGap = true
-		}
-		return progress, errors.WithStack(ErrLedgerLimit)
-	}
-	if l.closed && event.Type == "session.usage.updated" {
-		return progress, nil
+	if err := json.Unmarshal(message, &event); err != nil && event.Type == "" {
+		return progress, l.issue("invalid GPT-Live server event")
 	}
 	switch event.Type {
 	case "session.started", "session.updated":
-		l.started = true
-		before := l.BackendSettings()
-		err := l.observeSession(event.Session)
-		after := l.BackendSettings()
-		if before != after {
-			progress.Backend = &after
-		}
-		return progress, err
+		l.state.Started = true
+		return progress, l.observeSession(event.Session)
 	case "error":
-		if !l.started {
-			// A provider refusal before the session started bills no duration.
-			l.rejected = true
-		}
+		// A provider refusal before the session started bills no duration.
+		l.state.Rejected = l.state.Rejected || !l.state.Started
 		return progress, nil
 	case "session.usage.updated":
-		_, err := l.observeUsage(event.Usage, event.Session)
+		_, err := l.observeUsage(event.Usage)
 		return progress, err
 	case "session.closed":
-		// Only usage carried by session.closed itself confirms the final total;
-		// an earlier snapshot may be stale.
-		applied, err := l.observeUsage(event.Usage, event.Session)
-		l.closed = l.closed || applied
-		progress.Closed = applied
-		if applied {
-			record := l.durationRecord()
-			progress.FinalDuration = &record
-		}
+		// Only usage carried by session.closed itself confirms the final total.
+		applied, err := l.observeUsage(event.Usage)
+		l.state.Closed = l.state.Closed || applied
+		progress.Closed = l.state.Closed
 		if !applied && err == nil {
-			l.Ledger.unkeyedUsageGap = true
-			return progress, l.Ledger.issue("GPT-Live session.closed lacks usage")
+			err = l.issue("GPT-Live session.closed lacks usage")
 		}
 		return progress, err
 	case "session.delegation.created":
-		if event.Delegation == nil || !strings.EqualFold(event.Delegation.Target, "responses") {
+		var delegation struct {
+			ID         string `json:"id"`
+			Target     string `json:"target"`
+			ResponseID string `json:"response_id"`
+		}
+		if err := json.Unmarshal(event.Delegation, &delegation); err != nil {
+			l.AddUnobservedCalls(1)
+			return progress, l.issue("invalid GPT-Live delegation")
+		}
+		if !strings.EqualFold(delegation.Target, "responses") {
 			return progress, nil
 		}
-		id := event.Delegation.ResponseID
-		if id == "" || len(id) > MaxIdentifierBytes {
-			l.Ledger.unkeyedUsageGap = true
-			return progress, l.Ledger.issue("GPT-Live backend delegation lacks a valid response ID")
-		}
-		if _, done := l.Ledger.seen["live:"+id]; done {
-			return progress, nil
-		}
-		if _, pending := l.Ledger.pendingResponses["live:"+id]; pending {
-			// A replayed or repeated notice funds the same backend call once.
-			return progress, nil
-		}
-		progress.Delegated = true
-		err := l.trackBackend("live:"+id, "", 0)
-		progress.Pending = l.PendingBackendSettings()
-		return progress, err
+		return l.startCall(progress, delegation.ID, delegation.ResponseID, l.state.Backend)
 	case "response.event":
-		beforePending := len(l.Ledger.pendingResponses)
-		record, ok, err := l.observeBackend(event.Event)
-		if ok || beforePending != len(l.Ledger.pendingResponses) {
-			progress.Pending = l.PendingBackendSettings()
-			progress.Delegated = len(l.Ledger.pendingResponses) > beforePending
-		}
-		if ok {
-			progress.NewRecords = append(progress.NewRecords, record)
-		}
-		return progress, err
+		return l.observeBackend(progress, event.DelegationID, event.Event)
+	case "decision.event":
+		return l.observeDecision(progress, event.EventID, event.Event)
 	default:
 		return progress, nil
 	}
 }
 
-// observeSession records the acknowledged Responses backend model. Parameters:
-// raw is a session snapshot. Returns: an accounting error for an invalid model.
+// observeSession records acknowledged backend settings and the provider's own
+// session identity and expiry. Parameters: raw is a session snapshot. Returns:
+// an accounting error for an invalid snapshot.
 func (l *OpenAILiveLedger) observeSession(raw json.RawMessage) error {
 	if len(raw) == 0 {
 		return nil
 	}
 	var session struct {
+		ID         string          `json:"id"`
+		ExpiresAt  float64         `json:"expires_at"`
+		Triggers   json.RawMessage `json:"triggers"`
 		Delegation *struct {
 			Type      string `json:"type"`
 			Responses *struct {
-				Model     string `json:"model"`
-				MaxOutput *int64 `json:"max_output_tokens"`
+				Model       string `json:"model"`
+				MaxOutput   int64  `json:"max_output_tokens"`
+				ServiceTier string `json:"service_tier"`
 			} `json:"responses"`
 		} `json:"delegation"`
 	}
 	if err := json.Unmarshal(raw, &session); err != nil {
-		return l.Ledger.issue("invalid GPT-Live session snapshot")
+		return l.issue("invalid GPT-Live session snapshot")
 	}
-	if session.Delegation == nil || session.Delegation.Responses == nil {
+	if session.ID != "" && len(session.ID) <= MaxIdentifierBytes {
+		l.state.SessionID = session.ID
+	}
+	if session.ExpiresAt > 0 && session.ExpiresAt < math.MaxInt32*2 {
+		l.state.ExpiresAt = int64(session.ExpiresAt)
+	}
+	var triggers []json.RawMessage
+	if len(session.Triggers) > 0 && json.Unmarshal(session.Triggers, &triggers) == nil && len(triggers) > 0 {
+		l.DeclareDecisions()
+	}
+	if session.Delegation == nil {
 		return nil
 	}
-	model := session.Delegation.Responses.Model
-	if len(model) > MaxModelBytes {
-		l.Ledger.unkeyedUsageGap = true
-		_ = l.Ledger.issue("GPT-Live backend model exceeds billing limit")
-		return l.Ledger.stop()
+	if session.Delegation.Type == "decisions" {
+		l.DeclareDecisions()
 	}
-	if model != "" {
-		l.backendModel = model
+	if session.Delegation.Responses == nil {
+		return nil
 	}
-	if maxOutput := session.Delegation.Responses.MaxOutput; maxOutput != nil && *maxOutput > 0 {
-		l.backendMaxOutput = *maxOutput
+	acked := session.Delegation.Responses
+	if len(acked.Model) > MaxModelBytes || len(acked.ServiceTier) > MaxModelBytes {
+		return l.issue("GPT-Live backend settings exceed billing limits")
+	}
+	if acked.Model != "" {
+		l.state.Backend.Model = acked.Model
+	}
+	if acked.MaxOutput > 0 {
+		l.state.Backend.MaxOutput = acked.MaxOutput
+	}
+	if acked.ServiceTier != "" {
+		l.state.Backend.ServiceTier = acked.ServiceTier
 	}
 	return nil
 }
 
 // observeUsage replaces the cumulative duration snapshot. Parameters: raw is
-// the event usage and session the snapshot that may carry it instead. Returns:
-// whether this frame's usage was applied, and an accounting error; a
-// regressing or inconsistent snapshot never lowers the billable total and
-// bills unexplained time at the active rate.
-func (l *OpenAILiveLedger) observeUsage(raw, session json.RawMessage) (bool, error) {
-	if len(raw) == 0 && len(session) != 0 {
-		var nested struct {
-			Usage json.RawMessage `json:"usage"`
-		}
-		if err := json.Unmarshal(session, &nested); err == nil {
-			raw = nested.Usage
-		}
-	}
+// the event's usage object. Returns: whether this frame's usage was applied, and
+// an accounting error; a regressing or inconsistent snapshot never lowers the
+// billable total and bills unexplained time at the active rate.
+func (l *OpenAILiveLedger) observeUsage(raw json.RawMessage) (bool, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return false, nil
 	}
 	var usage openAILiveUsage
 	if err := json.Unmarshal(raw, &usage); err != nil || usage.Seconds == nil || !validLiveSeconds(*usage.Seconds) {
-		l.Ledger.unkeyedUsageGap = true
-		return false, l.Ledger.issue("invalid GPT-Live session usage")
+		return false, l.issue("invalid GPT-Live session usage")
 	}
 	total := *usage.Seconds
-	if l.snapshot && total < l.seconds {
-		return false, l.Ledger.issue("GPT-Live session usage regressed; keeping the larger snapshot")
+	if l.state.Snapshot && total < l.state.Seconds {
+		return false, l.issue("GPT-Live session usage regressed; keeping the larger snapshot")
 	}
-	active, paused, split := total, 0.0, false
+	paused := 0.0
 	if usage.Paused != nil {
 		if !validLiveSeconds(*usage.Paused) || *usage.Paused > total {
-			_ = l.Ledger.issue("inconsistent GPT-Live paused usage; billing all time as active")
+			_ = l.issue("inconsistent GPT-Live paused usage; billing all time as active")
 		} else {
-			paused, split = *usage.Paused, true
-			active = total - paused
+			paused = *usage.Paused
 		}
 	}
-	if usage.Active != nil && split && math.Abs(*usage.Active+paused-total) > 1e-9 {
-		// Documented as adding up to seconds. Any other split bills the
-		// unexplained remainder at the active rate, never the paused one.
-		_ = l.Ledger.issue("GPT-Live usage breakdown does not add up; billing remainder as active")
+	if usage.Active != nil && validLiveSeconds(*usage.Active) && *usage.Active > total-paused+1e-9 {
+		// More active time than the total leaves room for: the provider's own
+		// active figure is the larger, chargeable one.
+		_ = l.issue("GPT-Live usage breakdown exceeds its total; billing the reported active time")
+		total = *usage.Active + paused
 	}
-	l.seconds, l.active, l.paused, l.split, l.snapshot = total, active, paused, split, true
+	l.state.Seconds, l.state.Paused, l.state.Snapshot = total, paused, true
 	return true, nil
 }
 
-// observeBackend accepts one nested Responses event. Parameters: raw is the
-// nested event. Returns: the accepted backend record, whether one was
-// accepted, and an accounting error.
-func (l *OpenAILiveLedger) observeBackend(raw json.RawMessage) (Record, bool, error) {
+// startCall tracks one backend call until its terminal event. Parameters:
+// progress accumulates the frame's changes, delegationID and responseID identify
+// the call and settings are the backend settings in force. Returns: the updated
+// progress and an accounting error.
+func (l *OpenAILiveLedger) startCall(progress OpenAILiveProgress, delegationID, responseID string, settings OpenAILiveCall) (OpenAILiveProgress, error) {
+	if responseID == "" || len(responseID) > MaxIdentifierBytes {
+		return l.startUnidentified(progress, delegationID, settings)
+	}
+	l.link(delegationID, responseID)
+	if _, done := l.seen[responseID]; done {
+		return progress, nil
+	}
+	if call, pending := l.calls[responseID]; pending {
+		// A later snapshot can only refine the settings of the same call.
+		if settings.Model != "" {
+			call.Model = settings.Model
+		}
+		call.MaxOutput = max(call.MaxOutput, settings.MaxOutput)
+		return progress, nil
+	}
+	if len(l.calls) >= MaxPendingResponses {
+		return progress, l.stop()
+	}
+	settings.ID = responseID
+	l.calls[responseID] = &liveCallState{OpenAILiveCall: settings}
+	progress.Started = append(progress.Started, settings)
+	return progress, nil
+}
+
+// observeBackend accepts one nested Responses event. Parameters: progress
+// accumulates changes, delegationID names the delegation that produced the event
+// and raw is the nested event. Returns: the updated progress and an accounting
+// error.
+func (l *OpenAILiveLedger) observeBackend(progress OpenAILiveProgress, delegationID string, raw json.RawMessage) (OpenAILiveProgress, error) {
 	var nested struct {
-		Type     string `json:"type"`
-		Response *struct {
-			ID        string                `json:"id"`
-			Model     string                `json:"model"`
-			Usage     *openAIResponsesUsage `json:"usage"`
-			MaxOutput int64                 `json:"max_output_tokens"`
-		} `json:"response"`
+		Type       string          `json:"type"`
+		ResponseID string          `json:"response_id"`
+		Item       json.RawMessage `json:"item"`
+		Response   json.RawMessage `json:"response"`
 	}
-	if err := json.Unmarshal(raw, &nested); err != nil {
-		l.Ledger.unkeyedUsageGap = true
-		return Record{}, false, l.Ledger.issue("invalid GPT-Live backend event")
+	if err := json.Unmarshal(raw, &nested); err != nil && nested.Type == "" {
+		return progress, l.issue("invalid GPT-Live backend event")
 	}
-	if nested.Response == nil {
-		return Record{}, false, nil
+	switch nested.Type {
+	case "response.output_item.done":
+		return l.observeTool(progress, delegationID, nested.ResponseID, nested.Item)
+	case "response.created", "response.in_progress", "response.queued",
+		"response.completed", "response.incomplete", "response.failed", "response.cancelled":
+	default:
+		return progress, nil
 	}
-	id := nested.Response.ID
-	if id == "" || len(id) > MaxIdentifierBytes {
-		l.Ledger.unkeyedUsageGap = true
-		return Record{}, false, l.Ledger.issue("GPT-Live backend event lacks a valid response ID")
+	var response struct {
+		ID          string                `json:"id"`
+		Model       string                `json:"model"`
+		ServiceTier string                `json:"service_tier"`
+		MaxOutput   int64                 `json:"max_output_tokens"`
+		Usage       *openAIResponsesUsage `json:"usage"`
+		Output      []json.RawMessage     `json:"output"`
+		ToolUsage   *struct {
+			WebSearch *struct {
+				NumRequests *int64 `json:"num_requests"`
+			} `json:"web_search"`
+		} `json:"tool_usage"`
 	}
-	key := "live:" + id
+	if err := json.Unmarshal(nested.Response, &response); err != nil {
+		// The call is or becomes pending and settles as an estimate.
+		next, _ := l.startCall(progress, delegationID, response.ID, l.state.Backend)
+		return next, l.issue("invalid GPT-Live backend response")
+	}
+	settings := l.state.Backend
+	if response.Model != "" && len(response.Model) <= MaxModelBytes {
+		settings.Model = response.Model
+	}
+	if response.MaxOutput > 0 {
+		settings.MaxOutput = response.MaxOutput
+	}
 	switch nested.Type {
 	case "response.created", "response.in_progress", "response.queued":
-		if _, done := l.Ledger.seen[key]; done {
-			return Record{}, false, nil
-		}
-		return Record{}, false, l.trackBackend(key, nested.Response.Model, nested.Response.MaxOutput)
-	case "response.completed", "response.incomplete", "response.failed", "response.cancelled":
-	default:
-		return Record{}, false, nil
+		return l.startCall(progress, delegationID, response.ID, settings)
 	}
-	if _, done := l.Ledger.seen[key]; done {
-		return Record{}, false, nil
-	}
-	// The seen-key bound includes no-usage terminal events as well as
-	// receipts. Never export more deduplication keys than restore accepts.
-	if len(l.Ledger.seen) >= MaxRecords {
-		l.Ledger.unkeyedUsageGap = true
-		return Record{}, false, l.Ledger.stop()
-	}
-	if nested.Response.Usage == nil {
-		if nested.Type == "response.completed" {
-			_ = l.trackBackend(key, nested.Response.Model, nested.Response.MaxOutput)
-			return Record{}, false, l.Ledger.issue("GPT-Live backend response completed without usage")
-		}
-		// A failed or cancelled backend response without usage reports no work.
-		l.Ledger.seen[key] = struct{}{}
-		delete(l.Ledger.pendingResponses, key)
-		delete(l.pendingBackend, key)
-		if len(l.Ledger.seen) >= MaxRecords {
-			return Record{}, false, l.Ledger.stop()
-		}
-		return Record{}, false, nil
-	}
-	model := nested.Response.Model
-	if model == "" {
-		model = l.pendingBackend[key].Model
-		if model == "" {
-			model = l.backendModel
+	if response.ID == "" || len(response.ID) > MaxIdentifierBytes {
+		response.ID = l.delegated(delegationID)
+		if _, pending := l.calls[response.ID]; !pending {
+			return l.startUnidentified(progress, delegationID, settings)
 		}
 	}
-	if model == "" || len(model) > MaxModelBytes {
-		_ = l.trackBackend(key, nested.Response.Model, nested.Response.MaxOutput)
-		return Record{}, false, l.Ledger.issue("GPT-Live backend receipt has no billable model")
+	if _, done := l.seen[response.ID]; done {
+		return progress, nil
 	}
-	tokens, uncertainty, err := decodeOpenAIResponsesUsage(nested.Response.Usage)
+	l.link(delegationID, response.ID)
+	call := l.calls[response.ID]
+	if call == nil {
+		// Its start was not observed; only its hosted tools need the state.
+		call = &liveCallState{}
+	}
+	for _, raw := range response.Output {
+		// Items whose own event was missed are listed once more here.
+		item, err := decodeLiveOutputItem(raw)
+		if err != nil {
+			_ = l.issue("invalid GPT-Live backend output item")
+			continue
+		}
+		if item.billableTool() != "" && !call.count(item) {
+			return progress, l.stop()
+		}
+	}
+	record := Record{Model: settings.Model, ServiceTier: response.ServiceTier}
+	if record.ServiceTier == "" {
+		record.ServiceTier = settings.ServiceTier
+	}
+	if response.Model == "" && call.Model != "" {
+		record.Model = call.Model
+	}
+	if response.ServiceTier == "" && call.ServiceTier != "" {
+		record.ServiceTier = call.ServiceTier
+	}
+	record.Tools = call.Tools
+	if response.ToolUsage != nil && response.ToolUsage.WebSearch != nil && response.ToolUsage.WebSearch.NumRequests != nil {
+		// The provider's own count of billable searches supersedes counted items.
+		if n := *response.ToolUsage.WebSearch.NumRequests; n > 0 || len(record.Tools) > 0 {
+			tools := map[string]int64{}
+			for name, count := range record.Tools {
+				tools[name] = count
+			}
+			delete(tools, "web_search")
+			if n > 0 {
+				tools["web_search"] = n
+			}
+			record.Tools = tools
+		}
+	}
+	if len(record.Tools) == 0 {
+		record.Tools = nil
+	}
+	if response.Usage == nil {
+		if nested.Type != "response.failed" {
+			// Work was done, also in a response that was cut short. Without usage the call
+			// stays pending and settles as an estimate.
+			next, _ := l.startCall(progress, delegationID, response.ID, settings)
+			return next, l.issue("GPT-Live backend response ended without usage")
+		}
+		if record.Tools == nil {
+			return l.finishCall(progress, response.ID, nil)
+		}
+		// A failed response without token usage still ran its hosted tools.
+		return l.finishCall(progress, response.ID, &record)
+	}
+	tokens, err := decodeOpenAIResponsesUsage(response.Usage)
+	if err != nil || record.Model == "" {
+		next, _ := l.startCall(progress, delegationID, response.ID, settings)
+		if err == nil {
+			return next, l.issue("GPT-Live backend receipt has no billable model")
+		}
+		return next, l.record(err)
+	}
+	record.Tokens = tokens
+	return l.finishCall(progress, response.ID, &record)
+}
+
+// finishCall closes one backend call and stores its receipt. Parameters:
+// progress accumulates changes, responseID names the call and record is its
+// receipt, or nil when the provider reported no work. Returns: the updated
+// progress and ErrLedgerLimit when this receipt filled the ledger.
+func (l *OpenAILiveLedger) finishCall(progress OpenAILiveProgress, responseID string, record *Record) (OpenAILiveProgress, error) {
+	delete(l.calls, responseID)
+	l.seen[responseID] = struct{}{}
+	progress.Finished = append(progress.Finished, responseID)
+	if record != nil {
+		l.state.Records = append(l.state.Records, *record)
+		progress.Records = append(progress.Records, *record)
+	}
+	return progress, l.capacity()
+}
+
+// observeDecision accepts one Decisions evaluation. Parameters: progress
+// accumulates changes, eventID is the outer event ID used against replays and
+// raw the nested event. Returns: the updated progress and an accounting error.
+func (l *OpenAILiveLedger) observeDecision(progress OpenAILiveProgress, eventID string, raw json.RawMessage) (OpenAILiveProgress, error) {
+	var nested struct {
+		Decision *struct {
+			Model string                `json:"model"`
+			Usage *openAIResponsesUsage `json:"usage"`
+		} `json:"decision"`
+	}
+	decoded := json.Unmarshal(raw, &nested)
+	if eventID != "" {
+		if _, replayed := l.recent[eventID]; replayed {
+			return progress, nil
+		}
+		l.remember(eventID)
+	}
+	if decoded != nil || nested.Decision == nil || nested.Decision.Usage == nil {
+		l.AddUnobservedDecisions(1)
+		return progress, l.issue("GPT-Live decision without readable usage")
+	}
+	tokens, err := decodeOpenAIResponsesUsage(nested.Decision.Usage)
 	if err != nil {
-		_ = l.trackBackend(key, nested.Response.Model, nested.Response.MaxOutput)
-		return Record{}, false, l.Ledger.recordIssue(err)
+		l.AddUnobservedDecisions(1)
+		return progress, l.record(err)
 	}
-	record := Record{Model: model, Tokens: tokens}
-	// One record slot is reserved for the final duration receipt. Preserve
-	// every accepted backend record, and request the transport's bounded drain.
-	if len(l.Ledger.Records) >= MaxRecords-1 {
-		l.Ledger.unkeyedUsageGap = true
-		return Record{}, false, l.Ledger.stop()
+	l.state.LargestDecision = max(l.state.LargestDecision, tokens.Input)
+	// "Output tokens are not charged" for Decisions.
+	tokens.Output, tokens.OutputText, tokens.ReasoningTokens = 0, 0, 0
+	record := Record{Model: nested.Decision.Model, Tokens: tokens}
+	if record.Model == "" || len(record.Model) > MaxModelBytes {
+		record.Model = LiveDecisionModel
 	}
-	before := len(l.Ledger.Records)
-	err = l.Ledger.acceptRecord(record, key, l.Ledger.pendingResponses, key, uncertainty)
-	accepted := len(l.Ledger.Records) > before
-	if accepted {
-		delete(l.pendingBackend, key)
-		if len(l.Ledger.Records) >= MaxRecords-1 || len(l.Ledger.seen) >= MaxRecords {
-			return record, true, l.Ledger.stop()
+	progress.Records = append(progress.Records, record)
+	last := len(l.state.Decisions) - 1
+	if last < 0 || l.state.Decisions[last].Model != record.Model || l.state.Decisions[last].Tokens.Input+tokens.Input > maxLiveDecisionInput {
+		if len(l.state.Decisions)+len(l.seen) >= maxLiveKeys {
+			l.state.Decisions = append(l.state.Decisions, record)
+			return progress, l.stop()
 		}
+		l.state.Decisions = append(l.state.Decisions, record)
+		return progress, nil
 	}
-	if errors.Is(err, ErrAmbiguousCache) {
-		// The validated receipt is retained and priced as a lower bound.
-		err = nil
-	}
-	return record, accepted, err
+	sum := &l.state.Decisions[last].Tokens
+	sum.Input += tokens.Input
+	sum.Text += tokens.Text
+	sum.CachedText += tokens.CachedText
+	sum.CacheWrite += tokens.CacheWrite
+	sum.CacheWriteLong += tokens.CacheWriteLong
+	return progress, nil
 }
 
-// decodeOpenAIResponsesUsage normalizes a Responses usage object. Parameters:
-// usage is the receipt. Returns: validated tokens, an ErrAmbiguousCache
-// uncertainty when a cache total spans modalities, or a validation error.
-func decodeOpenAIResponsesUsage(usage *openAIResponsesUsage) (Tokens, error, error) {
-	if usage.Input == nil || usage.Output == nil {
-		return Tokens{}, nil, errors.Wrap(ErrIncompleteUsage, "GPT-Live backend usage lacks input/output counts")
-	}
-	t := Tokens{Input: *usage.Input, Output: *usage.Output}
-	if t.Input < 0 || t.Output < 0 || t.Input > math.MaxInt64-t.Output {
-		return Tokens{}, nil, errors.Wrap(ErrInvalidUsage, "invalid GPT-Live backend token count")
-	}
-	if usage.Total != nil && *usage.Total != t.Input+t.Output {
-		return Tokens{}, nil, errors.Wrap(ErrInvalidUsage, "inconsistent GPT-Live backend total tokens")
-	}
-	var cached int64
-	if d := usage.InputDetails; d != nil {
-		if d.Audio < 0 || d.Image < 0 || d.Audio > t.Input || d.Image > t.Input-d.Audio {
-			return Tokens{}, nil, errors.Wrap(ErrInvalidUsage, "invalid GPT-Live backend input detail")
-		}
-		t.Audio, t.Image = d.Audio, d.Image
-		if d.Cached != nil {
-			cached = *d.Cached
-		}
-	}
-	t.Text = t.Input - t.Audio - t.Image
-	if cached < 0 || cached > t.Input {
-		return Tokens{}, nil, errors.Wrap(ErrInvalidUsage, "invalid GPT-Live backend cached tokens")
-	}
-	var uncertainty error
-	if t.Audio == 0 && t.Image == 0 {
-		t.CachedText = cached
-	} else if cached > 0 {
-		t.CachedUnallocated = cached
-		uncertainty = errors.WithStack(ErrAmbiguousCache)
-	}
-	t.OutputText = t.Output
-	if d := usage.OutputDetails; d != nil {
-		if d.Audio < 0 || d.Audio > t.Output || d.Reasoning < 0 {
-			return Tokens{}, nil, errors.Wrap(ErrInvalidUsage, "invalid GPT-Live backend output detail")
-		}
-		t.OutputAudio = d.Audio
-		t.OutputText = t.Output - d.Audio
-		t.ReasoningTokens = min(d.Reasoning, t.OutputText)
-	}
-	if err := t.Validate(); err != nil {
-		return Tokens{}, nil, err
-	}
-	return t, uncertainty, nil
-}
-
-// Finish seals the ledger and appends the session-duration receipt. The
-// duration record carries the bound Live model (empty Model). Parameters:
-// none. Returns: none. A session whose final usage was never confirmed keeps a
-// usage gap, so settlement retains its funded estimate instead of a stale
-// snapshot; a session the provider refused before starting bills nothing.
-func (l *OpenAILiveLedger) Finish() {
-	if l.finished {
+// remember retains a bounded window of decision event IDs. Parameters: id is a
+// new event ID. Returns: none.
+func (l *OpenAILiveLedger) remember(id string) {
+	if len(id) > MaxIdentifierBytes {
 		return
 	}
-	l.finished = true
-	if l.snapshot && (l.active > 0 || l.paused > 0) {
-		record := l.durationRecord()
-		if len(l.Ledger.Records) == MaxRecords {
-			// Legacy checkpoints could exhaust all backend slots. Preserve
-			// their measured receipts and append the one duration record.
-			l.Ledger.Records = append(l.Ledger.Records, record)
-		} else if err := l.Ledger.appendRecord(record); err != nil {
-			l.Ledger.unkeyedUsageGap = true
+	if len(l.state.Recent) >= maxLiveRecentEvents {
+		delete(l.recent, l.state.Recent[0])
+		l.state.Recent = l.state.Recent[1:]
+	}
+	l.state.Recent = append(l.state.Recent, id)
+	l.recent[id] = struct{}{}
+}
+
+// Pending returns the identified backend calls still awaiting a receipt. Parameters:
+// none. Returns: a copy in no particular order.
+func (l *OpenAILiveLedger) Pending() []OpenAILiveCall {
+	out := make([]OpenAILiveCall, 0, len(l.calls))
+	for id, call := range l.calls {
+		if !strings.HasPrefix(id, liveUnidentified) {
+			out = append(out, call.OpenAILiveCall)
 		}
 	}
-	if !l.closed && !(l.rejected && !l.snapshot) {
-		l.Ledger.unkeyedUsageGap = true
-		_ = l.Ledger.issue("connection ended before final GPT-Live session usage")
-	}
-	l.Ledger.Finish()
+	return out
 }
+
+// Carry records the cost of evidence that could not be restored, so it stays
+// chargeable next to everything observed afterwards. Parameters: quota is the
+// grouped cost of the lost evidence. Returns: none.
+func (l *OpenAILiveLedger) Carry(quota int64) {
+	if quota > 0 && l.state.Carried <= math.MaxInt64/4-min(quota, math.MaxInt64/4) {
+		l.state.Carried += quota
+	}
+}
+
+// Carried returns the grouped cost of evidence that could not be restored. It
+// takes no parameters.
+func (l *OpenAILiveLedger) Carried() int64 { return l.state.Carried }
+
+// Backend returns the session's current delegated backend settings. Parameters:
+// none. Returns: the settings; an empty model means no Responses delegation.
+func (l *OpenAILiveLedger) Backend() OpenAILiveCall { return l.state.Backend }
+
+// Unobserved returns the number of assumed unobserved backend calls. It takes
+// no parameters.
+func (l *OpenAILiveLedger) Unobserved() int { return l.state.Unobserved }
+
+// Session returns the provider's session ID and expiry (Unix seconds, 0 when
+// unknown). It takes no parameters.
+func (l *OpenAILiveLedger) Session() (string, int64) { return l.state.SessionID, l.state.ExpiresAt }
 
 // Snapshot returns the latest cumulative duration snapshot. Parameters: none.
 // Returns: billable seconds, the paused subset, and whether any snapshot arrived.
 func (l *OpenAILiveLedger) Snapshot() (seconds, paused float64, ok bool) {
-	return l.seconds, l.paused, l.snapshot
+	return l.state.Seconds, l.state.Paused, l.state.Snapshot
 }
 
 // Closed reports whether session.closed confirmed final usage. Parameters:
 // none. Returns: true after a final usage snapshot.
-func (l *OpenAILiveLedger) Closed() bool { return l.closed }
+func (l *OpenAILiveLedger) Closed() bool { return l.state.Closed }
+
+// Refused reports whether the provider refused the session before it started,
+// so nothing was billed. It takes no parameters.
+func (l *OpenAILiveLedger) Refused() bool {
+	return l.state.Rejected && !l.state.Started && !l.state.Snapshot && len(l.seen) == 0 && l.state.Carried == 0
+}
+
+// OpenAILiveEstimates supplies the conservative substitutes used for work whose
+// receipt is missing. Seconds bounds the whole session duration, Call prices one
+// backend call from its settings and DecisionInput is the input of one Decisions
+// evaluation.
+type OpenAILiveEstimates struct {
+	Seconds       float64
+	Call          func(OpenAILiveCall) Record
+	DecisionInput int64
+}
+
+// Final returns the complete billable ledger. Confirmed receipts are used as
+// reported; an unconfirmed duration, every backend call without a receipt and
+// every assumed unobserved call are replaced by labelled estimates, so missing
+// evidence is always charged and never silently dropped. The collector itself is
+// unchanged and stays exportable. Parameters: estimates supplies the
+// substitutes. Returns: the ledger and whether it contains any estimate.
+func (l *OpenAILiveLedger) Final(estimates OpenAILiveEstimates) (*Ledger, bool) {
+	out := NewLedger()
+	estimated := false
+	add := func(record Record) {
+		estimated = estimated || record.Estimate != ""
+		record.Tools = l.pricedTools(record.Tools)
+		out.Records = append(out.Records, record)
+		out.InputTokens += record.Tokens.Input
+		out.OutputTokens += record.Tokens.Output
+	}
+	out.Issues = append(out.Issues, l.state.Issues...)
+	if l.Refused() {
+		return out, false
+	}
+	duration := Record{Duration: true, Seconds: l.state.Seconds - l.state.Paused, PausedSeconds: l.state.Paused}
+	if !l.state.Closed && estimates.Seconds > l.state.Seconds {
+		duration.Seconds, duration.Estimate = estimates.Seconds-l.state.Paused, "unconfirmed_session_duration"
+	}
+	if l.state.Video {
+		duration.VideoSeconds = duration.Seconds
+	}
+	if duration.Seconds > 0 || duration.PausedSeconds > 0 {
+		add(duration)
+	}
+	for _, record := range l.state.Records {
+		add(record)
+	}
+	for _, record := range l.state.Decisions {
+		add(record)
+	}
+	estimate := func(call OpenAILiveCall, tools map[string]int64, reason string) {
+		if call.Model == "" || estimates.Call == nil {
+			return
+		}
+		record := estimates.Call(call)
+		record.Estimate, record.Tools = reason, l.assumedTools(tools)
+		add(record)
+	}
+	for _, call := range l.calls {
+		estimate(call.OpenAILiveCall, call.Tools, "backend_receipt_missing")
+	}
+	for range l.state.Unobserved {
+		estimate(l.state.Backend, nil, "backend_work_unobserved")
+	}
+	if l.state.Orphan != nil {
+		add(Record{Model: l.state.Backend.Model, Tools: l.state.Orphan.Tools, Estimate: "backend_call_unidentified"})
+	}
+	for _, record := range l.unobservedDecisions(estimates.DecisionInput) {
+		add(record)
+	}
+	return out, estimated
+}
+
+// issue records a bounded diagnostic. Parameters: message is payload-free.
+// Returns: an ErrIncompleteUsage error.
+func (l *OpenAILiveLedger) issue(message string) error {
+	return l.record(errors.Wrap(ErrIncompleteUsage, message))
+}
+
+// record retains err's bounded text and returns it with its classification.
+func (l *OpenAILiveLedger) record(err error) error {
+	if len(l.state.Issues) < MaxIssues {
+		l.state.Issues = append(l.state.Issues, boundedDiagnostic(err.Error()))
+	}
+	return errors.WithStack(err)
+}
+
+// capacity reports whether the retained keys reached the ledger bound. It takes
+// no parameters and returns ErrLedgerLimit when the session must stop.
+func (l *OpenAILiveLedger) capacity() error {
+	if len(l.seen)+len(l.state.Decisions) >= maxLiveKeys {
+		return l.stop()
+	}
+	return nil
+}
+
+// stop marks the ledger full. It returns the transport's terminal signal; final
+// usage and receipts of running work are still accepted while draining.
+func (l *OpenAILiveLedger) stop() error {
+	l.stopped = true
+	return errors.WithStack(ErrLedgerLimit)
+}
 
 // validLiveSeconds reports whether v is a finite non-negative duration.
 func validLiveSeconds(v float64) bool { return v >= 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }

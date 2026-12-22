@@ -41,6 +41,8 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 		}
 	}()
 	var lastFullResponse *ResponseAPIResponse
+	var items responseStreamItems
+	var generated responseGeneratedText
 	flushSupported := false
 	if _, ok := any(c.Writer).(http.Flusher); ok {
 		flushSupported = true
@@ -159,18 +161,15 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 			webSearchCount += newCalls
 		}
 
-		// Accumulate response text for token counting - only from delta events to avoid duplicates
-		if streamEvent != nil && strings.Contains(streamEvent.Type, "delta") {
-			// Only accumulate content from delta events to prevent duplication
-			if delta := extractStringFromRaw(streamEvent.Delta, "partial_json", "json", "text", "delta"); delta != "" {
-				responseText += delta
+		// Collect the generated text, which prices an answer without a receipt.
+		// Response objects repeat the whole output, other events one item of it.
+		if streamEvent == nil || streamEvent.Response != nil {
+			generated.answer(responseAPIChunk.Output)
+		} else {
+			if streamEvent.Type == rawReasoningDeltaEvent {
+				c.Set(streamReasoningSeenKey, true)
 			}
-		}
-
-		// Full snapshots are cumulative, not extra deltas. Use the larger
-		// billable view when a provider only supplies output at completion.
-		if snapshot := responseStreamSnapshotText(responseAPIChunk.Output); len(snapshot) > len(responseText) {
-			responseText = snapshot
+			generated.event(items.ofEvent(streamEvent), streamEvent, responseAPIChunk.Output)
 		}
 
 		// Accumulate usage information
@@ -182,6 +181,7 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 			if convertedUsage := responseAPIChunk.Usage.ToModelUsage(); convertedUsage != nil {
 				usage = convertedUsage
 			}
+			data = string(responseAPIChunk.Usage.restatedBody([]byte(data)))
 		}
 
 		// Pass through the original Response API event directly to client,
@@ -193,6 +193,8 @@ func ResponseAPIDirectStreamHandler(c *gin.Context, resp *http.Response, relayMo
 			lg.Debug("first response api native stream chunk flushed to client")
 		}
 	}
+
+	responseText = generated.text("")
 
 	// Log heartbeat diagnostics regardless of error state — critical for
 	// debugging reverse-proxy timeout (524) issues.

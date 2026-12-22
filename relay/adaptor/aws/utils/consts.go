@@ -2,7 +2,6 @@ package utils
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -669,61 +668,6 @@ func testModelAvailability(ctx context.Context, client *bedrockruntime.Client, m
 	}
 
 	return true
-}
-
-// ConvertModelID2CrossRegionProfile converts the model ID to a cross-region profile ID.
-// Enhanced version that uses aws-sdk-go-v2 patterns and includes availability testing.
-func ConvertModelID2CrossRegionProfile(ctx context.Context, model, region string) string {
-	lg := gmw.GetLogger(ctx)
-
-	// First check if this model requires a global inference profile
-	if allowedRegions, exists := GlobalProfileSourceRegions[model]; exists {
-		if slices.Contains(allowedRegions, region) {
-			globalModel := "global." + model
-			if slices.Contains(CrossRegionInferences, globalModel) {
-				lg.Debug("convert model to global cross-region profile",
-					zap.String("model", model),
-					zap.String("region", region),
-					zap.String("cross_region_profile", globalModel))
-				return globalModel
-			}
-			lg.Debug("global profile not found in CrossRegionInferences",
-				zap.String("model", model),
-				zap.String("region", region),
-				zap.String("expected_global_profile", globalModel))
-		} else {
-			lg.Debug("region not in GlobalProfileSourceRegions allowed list",
-				zap.String("model", model),
-				zap.String("region", region),
-				zap.Strings("allowed_regions", allowedRegions))
-		}
-	}
-
-	regionPrefixes := getRegionPrefixes(region)
-	if len(regionPrefixes) == 0 {
-		lg.Debug("unsupported region for cross-region inference, using raw model ID",
-			zap.String("model", model),
-			zap.String("region", region))
-		return model
-	}
-
-	for _, regionPrefix := range regionPrefixes {
-		newModelID := regionPrefix + "." + model
-		if slices.Contains(CrossRegionInferences, newModelID) {
-			lg.Debug("convert model to cross-region profile",
-				zap.String("model", model),
-				zap.String("region", region),
-				zap.String("region_prefix", regionPrefix),
-				zap.String("cross_region_profile", newModelID))
-			return newModelID
-		}
-	}
-
-	lg.Debug("no cross-region profile found, using raw model ID",
-		zap.String("model", model),
-		zap.String("region", region),
-		zap.Strings("tried_prefixes", regionPrefixes))
-	return model
 }
 
 // ConvertModelID2CrossRegionProfileWithFallback provides enhanced conversion with runtime availability testing

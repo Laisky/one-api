@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"unicode/utf8"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/random"
@@ -56,11 +58,13 @@ func (h *chatToResponseStreamBridge) closePrimaryMessage(c *gin.Context) {
 	item := h.emitPrimaryMessageDone(c)
 	h.sealedMessages = append(h.sealedMessages, sealedReasoningItem{index: h.messageOutputIndex, item: item})
 	h.messageOpened = false
-	h.textBuilder.Reset()
 	if choice := h.choices[h.primaryChoiceIndex]; choice != nil {
 		choice.contentParts = nil
 		choice.contentDone = 0
+		choice.annotations = nil
+		choice.messageStart += utf8.RuneCountInString(h.textBuilder.String())
 	}
+	h.textBuilder.Reset()
 	h.messageItemID = "msg_" + random.GetRandomString(16)
 	h.messageOutputIndex = -1
 }

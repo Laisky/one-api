@@ -127,7 +127,7 @@ func streamResponseXunfei2OpenAI(c *gin.Context, xunfeiResponse *ChatResponse) *
 		Id:      tracing.GenerateChatCompletionID(c),
 		Object:  "chat.completion.chunk",
 		Created: helper.GetTimestamp(),
-		Model:   "SparkDesk",
+		Model:   openai_compatible.ResponseModelName(c, "SparkDesk"),
 		Choices: []openai.ChatCompletionsStreamResponseChoice{choice},
 	}
 	return &response

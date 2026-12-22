@@ -190,7 +190,9 @@ func TestSecurityNativeResponseTierAdmission(t *testing.T) {
 					receiptOutput = 2
 				}
 				if scenario == "no_usage" {
-					receiptOutput = openai.CountTokenText("done", name)
+					// The count of the visible text is only an estimate, so the
+					// charge stays at the hold for the whole output limit.
+					receiptOutput = output
 				}
 				charged = quotautil.Compute(quotautil.ComputeInput{
 					Usage:     &relaymodel.Usage{PromptTokens: got.Prompt, CompletionTokens: receiptOutput},
@@ -235,11 +237,11 @@ func TestSecurityNativeResponseTierAdmission(t *testing.T) {
 				require.GreaterOrEqual(t, reloadUserQuota(t), int64(0))
 				require.GreaterOrEqual(t, token.RemainQuota, int64(0))
 				require.Equal(t, charged, token.UsedQuota)
-				if scenario == "flat_control" || scenario == "funded" || scenario == "default_configured" || scenario == "uppercase_cap" || scenario == "free_group" {
+				if scenario == "flat_control" || scenario == "funded" || scenario == "no_usage" || scenario == "default_configured" || scenario == "uppercase_cap" || scenario == "free_group" {
 					require.Equal(t, held, charged)
 				}
-				if scenario == "partial_output" || scenario == "no_usage" {
-					require.Less(t, charged, held, "preserve existing measured-output and terminal text-estimate reconciliation")
+				if scenario == "partial_output" {
+					require.Less(t, charged, held, "preserve existing measured-output reconciliation")
 				}
 			}
 		})

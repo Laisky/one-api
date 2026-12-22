@@ -24,6 +24,7 @@ var ModelRatios = completeOpenAIModelCatalog(adaptor.JoinModelCatalogs(
 	gpt5ModelRatios,
 	gpt56ModelRatios,
 	gpt6ModelRatios,
+	industryModelRatios,
 	oSeriesModelRatios,
 	specializedModelRatios,
 	embeddingModelRatios,

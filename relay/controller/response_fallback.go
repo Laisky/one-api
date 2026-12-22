@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,8 @@ import (
 	"github.com/Laisky/one-api/common/metrics"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
+	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/apitype"
@@ -67,16 +70,36 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		)
 	}
 
+	// The conversion rewrites a choice of a hosted tool into one of a function.
+	// The response states the caller's choice, so the conversion gets a copy.
+	callerChoice := responseAPIRequest.ToolChoice
+	forcesSearch := forcesHostedWebSearch(callerChoice)
+	var err error
+	if responseAPIRequest.ToolChoice, err = copyToolChoice(callerChoice); err != nil {
+		return openai.ErrorWrapper(errors.Wrap(err, "copy tool_choice"), "convert_response_api_request_failed", http.StatusBadRequest)
+	}
 	chatRequest, err := openai.ConvertResponseAPIToChatCompletionRequestWithOptions(responseAPIRequest, toolCatalog, responseFallbackConversionOptions(meta))
+	responseAPIRequest.ToolChoice = callerChoice
 	if err != nil {
 		if errors.Is(err, openai.ErrResponseBackgroundUnsupported) {
 			return openai.ErrorWrapper(err, "background_not_supported", http.StatusBadRequest)
 		}
 		return openai.ErrorWrapper(err, "convert_response_api_request_failed", http.StatusBadRequest)
 	}
+	if forcesSearch {
+		chatRequest.ToolChoice = map[string]any{"type": tooling.BuiltinWebSearch}
+	}
 	downstreamStream := chatRequest.Stream
 	originalChatTools := append([]relaymodel.Tool(nil), chatRequest.Tools...)
-	responseTools := responseToolsForMCP(meta, responseAPIRequest)
+	responseTools := slices.DeleteFunc(responseToolsForMCP(meta, responseAPIRequest), func(tool relaymodel.Tool) bool {
+		return openai.LowersToTypedTool(tool.Type) // the converted request has it already
+	})
+	// The conversion applied allowed_tools to the tools that it converts.
+	if mode, allowed, ok := openai.SelectAllowedTools(callerChoice, responseTools); ok {
+		if responseTools = allowed; len(allowed) > 0 {
+			chatRequest.ToolChoice = mode
+		}
+	}
 	if len(responseTools) > 0 {
 		chatRequest.Tools = append(chatRequest.Tools, responseTools...)
 	}
@@ -131,16 +154,20 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		chatRequest.Tools = originalChatTools
 	}
 	if registry != nil {
+		registry.limits.limitTotal(responseAPIRequest.MaxToolCalls)
 		if prunedTools := pruneResponseOnlyToolsAfterMCPExpansion(chatRequest); len(prunedTools) > 0 {
 			lg.Debug("pruned response-only tools after mcp expansion", zap.Strings("tools", prunedTools))
 		}
-		responseAPIRequest.ToolChoice = normalizeMCPToolChoiceForResponse(responseAPIRequest.ToolChoice, mcpToolNames)
 		chatRequest.ToolChoice = normalizeChatToolChoiceForMCP(chatRequest.ToolChoice, mcpToolNames)
 		if chatRequest.Stream {
 			lg.Debug("mcp tool execution uses non-streaming upstream rounds")
 			chatRequest.Stream = false
 			meta.IsStream = false
 		}
+	}
+
+	if chosen, ok := chosenDeclaredTool(callerChoice, chatRequest.Tools, registry); ok {
+		chatRequest.ToolChoice = chosen
 	}
 
 	origWriter := c.Writer
@@ -196,7 +223,20 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	if searchErr := planResponseFallbackClaudeWebSearch(c, meta, channelRecord, requestAdaptor, responseAPIRequest, chatRequest, registry != nil, mcpToolNames); searchErr != nil {
 		return searchErr
 	}
+	if limitErr := shareClaudeToolCalls(c, meta, chatRequest, responseAPIRequest.MaxToolCalls, registry); limitErr != nil {
+		return limitErr
+	}
+	if toolErr := planChatClaudeTools(c, meta, channelRecord, requestAdaptor, chatRequest, registry != nil); toolErr != nil {
+		return toolErr
+	}
+	if _, _, limited := openai.SelectAllowedTools(callerChoice, nil); limited && len(chatRequest.Tools) == 0 && anthropic.ConvertedWebSearchTool(c) == nil {
+		chatRequest.ToolChoice = nil // no allowed tool is left to choose
+	}
 
+	// Reserve and settle at the admitted processing tier.
+	if err := admitChatServiceTier(c, meta, chatRequest); err != nil {
+		return wrapConvertRequestError(err)
+	}
 	// Refuse an invalid client prompt_cache_options before the reservation;
 	// the sanitized value is applied to the serialized provider bytes below.
 	if _, _, err := clientPromptCacheControlsFor(c, meta); err != nil {
@@ -225,6 +265,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	}
 	promptTokens := promptUsage.PromptTokens
 	meta.PromptTokens = promptTokens
+	promptUsage = loweredProcessingUsage(c, meta, chatRequest, promptUsage)
 	// Before the reservation, so the hold covers the output ceiling a
 	// Claude-lowered request sends when the client set none.
 	applyResponseFallbackClaudeMaxOutput(c, meta, responseAPIRequest, chatRequest, channelModelConfigs, pricingAdaptor, promptTokens)
@@ -250,6 +291,8 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 			QuotedQuota:         estimatePreConsumedQuota(chatRequest, promptUsage, modelRatio, completionRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta),
 			ChannelModelConfigs: channelModelConfigs, ChannelCompletionRatio: channelCompletionRatio,
 			PricingAdaptor: pricingAdaptor, RequestTime: meta.StartTime, Ctx: gmw.Ctx(c),
+			ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(pricingAdaptor, meta),
+			RequestAudio:  meta.RequestAudio,
 			FlushInterval: time.Duration(config.StreamingBillingIntervalSec) * time.Second,
 		})
 		streaming.StoreTracker(c, tracker)
@@ -267,7 +310,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 			if refundClaudeAdmission(c, execErr, preConsumedQuota, meta.TokenId) {
 				return execErr
 			}
-			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "mcp_tool_loop_failed")
+			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota+incrementalCharged, meta.TokenId, "mcp_tool_loop_failed")
 			return execErr
 		}
 		applyOutputImageCharges(c, &usage, meta)
@@ -383,6 +426,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	}
 
 	scopeChatRequestForDestination(c, meta, chatRequest)
+	typedTools := tooling.CollectTypedTools(chatRequest.Tools)
 	convertedRequest, err := preparedGoogleOrConvertRequest(c, meta, chatRequest, requestAdaptor)
 	if err != nil {
 		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "convert_request_failed")
@@ -396,10 +440,15 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "marshal_converted_request_failed")
 		return openai.ErrorWrapper(err, "marshal_converted_request_failed", http.StatusInternalServerError)
 	}
+	if err := typedTools.Require(jsonData); err != nil {
+		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "convert_request_failed")
+		return wrapConvertRequestError(err)
+	}
 	if jsonData, err = applyClientPromptCacheOptions(c, meta, jsonData); err != nil {
 		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "prompt_cache_options_refused")
 		return wrapConvertRequestError(err)
 	}
+	recordStatedServiceTier(meta, jsonData)
 	requestBody := bytes.NewBuffer(jsonData)
 
 	resp, err := requestAdaptor.DoRequest(c, meta, requestBody)
@@ -408,9 +457,11 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 			retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain")) {
 			_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, doRequestRefundReason(err))
 		}
-		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
+		return wrapDoRequestError(err)
 	}
 	upstreamCapture := wrapUpstreamResponse(resp)
+	tooling.ObserveHostedTools(c, meta, resp)
+	reportedTier := observeReportedServiceTier(meta, resp)
 
 	// Record provisional quota usage for reconciliation
 	if requestId := c.GetString(ctxkey.RequestId); requestId != "" {
@@ -448,6 +499,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 	}
+	reportedTier.attach(c, usage)
 	applyNativeGoogleUsageEvidence(c, usage)
 	if upstreamCapture != nil {
 		logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "response_api_fallback")
@@ -483,6 +535,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	}
 	applyOutputAudioCharges(c, &usage, meta)
 	applyOutputVideoCharges(c, &usage, meta)
+	dropTokenBilledAdvisorCalls(c, channelRecord)
 	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
 
 	if respErr == nil && capture != nil {
@@ -612,7 +665,7 @@ func pruneResponseOnlyToolsAfterMCPExpansion(request *relaymodel.GeneralOpenAIRe
 	pruned := make([]string, 0)
 	kept := make([]relaymodel.Tool, 0, len(request.Tools))
 	for _, tool := range request.Tools {
-		if tool.Function != nil {
+		if tool.Function != nil || openai.LowersToTypedTool(tool.Type) {
 			kept = append(kept, tool)
 			continue
 		}

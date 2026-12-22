@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -9,12 +10,10 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
-	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -23,12 +22,9 @@ import (
 
 // planResponseFallbackClaudeWebSearch decides whether this fallback attempt
 // forwards the admitted Responses web_search declaration to a Claude upstream
-// as a server-side web search tool. When it does, it records the Claude
-// declaration for the request converter and the paid allowance that the Chat
-// reservation adds (anthropic.ConvertedWebSearchMaxUses searches at the
-// admitted per-call price, the max_uses the converted tool carries). Billing itself uses
-// the upstream usage.server_tool_use receipt through the shared server-tool
-// path. Platforms without a metered Claude web search keep the historical drop.
+// as a server-side web search tool, as forwardClaudeWebSearch describes. Codex
+// declares the search on every request, so platforms without a metered Claude
+// web search keep the historical drop, unless tool_choice forces the search.
 //
 // Parameters: c is the request context; meta the mapped request metadata;
 // channel/provider the admission policy sources; request the hydrated
@@ -38,57 +34,39 @@ import (
 func planResponseFallbackClaudeWebSearch(c *gin.Context, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor,
 	request *openai.ResponseAPIRequest, chatRequest *relaymodel.GeneralOpenAIRequest, mcpActive bool, mcpToolNames map[string]struct{}) *relaymodel.ErrorWithStatusCode {
 	// Every attempt starts without a forwarded search so a retry on another
-	// channel never inherits the previous channel's declaration or allowance.
+	// channel never inherits the previous channel's declaration. The admission of
+	// the Chat request has set the allowance of this attempt.
 	anthropic.SetConvertedWebSearchTool(c, nil)
-	c.Set(ctxkey.ResponseFallbackToolAllowanceQuota, int64(0))
 
 	declaration, ok := responseWebSearchDeclaration(request)
 	if !ok {
 		return nil
+	}
+	if _, allowed, limited := openai.SelectAllowedTools(request.ToolChoice, []relaymodel.Tool{{Type: declaration.Type}}); limited && len(allowed) == 0 {
+		return nil // tool_choice does not let the model search
 	}
 	lg := gmw.GetLogger(c)
 	if _, servedByMCP := mcpToolNames[tooling.BuiltinWebSearch]; mcpActive || servedByMCP {
 		lg.Debug("response fallback web search stays on the MCP path", zap.Bool("mcp_active", mcpActive), zap.Bool("served_by_mcp", servedByMCP))
 		return nil
 	}
-	toolType := anthropic.ConvertedWebSearchToolType(meta)
-	if toolType == "" {
-		lg.Debug("response fallback upstream has no metered Claude web search; dropping declaration", zap.Int("channel_type", meta.ChannelType))
-		return nil
-	}
-	if chatRequest != nil {
-		for _, tool := range chatRequest.Tools {
-			if tool.Function != nil && tool.Function.Name == tooling.BuiltinWebSearch {
-				lg.Debug("response fallback web search skipped: a caller tool already uses its name")
-				return nil
-			}
-		}
-	}
-	converted, err := anthropic.ConvertedWebSearchToolFromResponses(declaration, toolType)
+	search, err := openai.ResponsesWebSearchRequest(declaration)
 	if err != nil {
-		return openai.ErrorWrapper(err, "response_fallback_not_supported", http.StatusBadRequest)
+		return openai.ErrorWrapper(err, "invalid_response_api_request", http.StatusBadRequest)
 	}
-	quotes, err := tooling.BuiltinToolQuotes(gmw.Ctx(c), request.Model, meta, channel, provider, map[string]struct{}{tooling.BuiltinWebSearch: {}})
-	if err != nil {
-		return openai.ErrorWrapper(errors.Wrap(err, "price converted Claude web search"), builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
+	skipped, apiErr := forwardClaudeWebSearch(c, meta, channel, provider, chatRequest, claudeHostedSearch{
+		HostedWebSearch: search,
+		// The search is the only hosted tool Claude gets, so its max_uses is the
+		// request's limit on all of them.
+		limits: []*int64{request.MaxToolCalls}, optionsCode: "response_fallback_not_supported",
+	})
+	if skipped == claudeSearchNoPlatform && forcesHostedWebSearch(chatRequest.ToolChoice) {
+		return wrapConvertRequestError(errors.WithStack(adaptor.UnsupportedTool(declaration.Type)))
 	}
-	allowance := tooling.SaturatingToolAllowance(quotes[tooling.BuiltinWebSearch], int64(anthropic.ConvertedWebSearchMaxUses))
-	if deepseekcompat.UsesDeepSeekToolReceiptContract(meta) {
-		// The DeepSeek conservative floor recorded at admission already funds
-		// Search; reserving it twice would only inflate the hold.
-		allowance = 0
+	if skipped != "" {
+		lg.Debug("response fallback drops the web search declaration", zap.String("reason", skipped), zap.Int("channel_type", meta.ChannelType))
 	}
-	anthropic.SetConvertedWebSearchTool(c, converted)
-	c.Set(ctxkey.ResponseFallbackToolAllowanceQuota, allowance)
-	lg.Debug("response fallback forwards Claude server web search",
-		zap.String("tool_type", toolType),
-		zap.Int64("quota_per_search", quotes[tooling.BuiltinWebSearch]),
-		zap.Int64("reserved_tool_allowance", allowance),
-		zap.Int("allowed_domains", len(converted.AllowedDomains)),
-		zap.Int("blocked_domains", len(converted.BlockedDomains)),
-		zap.Bool("user_location", converted.UserLocation != nil),
-	)
-	return nil
+	return apiErr
 }
 
 // responseWebSearchDeclaration returns the first root tool whose canonical
@@ -105,6 +83,21 @@ func responseWebSearchDeclaration(request *openai.ResponseAPIRequest) (openai.Re
 		}
 	}
 	return openai.ResponseAPITool{}, false
+}
+
+// copyToolChoice returns a deep copy of a decoded tool_choice, for a conversion that
+// rewrites it in place. Parameters: choice is the decoded JSON value. Returns: the copy,
+// or an encoding error.
+func copyToolChoice(choice any) (any, error) {
+	encoded, err := json.Marshal(choice)
+	if err != nil {
+		return nil, errors.Wrap(err, "encode tool_choice")
+	}
+	var copied any
+	if err := json.Unmarshal(encoded, &copied); err != nil {
+		return nil, errors.Wrap(err, "decode tool_choice")
+	}
+	return copied, nil
 }
 
 // responseWebSearchCallID maps a provider search invocation ID onto the ws_

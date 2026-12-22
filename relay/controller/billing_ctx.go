@@ -22,6 +22,8 @@ type billingIdentity struct {
 	provisionalLogID int
 	traceID          string
 	toolSummary      *model.ToolUsageSummary
+	// output describes the generation that was admitted, nil when none was.
+	output *outputAdmission
 }
 
 type billingIdentityKey struct{}
@@ -58,6 +60,7 @@ func billingIdentityFromGinContext(c *gin.Context) billingIdentity {
 			id.toolSummary = summary
 		}
 	}
+	id.output = outputAdmissionFrom(c)
 	return id
 }
 

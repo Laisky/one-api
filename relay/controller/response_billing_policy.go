@@ -1,17 +1,28 @@
 package controller
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/tooling"
 )
 
-// validateNativeResponseToolBilling admits only local tools and hosted tools
-// with an implemented native Responses billing path. Unknown tool types must
-// not silently acquire paid upstream execution when a provider adds a feature.
+// toolBillingUnsupportedCode is the client error code for a tool whose charge the
+// gateway cannot determine.
+const toolBillingUnsupportedCode = "tool_billing_not_supported"
+
+// validateNativeResponseToolBilling admits local tools, tools that cost only
+// tokens and hosted tools with an implemented billing path. Unknown tool types
+// must not silently acquire paid upstream execution when a provider adds a
+// feature. Parameters: tools are the declared tools. Returns: nil or a
+// client-facing error. It knows no channel, so admitNativeResponseTools
+// additionally checks the whitelist and prices before quota is reserved.
 func validateNativeResponseToolBilling(tools []openai.ResponseAPITool) error {
 	for _, tool := range tools {
 		kind := strings.ToLower(strings.TrimSpace(tool.Type))
@@ -31,15 +42,57 @@ func validateNativeResponseToolBilling(tools []openai.ResponseAPITool) error {
 			}
 			continue
 		}
-		if kind == "function" || kind == "custom" || (kind == "" && tool.Function != nil) {
+		if kind == "" && tool.Function != nil {
 			continue
 		}
-		if tooling.NormalizeBuiltinType(kind) == "web_search" {
-			continue
+		if class, _ := tooling.ClassifyResponseTool(kind); class == tooling.ResponseToolUnknown {
+			return errors.Errorf("native Responses tool %q has no supported billing path", tool.Type)
 		}
-		return errors.Errorf("native Responses tool %q has no supported billing path", tool.Type)
 	}
 	return nil
+}
+
+// admitNativeResponseTools decides whether a channel may run the tools of a
+// native Responses request, on every transport and before quota is reserved.
+// Parameters: ctx carries request correlation, source supplies the whitelist and
+// prices, modelName is the provider's model, tools are the declared tools, and raw
+// is the same array as the caller sent it, empty when unavailable; it holds the
+// container settings the typed form drops. Returns: an empty code and nil, or the
+// client error code and reason of the refusal.
+func admitNativeResponseTools(ctx context.Context, source tooling.HostedToolPolicy, modelName string, tools []openai.ResponseAPITool, raw json.RawMessage) (string, error) {
+	if err := validateNativeResponseToolBilling(tools); err != nil {
+		return toolBillingUnsupportedCode, err
+	}
+	types := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		if tool.Type != "" {
+			types = append(types, tool.Type)
+		}
+	}
+	if err := tooling.AdmitHostedTools(ctx, source, modelName, types); err != nil {
+		return builtinToolAdmissionErrorCode(err), errors.Wrap(err, "admit Responses tools")
+	}
+	if _, err := tooling.HostedToolKeys(raw); err != nil {
+		return toolBillingUnsupportedCode, errors.Wrap(err, "price Responses tools")
+	}
+	return "", nil
+}
+
+// requestedResponseTools returns the tools array of the request body. Parameters:
+// c holds the buffered body. Returns: the raw array, nil when the body is
+// unavailable or not a JSON object and the typed request is authoritative.
+func requestedResponseTools(c *gin.Context) json.RawMessage {
+	body, err := common.GetRequestBody(c)
+	if err != nil {
+		return nil
+	}
+	var root struct {
+		Tools json.RawMessage `json:"tools"`
+	}
+	if err := json.Unmarshal(body, &root); err != nil {
+		return nil
+	}
+	return root.Tools
 }
 
 // nativeResponseRootDenied lists reviewed typed fields that are never forwarded
@@ -62,8 +115,9 @@ func nativeResponseRootAllowed(key string) bool {
 	switch key {
 	case "thinking", "output_config", "input", "model", "extra_body",
 		"include", "instructions", "max_output_tokens",
+		"max_tool_calls", // limits the paid tool calls of the request
 		"metadata", "parallel_tool_calls", "previous_response_id", "prompt",
-		promptCacheOptionsRootKey, // sanitized or removed by normalizeNativeOpenAIStandardTier
+		promptCacheOptionsRootKey, // sanitized or removed by normalizeNativeOpenAIControls
 		promptCacheKeyRootKey,     // replaced by the tenant-scoped typed value in syncResponsePromptCacheKey
 		"reasoning", "service_tier", "store", "stream", "temperature", "text",
 		"tool_choice", "tools", "top_p", "top_logprobs", "truncation", "user":
@@ -114,7 +168,7 @@ func validResponseNamespaceName(name string) bool {
 // exposing unsupported paid receipts through the existing capability error code.
 func builtinToolAdmissionErrorCode(err error) string {
 	if errors.Is(err, tooling.ErrBuiltinToolBillingUnsupported) {
-		return "tool_billing_not_supported"
+		return toolBillingUnsupportedCode
 	}
 	return "tool_not_allowed"
 }

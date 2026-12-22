@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
@@ -193,10 +194,11 @@ func (s *httpStreamState) writeWebSearchCall(c *gin.Context, call model.WebSearc
 	return s.writeChat(c, chunk)
 }
 
-// separateServerText prefixes the first text written after a server-tool
-// round with claudeServerTextSeparator. Parameters: chunk is a converted text
-// chunk. Returns: nothing; the chunk is updated in place.
-func (s *httpStreamState) separateServerText(chunk *openai.ChatCompletionsStreamResponse) {
+// placeText prefixes the first text written after a server-tool round with
+// claudeServerTextSeparator, and records which characters of the converted message the
+// text covers. Parameters: chunk is a converted text chunk, updated in place, and block
+// the text block it belongs to.
+func (s *httpStreamState) placeText(chunk *openai.ChatCompletionsStreamResponse, block *streamTextBlock) {
 	if chunk == nil || len(chunk.Choices) == 0 {
 		return
 	}
@@ -206,7 +208,13 @@ func (s *httpStreamState) separateServerText(chunk *openai.ChatCompletionsStream
 	}
 	if s.separatorPending {
 		chunk.Choices[0].Delta.Content = claudeServerTextSeparator + text
+		s.textLength += utf8.RuneCountInString(claudeServerTextSeparator)
 		s.separatorPending = false
 	}
+	if !block.placed {
+		block.placed, block.start = true, s.textLength
+	}
+	s.textLength += utf8.RuneCountInString(text)
+	block.end = s.textLength
 	s.textEmitted = true
 }

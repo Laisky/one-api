@@ -27,7 +27,9 @@ func MarkInvocation(c *gin.Context) { c.Set(ctxkey.UpstreamRequestPossiblyForwar
 func InvocationError(c *gin.Context, err error) *relaymodel.ErrorWithStatusCode {
 	status := http.StatusInternalServerError
 	var response *smithyhttp.ResponseError
-	if errors.As(err, &response) {
+	// A dropped connection has status 0 and an undecodable answer has its 2xx
+	// status. Neither may reach the client as the status of a failure.
+	if errors.As(err, &response) && response.HTTPStatusCode() >= http.StatusBadRequest {
 		status = response.HTTPStatusCode()
 	}
 	var apiErr smithy.APIError

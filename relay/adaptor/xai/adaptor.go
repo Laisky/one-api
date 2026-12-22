@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -78,6 +79,8 @@ type ImageResponse struct {
 }
 
 // ToModelUsage converts ResponseAPIUsage to the standard model.Usage format.
+// xAI documents responses whose reasoning tokens are only part of total_tokens;
+// they are added to the output, because reasoning costs the output price.
 // Returns nil if the ResponseAPIUsage instance is nil.
 func (r *ResponseAPIUsage) ToModelUsage() *model.Usage {
 	if r == nil {
@@ -91,7 +94,19 @@ func (r *ResponseAPIUsage) ToModelUsage() *model.Usage {
 	}
 	usage.PromptTokensDetails = r.InputTokensDetails.toModel()
 	usage.CompletionTokensDetails = r.OutputTokensDetails.toModel()
+	usage.RestateFromTotal()
 	return usage
+}
+
+// restatedBody returns the provider's JSON for the client with r's counters in
+// OpenAI semantics. Parameters: raw is the Responses object or event that carried r.
+// Returns: raw itself when xAI already counts reasoning inside output_tokens.
+func (r *ResponseAPIUsage) restatedBody(raw []byte) []byte {
+	usage := r.ToModelUsage()
+	if usage == nil || (usage.PromptTokens == r.InputTokens && usage.CompletionTokens == r.OutputTokens) {
+		return raw
+	}
+	return model.RewriteUsageCounters(raw, usage)
 }
 
 // toModel converts ResponseAPIInputTokensDetails to model.UsagePromptTokensDetails.
@@ -411,6 +426,13 @@ func (a *Adaptor) handleResponseAPIResponse(c *gin.Context, resp *http.Response,
 		// Non-fatal; continue without usage
 	} else if responseAPIResp.Usage != nil {
 		usage = responseAPIResp.Usage.ToModelUsage()
+		responseBody = responseAPIResp.Usage.restatedBody(responseBody)
+	}
+	if usage == nil || usage.PromptTokens <= 0 || usage.CompletionTokens <= 0 {
+		// Without both counts the answer is measured here and labeled.
+		usage = model.ParseResponseUsage(responseBody, meta.PromptTokens, func(text string) int {
+			return openai_compatible.CountTokenText(text, meta.ActualModelName)
+		})
 	}
 
 	// Copy response to client
@@ -422,9 +444,11 @@ func (a *Adaptor) handleResponseAPIResponse(c *gin.Context, resp *http.Response,
 	if resp.Header.Get("Content-Type") == "" {
 		c.Writer.Header().Set("Content-Type", "application/json")
 	}
+	c.Writer.Header().Set("Content-Length", strconv.Itoa(len(responseBody)))
 	c.Writer.WriteHeader(resp.StatusCode)
 	if _, writeErr := c.Writer.Write(responseBody); writeErr != nil {
-		return nil, openai_compatible.ErrorWrapper(writeErr, "write_response_body_failed", http.StatusInternalServerError)
+		// The provider finished and charges for its work, whoever received it.
+		return usage, openai_compatible.ErrorWrapper(writeErr, "write_response_body_failed", http.StatusInternalServerError)
 	}
 
 	return usage, nil

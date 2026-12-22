@@ -138,6 +138,13 @@ const (
 	LogMetadataKeyCacheWrite5m = "ephemeral_5m"
 	// LogMetadataKeyCacheWrite1h records the count of 1-hour window cache write tokens.
 	LogMetadataKeyCacheWrite1h = "ephemeral_1h"
+	// LogMetadataKeyCacheWrite12h records the count of 12-hour window cache write tokens.
+	LogMetadataKeyCacheWrite12h = "ephemeral_12h"
+	// LogMetadataKeyServiceTier records the processing tier whose price was charged, when it is not the standard one.
+	LogMetadataKeyServiceTier = "service_tier"
+	// LogMetadataKeyProcessingMultiplier records the factor that processing tier, speed and location applied to the
+	// standard token rates, when it is not 1.
+	LogMetadataKeyProcessingMultiplier = "processing_multiplier"
 	// LogMetadataKeyProvisional marks a consume log entry as provisional (pre-consumed, awaiting reconciliation).
 	// Post-billing removes this flag when the log is reconciled with actual usage.
 	LogMetadataKeyProvisional = "provisional"

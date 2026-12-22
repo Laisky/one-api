@@ -84,22 +84,16 @@ func TestGeminiLiveCapturedSessionBills(t *testing.T) {
 	require.EqualValues(t, 161, ledger.OutputTokens)
 }
 
-// TestGeminiLiveUnattributedCostsCheapestModality prices an unexplained
-// remainder. Parameters: t is the test handle. Returns: none. The remainder is
-// charged, but only at the lowest rate the receipt could justify, so a provider
-// gap can never inflate a caller's bill.
-func TestGeminiLiveUnattributedCostsCheapestModality(t *testing.T) {
+// TestGeminiLiveUnattributedCostsDearestModality prices an unexplained
+// remainder. Parameters: t is the test handle. Returns: none. Google does not say
+// which modality it was, so it costs the highest rate it can have.
+func TestGeminiLiveUnattributedCostsDearestModality(t *testing.T) {
 	t.Parallel()
 	record, err := DecodeGeminiUsage([]byte(liveOrdinaryTurnReceipt))
 	require.NoError(t, err)
 	rates := Rates{Text: 0.75, Audio: 3, Image: 1, Video: 1, OutputText: 4.5, OutputAudio: 12}
 	cost, err := Cost(record, rates)
 	require.NoError(t, err)
-	// 306*0.75 + 222*3 + 20*0.75 (unattributed at the text rate) + 100*4.5 + 61*12
-	require.InDelta(t, 306*0.75+222*3+20*0.75+100*4.5+61*12, cost, 1e-9)
-
-	// An unpriced modality must not drag the remainder down to free.
-	cost, err = Cost(record, Rates{Text: 0, Audio: 3, Image: 1, Video: 1, OutputText: 4.5, OutputAudio: 12})
-	require.NoError(t, err)
-	require.InDelta(t, 222*3+20*1+100*4.5+61*12, cost, 1e-9)
+	// 306*0.75 + 222*3 + 20*3 (unattributed at the audio rate) + 100*4.5 + 61*12
+	require.InDelta(t, 306*0.75+222*3+20*3+100*4.5+61*12, cost, 1e-9)
 }

@@ -37,13 +37,14 @@ type ResponseFallbackConversionOptions struct {
 	RequireToolResultPairing bool
 	NativeMedia              bool
 	PreserveJSONSchema       bool
+	// ClaudeContent marks an upstream served by the Claude Messages converter,
+	// which takes files as document blocks and prompt-cache breakpoints on parts.
+	ClaudeContent bool
 }
 
 // ConvertResponseAPIToChatCompletionRequestWithOptions lowers a request using the supplied provider capabilities and matching catalog.
 // It returns a Chat request or a wrapped validation error, without mutating caller schemas.
 func ConvertResponseAPIToChatCompletionRequestWithOptions(request *ResponseAPIRequest, catalog *ResponseFallbackToolCatalog, options ResponseFallbackConversionOptions) (*model.GeneralOpenAIRequest, error) {
-	nativeMedia := []bool{options.NativeMedia}
-
 	if request == nil {
 		return nil, errors.New("response api request is nil")
 	}
@@ -51,7 +52,7 @@ func ConvertResponseAPIToChatCompletionRequestWithOptions(request *ResponseAPIRe
 		return nil, errors.Wrap(err, "validate response fallback input")
 	}
 
-	if err := ValidateResponseAPIFallbackFidelity(request.Input, false, nativeMedia...); err != nil {
+	if err := ValidateResponseAPIFallbackFidelityWithOptions(request.Input, false, options); err != nil {
 		return nil, errors.Wrap(err, "validate response fallback fidelity")
 	}
 
@@ -152,6 +153,9 @@ func ConvertResponseAPIToChatCompletionRequestWithOptions(request *ResponseAPIRe
 	}
 
 	chatReq.Tools = catalog.Tools()
+	if mode, allowed, ok := SelectAllowedTools(chatReq.ToolChoice, chatReq.Tools); ok {
+		chatReq.ToolChoice, chatReq.Tools = mode, allowed
+	}
 
 	if chatReq.ToolChoice != nil {
 		chatReq.ToolChoice = sanitizeToolChoiceAgainstTools(chatReq.ToolChoice, chatReq.Tools)
@@ -314,6 +318,7 @@ func ConvertResponseAPIToChatCompletionRequestWithOptions(request *ResponseAPIRe
 							Name:      name,
 							Arguments: arguments,
 						},
+						ToolsetName: stringFromAny(v[responseLoweredToolset]),
 					}
 
 					if options.NativeMedia {
@@ -372,11 +377,12 @@ func ConvertResponseAPIToChatCompletionRequestWithOptions(request *ResponseAPIRe
 					callID, _ := v["call_id"].(string)
 					normalizedID := responseToolCallPairingID(fcID, callID)
 
-					// Image-bearing outputs keep their images: the tool message holds
+					// Image-bearing outputs keep their images, and Claude also gets
+					// files and cache breakpoints: the tool message holds
 					// the text and ToolResultParts the ordered parts (see
 					// attachToolResultMediaCarriers); other shapes stay stringified.
 					outputValue := responseToolOutputValue(v)
-					mediaParts, hasMedia := responseToolOutputMediaParts(outputValue)
+					mediaParts, hasMedia := responseToolOutputMediaParts(outputValue, options.ClaudeContent)
 					var output string
 					if hasMedia {
 						output = responseToolOutputText(mediaParts)
@@ -442,7 +448,7 @@ func ConvertResponseAPIToChatCompletionRequestWithOptions(request *ResponseAPIRe
 					continue
 				}
 			}
-			msg, err := responseContentItemToMessage(v, nativeMedia...)
+			msg, err := responseContentItemToMessage(v, options)
 			if err != nil {
 				return nil, errors.Wrap(err, "convert response api content to chat message")
 			}
@@ -566,8 +572,10 @@ func extractResponseAPIReasoningContent(item map[string]any) string {
 	return ""
 }
 
-// responseContentItemToMessage converts one supported Responses input item to a Chat message or returns an error.
-func responseContentItemToMessage(item map[string]any, nativeMedia ...bool) (*model.Message, error) {
+// responseContentItemToMessage converts one supported Responses input item to a
+// Chat message. Parameters: item is the decoded input item and options the
+// provider capabilities. Returns: the message, or an error for a malformed part.
+func responseContentItemToMessage(item map[string]any, options ResponseFallbackConversionOptions) (*model.Message, error) {
 	role := normalizeResponseMessageRoleForChat(item["role"], "user")
 
 	var namePtr *string
@@ -576,7 +584,7 @@ func responseContentItemToMessage(item map[string]any, nativeMedia ...bool) (*mo
 	}
 
 	message := &model.Message{Role: role, Name: namePtr}
-	if len(nativeMedia) > 0 && nativeMedia[0] {
+	if options.NativeMedia {
 		extra, err := responseGoogleMetadata(item["extra_content"])
 		if err != nil {
 			return nil, errors.Wrap(err, "restore Google message metadata")
@@ -612,7 +620,7 @@ func responseContentItemToMessage(item map[string]any, nativeMedia ...bool) (*mo
 					textSections = append(textSections, text)
 				}
 			case "input_file", "input_video", "video_url":
-				if len(nativeMedia) == 0 || !nativeMedia[0] {
+				if !options.NativeMedia && (!options.ClaudeContent || typeStr != "input_file") {
 					return nil, errors.WithStack(ErrResponseFallbackNotRepresentable)
 				}
 				media, err := (model.Message{Content: []any{partMap}}).ParseContentChecked()
@@ -669,7 +677,18 @@ func responseContentItemToMessage(item map[string]any, nativeMedia ...bool) (*mo
 					hasNonText = true
 				}
 			}
-			if len(nativeMedia) > 0 && nativeMedia[0] && len(parts) > beforeParts {
+			if options.ClaudeContent && len(parts) > beforeParts {
+				control, err := model.DecodeCacheControl(partMap["cache_control"])
+				if err != nil {
+					return nil, errors.Wrap(err, "validation failed: response content")
+				}
+				if control != nil {
+					// Joining the text sections would lose the breakpoint.
+					hasNonText = true
+					parts[len(parts)-1].CacheControl = control
+				}
+			}
+			if options.NativeMedia && len(parts) > beforeParts {
 				extra, err := responseGoogleMetadata(partMap["extra_content"])
 				if err != nil {
 					return nil, errors.Wrap(err, "restore Google content metadata")

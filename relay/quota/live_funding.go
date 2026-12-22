@@ -19,6 +19,8 @@ type LiveFunding struct {
 	tariff   LiveTariff
 	schedule adaptor.ModelConfig
 	minInput float64
+	// videoOutput prices generated video relative to text input; zero means unpriced.
+	videoOutput float64
 	// A field written by an unconditional tier is no longer observable
 	// from any earlier tier. The bounds scan can skip those overwritten values.
 	unconditionalInput, unconditionalCompletion int
@@ -40,6 +42,7 @@ func NewLiveFunding(name string, configs map[string]model.ModelConfigLocal, prov
 		minInput:           pricing.ResolveEffectivePricingForUsageFromConfig(0, 0, cfg).InputRatio,
 		unconditionalInput: -1, unconditionalCompletion: -1,
 	}
+	funding.videoOutput, _ = pricing.ResolveRealtimeVideoOutputRatio(name, configs, provider, at)
 	for i, tier := range cfg.Tiers {
 		if !pricing.TierApplies(0, 0, tier) {
 			continue
@@ -95,16 +98,17 @@ const liveEstimateTokenLimit = 1 << 40
 // Estimate prices known modalities and uses the most costly priced modality for
 // unattributed allowances. Parameters: e supplies conservative token bounds
 // and group the group quota multiplier. Returns: an upper bound on quota
-// across reachable tiers, or an error for invalid or unpriceable work.
+// across reachable tiers, or an error for invalid or unpriceable work. Tools have their
+// own prices, which do not depend on the tariff, and are not included.
 func (f LiveFunding) Estimate(e realtime.Estimate, group float64) (int64, error) {
-	for _, n := range [...]int64{e.Text, e.Audio, e.Image, e.Video, e.OutputText, e.OutputAudio, e.Context, e.Output} {
+	for _, n := range [...]int64{e.Text, e.Audio, e.Image, e.Video, e.OutputText, e.OutputAudio, e.OutputVideo, e.Context, e.Output} {
 		if n < 0 || n > liveEstimateTokenLimit {
 			return 0, errors.Wrap(realtime.ErrQuotaOverflow, "Gemini Live estimate exceeds the quota range")
 		}
 	}
 	t := f.tariff
 	if (e.Audio > 0 && !t.AudioInput.Priced()) || (e.OutputAudio > 0 && !t.AudioOutput.Priced()) ||
-		((e.Image > 0 || e.Video > 0) && !t.VisualInput.Priced()) {
+		((e.Image > 0 || e.Video > 0) && !t.VisualInput.Priced()) || (e.OutputVideo > 0 && f.videoOutput <= 0) {
 		return 0, errors.Wrap(realtime.ErrUnpriceableInput, "Gemini Live estimate uses an unpriced modality")
 	}
 
@@ -117,7 +121,7 @@ func (f LiveFunding) Estimate(e realtime.Estimate, group float64) (int64, error)
 		float64(e.Image+e.Video)*t.VisualInput.Multiplier +
 		float64(e.Context)*max(1, t.AudioInput.Multiplier, t.VisualInput.Multiplier)
 	audioOutput := input * t.AudioOutput.Multiplier
-	outputCost := float64(e.OutputText)*textOutput + float64(e.OutputAudio)*audioOutput +
+	outputCost := float64(e.OutputText)*textOutput + float64(e.OutputAudio)*audioOutput + float64(e.OutputVideo)*input*f.videoOutput +
 		float64(e.Output)*max(textOutput, audioOutput)
 	hold, err := realtime.RoundQuota(input*inputWeight+outputCost, group, 0)
 	if err != nil {

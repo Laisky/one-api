@@ -31,18 +31,6 @@ func TestNormalizeChatToolChoiceForMCP(t *testing.T) {
 	require.Equal(t, "web_search_20260209", function["name"])
 }
 
-// TestNormalizeMCPToolChoiceForResponse verifies Response API tool_choice normalization for MCP tools.
-func TestNormalizeMCPToolChoiceForResponse(t *testing.T) {
-	mcpNames := map[string]struct{}{"web_search_20260209": {}}
-	choice := map[string]any{"type": "web_search_20260209"}
-
-	normalized := normalizeMCPToolChoiceForResponse(choice, mcpNames)
-	result, ok := normalized.(map[string]any)
-	require.True(t, ok)
-	require.Equal(t, "function", result["type"])
-	require.Equal(t, "web_search_20260209", result["name"])
-}
-
 // TestMergeToolUsageSummaries merges MCP usage entries into existing summaries.
 func TestMergeToolUsageSummaries(t *testing.T) {
 	base := &model.ToolUsageSummary{

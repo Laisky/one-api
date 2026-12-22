@@ -38,9 +38,9 @@ func TestClaude52LocalRejectionAccounting(t *testing.T) {
 		channel             int
 		controls, wantError string
 	}{
-		{"native_fast", channeltype.Anthropic, `,"speed":"fast"`, "standard speed"},
+		{"native_unknown_speed", channeltype.Anthropic, `,"speed":"turbo"`, "speed must be"},
 		{"vertex_missing_tariff", channeltype.VertextAI, "", "explicit"},
-		{"vertex_fast", channeltype.VertextAI, `,"speed":"fast"`, "standard speed"},
+		{"vertex_unknown_speed", channeltype.VertextAI, `,"speed":"turbo"`, "speed must be"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			start := seedRetryDoubleChargeUser(t)
@@ -55,7 +55,7 @@ func TestClaude52LocalRejectionAccounting(t *testing.T) {
 			c := setupClaudeRetryContext(t, httptest.NewRecorder(), upstream.URL)
 			c.Set(ctxkey.Channel, tc.channel)
 			ch := &model.Channel{Id: fallbackAnthropicChannelID, Type: tc.channel}
-			if tc.name == "vertex_fast" {
+			if tc.name == "vertex_unknown_speed" {
 				raw, err := json.Marshal(map[string]model.ModelConfigLocal{"claude-fable-5-2": {Ratio: 4, CompletionRatio: 5, CachedInputRatio: .1, CacheWrite5mRatio: 5, CacheWrite1hRatio: 8}})
 				require.NoError(t, err)
 				saved := string(raw)

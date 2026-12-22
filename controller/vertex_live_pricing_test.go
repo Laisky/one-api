@@ -54,7 +54,7 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 			require.NoError(t, err)
 			require.Zero(t, free)
 			collector := realtime.NewGeminiLedger()
-			require.NoError(t, collector.Observe([]byte(`{"serverContent":{"modelTurn":{},"turnComplete":true},"usageMetadata":{"promptTokenCount":400,"responseTokenCount":200,"totalTokenCount":600,"thoughtsTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100},{"modality":"IMAGE","tokenCount":100},{"modality":"VIDEO","tokenCount":100}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100}]}}`)))
+			require.NoError(t, collector.Observe([]byte(`{"serverContent":{"modelTurn":{},"turnComplete":true},"usageMetadata":{"promptTokenCount":400,"responseTokenCount":200,"totalTokenCount":600,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100},{"modality":"IMAGE","tokenCount":100},{"modality":"VIDEO","tokenCount":100}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100}]}}`)))
 			input := quota.ComputeInput{Usage: &relaymodel.Usage{Realtime: collector.Finish(false)}, ModelName: name,
 				ModelRatio: 1, GroupRatio: 1, ChannelModelConfigs: cfg, PricingAdaptor: provider, RequestTime: m.StartTime}
 			result, metadata := prepareRealtimeReceiptSettlement(input, reserved, logger.Logger)

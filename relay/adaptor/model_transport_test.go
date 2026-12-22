@@ -21,6 +21,10 @@ func TestValidateRESTModelTransportRejectsEveryLiveOnlyGoogleModel(t *testing.T)
 		"gemini-3.1-flash-live-preview",
 		"gemini-3.5-live-translate-preview",
 		"gemini-3.5-transcribe-live",
+		"gemini-live-1",
+		"gemini-4-live",
+		"gemini-4-live-translate",
+		"gemini-transcribe-live-1",
 	}
 	googleRESTChannels := []int{
 		channeltype.Gemini,
@@ -37,6 +41,21 @@ func TestValidateRESTModelTransportRejectsEveryLiveOnlyGoogleModel(t *testing.T)
 			})
 		}
 	}
+}
+
+// TestLiveInteractionsModelIsRefused checks the model that speaks only Google's Live
+// Interactions API: its refusal says so instead of pointing at the Live API, which does not
+// serve it. Another provider may still offer the model over REST.
+func TestLiveInteractionsModelIsRefused(t *testing.T) {
+	for _, channel := range []int{channeltype.Gemini, channeltype.VertextAI, channeltype.GeminiOpenAICompatible} {
+		err := ValidateRESTModelTransport(&meta.Meta{ChannelType: channel, ActualModelName: "gemini-live-duplex-1"})
+		require.ErrorIs(t, err, ErrModelRequiresLiveInteractions)
+		require.True(t, IsRESTTransportMismatch(err))
+		require.ErrorContains(t, err, "Live Interactions API, which this gateway does not support")
+		require.NotContains(t, err.Error(), "/v1/realtime?model=gemini-live-duplex-1")
+	}
+	require.NoError(t, ValidateRESTModelTransport(&meta.Meta{ChannelType: channeltype.OpenAICompatible, ActualModelName: "gemini-live-duplex-1"}))
+	require.NoError(t, RefuseLiveInteractionsModel("gemini-live-1"))
 }
 
 // TestValidateRESTModelTransportAllowsThirdPartyBridgeAndNormalModels verifies

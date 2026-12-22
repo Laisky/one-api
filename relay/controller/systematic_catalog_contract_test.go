@@ -15,6 +15,7 @@ import (
 
 	persistmodel "github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/gemini/tts"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/adaptor/xai"
@@ -207,9 +208,10 @@ func TestSystematicCatalogModelExposure(t *testing.T) {
 				}
 				if channel == channeltype.VertextAI && !slices.Contains(listed, name) {
 					// Live-only models route through the native Vertex Live
-					// WebSocket handler, which serves any model on the channel.
-					routed := vertexai.GetAdaptor(name) != nil || relayadaptor.IsLiveOnlyGoogleModel(name)
-					require.True(t, routed, "unadvertised Vertex legacy pricing must retain its adapter or Live route")
+					// WebSocket handler, which serves any model on the channel, and
+					// speech models through the native /v1/audio/speech relay.
+					routed := vertexai.GetAdaptor(name) != nil || relayadaptor.IsLiveOnlyGoogleModel(name) || tts.SupportsModel(name)
+					require.True(t, routed, "unadvertised Vertex legacy pricing must retain its adapter, Live or speech route")
 				}
 				// A fixed effort may be informational when the model is not tunable.
 				if cfg.DefaultReasoningEffort != "" && len(cfg.SupportedReasoningEfforts) > 0 {

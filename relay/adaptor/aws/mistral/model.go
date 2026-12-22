@@ -1,5 +1,7 @@
 package aws
 
+import "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+
 // Request represents a chat completion request to AWS Bedrock Mistral Large.
 //
 // This structure defines all the parameters needed to send a chat completion
@@ -190,6 +192,36 @@ type StreamResponse struct {
 	// Typically contains a single choice with delta information
 	// representing the incremental content since the last chunk.
 	Choices []StreamChoice `json:"choices"`
+
+	// InvocationMetrics is the billed token receipt that Bedrock adds to the last
+	// chunk of every model's InvokeModelWithResponseStream output.
+	InvocationMetrics *InvocationMetrics `json:"amazon-bedrock-invocationMetrics,omitempty"`
+}
+
+// InvocationMetrics holds the token counters of Bedrock's stream receipt. A
+// counter is nil when Bedrock did not report it.
+type InvocationMetrics struct {
+	// InputTokenCount is the number of billed input tokens.
+	InputTokenCount *int32 `json:"inputTokenCount"`
+
+	// OutputTokenCount is the number of billed output tokens.
+	OutputTokenCount *int32 `json:"outputTokenCount"`
+}
+
+// finished reports whether this is the last chunk of a generation: it states a stop
+// reason or carries the receipt. It takes no parameters.
+func (r *StreamResponse) finished() bool {
+	return r.InvocationMetrics != nil || (len(r.Choices) > 0 && r.Choices[0].StopReason != "")
+}
+
+// receipt returns the billed token counters of this chunk. It takes no parameters
+// and returns nil unless both counters are present and valid.
+func (r *StreamResponse) receipt() *types.TokenUsage {
+	m := r.InvocationMetrics
+	if m == nil || m.InputTokenCount == nil || m.OutputTokenCount == nil || *m.InputTokenCount < 0 || *m.OutputTokenCount < 0 {
+		return nil
+	}
+	return &types.TokenUsage{InputTokens: m.InputTokenCount, OutputTokens: m.OutputTokenCount}
 }
 
 // StreamChoice represents a single streaming choice with incremental updates.

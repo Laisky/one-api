@@ -58,15 +58,16 @@ func (a *Adaptor) PrepareRequestBody(c *gin.Context, reader io.Reader) error {
 // Its raw-message values preserve unknown fields, nested schemas, opaque
 // signatures, structured content, and integers larger than float64 can hold.
 func normalizeInvokeBody(c *gin.Context, raw []byte) ([]byte, error) {
+	raw, err := anthropic.BedrockProcessing.PrepareBody(c, c.GetString(ctxkey.RequestModel), raw)
+	if err != nil {
+		return nil, err
+	}
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return nil, errors.Wrap(err, "decode Claude Invoke body")
 	}
 	if payload == nil {
 		return nil, errors.New("Claude Invoke body must be an object")
-	}
-	if err := anthropic.ValidateStandardSpeed(raw); err != nil {
-		return nil, err
 	}
 	if err := anthropic.NormalizeSonnet55Controls(c.GetString(ctxkey.RequestModel), payload); err != nil {
 		return nil, err

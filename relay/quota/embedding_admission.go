@@ -85,7 +85,13 @@ func EmbeddingAdmissionUsage(textTokens int, media *relaymodel.EmbeddingMediaIte
 // reserves exactly the historical Compute price plus the buffer at the plain
 // model ratio. It returns the quota to reserve.
 func EstimateEmbeddingAdmission(input ComputeInput, bufferTokens int64) int64 {
+	input = input.withResidency()
 	result, block := computeWithEmbeddingTariff(input)
+	if result.ProcessingMultiplier > 0 {
+		// The buffer and the unit prices are standard ones; result is not.
+		input.GroupRatio *= result.ProcessingMultiplier
+		result.UsedModelRatio /= result.ProcessingMultiplier
+	}
 	if input.Usage == nil || input.Usage.EmbeddingMedia.Empty() {
 		return result.TotalQuota + int64(float64(bufferTokens)*input.ModelRatio*input.GroupRatio)
 	}

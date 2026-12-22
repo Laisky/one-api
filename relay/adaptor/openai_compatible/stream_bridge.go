@@ -63,6 +63,7 @@ func RenderStreamChunkWithBridge(c *gin.Context, chunk any) error {
 	if err != nil {
 		return err
 	}
+	observeChatStream(c, payload)
 	if err = (common.CustomEvent{Data: "data: " + string(payload)}).Render(c.Writer); err != nil {
 		return err
 	}
@@ -72,8 +73,9 @@ func RenderStreamChunkWithBridge(c *gin.Context, chunk any) error {
 
 // FinalizeStreamWithBridge emits the terminal SSE events for a stream. With a
 // rewrite bridge active it finalizes usage and emits the Responses API
-// completion events; otherwise it writes the chat-completions `data: [DONE]`
-// sentinel. usage may be nil.
+// completion events; otherwise it writes the usage chunk, if the caller asked for it and
+// has not received it yet, and the chat-completions `data: [DONE]` sentinel. usage may be
+// nil.
 func FinalizeStreamWithBridge(c *gin.Context, usage *model.Usage) {
 	_ = FinalizeStreamWithBridgeChecked(c, usage)
 }
@@ -88,6 +90,9 @@ func FinalizeStreamWithBridgeChecked(c *gin.Context, usage *model.Usage) error {
 			}
 			return nil
 		}
+	}
+	if err := writeChatStreamUsage(c, usage); err != nil {
+		return err
 	}
 	if err := (common.CustomEvent{Data: "data: [DONE]"}).Render(c.Writer); err != nil {
 		return err

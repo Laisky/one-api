@@ -145,7 +145,13 @@ func TestGemini4ClaudeMCPNativeFormatTransport(t *testing.T) {
 			require.JSONEq(t, `{"type":"object","properties":{"count":{"type":"integer","minimum":1,"maximum":7}},"required":["count"],"additionalProperties":false}`, string(format.Schema.Schema))
 		})
 		t.Run(fmt.Sprintf("round%d/tool-and-effort", round), func(t *testing.T) {
-			require.JSONEq(t, `{"type":"function","function":{"name":"probe"}}`, string(payload["tool_choice"]))
+			choice := `{"type":"function","function":{"name":"probe"}}`
+			if round > 1 {
+				// The first round made the forced call. Forcing it again would buy rounds
+				// until the limit without an answer, so the model may answer now.
+				choice = `"auto"`
+			}
+			require.JSONEq(t, choice, string(payload["tool_choice"]))
 			var tools []relaymodel.Tool
 			require.NoError(t, json.Unmarshal(payload["tools"], &tools))
 			require.Len(t, tools, 1)

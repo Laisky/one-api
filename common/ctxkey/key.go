@@ -84,7 +84,8 @@ const (
 	// because the model is only known from the first session.start frame. While it
 	// is true, no channel context keys are set and the handler must call
 	// middleware.SelectLiveSessionChannel before touching any upstream.
-	// Set in: middleware/distributor for a model-less, unpinned Live handshake.
+	// Set in: middleware/distributor for a model-less Live handshake, whether or not
+	// SpecificChannelId pins a channel.
 	// Cleared in: middleware.SelectLiveSessionChannel after a channel is selected.
 	LiveDeferredChannelSelection = "live_deferred_channel_selection"
 
@@ -95,6 +96,15 @@ const (
 	// Mapping/rewriting to provider-specific names is handled via ModelMapping/Meta (ActualModelName), not by
 	// mutating RequestModel. Use RequestModel for logging, billing trace, retries, and response.model.
 	RequestModel = "request_model"
+
+	// ChatStreamUsageRequested (bool) records that a Chat Completions caller set
+	// stream_options.include_usage, so the stream must end with a usage chunk.
+	// Set in: relay/controller.RelayTextHelper. Read in: openai_compatible.FinalizeStreamWithBridge.
+	ChatStreamUsageRequested = "chat_stream_usage_requested"
+
+	// ChatStreamProgress holds what such a caller has received so far.
+	// Set and read in: openai_compatible, while it writes the chunks of the stream.
+	ChatStreamProgress = "chat_stream_progress"
 
 	// ConvertedRequest holds the provider-specific request body after conversion.
 	// Set in: controller/text during conversion, and in several adaptors (AWS/Gemini/OpenAI variants).
@@ -455,6 +465,12 @@ const (
 	// session. Set in: RelayRealtime after the admission reservation.
 	// Read in: the Gemini Live transport before forwarding any billable frame.
 	RealtimeSpendGate = "realtime_spend_gate"
+
+	// RealtimeSessionControl stores the openai.RealtimeSessionControl of one session:
+	// the shutdown signal and, for audio billed by duration, its prepaid budget.
+	// Set in: RelayRealtime before the provider is contacted.
+	// Read in: the OpenAI Realtime transports.
+	RealtimeSessionControl = "realtime_session_control"
 
 	// PreConsumedQuotaRefundClaimed means an explicit media rollback already owns
 	// this attempt's refund, including while its detached write is pending. A

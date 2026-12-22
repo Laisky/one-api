@@ -11,7 +11,6 @@ import (
 	"github.com/Laisky/one-api/common/config"
 	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/openrouter"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
@@ -41,7 +40,7 @@ func TestOpenRouterGPT62ImplicitWriteAdmission(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, cache.write5m, "%s/%d must fund default 30m writes", tc.name, prompt)
 			require.False(t, cache.write1h)
-			require.False(t, cache.pinExplicit, "OpenRouter must not inherit a native request rewrite")
+			require.False(t, cache.write12h, "OpenRouter does not sell the native 12h lifetime")
 			input, write, output := tc.input, tc.write, tc.output
 			if prompt > 272_000 {
 				input, write, output = input*2, write*2, output*1.5
@@ -88,7 +87,7 @@ func TestOpenRouterPromptCacheControls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			payload := json.RawMessage(tc.body)
 			before := string(payload)
-			got, err := decideTierAdmissionCacheWrites(m, m.ActualModelName, payload, 100_000, nil, &openrouter.Adaptor{})
+			got, err := decideTierAdmissionCacheWrites(m, m.ActualModelName, payload)
 			if tc.refused {
 				require.Error(t, err)
 				require.True(t, adaptor.IsUnbillableRequestControl(err))
@@ -96,7 +95,7 @@ func TestOpenRouterPromptCacheControls(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, tc.writes, got.write5m)
 				require.False(t, got.write1h, "OpenRouter drops Anthropic TTLs when translating to OpenAI")
-				require.False(t, got.pinExplicit)
+				require.False(t, got.write12h)
 			}
 			require.Equal(t, before, string(payload), "admission must not change provider bytes")
 		})
@@ -104,7 +103,7 @@ func TestOpenRouterPromptCacheControls(t *testing.T) {
 	for _, channel := range []int{channeltype.Azure, channeltype.OpenAICompatible, channeltype.Groq} {
 		other := *m
 		other.ChannelType = channel
-		got, err := decideTierAdmissionCacheWrites(&other, m.ActualModelName, map[string]any{"input": "hi"}, 100_000, nil, nil)
+		got, err := decideTierAdmissionCacheWrites(&other, m.ActualModelName, map[string]any{"input": "hi"})
 		require.NoError(t, err)
 		require.False(t, got.write5m, "an OpenRouter tariff cannot qualify another host")
 	}

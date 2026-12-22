@@ -98,6 +98,8 @@ func relayHelper(c *gin.Context, relayMode int) *model.ErrorWithStatusCode {
 		err = rcontroller.RelayClaudeMessagesHelper(c)
 	case relaymode.Rerank:
 		err = rcontroller.RelayRerankHelper(c)
+	case relaymode.Decisions:
+		err = rcontroller.RelayDecisionsHelper(c)
 	case relaymode.AsyncVideos:
 		err = rcontroller.RelayAsyncVideoHelper(c, false)
 	case relaymode.Videos:

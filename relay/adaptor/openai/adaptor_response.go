@@ -38,10 +38,6 @@ func (a *Adaptor) DoRequest(c *gin.Context,
 	// initiates a WebSocket upgrade. For regular HTTP POST requests we always
 	// use the standard HTTP transport — it is more stable and avoids the extra
 	// complexity of a WS→SSE bridge.
-	requestBody, err := applyPromptCacheExplicitPin(c, meta, requestBody)
-	if err != nil {
-		return nil, errors.Wrap(err, "apply admitted prompt-cache billing policy")
-	}
 	return adaptor.DoRequestHelper(a, c, meta, requestBody)
 }
 
@@ -111,16 +107,8 @@ func (a *Adaptor) DoResponse(c *gin.Context,
 				}
 			}
 
-			completeNativeReceipt := meta.Mode == relaymode.ChatCompletions && c.GetBool(nativeChatReceiptCompleteKey)
-			if usage == nil || (usage.TotalTokens == 0 && !completeNativeReceipt) {
-				usage = ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens)
-				usage.BillingEstimateReason = "stream_usage_missing_counters"
-			}
+			usage = CompleteStreamUsage(c, usage, responseText, meta)
 			AnnotateResponseStreamUsage(c, usage)
-			if usage.TotalTokens != 0 && usage.PromptTokens == 0 && !completeNativeReceipt {
-				usage.PromptTokens = meta.PromptTokens
-				usage.CompletionTokens = usage.TotalTokens - meta.PromptTokens
-			}
 		}
 	} else {
 		shouldConvertToClaude := false
@@ -227,6 +215,7 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 	// does, so cached input is discounted exactly as on the streamed and native
 	// /v1/chat/completions paths; the body presents it in Anthropic semantics.
 	upstreamUsage := openaiResp.Usage
+	upstreamUsage.RestateFromTotal()
 	upstreamUsage.NormalizeCachedTokens()
 	upstreamUsage.NormalizeCacheWriteTokens()
 	claudeResp := model.ClaudeResponse{
@@ -239,7 +228,7 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 	}
 
 	ids := openai_compatible.NewClaudeToolIDAllocator()
-	stopReason := ""
+	stopReason, refused := "", false
 	for _, choice := range openaiResp.Choices {
 		if thinking := openai_compatible.ChatMessageThinking(choice.Message); thinking != "" {
 			claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{Type: "thinking", Thinking: thinking})
@@ -257,6 +246,11 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 					}
 				}
 			}
+		}
+
+		if choice.Message.Refusal != "" {
+			refused = true
+			claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{Type: "text", Text: string(choice.Message.Refusal)})
 		}
 
 		if len(choice.Message.ToolCalls) > 0 {
@@ -281,7 +275,8 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 			stopReason = openai_compatible.ClaudeStopReasonFromChatFinish(choice.FinishReason)
 		}
 	}
-	claudeResp.StopReason = openai_compatible.FinalizeClaudeStopReason(stopReason, openai_compatible.ClaudeContentHasToolUse(claudeResp.Content))
+	claudeResp.StopReason = openai_compatible.ClaudeStopReasonOfRefusal(
+		openai_compatible.FinalizeClaudeStopReason(stopReason, openai_compatible.ClaudeContentHasToolUse(claudeResp.Content)), refused)
 
 	return openai_compatible.MarshalClaudeHTTPResponse(resp, claudeResp)
 }
@@ -321,6 +316,7 @@ func (a *Adaptor) ConvertResponseAPIToClaudeResponse(c *gin.Context, resp *http.
 	}
 
 	ids := openai_compatible.NewClaudeToolIDAllocator()
+	refused := false
 	for _, outputItem := range responseAPIResp.Output {
 		switch {
 		case outputItem.Type == "reasoning":
@@ -329,8 +325,14 @@ func (a *Adaptor) ConvertResponseAPIToClaudeResponse(c *gin.Context, resp *http.
 					claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{Type: "thinking", Thinking: summary.Text})
 				}
 			}
+			for _, content := range outputItem.Content {
+				if content.Type == "reasoning_text" && content.Text != "" {
+					claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{Type: "thinking", Thinking: content.Text})
+				}
+			}
 		case outputItem.Type == "message" && outputItem.Role == "assistant":
 			for _, content := range outputItem.Content {
+				refused = refused || content.Refusal != ""
 				if text := claudeResponseOutputText(content); text != "" {
 					claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{Type: "text", Text: text})
 				}
@@ -350,6 +352,10 @@ func (a *Adaptor) ConvertResponseAPIToClaudeResponse(c *gin.Context, resp *http.
 				Name:  toolnamesafe.RestoreToolName(c, name),
 				Input: openai_compatible.ClaudeToolInput(c, name, outputItem.Arguments),
 			})
+		default:
+			if text := outputItem.mcpText(); text != "" {
+				claudeResp.Content = append(claudeResp.Content, model.ClaudeContent{Type: "text", Text: text})
+			}
 		}
 	}
 
@@ -357,10 +363,10 @@ func (a *Adaptor) ConvertResponseAPIToClaudeResponse(c *gin.Context, resp *http.
 	if responseAPIResp.IncompleteDetails != nil {
 		incompleteReason = responseAPIResp.IncompleteDetails.Reason
 	}
-	claudeResp.StopReason = openai_compatible.FinalizeClaudeStopReason(
+	claudeResp.StopReason = openai_compatible.ClaudeStopReasonOfRefusal(openai_compatible.FinalizeClaudeStopReason(
 		openai_compatible.ClaudeStopReasonFromResponseStatus(responseAPIResp.Status, incompleteReason),
 		openai_compatible.ClaudeContentHasToolUse(claudeResp.Content),
-	)
+	), refused)
 
 	// Surface the rendered assistant turn for a stateless-client checkpoint (ST-022),
 	// as the client will echo the content blocks back on its next request.
@@ -372,11 +378,13 @@ func (a *Adaptor) ConvertResponseAPIToClaudeResponse(c *gin.Context, resp *http.
 }
 
 // claudeResponseOutputText returns the Claude text of a Responses message part:
-// output_text verbatim, or trimmed output_json (raw JSON or its text form).
+// output_text and refusals verbatim, or trimmed output_json (raw JSON or its text form).
 func claudeResponseOutputText(content OutputContent) string {
 	switch content.Type {
 	case "output_text":
 		return content.Text
+	case "refusal":
+		return content.Refusal
 	case "output_json":
 		if len(content.JSON) > 0 {
 			return strings.TrimSpace(string(content.JSON))

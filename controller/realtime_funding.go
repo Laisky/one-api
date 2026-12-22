@@ -40,12 +40,23 @@ func extendRealtimeReservation(ctx context.Context, lg glog.Logger, tokenID, use
 // validated receipt or estimate and group the group multiplier. Returns: the
 // rounded quota and whether any bucket was unpriceable (a lower bound).
 func priceRealtimeRecord(pricing quota.ComputeInput, record realtime.Record, group float64) (int64, bool) {
+	return priceRealtimeRecords(pricing, []realtime.Record{record}, group)
+}
+
+// priceRealtimeRecords prices the records of one session together, rounded once like
+// its settlement. Parameters: pricing holds the session prices without usage, records
+// are receipts or estimates and group is the group multiplier. Returns: the quota and
+// whether any usage has no price of its own.
+func priceRealtimeRecords(pricing quota.ComputeInput, records []realtime.Record, group float64) (int64, bool) {
 	ledger := realtime.NewLedger()
-	ledger.Records = []realtime.Record{record}
-	ledger.InputTokens, ledger.OutputTokens = record.Tokens.Input, record.Tokens.Output
+	ledger.Records = records
+	for _, record := range records {
+		ledger.InputTokens += record.Tokens.Input
+		ledger.OutputTokens += record.Tokens.Output
+	}
 	input := pricing
 	input.GroupRatio = group
 	input.Usage = &relaymodel.Usage{Realtime: ledger}
 	result := quota.Compute(input)
-	return result.TotalQuota, result.UnpricedUsage
+	return result.TotalQuota, result.UnpricedUsage || result.FallbackPriced
 }

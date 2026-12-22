@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"net/http"
@@ -151,6 +152,7 @@ func roundFlatCacheAdmissionCost(cost float64) int64 {
 // For Jina, it also validates and stores the request's conservative billing
 // budget. It returns an API error when a safe estimate cannot be produced.
 func estimatePromptUsage(c *gin.Context, meta *meta.Meta, textRequest *relaymodel.GeneralOpenAIRequest) (*relaymodel.Usage, *relaymodel.ErrorWithStatusCode) {
+	meta.RequestAudio = textRequest.RequestedAudio()
 	if meta.ChannelType == channeltype.Jina {
 		return prepareJinaBudget(c, meta, textRequest)
 	}
@@ -161,7 +163,18 @@ func estimatePromptUsage(c *gin.Context, meta *meta.Meta, textRequest *relaymode
 	if usage, handled, failure := estimateNativeGooglePromptUsage(c, meta, textRequest); handled {
 		return usage, failure
 	}
-	promptTokens := getPromptTokens(gmw.Ctx(c), textRequest, meta.Mode)
+	promptTokens, failure := chatAdmissionPromptTokens(c, meta, textRequest)
+	if failure != nil {
+		return nil, failure
+	}
+	if meta.RequestAudio.Input {
+		meta.RequestAudio.InputTokens = openai.CountMessageAudioTokens(gmw.Ctx(c), textRequest.Messages, textRequest.Model)
+		tariff, _ := pricing.ResolveAudioPricing(textRequest.Model, getChannelModelConfigs(c), resolvePricingAdaptor(meta), meta.StartTime)
+		if pricing.AudioSecondPrice(tariff) > 0 {
+			seconds, complete := openai.MeasureRecordings(gmw.Ctx(c), textRequest.InputRecordings())
+			meta.RequestAudio.InputSeconds, meta.RequestAudio.DurationUnknown = seconds, !complete
+		}
+	}
 	return &relaymodel.Usage{
 		PromptTokens: promptTokens,
 		TotalTokens:  promptTokens,
@@ -257,7 +270,8 @@ func estimatePreConsumedQuotaWithCachePolicy(
 		if known && base.PricingProvenance != nil && base.PricingProvenance.Unit == relayadaptor.TariffUnitGeneration {
 			result := quotautil.Compute(quotautil.ComputeInput{Usage: &relaymodel.Usage{},
 				ModelName: textRequest.Model, GroupRatio: groupRatio, ChannelModelConfigs: channelModelConfigs,
-				PricingAdaptor: provider, RequestTime: meta.StartTime})
+				PricingAdaptor: provider, RequestTime: meta.StartTime,
+				ServiceTier: meta.ServiceTier, ResidencyMultiplier: relayadaptor.ResidencyMultiplier(provider, meta)})
 			return result.TotalQuota, promptCacheAdmission{}, nil
 		}
 	}
@@ -266,8 +280,13 @@ func estimatePreConsumedQuotaWithCachePolicy(
 		promptTokens = promptUsage.PromptTokens
 	}
 
-	if meta != nil && meta.Mode == relaymode.Embeddings && promptUsage != nil {
-		return quotautil.EstimateEmbeddingAdmission(quotautil.ComputeInput{
+	normalInputRate := modelRatio * groupRatio
+	promptInputRate := normalInputRate
+	processingFactor := 1.0
+	var input quotautil.ComputeInput
+	if meta != nil {
+		provider := resolvePricingAdaptor(meta)
+		input = quotautil.ComputeInput{
 			Usage:                  promptUsage,
 			ModelName:              textRequest.Model,
 			ModelRatio:             modelRatio,
@@ -275,15 +294,17 @@ func estimatePreConsumedQuotaWithCachePolicy(
 			GroupRatio:             groupRatio,
 			ChannelModelConfigs:    channelModelConfigs,
 			ChannelCompletionRatio: channelCompletionRatio,
-			PricingAdaptor:         resolvePricingAdaptor(meta),
+			PricingAdaptor:         provider,
 			RequestTime:            meta.StartTime,
-		}, config.PreConsumedQuota), promptCacheAdmission{}, nil
-	}
-
-	normalInputRate := modelRatio * groupRatio
-	promptInputRate := normalInputRate
-	if meta != nil {
-		cfg, _ := pricing.ResolveModelConfigRatioOnly(textRequest.Model, channelModelConfigs, resolvePricingAdaptor(meta), meta.StartTime)
+			ServiceTier:            meta.ServiceTier,
+			ResidencyMultiplier:    relayadaptor.ResidencyMultiplier(provider, meta),
+			RequestAudio:           meta.RequestAudio,
+		}
+		if meta.Mode == relaymode.Embeddings && promptUsage != nil {
+			return quotautil.EstimateEmbeddingAdmission(input, config.PreConsumedQuota), promptCacheAdmission{}, nil
+		}
+		processingFactor = quotautil.ProcessingAdmissionFactor(input)
+		cfg, _ := pricing.ResolveModelConfigRatioOnly(textRequest.Model, channelModelConfigs, provider, meta.StartTime)
 		promptInputRate = quotautil.FlatAdmissionPromptRate(normalInputRate, groupRatio, cfg)
 		contract := promptCacheContractFor(meta, textRequest.Model)
 		if contract.completeAdmission(cfg) {
@@ -299,16 +320,11 @@ func estimatePreConsumedQuotaWithCachePolicy(
 			if len(providerPayload) > 0 {
 				payload = providerPayload[0]
 			}
-			cache, cacheErr := decideTierAdmissionCacheWrites(meta, textRequest.Model, payload, promptTokens, channelModelConfigs, resolvePricingAdaptor(meta))
+			cache, cacheErr := decideTierAdmissionCacheWrites(meta, textRequest.Model, payload)
 			if cacheErr != nil {
 				return -1, promptCacheAdmission{}, errors.Wrap(cacheErr, "inspect tiered chat cache controls")
 			}
-			quote, applies, err := quotautil.EstimateTierAdmission(quotautil.ComputeInput{
-				Usage: promptUsage, ModelName: textRequest.Model, ModelRatio: modelRatio,
-				ChannelModelRatio: channelModelRatio, GroupRatio: groupRatio,
-				ChannelModelConfigs: channelModelConfigs, ChannelCompletionRatio: channelCompletionRatio,
-				PricingAdaptor: resolvePricingAdaptor(meta), RequestTime: meta.StartTime,
-			}, maxOutput, config.PreConsumedQuota, contract.admissionOptions(cache.write5m, cache.write1h, count))
+			quote, applies, err := quotautil.EstimateTierAdmission(input, maxOutput, config.PreConsumedQuota, contract.quoteOptions(cache, count))
 			if applies {
 				if err != nil {
 					return -1, promptCacheAdmission{}, nil
@@ -317,18 +333,58 @@ func estimatePreConsumedQuotaWithCachePolicy(
 			}
 		}
 	}
+	payload := any(textRequest)
+	if len(providerPayload) > 0 {
+		payload = providerPayload[0]
+	}
+	promptInputRate = requestedCacheWrites(payload).union(usageCacheWrites(promptUsage)).flatPromptRate(input, promptInputRate)
 	quote := getPreConsumedQuota(textRequest, promptTokens, normalInputRate, promptInputRate, completionRatio)
 	if quote < 0 && promptInputRate > normalInputRate {
 		return 0, promptCacheAdmission{}, errors.New("flat cache admission quote exceeds quota range")
 	}
-	if !isNativeGoogleChannel(meta) {
-		return quote, promptCacheAdmission{}, nil
+	quote = scaleProcessingQuote(quote, processingFactor)
+	return saturatingQuotaAdd(quote, quotautil.AdmissionAudioQuota(input, chatOutputLimit(textRequest))), promptCacheAdmission{}, nil
+}
+
+// chatOutputLimit returns the output tokens that a Chat request permits over all of
+// its choices. Parameter request is the validated request. Returns: the limit,
+// saturating at the largest integer, or zero when the client states none.
+func chatOutputLimit(request *relaymodel.GeneralOpenAIRequest) int {
+	limit := request.MaxTokens
+	if request.MaxCompletionTokens != nil && *request.MaxCompletionTokens > 0 {
+		limit = *request.MaxCompletionTokens
 	}
-	return withMediaPromptQuota(quote, quotautil.ComputeInput{
-		Usage: promptUsage, ModelName: textRequest.Model, ModelRatio: modelRatio,
-		ChannelModelRatio: channelModelRatio, GroupRatio: groupRatio, ChannelModelConfigs: channelModelConfigs,
-		ChannelCompletionRatio: channelCompletionRatio, PricingAdaptor: resolvePricingAdaptor(meta), RequestTime: meta.StartTime,
-	}), promptCacheAdmission{}, nil
+	if request.N == nil {
+		return saturatingOutputLimit(limit, 1)
+	}
+	return saturatingOutputLimit(limit, *request.N)
+}
+
+// saturatingOutputLimit multiplies a per-choice output limit. Parameters: limit is
+// the limit of one choice, zero for none, and count the choices, below one for the
+// default of one. Returns: the product, saturating at the largest integer.
+func saturatingOutputLimit(limit, count int) int {
+	limit, count = max(limit, 0), max(count, 1)
+	if limit > math.MaxInt/count {
+		return math.MaxInt
+	}
+	return limit * count
+}
+
+// scaleProcessingQuote covers the requested processing in a quote computed from
+// the standard token rates, rounding up. Parameters: quote is the flat quote
+// (negative marks an unpriceable request and is kept) and factor comes from
+// quota.ProcessingAdmissionFactor. Returns: the scaled quote, saturating at the
+// largest representable quota.
+func scaleProcessingQuote(quote int64, factor float64) int64 {
+	if quote <= 0 || factor == 1 {
+		return quote
+	}
+	scaled := math.Ceil(float64(quote) * factor)
+	if scaled >= math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(scaled)
 }
 
 // preConsumeQuota reserves quota before the upstream request is sent. It returns
@@ -346,25 +402,46 @@ func preConsumeQuota(
 	channelCompletionRatio map[string]float64,
 	meta *meta.Meta,
 ) (int64, *relaymodel.ErrorWithStatusCode) {
+	recordOutputAdmission(c, nil)
 	if meta.ChannelType == channeltype.Jina {
 		return preConsumeJinaQuota(c, meta)
 	}
-	quote, cache, cacheErr := estimatePreConsumedQuotaWithCachePolicy(textRequest, promptUsage, modelRatio, completionRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta, tierAdmissionPreparedPayload(c, textRequest))
+	pricedUsage, payload := convertedProcessingUsage(c, promptUsage), tierAdmissionPreparedPayload(c, textRequest)
+	quote, _, cacheErr := estimatePreConsumedQuotaWithCachePolicy(textRequest, pricedUsage, modelRatio, completionRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta, payload)
 	if cacheErr != nil {
-		openai.SetPromptCacheExplicitPin(c, meta, false)
 		if apiErr, ok := unbillableRequestControlError(cacheErr); ok {
 			return 0, apiErr
 		}
 		return 0, openai.ErrorWrapper(cacheErr, "invalid_request_quota", http.StatusBadRequest)
 	}
-	if err := recordPromptCacheAdmission(c, meta, cache); err != nil {
-		return 0, openai.ErrorWrapper(err, "invalid_request_quota", http.StatusBadRequest)
-	}
+	// Server tools the Responses fallback forwards (Claude web search)
+	// reserve their bounded paid allowance alongside the token quote.
+	tools := saturatingQuotaAdd(tooling.ConservativeDeepSeekToolQuota(c), c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota))
+	tools = saturatingQuotaAdd(tools, chatClaudeAdvisorQuota(c, textRequest, quotautil.ComputeInput{
+		Usage: promptUsage, ModelName: textRequest.Model, ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio,
+		GroupRatio: groupRatio, ChannelModelConfigs: channelModelConfigs, ChannelCompletionRatio: channelCompletionRatio,
+		PricingAdaptor: resolvePricingAdaptor(meta), RequestTime: meta.StartTime, ServiceTier: meta.ServiceTier,
+		ResidencyMultiplier: relayadaptor.ResidencyMultiplier(resolvePricingAdaptor(meta), meta),
+	}))
 	if quote >= 0 {
-		quote = saturatingQuotaAdd(quote, tooling.ConservativeDeepSeekToolQuota(c))
-		// Server tools the Responses fallback forwards (Claude web search)
-		// reserve their bounded paid allowance alongside the token quote.
-		quote = saturatingQuotaAdd(quote, c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota))
+		quote = saturatingQuotaAdd(quote, tools)
+	}
+	if meta.Mode == relaymode.ChatCompletions || meta.Mode == relaymode.Completions {
+		admission := &outputAdmission{payload: textRequest}
+		admission.capped = textRequest.MaxTokens > 0 || (textRequest.MaxCompletionTokens != nil && *textRequest.MaxCompletionTokens > 0)
+		if !admission.capped {
+			unbounded := *textRequest
+			admission.requote = func(output int) int64 {
+				bounded := unbounded
+				bounded.MaxTokens, bounded.MaxCompletionTokens, bounded.N = output, nil, nil
+				tokens := estimatePreConsumedQuota(&bounded, pricedUsage, modelRatio, completionRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta, payload)
+				if tokens < 0 {
+					return tokens
+				}
+				return saturatingQuotaAdd(tokens, tools)
+			}
+		}
+		recordOutputAdmission(c, admission)
 	}
 	return reservePaidRequestQuota(c, meta, quote, "chat_preconsume")
 }
@@ -395,6 +472,8 @@ func postConsumeQuota(ctx context.Context,
 	// LogTypeProvisional, which every Logs-page query filters out — leaving a real
 	// charge nobody can see. So settle at the pre-consumed estimate (a zero delta)
 	// and fall through to the single settlement call below.
+	reservation := preConsumedQuota + incrementallyCharged
+	unmeasured := settleUnmeasuredOutput(ctx, meta, textRequest.Model, channelModelConfigs, usage, reservation)
 	settledAtEstimate := false
 	if usage == nil {
 		gmw.GetLogger(ctx).Error("post-billing received no usage; settling at the pre-consumed estimate",
@@ -410,6 +489,9 @@ func postConsumeQuota(ctx context.Context,
 		)
 		settledAtEstimate = true
 	}
+	if settledAtEstimate && unmeasured.hidden > 0 {
+		usage, settledAtEstimate = unmeasured.usage, false
+	}
 
 	pricingAdaptor := resolvePricingAdaptor(meta)
 	computeResult := quotautil.Compute(quotautil.ComputeInput{
@@ -422,24 +504,29 @@ func postConsumeQuota(ctx context.Context,
 		ChannelCompletionRatio: channelCompletionRatio,
 		PricingAdaptor:         pricingAdaptor,
 		RequestTime:            meta.StartTime,
+		ServiceTier:            meta.ServiceTier,
+		ResidencyMultiplier:    relayadaptor.ResidencyMultiplier(pricingAdaptor, meta),
+		RequestAudio:           meta.RequestAudio,
 	})
-	retainUnpricedUsage(ctx, usage, computeResult)
-	usage.BillingUpperBoundReason = computeResult.UpperBoundReason
+	if retainUnpricedUsage(ctx, usage, computeResult) {
+		unmeasured.retain(usage, meta, computeResult, reservation)
+	}
+	usage.BillingUpperBoundReason = cmp.Or(computeResult.UpperBoundReason, usage.BillingUpperBoundReason)
 
-	quota = exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, preConsumedQuota+incrementallyCharged,
+	quota = exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, reservation,
 		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, groupRatio,
 		resolveJinaEmbeddingBlock(meta, textRequest.Model, channelModelConfigs))
 	if !hasBillableUsage(usage) {
 		quota = 0
 	}
 	if usage.BillingEstimateReason != "" {
-		quota = max(quota, preConsumedQuota+incrementallyCharged, usage.BillingEstimateQuotaFloor)
+		quota = max(quota, unmeasured.floor, usage.BillingEstimateQuotaFloor)
 	}
 	if settledAtEstimate {
-		// Keep exactly what was already debited: a zero delta charges nothing
-		// extra and, crucially, refunds nothing.
-		quota = max(preConsumedQuota+incrementallyCharged, usage.BillingEstimateQuotaFloor)
-		usage.BillingEstimateReason = "missing_or_zero_usage_retained_reservation"
+		// Keep what was already debited, less an output limit that only the
+		// reservation assumed: this charges nothing extra and refunds no work.
+		quota = max(unmeasured.floor, usage.BillingEstimateQuotaFloor)
+		usage.BillingEstimateReason = lostUsageReason
 	}
 
 	quotaDelta := quota - preConsumedQuota - incrementallyCharged
@@ -454,6 +541,7 @@ func postConsumeQuota(ctx context.Context,
 	if meta.TokenId > 0 && meta.UserId > 0 && meta.ChannelId > 0 {
 		toolSummary := billingID.toolSummary
 		metadata := UpperBoundMetadata(reportedCostFloorMetadata(billingEstimateMetadata(model.AppendCacheWriteTokensMetadata(nil, usage.CacheWrite5mTokens, usage.CacheWrite1hTokens), usage.BillingEstimateReason), usage, computeResult), usage.BillingUpperBoundReason)
+		metadata = unmeasured.label(toolEstimateMetadata(metadata, toolSummary))
 
 		billing.PostConsumeQuotaDetailed(billing.QuotaConsumeDetail{
 			Ctx:                ctx,

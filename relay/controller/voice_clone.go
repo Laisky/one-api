@@ -49,7 +49,7 @@ func RelayVoiceCloneHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	channelModelConfigs := getChannelModelConfigs(c)
 	pricingAdaptor := resolvePricingAdaptor(meta)
 	modelRatio := pricing.ResolveModelRatioAt(voiceCloneRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
+	groupRatio := billedGroupFor(c, meta).Ratio
 	totalQuota := int64(math.Ceil(modelRatio * groupRatio))
 	if modelRatio > 0 && totalQuota == 0 {
 		totalQuota = 1

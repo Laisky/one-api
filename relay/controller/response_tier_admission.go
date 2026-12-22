@@ -18,6 +18,7 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
+	"github.com/Laisky/one-api/relay/tooling"
 )
 
 // prepareResponseTierBody normalizes and serializes the native provider body
@@ -92,19 +93,34 @@ func quoteResponseTierAdmission(c *gin.Context, meta *metalib.Meta, request *ope
 			return 0, true, errors.Wrap(err, "budget owned Responses continuation")
 		}
 	}
-	write5m, write1h, err := tierAdmissionCacheWritesForDispatch(c, meta, quoted.Model, payload, budgetPromptTokens, configs, provider)
+	cache, err := decideTierAdmissionCacheWrites(meta, quoted.Model, payload)
 	if err != nil {
 		return 0, true, errors.Wrap(err, "inspect prepared Responses cache controls")
 	}
 	modelRatio := pricing.ResolveModelRatioAt(quoted.Model, configs, channelRatios, provider, meta.StartTime)
-	quote, applies, err := quotautil.EstimateTierAdmission(quotautil.ComputeInput{
+	input := quotautil.ComputeInput{
 		Usage: &relaymodel.Usage{PromptTokens: budgetPromptTokens}, ModelName: quoted.Model,
 		ModelRatio: modelRatio, ChannelModelRatio: channelRatios, GroupRatio: groupRatio,
 		ChannelModelConfigs: configs, ChannelCompletionRatio: completionRatios,
 		PricingAdaptor: provider, RequestTime: meta.StartTime,
-	}, maxOutput, 0, contract.admissionOptions(write5m, write1h, 0))
+		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
+	}
+	options := contract.quoteOptions(cache, 0)
+	quote, applies, err := quotautil.EstimateTierAdmission(input, maxOutput, 0, options)
 	if err != nil {
 		return 0, applies, errors.Wrap(err, "quote complete Responses tier allowance")
+	}
+	if background := quoted.Background != nil && *quoted.Background; maxOutput == 0 && !background {
+		// A background response runs on after this request, so its output stays
+		// bounded only by the model.
+		tools := tooling.ConservativeDeepSeekToolQuota(c)
+		recordOutputAdmission(c, &outputAdmission{payload: payload, requote: func(output int) int64 {
+			tokens, _, quoteErr := quotautil.EstimateTierAdmission(input, output, 0, options)
+			if quoteErr != nil {
+				return -1
+			}
+			return saturatingQuotaAdd(tokens, tools)
+		}})
 	}
 	meta.PromptTokens = promptTokens
 	return quote, applies, nil

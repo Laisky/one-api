@@ -32,12 +32,14 @@ type Message struct {
 	ExtraContent    *ToolExtraContent     `json:"extra_content,omitempty"`
 	Role            string                `json:"role,omitempty"`
 	// Content is a string or a list of objects
-	Content    any              `json:"content,omitempty"`
-	Name       *string          `json:"name,omitempty"`
-	ToolCalls  []Tool           `json:"tool_calls,omitempty"`
-	ToolCallId string           `json:"tool_call_id,omitempty"`
-	Audio      *messageAudio    `json:"audio,omitempty"`
-	Annotation []AnnotationItem `json:"annotation,omitempty"`
+	Content    any           `json:"content,omitempty"`
+	Name       *string       `json:"name,omitempty"`
+	ToolCalls  []Tool        `json:"tool_calls,omitempty"`
+	ToolCallId string        `json:"tool_call_id,omitempty"`
+	Audio      *messageAudio `json:"audio,omitempty"`
+	// Annotations are the web sources of an assistant message. They describe an answer,
+	// so they are never sent to a provider with the history of a converted request.
+	Annotations Annotations `json:"annotations,omitempty"`
 
 	// -------------------------------------
 	// DeepSeek specific fields
@@ -54,7 +56,8 @@ type Message struct {
 	// Openrouter
 	// -------------------------------------
 	Reasoning *string `json:"reasoning,omitempty"`
-	Refusal   *bool   `json:"refusal,omitempty"`
+	// Refusal is the text of an assistant message that declines to answer.
+	Refusal RefusalText `json:"refusal,omitempty"`
 
 	// -------------------------------------
 	// Anthropic
@@ -92,23 +95,6 @@ type Message struct {
 	WebSearchCalls []WebSearchCall `json:"web_search_calls,omitempty"`
 }
 
-type AnnotationItem struct {
-	Type        string      `json:"type" binding:"oneof=url_citation"`
-	UrlCitation UrlCitation `json:"url_citation"`
-}
-
-// UrlCitation is a URL citation when using web search.
-type UrlCitation struct {
-	// Endpoint is the index of the last character of the URL citation in the message.
-	EndIndex int `json:"end_index"`
-	// StartIndex is the index of the first character of the URL citation in the message.
-	StartIndex int `json:"start_index"`
-	// Title is the title of the web resource.
-	Title string `json:"title"`
-	// Url is the URL of the web resource.
-	Url string `json:"url"`
-}
-
 // SetReasoningContent sets the reasoning content based on the format
 func (m *Message) SetReasoningContent(format string, reasoningContent string) {
 	normalized := ReasoningFormat(strings.ToLower(strings.TrimSpace(format)))
@@ -138,7 +124,7 @@ func (m *Message) SetReasoningContent(format string, reasoningContent string) {
 type messageAudio struct {
 	Id         string `json:"id"`
 	Data       string `json:"data,omitempty"`
-	ExpiredAt  int    `json:"expired_at,omitempty"`
+	ExpiresAt  int    `json:"expires_at,omitempty"`
 	Transcript string `json:"transcript,omitempty"`
 }
 
@@ -341,6 +327,10 @@ type MessageContent struct {
 	// -------------------------------------
 	// Anthropic
 	// -------------------------------------
+	// CacheControl is the part's prompt-cache breakpoint, a JSON object. Only
+	// conversions for a Claude upstream set it, so no other provider receives it.
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
+
 	Thinking  *string `json:"thinking,omitempty"`
 	Signature *string `json:"signature,omitempty"`
 }

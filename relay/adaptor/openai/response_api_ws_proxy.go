@@ -27,25 +27,11 @@ type responseAPIWebSocketEvent struct {
 }
 
 type responseAPIEventResponse struct {
-	ID     string                 `json:"id,omitempty"`
-	Status string                 `json:"status,omitempty"`
-	Model  string                 `json:"model,omitempty"`
-	Usage  *responseAPIEventUsage `json:"usage,omitempty"`
-}
-
-type responseAPIEventUsage struct {
-	InputTokens        int `json:"input_tokens,omitempty"`
-	OutputTokens       int `json:"output_tokens,omitempty"`
-	TotalTokens        int `json:"total_tokens,omitempty"`
-	CacheWriteTokens   int `json:"cache_write_tokens,omitempty"`
-	CacheWrite5mTokens int `json:"cache_write_5m_tokens,omitempty"`
-	CacheWrite1hTokens int `json:"cache_write_1h_tokens,omitempty"`
-	InputTokensDetails struct {
-		CachedTokens int `json:"cached_tokens,omitempty"`
-	} `json:"input_tokens_details,omitempty"`
-	OutputTokensDetails struct {
-		ReasoningTokens int `json:"reasoning_tokens,omitempty"`
-	} `json:"output_tokens_details,omitempty"`
+	ID          string            `json:"id,omitempty"`
+	Status      string            `json:"status,omitempty"`
+	Model       string            `json:"model,omitempty"`
+	ServiceTier string            `json:"service_tier,omitempty"`
+	Usage       *ResponseAPIUsage `json:"usage,omitempty"`
 }
 
 // ResponseAPIWebSocketAdmission validates an original client frame after
@@ -79,6 +65,18 @@ func (e *ResponseAPIWSAdmissionFundingError) Unwrap() error {
 type ResponseAPIWebSocketObservers struct {
 	OnForwardedCreate func([]byte, string)
 	OnUpstreamEvent   func([]byte)
+	// PrepareCreate receives an admitted response.create right before it is
+	// dispatched. It returns the frame to dispatch and the service_tier that frame
+	// states, empty when it states none.
+	PrepareCreate func([]byte) ([]byte, string, error)
+	// OnTurnOutcome receives the outcome of every create that ends with a receipt
+	// or without any provider work. A create that is never reported has done work
+	// of unknown extent.
+	OnTurnOutcome func(ResponseAPIWSTurnOutcome)
+	// Drain keeps reading the provider for turns that are still open when the
+	// caller's side ends or the gateway stops. The other observers see those events
+	// as well.
+	Drain ResponseAPIWebSocketDrain
 }
 
 // ResponseAPIWebSocketHandler proxies a user websocket connection from /v1/responses
@@ -104,10 +102,15 @@ func ResponseAPIWebSocketHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.Erro
 // ResponseAPIWebSocketHandlerWithAdmission proxies a Responses WebSocket while
 // applying admission to every original text or binary client frame. c and meta
 // carry the authenticated request and upstream configuration; a nil admission
-// retains the existing passthrough policy. It returns the proxy error, aggregated
-// usage, and observed stored responses after both directions have drained. A
-// denial before any dispatch releases the handshake hold through the caller's
-// existing refund path; a later denial retains earlier accepted-work settlement.
+// retains the existing passthrough policy. When the caller's side ends during a
+// turn, its socket closes at once while the provider is read on within the bounds
+// of the Drain observer, so this call can outlast the caller. When the gateway stops,
+// a caller without an open turn is told to reconnect at once, and one with open turns
+// as soon as they have ended. It returns the proxy
+// error, aggregated usage, and observed stored responses after both directions have
+// drained. A denial before any dispatch releases the handshake hold through the
+// caller's existing refund path; a later denial retains earlier accepted-work
+// settlement.
 func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, admission ResponseAPIWebSocketAdmission, observers ...ResponseAPIWebSocketObservers) (*rmodel.ErrorWithStatusCode, *rmodel.Usage, []*ResponseAPIResponse) {
 	if meta == nil || meta.Mode != relaymode.ResponseAPI {
 		return &rmodel.ErrorWithStatusCode{
@@ -131,6 +134,17 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 	defer func() { _ = clientConn.Close() }()
 
 	lg := gmw.GetLogger(c)
+	var observed ResponseAPIWebSocketObservers
+	if len(observers) > 0 {
+		observed = observers[0]
+	}
+	ownership := &responseWSSessionOwnership{}
+	caller := &responseWSCaller{conn: clientConn, ownership: ownership}
+	if observed.Drain.stopping() {
+		// No turn may start any more, so the provider is not needed.
+		caller.goAway(nil)
+		return nil, &rmodel.Usage{}, nil
+	}
 	fullRequestURL, droppedParams, err := resolveResponseAPIWebSocketUpstreamURL(c, meta)
 	if droppedParams > 0 {
 		lg.Debug("response websocket handshake did not forward caller query parameters",
@@ -169,48 +183,63 @@ func ResponseAPIWebSocketHandlerWithAdmission(c *gin.Context, meta *rmeta.Meta, 
 	// stored collects the store!=false completed response objects observed on the
 	// upstream->client leg. It is written only by that single goroutine and read
 	// only after both legs drain below, so no further synchronization is needed.
-	ownership := &responseWSSessionOwnership{}
 	stored := &responseAPIWSStoreCollector{ownership: ownership}
-	errc := make(chan error, 2)
 	requestContext := c.Request.Context()
-	var observed ResponseAPIWebSocketObservers
-	if len(observers) > 0 {
-		observed = observers[0]
+	receipts := &responseAPIWSUsageCollector{usage: usage, onOutcome: observed.OnTurnOutcome}
+	if observed.Drain.stopping() {
+		// The shutdown started during the provider's handshake.
+		receipts.refuseTurns()
 	}
+	// Each error is written before its channel closes and read only afterwards.
+	var clientErr, upstreamErr error
+	clientDone, upstreamDone := make(chan struct{}), make(chan struct{})
 	go func() {
-		errc <- copyResponseAPIClientToUpstream(requestContext, clientConn, upstreamConn, meta, ownership, admission, fullRequestURL, observed.OnForwardedCreate)
+		defer close(clientDone)
+		clientErr = copyResponseAPIClientToUpstream(requestContext, clientConn, upstreamConn, meta, ownership, admission, fullRequestURL, receipts, observed)
 	}()
-	receipts := &responseAPIWSUsageCollector{usage: usage}
 	go func() {
-		errc <- copyResponseAPIWSUpstreamToClient(upstreamConn, clientConn, receipts, stored, observed.OnUpstreamEvent)
+		defer close(upstreamDone)
+		upstreamErr = copyResponseAPIWSUpstreamToClient(upstreamConn, caller, receipts, stored, observed.OnUpstreamEvent)
 	}()
 
-	// Wait for one direction to finish, then close both connections
-	// to unblock the other goroutine.
-	firstErr := <-errc
-	if closeErr := clientConn.Close(); closeErr != nil {
-		lg.Debug("close response client socket", zap.Error(closeErr))
+	begin := time.Now()
+	reason := observed.Drain.supervise(caller, receipts, clientDone, upstreamDone)
+	lg.Debug("response websocket session ends", zap.String("reason", reason), zap.Bool("gateway_stopping", observed.Drain.stopping()),
+		zap.Bool("caller_left", caller.left.Load()), zap.Duration("elapsed", time.Since(begin)))
+	select {
+	case <-clientDone:
+		relayResponseAPIWSClose(upstreamConn, clientErr)
+	case <-upstreamDone:
+	default:
+		// Only a stopping gateway ends a session that both sides keep open.
+		caller.goAway(clientDone)
 	}
+	// Closing both sockets unblocks whichever direction still reads.
+	caller.leave()
 	if closeErr := upstreamConn.Close(); closeErr != nil {
 		lg.Debug("close response upstream socket", zap.Error(closeErr))
 	}
-	secondErr := <-errc
+	<-clientDone
+	<-upstreamDone
 	// Both legs have drained, so the collector and dispatch counter are stable.
 	receipts.finish(ownership.creates.Load())
 	// An admission failure before any execution must release the handshake hold.
 	// If an earlier frame was dispatched, preserve its billing reconciliation.
 	if ownership.denied.Load() && !ownership.dispatched.Load() {
 		var fundingErr *ResponseAPIWSAdmissionFundingError
-		if errors.As(firstErr, &fundingErr) || errors.As(secondErr, &fundingErr) {
+		if errors.As(clientErr, &fundingErr) {
 			return ErrorWrapper(fundingErr, fundingErr.Code, fundingErr.StatusCode), nil, nil
 		}
 		return ErrorWrapper(errors.New("response websocket request was rejected before execution"), "response_websocket_request_rejected", http.StatusBadRequest), nil, nil
 	}
-	if firstErr != nil {
-		lg.Debug("response websocket first direction closed", zap.Error(firstErr))
+	if clientErr != nil {
+		lg.Debug("response websocket client direction closed", zap.Error(clientErr))
 	}
-	if secondErr != nil {
-		lg.Debug("response websocket second direction closed", zap.Error(secondErr))
+	if upstreamErr != nil {
+		lg.Debug("response websocket upstream direction closed", zap.Error(upstreamErr))
+	}
+	if caller.writeErr != nil {
+		lg.Debug("response websocket caller stopped receiving", zap.Error(caller.writeErr))
 	}
 
 	if usage.TotalTokens == 0 {
@@ -347,107 +376,157 @@ func resolveResponseAPIWebSocketUpstreamURL(c *gin.Context, meta *rmeta.Meta) (s
 //   - ownership: response IDs confirmed on this connection.
 //   - admission: optional validation of the original client frame.
 //   - upstreamURL: the resolved URL used for this upstream connection.
+//   - receipts: collector that learns of every dispatched create.
+//   - observed: callbacks that prepare and observe dispatched creates.
+//
+// It never closes the upstream socket: turns may still be running there.
 //
 // Returns:
-//   - error: nil on clean close; ErrModelSwitchDenied (wrapped) on rejected
-//     model switch; other errors propagate underlying I/O failures.
-func copyResponseAPIClientToUpstream(ctx context.Context, src, dst *websocket.Conn, meta *rmeta.Meta, ownership *responseWSSessionOwnership, admission ResponseAPIWebSocketAdmission, upstreamURL string, onForwardedCreate ...func([]byte, string)) error {
-	boundOriginModel, boundActualModel := meta.OriginModelName, meta.ActualModelName
+//   - error: the reason the caller's side ended: a *websocket.CloseError
+//     (wrapped) when the client closed, ErrModelSwitchDenied (wrapped) on a
+//     rejected model switch, another refusal, or an I/O failure.
+func copyResponseAPIClientToUpstream(ctx context.Context, src, dst *websocket.Conn, meta *rmeta.Meta, ownership *responseWSSessionOwnership, admission ResponseAPIWebSocketAdmission, upstreamURL string, receipts *responseAPIWSUsageCollector, observed ResponseAPIWebSocketObservers) error {
 	for {
 		mt, msg, err := src.ReadMessage()
 		if err != nil {
-			var closeErr *websocket.CloseError
-			if errors.As(err, &closeErr) {
-				_ = dst.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(closeErr.Code, closeErr.Text),
-					time.Now().Add(time.Second),
-				)
-				return nil
-			}
 			return errors.WithStack(err)
 		}
-
-		outbound, authorizationErr := ownership.authorize(ctx, meta, msg)
-		if authorizationErr != nil {
-			ownership.denied.Store(true)
-			// Control writes are safe alongside the upstream-to-client writer.
-			reason := responseWSAuthorizationCloseReason(authorizationErr)
-			if closeErr := src.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, reason), time.Now().Add(time.Second)); closeErr != nil {
-				return errors.Wrap(closeErr, "close unauthorized response websocket")
-			}
-			return errors.WithStack(authorizationErr)
+		if receipts.forwarding() || !isResponseCreateFrame(msg) {
+			err = forwardResponseAPIClientFrame(ctx, src, dst, mt, msg, meta, ownership, admission, upstreamURL, receipts, observed)
+		} else {
+			// The gateway stops. The caller keeps the turns it has and repeats this
+			// one elsewhere.
+			err = errors.WithStack(ownership.writeClientMessage(src, websocket.TextMessage, buildGatewayStoppingErrorEvent()))
 		}
-		if (mt == websocket.TextMessage || mt == websocket.BinaryMessage) && boundActualModel != "" {
-			rewritten, guardErr := enforceResponseCreateModel(outbound, boundOriginModel, boundActualModel)
-			if guardErr != nil {
-				// No frame was forwarded: the handshake reservation must be
-				// refundable, just like a failed ownership check. A prior
-				// forwarded create remains charged under the normal settlement.
-				ownership.denied.Store(true)
-				// Reject: notify the client with an error event and close the
-				// upstream side so billing reconciliation runs without any
-				// upstream charges accruing for the denied model.
-				errEvent := buildModelSwitchErrorEvent(guardErr.Error())
-				_ = ownership.writeClientMessage(src, websocket.TextMessage, errEvent)
-				_ = src.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "model_switch_denied"),
-					time.Now().Add(time.Second),
-				)
-				return errors.WithStack(guardErr)
-			}
-			outbound = rewritten
-		}
-
-		// Validate and durably reserve only after all local rejection gates.
-		// The admission callback inspects the ORIGINAL frame to detect
-		// ambiguous tool declarations, but must not debit a frame that the
-		// owner/model guards would have rejected without provider execution.
-		if admission != nil && (mt == websocket.TextMessage || mt == websocket.BinaryMessage) {
-			if admissionErr := admission(ctx, msg, upstreamURL); admissionErr != nil {
-				ownership.denied.Store(true)
-				// Keep the established native-tool error for tool failures, but
-				// expose an actionable quota code for tier funding denials.
-				closeReason := "tool_billing_not_supported"
-				var fundingErr *ResponseAPIWSAdmissionFundingError
-				if errors.As(admissionErr, &fundingErr) {
-					closeReason = fundingErr.Code
-				}
-				// Control writes are safe alongside the upstream-to-client writer.
-				if closeErr := src.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, closeReason), time.Now().Add(time.Second)); closeErr != nil {
-					return errors.Wrap(closeErr, "close response websocket after admission denial")
-				}
-				return errors.Wrap(admissionErr, "response websocket admission failed")
-			}
-		}
-
-		if werr := dst.WriteMessage(mt, outbound); werr != nil {
-			return errors.WithStack(werr)
-		}
-		ownership.dispatched.Store(true)
-		if isResponseCreateFrame(outbound) {
-			ownership.creates.Add(1)
-			if len(onForwardedCreate) > 0 && onForwardedCreate[0] != nil {
-				onForwardedCreate[0](outbound, upstreamURL)
-			}
+		receipts.forwarded()
+		if err != nil {
+			return err
 		}
 	}
 }
 
-// copyResponseAPIWSUpstreamToClient forwards upstream frames to the client and
-// feeds response events to receipts, which extracts usage from qualified
-// terminal receipts; the caller finishes receipts after both legs drain. It
-// also records store!=false completed response objects into stored so the
-// caller can commit them to the gateway store (proposal ST-011). Collection
-// happens after usage accounting and never alters the forwarded frame.
-func copyResponseAPIWSUpstreamToClient(src, dst *websocket.Conn, receipts *responseAPIWSUsageCollector, stored *responseAPIWSStoreCollector, onUpstreamEvent ...func([]byte)) error {
+// forwardResponseAPIClientFrame applies the rules of copyResponseAPIClientToUpstream
+// to one frame and dispatches it. Parameters: mt and msg are the frame as received,
+// the others are those of copyResponseAPIClientToUpstream. Returns: the reason the
+// session has to end, or nil once the frame was dispatched.
+func forwardResponseAPIClientFrame(ctx context.Context, src, dst *websocket.Conn, mt int, msg []byte, meta *rmeta.Meta, ownership *responseWSSessionOwnership, admission ResponseAPIWebSocketAdmission, upstreamURL string, receipts *responseAPIWSUsageCollector, observed ResponseAPIWebSocketObservers) error {
+	boundOriginModel, boundActualModel := meta.OriginModelName, meta.ActualModelName
+	outbound, authorizationErr := ownership.authorize(ctx, meta, msg)
+	if authorizationErr != nil {
+		ownership.denied.Store(true)
+		// Control writes are safe alongside the upstream-to-client writer.
+		reason := responseWSAuthorizationCloseReason(authorizationErr)
+		if closeErr := src.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, reason), time.Now().Add(time.Second)); closeErr != nil {
+			return errors.Wrap(closeErr, "close unauthorized response websocket")
+		}
+		return errors.WithStack(authorizationErr)
+	}
+	if (mt == websocket.TextMessage || mt == websocket.BinaryMessage) && boundActualModel != "" {
+		rewritten, guardErr := enforceResponseCreateModel(outbound, boundOriginModel, boundActualModel)
+		if guardErr != nil {
+			// No frame was forwarded: the handshake reservation must be
+			// refundable, just like a failed ownership check. A prior
+			// forwarded create remains charged under the normal settlement.
+			ownership.denied.Store(true)
+			// Reject: notify the client with an error event and close the
+			// upstream side so billing reconciliation runs without any
+			// upstream charges accruing for the denied model.
+			errEvent := buildModelSwitchErrorEvent(guardErr.Error())
+			_ = ownership.writeClientMessage(src, websocket.TextMessage, errEvent)
+			_ = src.WriteControl(
+				websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "model_switch_denied"),
+				time.Now().Add(time.Second),
+			)
+			return errors.WithStack(guardErr)
+		}
+		outbound = rewritten
+	}
+
+	// Validate and durably reserve only after all local rejection gates.
+	// The admission callback inspects the ORIGINAL frame to detect
+	// ambiguous tool declarations, but must not debit a frame that the
+	// owner/model guards would have rejected without provider execution.
+	if admission != nil && (mt == websocket.TextMessage || mt == websocket.BinaryMessage) {
+		if admissionErr := admission(ctx, msg, upstreamURL); admissionErr != nil {
+			ownership.denied.Store(true)
+			// Keep the established native-tool error for tool failures, but
+			// expose an actionable quota code for tier funding denials.
+			closeReason := "tool_billing_not_supported"
+			var fundingErr *ResponseAPIWSAdmissionFundingError
+			if errors.As(admissionErr, &fundingErr) {
+				closeReason = fundingErr.Code
+			}
+			// Control writes are safe alongside the upstream-to-client writer.
+			if closeErr := src.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, closeReason), time.Now().Add(time.Second)); closeErr != nil {
+				return errors.Wrap(closeErr, "close response websocket after admission denial")
+			}
+			return errors.Wrap(admissionErr, "response websocket admission failed")
+		}
+	}
+
+	var turn *responseAPIWSTurn
+	if isResponseCreateFrame(outbound) {
+		tier := ""
+		if observed.PrepareCreate != nil {
+			prepared, stated, prepareErr := observed.PrepareCreate(outbound)
+			if prepareErr != nil {
+				ownership.denied.Store(true)
+				if closeErr := src.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_response_create"), time.Now().Add(time.Second)); closeErr != nil {
+					return errors.Wrap(closeErr, "close response websocket after preparation failure")
+				}
+				return errors.Wrap(prepareErr, "prepare response.create")
+			}
+			outbound, tier = prepared, stated
+		}
+		turn = receipts.open(tier)
+	}
+	if werr := dst.WriteMessage(mt, outbound); werr != nil {
+		receipts.abandon(turn)
+		return errors.WithStack(werr)
+	}
+	ownership.dispatched.Store(true)
+	if turn != nil {
+		ownership.creates.Add(1)
+		if observed.OnForwardedCreate != nil {
+			observed.OnForwardedCreate(outbound, upstreamURL)
+		}
+	}
+	return nil
+}
+
+// relayResponseAPIWSClose repeats the caller's close frame to the provider.
+// Parameters: dst is the provider's socket and err the result of the caller's
+// direction; anything but a close frame relays nothing. The provider's socket is
+// closed right after, so a failed write changes nothing.
+func relayResponseAPIWSClose(dst *websocket.Conn, err error) {
+	var closeErr *websocket.CloseError
+	if errors.As(err, &closeErr) {
+		_ = dst.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(closeErr.Code, closeErr.Text),
+			time.Now().Add(time.Second),
+		)
+	}
+}
+
+// copyResponseAPIWSUpstreamToClient reads the provider until its socket ends,
+// whether or not the caller is still there. It feeds response events to receipts,
+// which extracts usage from qualified terminal receipts; the caller of this
+// function finishes receipts after both legs drain. It also records store!=false
+// completed response objects into stored so they can be committed to the gateway
+// store (proposal ST-011). Collection never alters the forwarded frame.
+//
+// Parameters: src is the provider's socket, dst the caller's side, receipts and
+// stored collect the events, and onUpstreamEvent, when set, observes each of them.
+// Returns: nil when the provider closed the socket, otherwise the read failure.
+func copyResponseAPIWSUpstreamToClient(src *websocket.Conn, dst *responseWSCaller, receipts *responseAPIWSUsageCollector, stored *responseAPIWSStoreCollector, onUpstreamEvent func([]byte)) error {
 	for {
 		mt, msg, err := src.ReadMessage()
 		if err != nil {
 			var closeErr *websocket.CloseError
 			if errors.As(err, &closeErr) {
-				_ = dst.WriteControl(
+				_ = dst.conn.WriteControl(
 					websocket.CloseMessage,
 					websocket.FormatCloseMessage(closeErr.Code, closeErr.Text),
 					time.Now().Add(time.Second),
@@ -457,27 +536,16 @@ func copyResponseAPIWSUpstreamToClient(src, dst *websocket.Conn, receipts *respo
 			return errors.WithStack(err)
 		}
 
-		if mt == websocket.TextMessage {
+		receipts.forwarding()
+		if mt == websocket.TextMessage || mt == websocket.BinaryMessage {
 			receipts.collect(msg)
-			if stored != nil {
-				stored.collect(msg)
-			}
-			if len(onUpstreamEvent) > 0 && onUpstreamEvent[0] != nil {
-				onUpstreamEvent[0](msg)
+			stored.collect(msg)
+			if onUpstreamEvent != nil {
+				onUpstreamEvent(msg)
 			}
 		}
-
-		// A model-switch denial on the opposite leg can write a local error
-		// event to this same client socket; Gorilla requires one data writer.
-		var writeErr error
-		if stored != nil && stored.ownership != nil {
-			writeErr = stored.ownership.writeClientMessage(dst, mt, msg)
-		} else {
-			writeErr = dst.WriteMessage(mt, msg)
-		}
-		if writeErr != nil {
-			return errors.WithStack(writeErr)
-		}
+		dst.deliver(mt, msg)
+		receipts.forwarded()
 	}
 }
 
@@ -503,6 +571,7 @@ func accumulateResponseAPIUsage(msg []byte, usage *rmodel.Usage, countedResponse
 	usage.TotalTokens += snapshot.TotalTokens
 	usage.CacheWrite5mTokens += snapshot.CacheWrite5mTokens
 	usage.CacheWrite1hTokens += snapshot.CacheWrite1hTokens
+	usage.CacheWrite12hTokens += snapshot.CacheWrite12hTokens
 
 	if snapshot.PromptTokensDetails != nil {
 		if usage.PromptTokensDetails == nil {
@@ -531,28 +600,26 @@ func extractResponseAPIUsage(msg []byte) (string, *rmodel.Usage, bool) {
 		return "", nil, false
 	}
 
+	converted := event.Response.Usage.ToModelUsage()
 	usage := &rmodel.Usage{
-		PromptTokens:       event.Response.Usage.InputTokens,
-		CompletionTokens:   event.Response.Usage.OutputTokens,
-		TotalTokens:        event.Response.Usage.TotalTokens,
-		CacheWrite5mTokens: event.Response.Usage.CacheWriteTokens + event.Response.Usage.CacheWrite5mTokens,
-		CacheWrite1hTokens: event.Response.Usage.CacheWrite1hTokens,
+		PromptTokens:        converted.PromptTokens,
+		CompletionTokens:    converted.CompletionTokens,
+		TotalTokens:         converted.TotalTokens,
+		CacheWrite5mTokens:  converted.CacheWrite5mTokens,
+		CacheWrite1hTokens:  converted.CacheWrite1hTokens,
+		CacheWrite12hTokens: converted.CacheWrite12hTokens,
 	}
 
 	if usage.TotalTokens == 0 {
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
 
-	if event.Response.Usage.InputTokensDetails.CachedTokens > 0 {
-		usage.PromptTokensDetails = &rmodel.UsagePromptTokensDetails{
-			CachedTokens: event.Response.Usage.InputTokensDetails.CachedTokens,
-		}
+	if details := converted.PromptTokensDetails; details != nil && details.CachedTokens > 0 {
+		usage.PromptTokensDetails = &rmodel.UsagePromptTokensDetails{CachedTokens: details.CachedTokens}
 	}
 
-	if event.Response.Usage.OutputTokensDetails.ReasoningTokens > 0 {
-		usage.CompletionTokensDetails = &rmodel.UsageCompletionTokensDetails{
-			ReasoningTokens: event.Response.Usage.OutputTokensDetails.ReasoningTokens,
-		}
+	if details := converted.CompletionTokensDetails; details != nil && details.ReasoningTokens > 0 {
+		usage.CompletionTokensDetails = &rmodel.UsageCompletionTokensDetails{ReasoningTokens: details.ReasoningTokens}
 	}
 
 	return event.Response.ID, usage, true

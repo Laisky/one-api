@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"math"
 	"net/http"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/billing"
@@ -41,6 +44,8 @@ func preConsumeResponseAPIQuota(
 	if len(preparedPayload) > 0 {
 		prepared = preparedPayload[0]
 	}
+	recordOutputAdmission(c, &outputAdmission{payload: responsePayload(responseAPIRequest, prepared),
+		capped: responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens > 0})
 	tierQuote, tiered, tierErr := quoteResponseTierAdmission(c, meta, responseAPIRequest, promptTokens, prepared)
 	if tierErr != nil {
 		if errors.Is(tierErr, errResponseContinuationStoreUnavailable) {
@@ -55,12 +60,17 @@ func preConsumeResponseAPIQuota(
 		return reservePaidRequestQuota(c, meta, saturatingQuotaAdd(tierQuote, tooling.ConservativeDeepSeekToolQuota(c)), "response_api_preconsume")
 	}
 	ctx := gmw.Ctx(c)
-	cfg, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, getChannelModelConfigs(c), resolvePricingAdaptor(meta), meta.StartTime)
+	configs, provider := getChannelModelConfigs(c), resolvePricingAdaptor(meta)
+	cfg, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, configs, provider, meta.StartTime)
 	promptRate := quotautil.FlatAdmissionPromptRate(inputRatio, c.GetFloat64(ctxkey.ChannelRatio), cfg)
 	baseQuota := calculateResponseAPIPreconsumeQuota(promptTokens, responseAPIRequest.MaxOutputTokens, inputRatio, promptRate, outputRatio, background)
 	if baseQuota < 0 && promptRate > inputRatio {
 		return 0, openai.ErrorWrapper(errors.New("flat cache admission quote exceeds quota range"), "invalid_request_quota", http.StatusBadRequest)
 	}
+	baseQuota = scaleProcessingQuote(baseQuota, quotautil.ProcessingAdmissionFactor(quotautil.ComputeInput{
+		ModelName: responseAPIRequest.Model, ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: meta.StartTime,
+		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
+	}))
 	baseQuota = saturatingQuotaAdd(baseQuota, tooling.ConservativeDeepSeekToolQuota(c))
 	// This reservation prices tokens itself, so validate catalog media contracts
 	// here too: unresolved tariffs and per-generation models fail before dispatch.
@@ -89,6 +99,15 @@ func preConsumeResponseAPIQuota(
 	syncUserQuotaCacheAfterPreConsume(ctx, meta.UserId, baseQuota, "response_api_preconsume")
 
 	return baseQuota, nil
+}
+
+// responsePayload returns the request that a native Responses attempt dispatches.
+// Parameters: request is the parsed request and prepared its exact bytes, if known.
+func responsePayload(request *openai.ResponseAPIRequest, prepared []byte) any {
+	if len(prepared) > 0 {
+		return json.RawMessage(prepared)
+	}
+	return request
 }
 
 // calculateResponseAPIPreconsumeQuota prices flat Responses admission. inputRatio
@@ -161,6 +180,7 @@ func postConsumeResponseAPIQuota(ctx context.Context,
 	// delta, keeping the money already debited — and still flows through the one
 	// settlement call below, which reconciles the provisional row into a visible
 	// consume log.
+	unmeasured := settleUnmeasuredOutput(ctx, meta, responseAPIRequest.Model, channelModelConfigs, usage, preConsumedQuota)
 	settledAtEstimate := false
 	if usage == nil {
 		// The upstream returned success without any usage. That is an adaptor
@@ -179,6 +199,9 @@ func postConsumeResponseAPIQuota(ctx context.Context,
 		)
 		settledAtEstimate = true
 	}
+	if settledAtEstimate && unmeasured.hidden > 0 {
+		usage, settledAtEstimate = unmeasured.usage, false
+	}
 
 	pricingAdaptor := resolvePricingAdaptor(meta)
 	computeResult := quotautil.Compute(quotautil.ComputeInput{
@@ -191,8 +214,13 @@ func postConsumeResponseAPIQuota(ctx context.Context,
 		ChannelCompletionRatio: channelCompletionRatio,
 		PricingAdaptor:         pricingAdaptor,
 		RequestTime:            meta.StartTime,
+		ServiceTier:            meta.ServiceTier,
+		ResidencyMultiplier:    adaptor.ResidencyMultiplier(pricingAdaptor, meta),
+		RequestAudio:           meta.RequestAudio,
 	})
-	retainUnpricedUsage(ctx, usage, computeResult)
+	if retainUnpricedUsage(ctx, usage, computeResult) {
+		unmeasured.retain(usage, meta, computeResult, estimatedSettlementFloor(ctx, preConsumedQuota))
+	}
 
 	quota = computeResult.TotalQuota
 	totalTokens := computeResult.PromptTokens + computeResult.CompletionTokens
@@ -200,18 +228,19 @@ func postConsumeResponseAPIQuota(ctx context.Context,
 		quota = 0
 	}
 	if usage.BillingEstimateReason != "" {
-		quota = max(quota, preConsumedQuota)
+		quota = max(quota, unmeasured.floor)
 	}
 	if settledAtEstimate {
-		// Keep exactly what was already debited: a zero delta charges nothing
-		// extra and, crucially, refunds nothing.
-		quota = preConsumedQuota
+		// Keep what was already debited, less an output limit that only the
+		// reservation assumed: this charges nothing extra and refunds no work.
+		quota = unmeasured.floor
+		usage.BillingEstimateReason = cmp.Or(usage.BillingEstimateReason, lostUsageReason)
 	}
 
 	// Use centralized detailed billing function to follow DRY principle
 	quotaDelta := quota - preConsumedQuota
 	cachedPrompt := computeResult.CachedPromptTokens
-	promptTokens := computeResult.PromptTokens
+	promptTokens := max(computeResult.PromptTokens, usage.PromptTokens) // separate receipts exclude cache buckets
 	completionTokens := computeResult.CompletionTokens
 	usedModelRatio := computeResult.UsedModelRatio
 	if usedModelRatio == 0 {
@@ -232,12 +261,7 @@ func postConsumeResponseAPIQuota(ctx context.Context,
 	if meta.TokenId > 0 && meta.UserId > 0 && meta.ChannelId > 0 {
 		toolSummary := billingID.toolSummary
 		metadata := reportedCostFloorMetadata(billingEstimateMetadata(model.AppendCacheWriteTokensMetadata(nil, usage.CacheWrite5mTokens, usage.CacheWrite1hTokens), usage.BillingEstimateReason), usage, computeResult)
-		if settledAtEstimate {
-			if metadata == nil {
-				metadata = model.LogMetadata{}
-			}
-			metadata[model.LogMetadataKeyEstimatedCharge] = true
-		}
+		metadata = unmeasured.label(toolEstimateMetadata(metadata, toolSummary))
 
 		postConsumeResponseAPIQuotaDetailed(billing.QuotaConsumeDetail{
 			Ctx:                ctx,

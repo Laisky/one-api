@@ -63,6 +63,7 @@ type modelDisplayContext struct {
 	convert        func(float64) float64
 	now            time.Time
 	lg             glog.Logger
+	config         model.ChannelConfig
 }
 
 // lookupDisplayOverride returns the channel entry billing prices a listed model
@@ -149,10 +150,13 @@ func (dc modelDisplayContext) buildModelDisplay(actual string, override *model.M
 // none) and view the tariff state. Returns: the rendered model, plus the base
 // view's window source and windows in billing order.
 func (dc modelDisplayContext) renderModel(actual string, override *model.ModelConfigLocal, view modelDisplayView) modelDisplayRender {
-	convertRatioToPrice := dc.convert
 	channel, adaptor, lg := dc.channel, dc.adaptor, dc.lg
+	// A regional endpoint raises every price this function quotes: token prices as
+	// they are converted, and prices per unit once at the end.
+	residency := displayResidencyMultiplier(channel, dc.config, adaptor, actual)
+	convertRatioToPrice := func(value float64) float64 { return dc.convert(value) * residency }
 
-	var inputPrice, cachedInputPrice, cacheWrite5mPrice, cacheWrite1hPrice, outputPrice float64
+	var inputPrice, cachedInputPrice, cacheWrite5mPrice, cacheWrite1hPrice, cacheWrite12hPrice, outputPrice float64
 	var maxTokens int32
 	var imagePrice float64
 	var tiers []ModelDisplayTier
@@ -223,6 +227,7 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		}
 		cacheWrite5mPrice = convertRatioToPrice(cfg.CacheWrite5mRatio)
 		cacheWrite1hPrice = convertRatioToPrice(cfg.CacheWrite1hRatio)
+		cacheWrite12hPrice = convertRatioToPrice(cfg.CacheWrite12hRatio)
 		baseCompletionRatio = cfg.CompletionRatio
 		outputPrice = inputPrice * cfg.CompletionRatio
 		maxTokens = cfg.MaxTokens
@@ -325,6 +330,9 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		if priced.CacheWrite1hRatio != 0 {
 			cacheWrite1hPrice = convertRatioToPrice(priced.CacheWrite1hRatio)
 		}
+		if priced.CacheWrite12hRatio != 0 {
+			cacheWrite12hPrice = convertRatioToPrice(priced.CacheWrite12hRatio)
+		}
 		if cfg.Image != nil && converted.Image != nil && converted.Image.PricePerImageUsd > 0 {
 			imagePrice = converted.Image.PricePerImageUsd
 			imagePricing = buildAdaptorImageDisplayPricing(converted.Image)
@@ -390,40 +398,46 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		}
 	}
 
+	serviceTiers := buildServiceTierDisplays(tierBase, dc.now, convertRatioToPrice)
+	geoMultipliers := displayGeoMultipliers(tierBase)
 	if perCallPricing != nil || perPagePricing != nil {
 		inputPrice, outputPrice, cachedInputPrice = 0, 0, 0
-		cacheWrite5mPrice, cacheWrite1hPrice = 0, 0
+		cacheWrite5mPrice, cacheWrite1hPrice, cacheWrite12hPrice = 0, 0, 0
+		serviceTiers, geoMultipliers = nil, nil
 		tiers = nil
 	} else if buckets, ok := relaypricing.GPTImageTokenBucketPrices(actual); ok && buckets.InputTextUSD > 0 &&
 		!relaypricing.UsesStrictGPTImageTokenBilling(actual) {
 		// Non-strict GPT Image token receipts settle at the published text
 		// bucket prices, whatever the channel's token tariff, with output
 		// tokens priced as image output (relaypricing.ResolveTariff).
-		inputPrice, outputPrice = buckets.InputTextUSD, buckets.OutputImageUSD
+		inputPrice, outputPrice = buckets.InputTextUSD*residency, buckets.OutputImageUSD*residency
 		cachedInputPrice = inputPrice
 		if buckets.CachedInputTextUSD > 0 {
-			cachedInputPrice = buckets.CachedInputTextUSD
+			cachedInputPrice = buckets.CachedInputTextUSD * residency
 		}
-		cacheWrite5mPrice, cacheWrite1hPrice = 0, 0
+		cacheWrite5mPrice, cacheWrite1hPrice, cacheWrite12hPrice = 0, 0, 0
+		serviceTiers, geoMultipliers = nil, nil
 		tiers = nil
 	}
-
-	return modelDisplayRender{
+	rendered := modelDisplayRender{
 		info: ModelDisplayInfo{
 			ModelDisplayTariff: ModelDisplayTariff{
-				InputPrice:        inputPrice,
-				CachedInputPrice:  cachedInputPrice,
-				CacheWrite5mPrice: cacheWrite5mPrice,
-				CacheWrite1hPrice: cacheWrite1hPrice,
-				OutputPrice:       outputPrice,
-				ImagePrice:        imagePrice,
-				Tiers:             tiers,
-				VideoPricing:      videoPricing,
-				AudioPricing:      audioPricing,
-				PerCallPricing:    perCallPricing,
-				PerPagePricing:    perPagePricing,
-				ImagePricing:      imagePricing,
-				EmbeddingPricing:  embeddingPricing,
+				InputPrice:         inputPrice,
+				CachedInputPrice:   cachedInputPrice,
+				CacheWrite5mPrice:  cacheWrite5mPrice,
+				CacheWrite1hPrice:  cacheWrite1hPrice,
+				CacheWrite12hPrice: cacheWrite12hPrice,
+				ServiceTiers:       serviceTiers,
+				GeoMultipliers:     geoMultipliers,
+				OutputPrice:        outputPrice,
+				ImagePrice:         imagePrice,
+				Tiers:              tiers,
+				VideoPricing:       videoPricing,
+				AudioPricing:       audioPricing,
+				PerCallPricing:     perCallPricing,
+				PerPagePricing:     perPagePricing,
+				ImagePricing:       imagePricing,
+				EmbeddingPricing:   embeddingPricing,
 			},
 			MaxTokens:                 maxTokens,
 			ContextLength:             contextLength,
@@ -444,4 +458,8 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		source:  windowSource,
 		windows: scheduleWindows,
 	}
+	if residency != 1 && surchargeUnitPrices(residency, &rendered.info) {
+		rendered.info.ResidencyMultiplier = residency
+	}
+	return rendered
 }

@@ -2,7 +2,6 @@ package graceful
 
 import (
 	"context"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,9 +16,19 @@ import (
 
 var (
 	inFlightRequests int64
-	draining         atomic.Bool
+	// criticalTasks counts the running tasks of GoCritical. It is a counter rather
+	// than a sync.WaitGroup because tasks may start while Drain waits, which a
+	// WaitGroup answers with a panic once its counter has reached zero.
+	criticalTasks   int64
+	draining        atomic.Bool
+	drainingStarted = make(chan struct{})
+)
 
-	wg sync.WaitGroup
+const (
+	// drainPollInterval is how often Drain looks for remaining work.
+	drainPollInterval = 25 * time.Millisecond
+	// drainLogInterval is how often Drain reports the work it waits for.
+	drainLogInterval = 500 * time.Millisecond
 )
 
 // BeginRequest increments the in-flight request counter and returns a function
@@ -33,66 +42,70 @@ func BeginRequest() func() {
 
 // GoCritical runs fn in a tracked goroutine and decrements when done.
 // Use for post-response critical tasks like billing, refunds, and error processing.
+// The task counts from the moment GoCritical returns, so a request that starts one
+// before it ends is never seen without it. Parameters: ctx and name are passed on to
+// fn and the logs. Returns: nothing.
 func GoCritical(ctx context.Context, name string, fn func(context.Context)) {
-	wg.Go(func() {
+	atomic.AddInt64(&criticalTasks, 1)
+	go func() {
+		defer atomic.AddInt64(&criticalTasks, -1)
 		start := time.Now()
 		logger.Logger.Debug("critical task start", zap.String("name", name))
 		fn(ctx)
 		logger.Logger.Debug("critical task done", zap.String("name", name), zap.Duration("elapsed", time.Since(start)))
-	})
+	}()
 }
 
-// Drain waits for all tracked critical tasks to finish, bounded by ctx deadline.
-// It also waits for in-flight requests to reach zero after Server.Shutdown stops
-// accepting new ones and current handlers return.
+// idle reports whether no request is in flight and no critical task is running.
+// Requests are read first: one starts its billing task before it ends, so once it is
+// gone its task is visible.
+func idle() bool {
+	return atomic.LoadInt64(&inFlightRequests) == 0 && atomic.LoadInt64(&criticalTasks) == 0
+}
+
+// Drain waits until no request is in flight and every critical task has finished,
+// bounded by ctx. That covers the tasks which the last requests start as they end,
+// such as WebSockets, which http.Server.Shutdown does not wait for. Parameters: ctx
+// bounds the wait. Returns: nil, or the error of ctx when work is left.
 func Drain(ctx context.Context) error {
-	ticker := time.NewTicker(500 * time.Millisecond)
+	ticker := time.NewTicker(drainPollInterval)
 	defer ticker.Stop()
-
-	// Wait for critical tasks via WaitGroup in a separate goroutine
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-
+	reported := time.Now()
 	for {
-		select {
-		case <-ctx.Done():
-			// Timeout: report remaining tasks/requests and return
-			logger.Logger.Error("graceful drain timeout",
-				zap.Int64("in_flight_requests", atomic.LoadInt64(&inFlightRequests)))
-			return errors.WithStack(ctx.Err())
-		case <-done:
-			// All critical tasks finished; check in-flight requests (should be 0 after http.Server.Shutdown)
-			if n := atomic.LoadInt64(&inFlightRequests); n != 0 {
-				// Spin until they drop to zero or ctx timeout
-				for {
-					select {
-					case <-ctx.Done():
-						logger.Logger.Error("graceful drain timeout (requests not zero)", zap.Int64("in_flight_requests", n))
-						return errors.WithStack(ctx.Err())
-					case <-ticker.C:
-						n = atomic.LoadInt64(&inFlightRequests)
-						if n == 0 {
-							logger.Logger.Info("graceful drain complete: no in-flight requests")
-							return nil
-						}
-					}
-				}
-			}
+		// The second look catches work that started while the first one ran.
+		if idle() && idle() {
 			logger.Logger.Info("graceful drain complete")
 			return nil
+		}
+		select {
+		case <-ctx.Done():
+			logger.Logger.Error("graceful drain timeout",
+				zap.Int64("in_flight_requests", atomic.LoadInt64(&inFlightRequests)),
+				zap.Int64("critical_tasks", atomic.LoadInt64(&criticalTasks)))
+			return errors.WithStack(ctx.Err())
 		case <-ticker.C:
 			// Periodic log for visibility during long drains
-			logger.Logger.Debug("draining...",
-				zap.Int64("in_flight_requests", atomic.LoadInt64(&inFlightRequests)))
+			if time.Since(reported) >= drainLogInterval {
+				reported = time.Now()
+				logger.Logger.Debug("draining...",
+					zap.Int64("in_flight_requests", atomic.LoadInt64(&inFlightRequests)),
+					zap.Int64("critical_tasks", atomic.LoadInt64(&criticalTasks)))
+			}
 		}
 	}
 }
 
-// SetDraining flips the draining flag to true.
-func SetDraining() { draining.Store(true) }
+// SetDraining flips the draining flag to true and closes the channel of Draining.
+// Later calls change nothing.
+func SetDraining() {
+	if draining.CompareAndSwap(false, true) {
+		close(drainingStarted)
+	}
+}
+
+// Draining returns a channel that is closed once shutdown starts, for waits that
+// must not use up the shutdown deadline.
+func Draining() <-chan struct{} { return drainingStarted }
 
 // IsDraining returns whether the server is currently draining.
 func IsDraining() bool { return draining.Load() }

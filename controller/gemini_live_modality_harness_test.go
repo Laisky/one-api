@@ -11,6 +11,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gorilla/websocket"
+	"gorm.io/gorm"
 
 	"github.com/Laisky/one-api/model"
 )
@@ -179,21 +180,10 @@ func newLiveRecorder(userStart, tokenStart int64, after map[int][][]byte) *liveR
 // Returns: nil when the gateway ends the session.
 func (r *liveRecorder) serve(conn *websocket.Conn) error {
 	for n := 1; ; n++ {
-		_, data, err := conn.ReadMessage()
-		if err != nil {
+		if err := r.record(conn); err != nil {
 			return nil
 		}
-		frame := liveProviderFrame{Kind: liveFrameKind(data), JSON: string(data)}
-		var user model.User
-		var token model.Token
-		userErr := model.DB.Select("quota").First(&user, 9601).Error
-		tokenErr := model.DB.Select("remain_quota").First(&token, 9602).Error
 		r.mu.Lock()
-		if userErr != nil || tokenErr != nil {
-			r.errs = append(r.errs, errors.Errorf("read ledger on frame %d: %v %v", n, userErr, tokenErr))
-		}
-		frame.UserDebit, frame.TokenDebit = r.userStart-user.Quota, r.tokStart-token.RemainQuota
-		r.frames = append(r.frames, frame)
 		outputs := r.after[n]
 		r.mu.Unlock()
 		for _, output := range outputs {
@@ -205,6 +195,32 @@ func (r *liveRecorder) serve(conn *websocket.Conn) error {
 			return nil
 		}
 	}
+}
+
+// record reads one client frame with the durable reservation in force on its arrival.
+// Parameters: conn is the provider socket. Returns: the read error when the gateway ended
+// the session; ledger errors are kept for snapshot.
+func (r *liveRecorder) record(conn *websocket.Conn) error {
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	frame := liveProviderFrame{Kind: liveFrameKind(data), JSON: string(data)}
+	var user model.User
+	var token model.Token
+	// One transaction reads both balances, because the gateway may already be extending the
+	// reservation for the caller's next frame.
+	ledgerErr := model.DB.Transaction(func(tx *gorm.DB) error {
+		return errors.Join(tx.Select("quota").First(&user, 9601).Error, tx.Select("remain_quota").First(&token, 9602).Error)
+	})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ledgerErr != nil {
+		r.errs = append(r.errs, errors.Wrapf(ledgerErr, "read ledger on frame %d", len(r.frames)+1))
+	}
+	frame.UserDebit, frame.TokenDebit = r.userStart-user.Quota, r.tokStart-token.RemainQuota
+	r.frames = append(r.frames, frame)
+	return nil
 }
 
 // snapshot returns the recorded frames and errors. Parameters: none.

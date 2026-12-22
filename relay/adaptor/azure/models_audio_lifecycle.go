@@ -22,6 +22,7 @@ var azureAudioLifecycleNotices = map[string]string{
 	"tts-1-hd":                   azureLegacyTTSNotice,
 	"tts-1-hd-1106":              azureTTSSnapshotAliasNotice,
 	"gpt-4o-mini-tts":            "The Azure 2025-03-20 preview retires 2027-01-20; the Azure 2025-12-15 GA version retires 2027-06-15. Check the version of your deployment.",
+	"gpt-4o-mini-tts-2025-03-20": "The Azure preview version 2025-03-20 retires 2027-01-20. Azure Speech is a separate API, not a replacement model ID.",
 	"gpt-4o-mini-tts-2025-12-15": "The Azure GA version 2025-12-15 retires 2027-06-15. Azure Speech is a separate API, not a replacement model ID.",
 	"whisper-1":                  "Azure OpenAI whisper version 001 retires 2027-02-26. For file transcription, consider gpt-transcribe and verify output formats; translation requires a separate migration.",
 }

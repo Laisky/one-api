@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,257 +13,231 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/relay/providerlink"
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
-// liveTransportPair returns two actual loopback WebSocket endpoints; each
-// test can stall or close one half without involving any upstream provider.
+// liveTransportPair returns the two ends of a loopback WebSocket, so that a test can stall
+// or close one direction. Parameters: t owns both ends. Returns: the dialed and the
+// accepted end.
 func liveTransportPair(t *testing.T) (*websocket.Conn, *websocket.Conn) {
 	t.Helper()
 	accepted := make(chan *websocket.Conn, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
 		if err != nil {
+			t.Error(err)
 			return
 		}
 		accepted <- conn
 	}))
 	t.Cleanup(server.Close)
-	dialed, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	dialed, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	require.NoError(t, err)
+	_ = response.Body.Close()
 	t.Cleanup(func() { _ = dialed.Close() })
 	select {
 	case peer := <-accepted:
 		t.Cleanup(func() { _ = peer.Close() })
 		return dialed, peer
-	case <-time.After(time.Second):
-		t.Fatal("loopback WebSocket was not accepted")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loopback WebSocket was not accepted")
 		return nil, nil
 	}
 }
 
-type transportTestFunding struct{}
+// pumpControl is a LiveControl that only meters and stops.
+type pumpControl struct {
+	mu       sync.Mutex
+	ledger   *realtime.OpenAILiveLedger
+	reason   *LiveStop
+	once     sync.Once
+	stopping chan struct{}
+}
 
-func (transportTestFunding) Start(time.Time)                           {}
-func (transportTestFunding) Observe(realtime.OpenAILiveProgress) error { return nil }
-func (transportTestFunding) Tick(time.Time) error                      { return nil }
-func (transportTestFunding) SetBackend(string, int64)                  {}
+// Observe meters a provider frame.
+func (c *pumpControl) Observe(message []byte) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	progress, err := c.ledger.Observe(message)
+	return err == nil && progress.Closed
+}
 
-func transportTestPump(t *testing.T) (p *livePump, caller, provider *websocket.Conn) {
+// Stop ends the session once.
+func (c *pumpControl) Stop(reason *LiveStop) {
+	c.once.Do(func() { c.reason = reason; close(c.stopping) })
+}
+
+// Stopping is closed by the first Stop.
+func (c *pumpControl) Stopping() <-chan struct{} { return c.stopping }
+
+// StopReason returns the reason of the first Stop.
+func (c *pumpControl) StopReason() *LiveStop {
+	select {
+	case <-c.stopping:
+		return c.reason
+	default:
+		return nil
+	}
+}
+
+// Attached, Detached and Expiry have no effect on the relay.
+func (c *pumpControl) Attached() {}
+
+// Detached is documented on Attached.
+func (c *pumpControl) Detached(time.Time) {}
+
+// Expiry is documented on Attached.
+func (c *pumpControl) Expiry() time.Time { return time.Time{} }
+
+// transportTestPump returns a relay between two loopback sockets. Parameters: t owns them.
+// Returns: the relay, its control and the ends of the caller and of the provider.
+func transportTestPump(t *testing.T) (pump *livePump, control *pumpControl, caller, provider *websocket.Conn) {
 	t.Helper()
 	caller, client := liveTransportPair(t)
 	upstream, provider := liveTransportPair(t)
-	p = &livePump{lg: glog.Shared, client: client, upstream: upstream,
-		funding: transportTestFunding{}, admit: allowBackend, ledger: realtime.NewOpenAILiveLedger(),
-		stop: make(chan struct{}), upstreamDone: make(chan struct{})}
-	return p, caller, provider
+	control = &pumpControl{ledger: realtime.NewOpenAILiveLedger(), stopping: make(chan struct{})}
+	pump = &livePump{lg: glog.Shared, client: client, upstream: upstream, policy: testLivePolicy(nil), control: control,
+		upstreamDone: make(chan struct{}), link: providerlink.New(upstream, providerlink.Timings{})}
+	return pump, control, caller, provider
 }
 
+// within fails the test when done is not closed in time.
+func within(t *testing.T, wait time.Duration, done <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(wait):
+		t.Fatal(what)
+	}
+}
+
+// nextFrame reads one frame in the background. Parameters: conn is the reading end.
+// Returns: the channel that receives it.
+func nextFrame(conn *websocket.Conn) <-chan string {
+	frames := make(chan string, 1)
+	go func() {
+		if _, frame, err := conn.ReadMessage(); err == nil {
+			frames <- string(frame)
+		}
+	}()
+	return frames
+}
+
+// requireOnlyClose checks that a stopped relay forwards nothing but its own close event,
+// although the caller cannot be told the reason yet. Parameters: pump and control are the
+// relay whose clientMu the test holds, release sends the caller's event and frames is what
+// the provider receives. Returns: none; clientMu is free afterwards.
+func requireOnlyClose(t *testing.T, pump *livePump, control *pumpControl, frames <-chan string, release func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); pump.awaitStop() }()
+	control.Stop(&LiveStop{Code: "insufficient_quota", Message: "no quota"})
+	release()
+	select {
+	case frame := <-frames:
+		pump.clientMu.Unlock()
+		t.Fatalf("a caller event followed the stop: %s", frame)
+	case <-time.After(200 * time.Millisecond):
+	}
+	pump.clientMu.Unlock()
+	select {
+	case frame := <-frames:
+		require.JSONEq(t, `{"type":"session.close"}`, frame)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the provider got no session.close")
+	}
+	within(t, 10*time.Second, done, "the stop did not complete")
+}
+
+// TestLiveStartWriteCannotHangOnNonReadingProvider checks that a provider which does not
+// read cannot block the first frame for longer than one write bound.
 func TestLiveStartWriteCannotHangOnNonReadingProvider(t *testing.T) {
+	t.Parallel()
 	upstream, peer := liveTransportPair(t)
-	// A large but gateway-admitted start frame and a constrained send buffer
-	// exercise a real blocked kernel write. The peer never calls ReadMessage.
 	require.NoError(t, upstream.NetConn().(*net.TCPConn).SetWriteBuffer(1024))
 	require.NoError(t, peer.NetConn().(*net.TCPConn).SetReadBuffer(1024))
-	raw := []byte(`{"type":"session.start","session":{"model":"gpt-live-1.2","instructions":"` +
-		strings.Repeat("x", 900*1024) + `"}}`)
+	raw := []byte(`{"type":"session.start","session":{"model":"gpt-live-1.2","instructions":"` + strings.Repeat("x", 900*1024) + `"}}`)
 	require.Less(t, len(raw), liveStartReadLimit)
 	start, err := ParseLiveSessionStart(raw)
 	require.NoError(t, err)
-	frame, err := start.Admit("gpt-live-1.2", allowBackend)
+	frame, err := start.Admit("gpt-live-1.2", testLivePolicy(nil))
 	require.NoError(t, err)
 	finished := make(chan error, 1)
-	go func() { finished <- writeLiveUpstreamFrame(upstream, frame) }()
+	go func() { finished <- writeLiveProvider(upstream, frame) }()
 	select {
 	case err := <-finished:
-		require.Error(t, err, "a nonreading provider must not accept the full frame into the constrained socket")
-	case <-time.After(liveWriteTimeout + 2*time.Second):
-		_ = peer.Close()
-		t.Fatal("initial session.start write did not return within its write bound")
+		require.Error(t, err)
+	case <-time.After(liveWriteTimeout + 10*time.Second):
+		t.Fatal("the write did not return within its bound")
 	}
 }
 
-// TestLiveStopPreventsNewClientWrites proves the stop event is published
-// before the gateway sends its error and close. Holding clientMu reproduces
-// a stalled caller without racing the specific outbound provider write.
+// TestLiveStopPreventsNewClientWrites checks that no caller event reaches the provider
+// after the stop, also while the caller cannot be told about it.
 func TestLiveStopPreventsNewClientWrites(t *testing.T) {
-	p, caller, provider := transportTestPump(t)
-	clientDone := make(chan struct{})
-	go func() { defer close(clientDone); p.copyClient() }()
-	p.clientMu.Lock()
-	locked := true
-	defer func() {
-		if locked {
-			p.clientMu.Unlock()
-		}
-	}()
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		p.terminate(&liveTermination{code: "insufficient_quota", message: "no quota"})
-	}()
-	select {
-	case <-p.stop:
-	case <-time.After(time.Second):
-		t.Fatal("funding stop was not published")
-	}
-	frames := make(chan string, 1)
-	go func() {
-		_, frame, err := provider.ReadMessage()
-		if err == nil {
-			frames <- string(frame)
-		}
-	}()
-	require.NoError(t, caller.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create"}`)))
-	select {
-	case frame := <-frames:
-		t.Fatalf("forwarded client event after stop: %s", frame)
-	case <-time.After(200 * time.Millisecond):
-	}
-	p.clientMu.Unlock()
-	locked = false
-	select {
-	case frame := <-frames:
-		require.JSONEq(t, `{"type":"session.close"}`, frame)
-	case <-time.After(time.Second):
-		t.Fatal("provider never received graceful close after funding stop")
-	}
-	select {
-	case <-stopped:
-	case <-time.After(time.Second):
-		t.Fatal("termination did not complete")
-	}
+	t.Parallel()
+	pump, control, caller, provider := transportTestPump(t)
+	reader := make(chan struct{})
+	go func() { defer close(reader); pump.copyClient() }()
+	pump.clientMu.Lock()
+	requireOnlyClose(t, pump, control, nextFrame(provider), func() {
+		require.NoError(t, caller.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create"}`)))
+	})
 	_ = caller.Close()
-	select {
-	case <-clientDone:
-	case <-time.After(time.Second):
-		t.Fatal("client reader leaked")
-	}
+	within(t, 10*time.Second, reader, "the caller's reader leaked")
 }
 
-// TestLiveUpstreamWriteFailureStopsPump uses a half-closed TCP write side so
-// provider writes remain possible; copyClient must publish the stop even
-// though the upstream reader could otherwise keep waiting indefinitely.
-func TestLiveUpstreamWriteFailureStopsPump(t *testing.T) {
-	p, caller, _ := transportTestPump(t)
-	require.NoError(t, p.upstream.NetConn().(*net.TCPConn).CloseWrite())
-	clientDone := make(chan struct{})
-	go func() { defer close(clientDone); p.copyClient() }()
-	require.NoError(t, caller.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create"}`)))
-	select {
-	case <-clientDone:
-	case <-time.After(time.Second):
-		t.Fatal("client reader did not return after failed provider write")
-	}
-	select {
-	case <-p.stop:
-	default:
-		t.Fatal("failed provider write exited client reader without stopping session")
-	}
-}
-
-// TestLiveStopRechecksAfterAdmission demonstrates why checking stop immediately
-// after ReadMessage is not sufficient: the delegated backend admission can
-// still be in progress when the funding stop is published.
+// TestLiveStopRechecksAfterAdmission checks an event whose admission was still running
+// when the session stopped.
 func TestLiveStopRechecksAfterAdmission(t *testing.T) {
-	p, caller, provider := transportTestPump(t)
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	p.admit = func(model string) (int, error) {
+	t.Parallel()
+	pump, control, caller, provider := transportTestPump(t)
+	entered, admitted := make(chan struct{}), make(chan struct{})
+	pump.policy = NewLiveSessionPolicy(func(request LiveBackendRequest) (LiveBackendGrant, error) {
 		close(entered)
-		<-release
-		return 2048, nil
-	}
-	clientDone := make(chan struct{})
-	go func() { defer close(clientDone); p.copyClient() }()
+		<-admitted
+		return LiveBackendGrant{Model: request.Model, MaxOutputTokens: 2048}, nil
+	}, nil)
+	reader := make(chan struct{})
+	go func() { defer close(reader); pump.copyClient() }()
 	require.NoError(t, caller.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.update","session":{"delegation":{"type":"responses","responses":{"model":"gpt-6-sol"}}}}`)))
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("provider policy did not enter delegated admission")
-	}
-	var released bool
-	defer func() {
-		if !released {
-			close(release)
-		}
-	}()
-	p.clientMu.Lock()
-	locked := true
-	defer func() {
-		if locked {
-			p.clientMu.Unlock()
-		}
-	}()
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		p.terminate(&liveTermination{code: "insufficient_quota", message: "no quota"})
-	}()
-	select {
-	case <-p.stop:
-	case <-time.After(time.Second):
-		t.Fatal("funding stop was not published")
-	}
-	frames := make(chan string, 1)
-	go func() {
-		_, frame, err := provider.ReadMessage()
-		if err == nil {
-			frames <- string(frame)
-		}
-	}()
-	close(release)
-	released = true
-	select {
-	case frame := <-frames:
-		t.Fatalf("admitted client event crossed funding stop: %s", frame)
-	case <-time.After(200 * time.Millisecond):
-	}
-	p.clientMu.Unlock()
-	locked = false
-	select {
-	case frame := <-frames:
-		require.JSONEq(t, `{"type":"session.close"}`, frame)
-	case <-time.After(time.Second):
-		t.Fatal("provider did not receive gateway-owned close")
-	}
-	select {
-	case <-stopped:
-	case <-time.After(time.Second):
-		t.Fatal("termination did not complete")
-	}
+	within(t, 10*time.Second, entered, "the admission did not start")
+	pump.clientMu.Lock()
+	requireOnlyClose(t, pump, control, nextFrame(provider), func() { close(admitted) })
 	_ = caller.Close()
-	select {
-	case <-clientDone:
-	case <-time.After(time.Second):
-		t.Fatal("client reader leaked")
-	}
+	within(t, 10*time.Second, reader, "the caller's reader leaked")
 }
 
-func TestLiveWriteFailureRetainsFinalUsage(t *testing.T) {
-	p, caller, provider := transportTestPump(t)
-	require.NoError(t, p.upstream.NetConn().(*net.TCPConn).CloseWrite())
-	finished := make(chan struct{})
-	go func() { defer close(finished); p.run() }()
+// TestLiveUpstreamWriteFailureStopsPump checks a provider connection that can only be read
+// any more: the caller's events are lost, so the session ends.
+func TestLiveUpstreamWriteFailureStopsPump(t *testing.T) {
+	t.Parallel()
+	pump, control, caller, _ := transportTestPump(t)
+	require.NoError(t, pump.upstream.NetConn().(*net.TCPConn).CloseWrite())
+	go pump.copyClient()
 	require.NoError(t, caller.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create"}`)))
-	select {
-	case <-p.stop:
-	case <-time.After(time.Second):
-		t.Fatal("session did not stop following upstream write failure")
-	}
-	// The read side can still carry final usage even when no provider-bound
-	// data writes succeed. The caller receives the final frame and closes.
+	within(t, 10*time.Second, control.Stopping(), "a failed write must stop the session")
+	require.Equal(t, providerLostCode, control.StopReason().Code)
+}
+
+// TestLiveWriteFailureRetainsFinalUsage checks that the final usage still counts when it
+// arrives after the gateway could no longer write.
+func TestLiveWriteFailureRetainsFinalUsage(t *testing.T) {
+	t.Parallel()
+	pump, control, caller, provider := transportTestPump(t)
+	require.NoError(t, pump.upstream.NetConn().(*net.TCPConn).CloseWrite())
+	finished := make(chan struct{})
+	go func() { defer close(finished); pump.run() }()
+	require.NoError(t, caller.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create"}`)))
+	within(t, 10*time.Second, control.Stopping(), "a failed write must stop the session")
 	require.NoError(t, provider.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.closed","usage":{"seconds":15,"active_seconds":10,"paused_seconds":5}}`)))
 	_ = provider.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
 	_ = provider.Close()
-	select {
-	case <-finished:
-	case <-time.After(2 * time.Second):
-		t.Fatal("session failed to finish draining after provider close")
-	}
-	seconds, paused, ok := p.ledger.Snapshot()
+	within(t, 10*time.Second, finished, "the relay must end with the provider's close")
+	seconds, paused, ok := control.ledger.Snapshot()
 	require.True(t, ok)
-	require.True(t, p.ledger.Closed())
+	require.True(t, control.ledger.Closed())
 	require.Equal(t, 15.0, seconds)
 	require.Equal(t, 5.0, paused)
 }

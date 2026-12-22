@@ -133,7 +133,7 @@ func TestNativePromptCacheFlatOverrideStaysFlat(t *testing.T) {
 					"%s host %d must keep its flat tariff at %d tokens", modelName, host, prompt)
 				require.Equal(t, host == channeltype.OpenAI, cache.write5m)
 				require.False(t, cache.write1h)
-				require.False(t, cache.pinExplicit)
+				require.False(t, cache.write12h)
 			}
 		}
 	}

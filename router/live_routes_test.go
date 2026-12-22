@@ -1,7 +1,6 @@
 package router
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,65 +24,70 @@ func newLiveRoutesTestRouter(t *testing.T) *gin.Engine {
 	return r
 }
 
-// TestLiveUnsupportedEndpointsAreRefused verifies that every GPT-Live endpoint
-// other than the WebSocket transport and WebRTC session creation answers HTTP
-// 400 with the unsupported_live_transport code, with or without credentials,
-// and never reaches authentication, body parsing or channel selection.
-// Parameters: t is the test handle.
-func TestLiveUnsupportedEndpointsAreRefused(t *testing.T) {
+// TestLiveTicketsAreRouted verifies that Instant Connect tickets are created and
+// refreshed by their own handlers behind token authentication, and that no other method
+// is served. Parameters: t is the test handle.
+func TestLiveTicketsAreRouted(t *testing.T) {
 	r := newLiveRoutesTestRouter(t)
-
-	cases := []struct {
-		method string
-		path   string
-	}{
-		{http.MethodPost, "/v1/live/sessions/sess_123/accept"},
-		{http.MethodPost, "/v1/live/sessions/sess_123/reject"},
-		{http.MethodPost, "/v1/live/sessions/sess_123/refer"},
-		{http.MethodPost, "/v1/live/sessions/sess_123/hangup"},
-		{http.MethodGet, "/v1/live/sessions/sess_123/attach"},
-		{http.MethodGet, "/v1/live/sessions/sess_123/fork"},
-		{http.MethodPost, "/v1/live/sessions/sess_123/fork"},
-		{http.MethodGet, "/v1/live/sessions/sess_123/content"},
-		{http.MethodGet, "/v1/live/sessions/sess_123"},
-		{http.MethodDelete, "/v1/live/sessions/sess_123"},
-		{http.MethodPost, "/v1/live/connections"},
-		{http.MethodPost, "/v1/live/connections/conn_123"},
-		{http.MethodGet, "/v1/live/connections/conn_123"},
+	handlers := map[string]string{}
+	for _, route := range r.Routes() {
+		handlers[route.Method+" "+route.Path] = route.Handler
 	}
-	for _, tc := range cases {
+	require.True(t, strings.HasSuffix(handlers["POST /v1/live/connections"], "controller.RelayLiveConnect"))
+	require.True(t, strings.HasSuffix(handlers["POST /v1/live/connections/:connection_id"], "controller.RelayLiveRefreshConnection"))
+	for _, path := range []string{"/v1/live/connections", "/v1/live/connections/conn_123"} {
 		for _, auth := range []string{"", "Bearer invalid-fixture-token"} {
-			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\n"))
-			req.Header.Set("Content-Type", "application/sdp")
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
 			if auth != "" {
 				req.Header.Set("Authorization", auth)
 			}
-			if tc.method == http.MethodGet {
-				req.Header.Set("Connection", "Upgrade")
-				req.Header.Set("Upgrade", "websocket")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, http.StatusUnauthorized, w.Code, "%s auth=%q", path, auth)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusNotFound, w.Code, path)
+	}
+}
+
+// TestLiveSessionOperationsAreRouted verifies that every operation on an existing
+// session has its own handler, authenticates first, and that unknown operations and
+// methods are not served. Parameters: t is the test handle.
+func TestLiveSessionOperationsAreRouted(t *testing.T) {
+	r := newLiveRoutesTestRouter(t)
+	handlers := map[string]string{}
+	for _, route := range r.Routes() {
+		handlers[route.Method+" "+route.Path] = route.Handler
+	}
+	for operation, handler := range map[string]string{
+		"GET attach":  "controller.RelayLiveAttach",
+		"GET content": "controller.RelayLiveContent",
+		"GET fork":    "controller.RelayLiveForkWebSocket",
+		"POST fork":   "controller.RelayLiveFork",
+		"POST accept": "controller.RelayLiveAccept",
+		"POST reject": "controller.RelayLiveReject",
+		"POST refer":  "controller.RelayLiveRefer",
+		"POST hangup": "controller.RelayLiveHangup",
+	} {
+		method, action, _ := strings.Cut(operation, " ")
+		require.True(t, strings.HasSuffix(handlers[method+" /v1/live/sessions/:session_id/"+action], handler), operation)
+		for _, auth := range []string{"", "Bearer invalid-fixture-token"} {
+			req := httptest.NewRequest(method, "/v1/live/sessions/live_123/"+action, strings.NewReader("{}"))
+			if auth != "" {
+				req.Header.Set("Authorization", auth)
 			}
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, req)
-
-			label := tc.method + " " + tc.path + " auth=" + auth
-			require.Equal(t, http.StatusBadRequest, w.Code, label)
-			require.Contains(t, w.Header().Get("Content-Type"), "application/json", label)
-
-			var payload struct {
-				Error struct {
-					Message string `json:"message"`
-					Type    string `json:"type"`
-					Code    string `json:"code"`
-				} `json:"error"`
-			}
-			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload), label)
-			require.Equal(t, "unsupported_live_transport", payload.Error.Code, label)
-			require.Equal(t, "invalid_request_error", payload.Error.Type, label)
-			require.Contains(t, payload.Error.Message, "GET /v1/live/sessions", label)
-			require.Contains(t, payload.Error.Message, "WebSocket", label)
-			require.Contains(t, payload.Error.Message, "POST /v1/live/sessions", label)
-			require.Contains(t, payload.Error.Message, "WebRTC", label)
+			require.Equal(t, http.StatusUnauthorized, w.Code, "%s auth=%q", operation, auth)
 		}
+	}
+	for _, unknown := range []string{"GET /v1/live/sessions/live_123", "DELETE /v1/live/sessions/live_123",
+		"POST /v1/live/sessions/live_123/attach", "POST /v1/live/sessions/live_123/recordings"} {
+		method, path, _ := strings.Cut(unknown, " ")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader("{}")))
+		require.Equal(t, http.StatusNotFound, w.Code, unknown)
 	}
 }
 
@@ -117,7 +121,7 @@ func TestLiveWebSocketTransportIsRouted(t *testing.T) {
 }
 
 // TestLiveWebRTCSessionCreationIsRouted verifies that POST /v1/live/sessions is
-// served by the relay chain and RelayLiveWebRTCSession: the route table binds
+// served by the relay chain and RelayLiveCreateSession: the route table binds
 // that handler, and a request without valid credentials is rejected by token
 // authentication rather than by the unsupported-transport handler or as an
 // unknown route. Parameters: t is the test handle.
@@ -130,8 +134,8 @@ func TestLiveWebRTCSessionCreationIsRouted(t *testing.T) {
 			webrtcHandler = route.Handler
 		}
 	}
-	require.True(t, strings.HasSuffix(webrtcHandler, "controller.RelayLiveWebRTCSession"),
-		"POST /v1/live/sessions must be served by RelayLiveWebRTCSession, got %q", webrtcHandler)
+	require.True(t, strings.HasSuffix(webrtcHandler, "controller.RelayLiveCreateSession"),
+		"POST /v1/live/sessions must be served by RelayLiveCreateSession, got %q", webrtcHandler)
 
 	for _, auth := range []string{"", "Bearer invalid-fixture-token"} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/live/sessions",

@@ -2,6 +2,7 @@ package vertexai
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -39,11 +40,7 @@ func LiveRequestURL(m *meta.Meta) (string, error) {
 	}
 	base := m.BaseURL
 	if base == "" {
-		host := vertexLiveLocation(m) + "-aiplatform.googleapis.com"
-		if vertexLiveLocation(m) == "global" {
-			host = "aiplatform.googleapis.com"
-		}
-		base = "https://" + host
+		base = "https://" + vertexHost(vertexLiveLocation(m))
 	}
 	if override := m.UpstreamEndpointURLOverride(); override != "" {
 		return gemini.ResolveLiveEndpoint(override, "", true)
@@ -51,14 +48,47 @@ func LiveRequestURL(m *meta.Meta) (string, error) {
 	return gemini.ResolveLiveEndpoint(base, "/ws/google.cloud.aiplatform."+version+".LlmBidiService/BidiGenerateContent", false)
 }
 
-// vertexLiveLocation preserves the administrator's region instead of applying
-// REST's version-based global routing rule. Parameters: m is validated metadata.
-// Returns: the configured location, or the default us-central1 location.
+// liveLocations lists where Google serves the Live models that not every region has. The
+// first location is the default. Any other location answers "Publisher model … was not found"
+// to the setup, as us-central1 and europe-west4 did for both transcription models and
+// global and europe-west4 for gemini-3.8-live on 2026-12-22. Sources, read on that day: the model pages under
+// https://docs.cloud.google.com/gemini/platform/models/gemini/.
+var liveLocations = map[string][]string{
+	"gemini-3.8-live":                   {"us-central1", "us", "eu", "asia-south1"},
+	"gemini-3.5-live-translate-preview": {globalLocation},
+	"gemini-3.5-transcribe-live":        {globalLocation, "us", "eu"},
+	"gemini-transcribe-live-1":          {"us", "eu"},
+}
+
+// vertexLiveLocation returns the location of a session. The administrator's region is kept
+// unless Google is known not to serve the model there: then the multi-region that contains
+// it is used, and a channel without a geography (global) gets the model's default. A region
+// that no location of the model contains is kept as well, so that data never leaves it and
+// Google's answer decides. Parameters: m is validated metadata. Returns: the location;
+// us-central1 without a region and without a known location of the model.
 func vertexLiveLocation(m *meta.Meta) string {
-	if m.Config.Region != "" {
-		return m.Config.Region
+	region, served := strings.ToLower(strings.TrimSpace(m.Config.Region)), liveLocations[m.ActualModelName]
+	switch {
+	case region == "" && len(served) == 0:
+		return "us-central1"
+	case region == "":
+		return served[0]
+	case len(served) == 0 || slices.Contains(served, region) || m.BaseURL != "" || m.UpstreamEndpointURLOverride() != "":
+		return region
 	}
-	return "us-central1"
+	wider := ""
+	switch {
+	case region == globalLocation:
+		wider = served[0]
+	case strings.HasPrefix(region, "us-"):
+		wider = "us"
+	case strings.HasPrefix(region, "europe-") && !slices.Contains(nonEUEuropeanRegions, region):
+		wider = "eu"
+	}
+	if slices.Contains(served, wider) {
+		return wider
+	}
+	return region
 }
 
 // validLiveResourceSegment validates syntax, not upstream permission or regional

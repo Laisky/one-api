@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -39,6 +40,8 @@ type mcpToolRegistry struct {
 	// discoveryNames binds provider and restored spellings to the same local
 	// tool. A non-nil map restricts execution to the planned discovery slots.
 	discoveryNames map[string]string
+	// limits counts the executed calls against the caller's limits.
+	limits toolCallLimits
 }
 
 // catalogName returns the original local name for a returned call. Only
@@ -93,7 +96,7 @@ func responseToolsForMCP(meta *metalib.Meta, request *openai.ResponseAPIRequest)
 		if supportsDeepSeekNativeResponseAPI(meta) && tooling.NormalizeBuiltinType(toolType) == "web_search" {
 			continue
 		}
-		tools = append(tools, relaymodel.Tool{Type: toolType})
+		tools = append(tools, relaymodel.Tool{Type: toolType, CacheControl: tool.CacheControl})
 	}
 	return tools
 }
@@ -180,9 +183,9 @@ func expandMCPBuiltinsInChatRequest(c *gin.Context, meta *metalib.Meta, channelR
 		case "mcp":
 			return nil, nil, errors.New("explicit mcp tool definitions are not supported; use standard built-in tool types instead")
 		default:
-			requested, functionTool, matched, err := expandAliasedMCPTool(catalog, channelBlacklist, user.MCPToolBlacklist, tool.Type)
+			requested, functionTool, matched, err := expandAliasedMCPTool(catalog, channelBlacklist, user.MCPToolBlacklist, tool.CallerType())
 			if err != nil {
-				return nil, nil, errors.Wrapf(err, "expand aliased mcp tool %q", tool.Type)
+				return nil, nil, errors.Wrapf(err, "expand aliased mcp tool %q", tool.CallerType())
 			}
 			if matched {
 				name := strings.ToLower(requested.Name)
@@ -193,6 +196,8 @@ func expandMCPBuiltinsInChatRequest(c *gin.Context, meta *metalib.Meta, channelR
 				registry.candidatesByName[name] = requested.Candidates
 				registry.toolNameByIndex[i] = name
 				registry.selectedIndex[name] = 0
+				registry.limits.limitTool(name, tool.MaxUses)
+				functionTool.CacheControl = tool.CacheControl
 				updatedTools = append(updatedTools, functionTool)
 				paramKeys := []string{}
 				if functionTool.Function != nil {
@@ -368,6 +373,8 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 		return nil, nil, nil, 0, openai.ErrorWrapper(errors.New("invalid api type"), "invalid_api_type", 400)
 	}
 	adaptorInstance.Init(meta)
+	registry.limits.limitTotal(request.MaxToolCalls)
+	tooling.StartHostedToolRounds(c)
 
 	maxRounds := config.MCPMaxToolRounds
 	if maxRounds <= 0 {
@@ -380,6 +387,7 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 	modelRatio := pricing.ResolveModelRatioAt(request.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
 	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
 	var accumulated *relaymodel.Usage
+	var reported loopReportedUsage
 	var incrementalCharged int64
 	executedToolCalls := make(map[string]struct{})
 	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{Counts: map[string]int{}, CostByTool: map[string]int64{}}}
@@ -415,7 +423,10 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 			promptTokens = measured.PromptTokens
 			meta.PromptTokens = promptTokens
 		} else {
-			promptTokens = getPromptTokens(gmw.Ctx(c), request, meta.Mode)
+			var countErr *relaymodel.ErrorWithStatusCode
+			if promptTokens, countErr = chatAdmissionPromptTokens(c, meta, request); countErr != nil {
+				return nil, accumulated, summary, incrementalCharged, countErr
+			}
 		}
 		roundQuota, reservationErr := fundMCPRound(c, meta, request.Model, promptTokens, quoted.ExplicitMaxOutputTokens(), count, prepared, accumulated, basePreConsumedQuota, incrementalCharged, round)
 		if reservationErr != nil {
@@ -426,12 +437,19 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 			updateMCPRequestCostProvisional(c, meta, basePreConsumedQuota+incrementalCharged)
 		}
 
+		started := time.Now().UTC()
 		response, usage, respErr := doChatRequestOnce(c, meta, adaptorInstance, request, prepared)
+		if respErr != nil && deferUnansweredFirstRound(c, accumulated, usage, basePreConsumedQuota+incrementalCharged) {
+			return nil, nil, summary, incrementalCharged, respErr
+		}
 		if isNativeGoogleChannel(meta) {
 			// Check each receipt before merging. A later complete audio receipt
 			// must not hide a missing modality breakdown in an earlier round.
 			applyNativeGoogleUsageEvidence(c, usage)
 		}
+		settleRoundEstimate(c, meta, request.Model, usage, promptTokens, basePreConsumedQuota+incrementalCharged, started)
+		priceUnreportedRound(mcpComputeInput(meta, usage, request.Model, modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, pricingAdaptor))
+		separateContextPricedRound(c, meta, usage, request.Model)
 		if respErr != nil {
 			if usage != nil {
 				// Accepted work owns this round's reservation even when its receipt fails.
@@ -455,6 +473,10 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 				openai.ErrorWrapper(mergeErr, "invalid_mcp_usage", 502)
 		}
 		accumulated = merged
+		stateRoundEstimate(response, usage)
+		if err := reported.countChat(response); err != nil {
+			lg.Warn("the answer states the usage of its last tool round only", zap.Error(err))
+		}
 		updateMCPRequestCostEstimate(c, meta, accumulated, request.Model, modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, pricingAdaptor)
 
 		choice, ok := firstChoice(response)
@@ -494,6 +516,8 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 		request.Messages = append(request.Messages, choice.Message)
 		previousCost := resolveMCPToolCostSnapshot(summary)
 		results, execErr := executeMCPToolCalls(c, registry, choice.Message.ToolCalls, executedToolCalls, summary)
+		// Calls that ran are paid for even when a later one of the turn failed.
+		accumulated = applyMCPToolCostDelta(accumulated, previousCost, summary)
 		if execErr != nil {
 			var schemaErr *mcpToolSchemaMismatchError
 			if errors.As(execErr, &schemaErr) {
@@ -514,7 +538,6 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 			}
 			return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(execErr, "mcp_tool_call_failed", 500)
 		}
-		accumulated = applyMCPToolCostDelta(accumulated, previousCost, summary)
 		updateMCPRequestCostEstimate(c, meta, accumulated, request.Model, modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, pricingAdaptor)
 		if len(results) == 0 {
 			return response, accumulated, summary, incrementalCharged, nil
@@ -524,6 +547,11 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 			// The first successful round fulfilled the forced choice. Requiring
 			// another call would prevent the model from answering.
 			request.ToolChoice = nil
+		} else {
+			if len(choice.Message.WebSearchCalls) > 0 {
+				callNames = append(callNames, tooling.BuiltinWebSearch) // Claude ran it
+			}
+			request.ToolChoice = releaseChatToolChoice(request.ToolChoice, callNames)
 		}
 		lg.Debug("mcp tool round completed", zap.Int("round", round+1))
 	}
@@ -544,9 +572,9 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 			return nil, nil, prepErr
 		}
 	}
-	resp, err := adaptorInstance.DoRequest(c, meta, strings.NewReader(string(jsonData)))
+	resp, unanswered, err := dispatchMCPRound(c, adaptorInstance, meta, strings.NewReader(string(jsonData)))
 	if err != nil {
-		return nil, nil, wrapDoRequestError(err)
+		return nil, unanswered, wrapDoRequestError(err)
 	}
 	if isErrorHappened(meta, resp) {
 		// A provider error carrying a usage receipt is accepted, paid work for
@@ -559,7 +587,11 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 	capture := newResponseCaptureWriter(origWriter)
 	c.Writer = capture
 	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
+	tooling.ObserveHostedTools(c, meta, resp)
+	reportedTier := observeReportedServiceTier(meta, resp)
 	usage, respErr := adaptorInstance.DoResponse(c, resp, meta)
+	tooling.FinishHostedToolRound(c, meta)
+	reportedTier.attach(c, usage)
 	c.Writer = origWriter
 	if respErr != nil {
 		if anthropic.IsAdmissionRejection(respErr) || awsutils.IsAdmissionRejection(respErr) {
@@ -664,6 +696,11 @@ func executeMCPToolCalls(c *gin.Context, registry *mcpToolRegistry, calls []rela
 		if len(candidates) == 0 {
 			continue
 		}
+		if !registry.limits.take(nameKey) {
+			lg.Debug("mcp tool call skipped: the caller's limit is used up", zap.String("tool", name))
+			results = append(results, relaymodel.Message{Role: "tool", ToolCallId: call.Id, Content: toolCallLimitReached})
+			continue
+		}
 		args, err := parseToolArguments(call.Function.Arguments)
 		if err != nil {
 			return nil, errors.Wrap(err, "parse tool arguments")
@@ -672,6 +709,7 @@ func executeMCPToolCalls(c *gin.Context, registry *mcpToolRegistry, calls []rela
 		startIndex := registry.selectedCandidateIndex(nameKey)
 		selected, result, err := callMCPToolWithFallback(c, registry, nameKey, args, candidates, startIndex, []string{callID})
 		if err != nil {
+			registry.limits.release(nameKey) // a schema mismatch repeats the call
 			return nil, errors.Wrapf(err, "call mcp tool %q with fallback", name)
 		}
 		msg, err := buildToolResultMessage(call.Id, result)
@@ -696,9 +734,10 @@ func executeMCPToolCalls(c *gin.Context, registry *mcpToolRegistry, calls []rela
 // dispatch reuses the bytes without repeating conversion.
 func prepareMCPChatRound(c *gin.Context, meta *metalib.Meta, adaptorInstance adaptor.Adaptor, request *relaymodel.GeneralOpenAIRequest) ([]byte, *relaymodel.ErrorWithStatusCode) {
 	scopeChatRequestForDestination(c, meta, request)
+	typedTools := tooling.CollectTypedTools(request.Tools, request.Messages...)
 	converted, err := adaptorInstance.ConvertRequest(c, meta.Mode, request)
 	if err != nil {
-		return nil, openai.ErrorWrapper(err, "convert_request_failed", 500)
+		return nil, wrapConvertRequestError(err)
 	}
 	converted = sanitizeConvertedChatFields(converted)
 	c.Set(ctxkey.ConvertedRequest, converted)
@@ -706,8 +745,12 @@ func prepareMCPChatRound(c *gin.Context, meta *metalib.Meta, adaptorInstance ada
 	if err != nil {
 		return nil, openai.ErrorWrapper(err, "marshal_converted_request_failed", 500)
 	}
+	if err := typedTools.Require(body); err != nil {
+		return nil, wrapConvertRequestError(err)
+	}
 	if body, err = applyClientPromptCacheOptions(c, meta, body); err != nil {
 		return nil, wrapConvertRequestError(err)
 	}
+	recordStatedServiceTier(meta, body)
 	return body, nil
 }

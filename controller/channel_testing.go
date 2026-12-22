@@ -29,6 +29,7 @@ import (
 	"github.com/Laisky/one-api/middleware"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -97,6 +98,7 @@ func calculateTestCost(usage *relaymodel.Usage, meta *meta.Meta, request *relaym
 		GroupRatio:             groupRatio,
 		ChannelCompletionRatio: map[string]float64{request.Model: completionRatio},
 		PricingAdaptor:         pricingAdaptor,
+		ResidencyMultiplier:    adaptor.ResidencyMultiplier(pricingAdaptor, meta),
 	})
 
 	return computeResult.TotalQuota

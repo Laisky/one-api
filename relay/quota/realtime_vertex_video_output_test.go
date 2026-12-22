@@ -78,9 +78,9 @@ func TestVertexLiveAvatarVideoOutputIsNotSilentlyPriced(t *testing.T) {
 	// $1.00/1M = $0.001075 = 537.5 quota at 500000 quota/USD.
 	require.EqualValues(t, 500000, ratio.QuotaPerUsd, "quota scale assumption")
 	require.GreaterOrEqual(t, got.TotalQuota, int64(538), "the receipt is never charged below the published avatar rate")
-	// Unchanged legacy charge: the avatar tokens stay unallocated output at the
-	// cheaper of text ($4.50) and audio ($12.00) output, 37.5 + 2250 quota.
-	require.EqualValues(t, 2288, got.TotalQuota)
+	// Without a video price the avatar tokens cost the dearer of text ($4.50) and
+	// audio ($12.00) output: 37.5 + 6000 quota.
+	require.EqualValues(t, 6038, got.TotalQuota)
 
 	const plain = `{"promptTokenCount":100,"responseTokenCount":1000,"totalTokenCount":1100,` +
 		`"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}],` +

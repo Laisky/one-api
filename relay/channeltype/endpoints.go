@@ -35,6 +35,12 @@ const (
 	// EndpointLive is the GPT-Live WebSocket transport (GET /v1/live/sessions).
 	// Only native OpenAI channels enable it by default.
 	EndpointLive Endpoint = Endpoint(relaymode.Live)
+	// EndpointDecisions is OpenAI's standalone Decisions API (POST /v1/decisions).
+	// Only native OpenAI channels enable it by default.
+	EndpointDecisions Endpoint = Endpoint(relaymode.Decisions)
+	// EndpointRealtimeTranslation is the Realtime translation WebSocket
+	// (GET /v1/realtime/translations). Only OpenAI and Azure document it.
+	EndpointRealtimeTranslation Endpoint = Endpoint(relaymode.RealtimeTranslation)
 )
 
 // EndpointInfo contains metadata about an endpoint for display purposes.
@@ -61,7 +67,9 @@ func AllEndpoints() []EndpointInfo {
 		{ID: EndpointRerank, Name: "rerank", Description: "Rerank API", Path: "/v1/rerank"},
 		{ID: EndpointResponseAPI, Name: "response_api", Description: "Response API", Path: "/v1/responses"},
 		{ID: EndpointClaudeMessages, Name: "claude_messages", Description: "Claude Messages API", Path: "/v1/messages"},
-		{ID: EndpointRealtime, Name: "realtime", Description: "Realtime API (WebSocket)", Path: "/v1/realtime"},
+		{ID: EndpointDecisions, Name: "decisions", Description: "OpenAI Decisions API", Path: "/v1/decisions"},
+		{ID: EndpointRealtime, Name: "realtime", Description: "Realtime API (WebSocket, WebRTC and SIP calls)", Path: "/v1/realtime"},
+		{ID: EndpointRealtimeTranslation, Name: "realtime_translation", Description: "Realtime Translation API (WebSocket)", Path: "/v1/realtime/translations"},
 		{ID: EndpointLive, Name: "live", Description: "GPT-Live API (WebSocket)", Path: "/v1/live/sessions"},
 		{ID: EndpointVideos, Name: "videos", Description: "Video Generation API", Path: "/v1/videos"},
 		{ID: EndpointAsyncVideos, Name: "async_videos", Description: "Durable asynchronous video API", Path: "/v1/async/videos"},
@@ -159,6 +167,8 @@ func DefaultEndpointsForChannelType(channelType int) []Endpoint {
 		EndpointAudioTranscription,
 		EndpointResponseAPI,
 		EndpointClaudeMessages,
+		EndpointRealtime,
+		EndpointRealtimeTranslation,
 	}
 
 	openAICompatibleBasic := []Endpoint{
@@ -200,9 +210,9 @@ func DefaultEndpointsForChannelType(channelType int) []Endpoint {
 
 	switch channelType {
 	case OpenAI:
-		// GPT-Live is served only by OpenAI itself. Proxy resellers, Azure and
-		// OpenAI-compatible hosts share openAIFull but do not expose /v1/live.
-		return slices.Concat(openAIFull, []Endpoint{EndpointLive})
+		// GPT-Live and Decisions are served only by OpenAI itself, Realtime translation
+		// also by Azure. Proxy resellers and OpenAI-compatible hosts expose none of them.
+		return slices.Concat(openAIFull, []Endpoint{EndpointRealtimeTranslation, EndpointLive, EndpointDecisions})
 	case Azure:
 		return azureFull
 	case API2D, CloseAI, OpenAISB, OpenAIMax, OhMyGPT, Ails, AIProxy, API2GPT, AIGC2D, FastGPT:

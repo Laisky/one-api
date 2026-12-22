@@ -814,7 +814,11 @@ func TestResponseAPIStreamHandler_ToolCallDeltaEnrichment(t *testing.T) {
 			foundToolCall = true
 			require.Equal(t, "search", tc.Function.Name, "tool call should have enriched name from state")
 			require.NotNil(t, tc.Index)
-			require.Equal(t, 1, *tc.Index, "tool call should have the output_index")
+			// A Chat index counts tool calls only, while output_index also counts
+			// reasoning and message items. This call has output_index 1, but it is the
+			// first tool call. Clients append calls by index, so a list that starts at
+			// 1 breaks the official SDKs.
+			require.Equal(t, 0, *tc.Index, "the first tool call has index 0")
 			break
 		}
 	}
@@ -1217,12 +1221,10 @@ func TestResponseAPIStreamHandler_UsageOnlyTerminalChunkEmitted(t *testing.T) {
 			if len(ch.Choices) > 0 && ch.Choices[0].FinishReason != nil {
 				require.Equal(t, "stop", *ch.Choices[0].FinishReason)
 			}
-			// Should have the accumulated content
-			if len(ch.Choices) > 0 {
-				if content, ok := ch.Choices[0].Delta.Content.(string); ok {
-					require.Equal(t, "hello", content, "usage chunk should include accumulated content")
-				}
-			}
+			// Clients concatenate the deltas, so the text that was already sent must
+			// not be repeated: "hello" would become "hellohello".
+			require.Len(t, ch.Choices, 1)
+			require.Nil(t, ch.Choices[0].Delta.Content, "the final chunk must not repeat the text")
 		}
 	}
 	require.True(t, hasUsageChunk, "should emit a usage-only terminal chunk")

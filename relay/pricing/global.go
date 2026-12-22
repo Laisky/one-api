@@ -537,6 +537,7 @@ type EffectivePricing struct {
 	// Cache-write prices (per 1 token)
 	CacheWrite5mRatio          float64 // zero => use InputRatio; negative => free
 	CacheWrite1hRatio          float64 // zero => use InputRatio; negative => free
+	CacheWrite12hRatio         float64 // zero => no published price; negative => free
 	AppliedTierThreshold       int     // 0 for base tier
 	AppliedOutputTierThreshold int     // 0 for a tier without an output threshold
 	// Embedding is the embedding (modality) price block for this usage: the
@@ -613,6 +614,7 @@ func ResolveEffectivePricingForUsageFromConfig(inputTokens, outputTokens int, ba
 	cachedIn := base.CachedInputRatio
 	cw5 := base.CacheWrite5mRatio
 	cw1 := base.CacheWrite1hRatio
+	cw12 := base.CacheWrite12hRatio
 	embedding := base.Embedding
 	appliedThreshold := 0
 	appliedOutputThreshold := 0
@@ -621,6 +623,14 @@ func ResolveEffectivePricingForUsageFromConfig(inputTokens, outputTokens int, ba
 		for _, t := range base.Tiers {
 			if !TierApplies(inputTokens, outputTokens, t) {
 				continue
+			}
+			switch {
+			case t.CacheWrite12hRatio != 0:
+				cw12 = t.CacheWrite12hRatio
+			case t.Ratio > 0 && in > 0 && cw12 > 0:
+				// An omitted 12-hour price keeps its multiple of the input price, so
+				// a longer context never bills it at the shorter context's price.
+				cw12 *= t.Ratio / in
 			}
 			if t.Ratio != 0 {
 				in = t.Ratio
@@ -650,6 +660,7 @@ func ResolveEffectivePricingForUsageFromConfig(inputTokens, outputTokens int, ba
 		CachedInputRatio:           cachedIn,
 		CacheWrite5mRatio:          cw5,
 		CacheWrite1hRatio:          cw1,
+		CacheWrite12hRatio:         cw12,
 		AppliedTierThreshold:       appliedThreshold,
 		AppliedOutputTierThreshold: appliedOutputThreshold,
 		Embedding:                  embedding,

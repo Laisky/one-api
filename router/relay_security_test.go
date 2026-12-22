@@ -13,16 +13,19 @@ import (
 	"github.com/Laisky/one-api/controller"
 )
 
-// TestReviewRealtimeRoutesRejectCredentialMinting exercises the actual relay
-// router and production not-found handler; no fake authenticated identity is used.
+// TestReviewRealtimeRoutesRejectCredentialMinting checks on the actual relay router that no
+// route mints a Realtime credential; no fake authenticated identity is used.
 func TestReviewRealtimeRoutesRejectCredentialMinting(t *testing.T) {
 	r := gin.New()
 	SetRelayRouter(r)
 	r.NoRoute(controller.RelayNotFound)
-	for _, path := range []string{
-		"/v1/realtime/sessions", "/v1/realtime/sessions/",
-		"/v1/realtime/transcription_sessions", "/v1/realtime/client_secrets",
-		"/v1/realtime/calls", "/v1/realtime/%73essions",
+	for path, status := range map[string]int{
+		"/v1/realtime/sessions":               http.StatusForbidden,
+		"/v1/realtime/transcription_sessions": http.StatusForbidden,
+		"/v1/realtime/client_secrets":         http.StatusForbidden,
+		"/v1/realtime/%73essions":             http.StatusForbidden,
+		// A call is metered by the gateway, so it only needs a valid key.
+		"/v1/realtime/calls": http.StatusUnauthorized,
 	} {
 		for _, auth := range []string{"", "Bearer invalid-fixture-token"} {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"gpt-realtime"}`))
@@ -30,12 +33,15 @@ func TestReviewRealtimeRoutesRejectCredentialMinting(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, req)
-			require.Equal(t, http.StatusNotFound, w.Code, path)
+			require.Equal(t, status, w.Code, path)
 			require.Contains(t, w.Header().Get("Content-Type"), "application/json")
 			var payload map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload))
 			require.Contains(t, payload, "error")
 			require.NotContains(t, payload, "client_secret")
+			if status == http.StatusForbidden {
+				require.Contains(t, w.Body.String(), "POST /v1/realtime/calls", "the refusal names the metered way")
+			}
 		}
 	}
 	found := false
@@ -43,7 +49,9 @@ func TestReviewRealtimeRoutesRejectCredentialMinting(t *testing.T) {
 		if route.Method == http.MethodGet && route.Path == "/v1/realtime" {
 			found = true
 		}
-		require.NotEqual(t, "/v1/realtime/sessions", route.Path)
+		if strings.HasSuffix(route.Path, "/sessions") && strings.HasPrefix(route.Path, "/v1/realtime") {
+			require.True(t, strings.HasSuffix(route.Handler, "controller.RelayRealtimeSessions"), "nothing may mint a credential")
+		}
 	}
 	require.True(t, found, "the metered WebSocket endpoint must remain available")
 }

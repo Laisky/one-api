@@ -2,25 +2,29 @@ package controller
 
 import (
 	"encoding/json"
-	"fmt"
-	"github.com/gorilla/websocket"
-	"github.com/stretchr/testify/require"
+	"net/http"
 	"testing"
 	"time"
+
+	"github.com/Laisky/errors/v2"
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Laisky/one-api/model"
 )
 
-// TestReviewLiveSparseAndExactEventE2E uses the real WebSocket handler, an
-// isolated quota database and a loopback provider. The provider observes only
-// the sparse update, never the ambiguous event.
+// TestReviewLiveSparseAndExactEventE2E sends an event with an ambiguous type and a sparse
+// update through the real WebSocket handler. The provider receives only the update, which
+// states nothing that the caller did not change.
 func TestReviewLiveSparseAndExactEventE2E(t *testing.T) {
-	const quota int64 = 10_000_000
-	env := newGPTLiveE2EEnv(t, quota, func(conn *websocket.Conn, _ *gptLiveE2EEnv) error {
-		if err := writeFrames(conn, `{"type":"session.started","session":{"delegation":{"type":"responses","responses":{"model":"gpt-6-sol","max_output_tokens":512}}}}`); err != nil {
+	env := newLiveEnv(t, liveTestQuota)
+	env.primary = func(conn *websocket.Conn, _ *liveEnv) error {
+		if err := writeFrames(conn, reviewStarted); err != nil {
 			return err
 		}
 		_, message, err := conn.ReadMessage()
 		if err != nil {
-			return err
+			return errors.Wrap(err, "provider read session.update")
 		}
 		var event struct {
 			Type    string `json:"type"`
@@ -30,14 +34,15 @@ func TestReviewLiveSparseAndExactEventE2E(t *testing.T) {
 				} `json:"delegation"`
 			} `json:"session"`
 		}
-		if err = json.Unmarshal(message, &event); err != nil {
-			return err
+		if err := json.Unmarshal(message, &event); err != nil {
+			return errors.Wrap(err, "decode session.update")
 		}
-		if event.Type != "session.update" || event.Session.Delegation.Responses["instructions"] == nil || event.Session.Delegation.Responses["model"] != nil || event.Session.Delegation.Responses["max_output_tokens"] != nil {
-			return fmt.Errorf("provider did not receive exact sparse delegation patch")
+		sent := event.Session.Delegation.Responses
+		if event.Type != "session.update" || string(sent["instructions"]) != `"short"` || sent["model"] != nil || sent["max_output_tokens"] != nil {
+			return errors.Errorf("the provider did not receive the exact sparse update: %s", message)
 		}
-		return writeFrames(conn, `{"type":"session.closed","usage":{"seconds":1}}`)
-	})
+		return writeFrames(conn, liveClosed(1, 0))
+	}
 	client := env.dial(`{"type":"session.start","session":{"model":"gpt-live-1.2","delegation":{"type":"responses","responses":{"model":"gpt-6-sol","max_output_tokens":512}}}}`)
 	_, _, err := client.ReadMessage()
 	require.NoError(t, err)
@@ -48,28 +53,32 @@ func TestReviewLiveSparseAndExactEventE2E(t *testing.T) {
 	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.update","session":{"delegation":{"type":"responses","responses":{"instructions":"short"}}}}`)))
 	types, _ := readUntilClose(client)
 	require.Contains(t, types, "session.closed")
-	_, used := env.settle()
-	require.EqualValues(t, 417, used)
+	used, _ := env.settled(model.LiveSessionSettled)
+	require.Equal(t, int64(417), used)
 }
 
-// TestReviewLiveFinalDrainNoSpuriousQuotaE2E keeps the provider socket open
-// through a real funding tick after valid final usage, with no extra balance.
-func TestReviewLiveFinalDrainNoSpuriousQuotaE2E(t *testing.T) {
-	const quota int64 = 31250
-	env := newGPTLiveE2EEnv(t, quota, func(conn *websocket.Conn, _ *gptLiveE2EEnv) error {
-		if err := writeFrames(conn, `{"type":"session.started","session":{}}`, `{"type":"session.closed","usage":{"seconds":1}}`); err != nil {
-			return err
+// TestGPTLiveWebRTCDrainIsBoundedWhenProviderIgnoresClose checks a session that is closed
+// for lack of quota while backend calls run and whose provider ignores the close: it is
+// settled after a bounded time, and the running calls are charged.
+func TestGPTLiveWebRTCDrainIsBoundedWhenProviderIgnoresClose(t *testing.T) {
+	useFastLiveTimings(t)
+	env := newLiveEnv(t, 300_000)
+	env.sideband = func(conn *websocket.Conn, env *liveEnv) error {
+		if env.attaches.Load() == 1 {
+			if err := writeFrames(conn, liveStarted, liveDelegation1, liveDelegation2); err != nil {
+				return err
+			}
 		}
-		time.Sleep(openaiLiveFundingInterval + 500*time.Millisecond)
+		for env.awaitClose(conn) == nil {
+		}
 		return nil
-	})
-	client := env.dial(`{"type":"session.start","session":{"model":"gpt-live-1.2"}}`)
-	types, closeErr := readUntilClose(client)
-	require.Contains(t, types, "session.closed")
-	require.NotContains(t, types, "error:insufficient_quota")
-	require.NotNil(t, closeErr)
-	require.Equal(t, websocket.CloseNormalClosure, closeErr.Code)
-	user, used := env.settle()
-	require.EqualValues(t, 417, used)
-	require.EqualValues(t, quota-used, user)
+	}
+	began := time.Now()
+	code, body := env.post(webrtcBackend)
+	require.Equal(t, http.StatusCreated, code, body)
+	used, row := env.settled(model.LiveSessionSettled)
+	require.Less(t, time.Since(began), 15*time.Second)
+	require.GreaterOrEqual(t, env.closes.Load(), int64(1))
+	require.GreaterOrEqual(t, used, 6_250+2*liveTestCallEstimate)
+	require.Contains(t, row.SettlementLog, `"live_stop_reason":"insufficient_quota"`)
 }

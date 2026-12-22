@@ -175,7 +175,7 @@ func TestGeminiLiveIncompleteTariffSettlement(t *testing.T) {
 			input: liveImageChunkInput(64, 64), provider: [][]byte{liveAudioOutputFrame(1)},
 			charge: liveTextAudioReservation, estimated: true},
 		{label: "malformed_receipt", model: liveOperatorModel, entry: liveEntryTextAudio, input: liveTextInput("Hello"),
-			provider: [][]byte{[]byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":5,"totalTokenCount":99}}`)},
+			provider: [][]byte{[]byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":5,"totalTokenCount":9}}`)},
 			charge:   liveTextAudioReservation, estimated: true},
 		{label: "cumulative_snapshot_then_receipt", model: liveOperatorModel, entry: liveEntryTextAudio, input: liveTextInput("Hello"),
 			provider: [][]byte{usageOnly, cumulative},

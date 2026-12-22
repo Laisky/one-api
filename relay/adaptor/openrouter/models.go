@@ -59,8 +59,14 @@ func modelCatalog() map[string]adaptor.ModelConfig {
 }
 
 // OpenRouterToolingDefaults retains this provider's separately metered tool defaults.
+// The openrouter:web_search entries hold the most one search costs, with Exa's deep
+// reasoning and with 25 results from Firecrawl. They apply only when an answer
+// reports no cost, which otherwise includes the tools.
+// Source checked 2026-12-22: https://openrouter.ai/docs/guides/features/server-tools/web-search
 var OpenRouterToolingDefaults = adaptor.ChannelToolConfig{
 	Pricing: map[string]adaptor.ToolPricingConfig{
+		"openrouter:web_search":     {UsdPerCall: 0.015},
+		"openrouter:web_search_max": {UsdPerCall: 0.005 + 25*0.0125},
 		"openai_mini_native_search_high": {
 			UsdPerCall: 0.03,
 		},

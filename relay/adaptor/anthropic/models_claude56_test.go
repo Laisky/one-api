@@ -122,10 +122,11 @@ func TestNormalizeClaude56Controls(t *testing.T) {
 	require.Contains(t, obj, "temperature")
 }
 
-// TestValidateStandardSpeed covers accepted values and every spelling that
-// could hide a fast request from a typed or byte-substring check. It takes a
-// test handle and returns nothing.
-func TestValidateStandardSpeed(t *testing.T) {
+// TestSpeedSpellingsOnStandardOnlyPlatform covers accepted values and every
+// spelling that could hide a fast request from a typed or byte-substring check,
+// on a platform that serves standard speed only. It takes a test handle and
+// returns nothing.
+func TestSpeedSpellingsOnStandardOnlyPlatform(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, body string
@@ -148,13 +149,14 @@ func TestValidateStandardSpeed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := ValidateStandardSpeed([]byte(tc.body))
+			got, err := BedrockProcessing.Prepare("claude-opus-5-5", []byte(tc.body))
 			if tc.reject {
 				require.ErrorContains(t, err, "fast mode")
 				require.True(t, adaptor.IsUnbillableRequestControl(err), "refusals must map to HTTP 400")
 				return
 			}
 			require.NoError(t, err)
+			require.Equal(t, tc.body, string(got))
 		})
 	}
 }
@@ -182,7 +184,8 @@ func TestPrepareRequestBodySpeedAndClaude56(t *testing.T) {
 	got, err := prepare(t, "claude-opus-5-5", original)
 	require.NoError(t, err)
 	require.Equal(t, original, got)
-	for _, name := range []string{"claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"} {
+	// The Claude API serves fast mode on Opus 5 and 5.5 but not on these models.
+	for _, name := range []string{"claude-opus-4-8", "claude-opus-4-6", "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"} {
 		_, err = prepare(t, name, `{"model":"x","max_tokens":8,"messages":[{"role":"user","content":"hi"}],"speed":"fast"}`)
 		require.ErrorContains(t, err, "fast mode", name)
 	}

@@ -175,7 +175,8 @@ func injectDeferredMCPToolsForToolSearch(c *gin.Context, request *ClaudeMessages
 }
 
 // executeClaudeToolSearchMCPLoop runs a Claude-native multi-round tool execution loop
-// for requests using tool search with MCP tools.
+// for requests whose tools the gateway runs, whether the request names them or its
+// tool search can discover them.
 func executeClaudeToolSearchMCPLoop(
 	c *gin.Context,
 	meta *metalib.Meta,
@@ -202,6 +203,9 @@ func executeClaudeToolSearchMCPLoop(
 		if wireErr != nil {
 			return nil, nil, nil, 0, openai.ErrorWrapper(wireErr, "invalid_claude_mcp_wire", http.StatusBadRequest)
 		}
+		if wireErr = nativeWire.adopt(request, registry); wireErr != nil {
+			return nil, nil, nil, 0, openai.ErrorWrapper(wireErr, "invalid_claude_mcp_wire", http.StatusBadRequest)
+		}
 	}
 
 	maxRounds := config.MCPMaxToolRounds
@@ -210,6 +214,7 @@ func executeClaudeToolSearchMCPLoop(
 	}
 
 	var accumulated *relaymodel.Usage
+	var reported loopReportedUsage
 	var incrementalCharged int64
 	executedToolCalls := make(map[string]struct{})
 	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{
@@ -243,10 +248,17 @@ func executeClaudeToolSearchMCPLoop(
 		if reservationErr != nil {
 			return nil, accumulated, summary, incrementalCharged, reservationErr
 		}
-		incrementalCharged += roundQuota
+		if roundQuota > 0 {
+			incrementalCharged += roundQuota
+			updateMCPRequestCostProvisional(c, meta, preConsumedQuota+incrementalCharged)
+		}
 
 		// Send request to upstream
 		claudeResp, usage, respErr := doClaudeRequestOnce(c, meta, adaptorInstance, request, prepared)
+		if respErr != nil && deferUnansweredFirstRound(c, accumulated, usage, preConsumedQuota+incrementalCharged) {
+			return nil, nil, summary, incrementalCharged, respErr
+		}
+		separateContextPricedRound(c, meta, usage, request.Model)
 		if respErr != nil {
 			if usage != nil {
 				// Accepted work with an incomplete receipt keeps this round's hold.
@@ -259,6 +271,7 @@ func executeClaudeToolSearchMCPLoop(
 			} else if roundQuota > 0 {
 				billing.ReturnPreConsumedQuota(gmw.Ctx(c), roundQuota, meta.TokenId)
 				incrementalCharged -= roundQuota
+				updateMCPRequestCostProvisional(c, meta, preConsumedQuota+incrementalCharged)
 			}
 			return nil, accumulated, summary, incrementalCharged, respErr
 		}
@@ -269,6 +282,9 @@ func executeClaudeToolSearchMCPLoop(
 				openai.ErrorWrapper(mergeErr, "invalid_mcp_usage", http.StatusBadGateway)
 		}
 		accumulated = mergedUsage
+		if err := reported.countClaude(claudeResp); err != nil {
+			lg.Warn("the answer states the usage of its last tool round only", zap.Error(err))
+		}
 
 		if nativeWire == nil && claudeTurnHasOpaqueState(claudeResp) {
 			return nil, accumulated, summary, incrementalCharged,
@@ -301,8 +317,20 @@ func executeClaudeToolSearchMCPLoop(
 				openai.ErrorWrapper(reconstructionErr, "claude_mcp_content_failed", http.StatusBadGateway)
 		}
 		// Execute MCP tool calls
+		previousCost := resolveMCPToolCostSnapshot(summary)
 		toolResults, execErr := executeClaudeMCPToolCalls(c, registry, mcpToolCalls, executedToolCalls, summary)
+		// Calls that ran are paid for even when a later one of the turn failed.
+		accumulated = applyMCPToolCostDelta(accumulated, previousCost, summary)
 		if execErr != nil {
+			again, offerErr := registry.offerNextClaudeSchema(request, execErr, executedToolCalls)
+			if offerErr != nil {
+				return nil, accumulated, summary, incrementalCharged,
+					openai.ErrorWrapper(offerErr, "mcp_tool_rebuild_failed", 500)
+			}
+			if again {
+				lg.Debug("claude MCP arguments need the schema of the next server", zap.Int("round", round+1))
+				continue
+			}
 			return nil, accumulated, summary, incrementalCharged,
 				openai.ErrorWrapper(execErr, "tool_search_mcp_call_failed", 500)
 		}
@@ -310,12 +338,17 @@ func executeClaudeToolSearchMCPLoop(
 		// Build continuation: add assistant response and tool results to messages
 		request.Messages = append(request.Messages, assistantMessage)
 		request.Messages = append(request.Messages, buildClaudeToolResultMessage(claudeResp, toolResults)...)
+		request.ToolChoice = releaseClaudeToolChoice(request.ToolChoice, mcpToolCalls)
 
 		lg.Debug("claude tool search MCP round completed", zap.Int("round", round+1))
 	}
 
+	code := "mcp_tool_rounds_exceeded"
+	if hasToolSearchInClaudeRequest(request) {
+		code = "tool_search_mcp_rounds_exceeded"
+	}
 	return nil, accumulated, summary, incrementalCharged,
-		openai.ErrorWrapper(errors.New("tool search MCP tool rounds exceeded"), "tool_search_mcp_rounds_exceeded", 400)
+		openai.ErrorWrapper(errors.New("MCP tool rounds exceeded"), code, 400)
 }
 
 // doClaudeRequestOnce sends a single Claude Messages request to upstream and parses the response.
@@ -341,15 +374,31 @@ func doClaudeRequestOnce(
 	}
 
 	// Do the upstream request
-	resp, err := adaptorInstance.DoRequest(c, meta, bytes.NewReader(requestBytes))
+	resp, unanswered, err := dispatchMCPRound(c, adaptorInstance, meta, bytes.NewReader(requestBytes))
 	if err != nil {
-		return nil, nil, openai.ErrorWrapper(err, "do_claude_request_failed", 500)
+		if refusal, ok := unbillableRequestControlError(err); ok {
+			return nil, nil, refusal
+		}
+		return nil, unanswered, openai.ErrorWrapper(err, "do_claude_request_failed", 500)
 	}
 	if resp == nil {
-		return nil, nil, openai.ErrorWrapper(errors.New("nil response from upstream"), "nil_upstream_response", 500)
+		// An SDK-backed provider is called while its response is read.
+		body, usage, respErr := receiveClaudeSDKRound(c, meta, adaptorInstance)
+		if respErr != nil {
+			return nil, usage, respErr
+		}
+		var claudeResp anthropic.Response
+		if err := json.Unmarshal(body, &claudeResp); err != nil {
+			return nil, retainMCPAcceptedUsage(usage, "incomplete_claude_mcp_usage_after_accepted_upstream"), openai.ErrorWrapper(err, "parse_claude_response_failed", 500)
+		}
+		claudeResp.Received = body
+		return &claudeResp, usage, nil
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		if replay := claudeReplayWithoutThinking(c, resp, request, requestBytes); replay != nil {
+			return doClaudeRequestOnce(c, meta, adaptorInstance, request, replay)
+		}
 		return nil, nil, RelayErrorHandlerWithContext(c, resp)
 	}
 
@@ -378,11 +427,12 @@ func doClaudeRequestOnce(
 	if err := json.Unmarshal(body, &claudeResp); err != nil {
 		return nil, retainMCPAcceptedUsage(nil, "incomplete_claude_mcp_usage_after_accepted_upstream"), openai.ErrorWrapper(err, "parse_claude_response_failed", 500)
 	}
+	claudeResp.Received = body
 	if err := anthropic.RecordServerToolUseFromJSON(c, body); err != nil {
 		lg.Warn("malformed Claude server tool receipt in tool search round; billing observed invocations", zap.Error(err))
 	}
 
-	usage, usageErr := anthropic.ParseClaudeMessageUsage(body)
+	usage, usageErr := anthropic.ParseClaudeMessageUsage(c, body)
 	if usageErr != nil {
 		return nil, retainMCPAcceptedUsage(nil, "incomplete_claude_mcp_usage_after_accepted_upstream"), openai.ErrorWrapper(usageErr, "invalid_claude_mcp_usage", http.StatusBadGateway)
 	}
@@ -449,16 +499,27 @@ func executeClaudeMCPToolCalls(
 			executed[callID] = struct{}{}
 		}
 
-		nameKey := strings.ToLower(strings.TrimSpace(call.Name))
+		name := registry.catalogName(call.Name)
+		nameKey := strings.ToLower(name)
 		candidates := registry.candidatesByName[nameKey]
 		if len(candidates) == 0 {
 			results[callID] = `{"error": "no MCP tool candidates available"}`
 			continue
 		}
 
+		if !registry.limits.take(nameKey) {
+			lg.Debug("MCP tool call limit reached", zap.String("tool", name))
+			results[callID] = toolCallLimitReached
+			continue
+		}
 		startIndex := registry.selectedCandidateIndex(nameKey)
 		selected, result, err := callMCPToolWithFallback(c, registry, nameKey, call.Input, candidates, startIndex, []string{callID})
 		if err != nil {
+			registry.limits.release(nameKey) // the call did not run and is not charged
+			var mismatch *mcpToolSchemaMismatchError
+			if errors.As(err, &mismatch) && len(registry.toolNameByIndex) > 0 {
+				return nil, errors.WithStack(err)
+			}
 			results[callID] = `{"error": ` + marshalStringJSON(err.Error()) + `}`
 			lg.Warn("MCP tool call failed in tool search loop",
 				zap.String("tool", call.Name),
@@ -476,7 +537,7 @@ func executeClaudeMCPToolCalls(
 			results[callID] = message.StringContent()
 		}
 
-		recordMCPToolUsage(summary, selected, call.Name)
+		recordMCPToolUsage(summary, selected, name)
 		lg.Debug("tool search MCP tool call completed",
 			zap.String("tool", call.Name),
 			zap.Int("server_id", selected.ServerID),
@@ -568,15 +629,34 @@ func stringPtrValue(s *string) string {
 	return *s
 }
 
-// writeClaudeResponse writes a Claude API response directly to the HTTP response.
-func writeClaudeResponse(c *gin.Context, resp *anthropic.Response) error {
-	body, err := json.Marshal(resp)
-	if err != nil {
-		return errors.Wrap(err, "marshal claude response")
+// writeClaudeResponse sends the final message of a native loop to the client as the
+// provider wrote it, naming the model like the direct route. Parameters: c owns the
+// client response, resp is the message and modelName the provider model. Returns: an
+// encoding or delivery error.
+func writeClaudeResponse(c *gin.Context, resp *anthropic.Response, modelName string) error {
+	body := resp.Received
+	if len(body) == 0 || resp.Model != modelName {
+		fields := make(map[string]json.RawMessage)
+		name, err := json.Marshal(modelName)
+		if err != nil {
+			return errors.Wrap(err, "encode claude response model")
+		}
+		if len(body) == 0 {
+			if body, err = json.Marshal(resp); err != nil {
+				return errors.Wrap(err, "marshal claude response")
+			}
+		}
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return errors.Wrap(err, "decode claude response")
+		}
+		fields["model"] = name
+		if body, err = encodeClaudeRawJSONObject(fields); err != nil {
+			return errors.Wrap(err, "marshal claude response")
+		}
 	}
 	c.Writer.Header().Set("Content-Type", "application/json")
 	c.Writer.WriteHeader(http.StatusOK)
-	_, err = c.Writer.Write(body)
+	_, err := c.Writer.Write(body)
 	return errors.Wrap(err, "write claude response body")
 }
 

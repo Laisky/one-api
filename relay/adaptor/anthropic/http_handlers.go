@@ -78,6 +78,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 // handleClaudeHTTPStream validates receipts and framing, retaining usage when reading or writing fails.
 func handleClaudeHTTPStream(c *gin.Context, resp *http.Response, native bool) (result *model.ErrorWithStatusCode, usage *model.Usage) {
 	state := &httpStreamState{native: native, blocks: map[int]*httpContentBlock{}, id: tracing.GenerateChatCompletionID(c), created: helper.GetTimestamp()}
+	state.receipt.requested = loadRequestedInference(c)
 	if !native {
 		state.thinking = NewThinkingBlockTracker(c)
 	}
@@ -209,7 +210,7 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 
 // handleClaudeHTTPJSON validates usage independently of content and checks the final downstream write.
 func handleClaudeHTTPJSON(c *gin.Context, resp *http.Response, modelName string, native bool) (result *model.ErrorWithStatusCode, usage *model.Usage) {
-	var receipt httpUsageReceipt
+	receipt := httpUsageReceipt{requested: loadRequestedInference(c)}
 	admissionRejected := false
 	defer func() {
 		if usage == nil && !admissionRejected {
@@ -240,6 +241,7 @@ func handleClaudeHTTPJSON(c *gin.Context, resp *http.Response, modelName string,
 	if err := decodeClaudeJSON(raw, &envelope); err != nil {
 		return claudeHTTPError(err), nil
 	}
+	receipt.model = envelope.Model
 	if err := receipt.apply(envelope.Usage); err != nil {
 		return claudeHTTPError(err), nil
 	}

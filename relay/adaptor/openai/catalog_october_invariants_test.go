@@ -27,7 +27,7 @@ func catalogFromFamilies() map[string]adaptor.ModelConfig {
 func TestOpenAIOctoberPreservesCatalogPricing(t *testing.T) {
 	before := catalogFromFamilies()
 	after := completeOpenAIModelCatalog(before)
-	require.Len(t, after, len(before)+4)
+	require.Len(t, after, len(before)+5)
 	for name, old := range before {
 		t.Run(name, func(t *testing.T) {
 			updated, ok := after[name]

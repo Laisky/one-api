@@ -39,17 +39,17 @@ func liveSessionTestStore(t *testing.T) liveSessionTestWallet {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(4)
-	oldDB, oldRedis, oldSQLite := DB, common.IsRedisEnabled(), common.UsingSQLite.Load()
-	DB = db
+	oldDB, oldLog, oldRedis, oldSQLite := DB, LOG_DB, common.IsRedisEnabled(), common.UsingSQLite.Load()
+	DB, LOG_DB = db, db
 	common.SetRedisEnabled(false)
 	common.UsingSQLite.Store(true)
 	t.Cleanup(func() {
-		DB = oldDB
+		DB, LOG_DB = oldDB, oldLog
 		common.SetRedisEnabled(oldRedis)
 		common.UsingSQLite.Store(oldSQLite)
 		require.NoError(t, sqlDB.Close())
 	})
-	require.NoError(t, db.AutoMigrate(&User{}, &Token{}, &Channel{}, &LiveSession{}))
+	require.NoError(t, db.AutoMigrate(&User{}, &Token{}, &Channel{}, &Log{}, &AsyncTaskLogReceipt{}, &LiveSession{}))
 	user := &User{Id: 991001, UUID: uuid.NewString(), Username: "live-owner", Status: UserStatusEnabled, Quota: 1_000_000}
 	require.NoError(t, db.Create(user).Error)
 	userUUID := user.UUID
@@ -80,7 +80,7 @@ func newLiveSessionFixture(wallet liveSessionTestWallet, owner string, leaseUnti
 func createLiveSessionFixture(t *testing.T, wallet liveSessionTestWallet, owner string, leaseUntilMs int64, state string) string {
 	t.Helper()
 	session := newLiveSessionFixture(wallet, owner, leaseUntilMs)
-	require.NoError(t, CreateLiveSession(context.Background(), session))
+	require.NoError(t, ReserveLiveSession(context.Background(), session))
 	if state != LiveSessionCreating {
 		require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", session.ID).Update("state", state).Error)
 	}
@@ -109,7 +109,7 @@ func TestLiveSessionCreateActivateCheckpointLeaseFencing(t *testing.T) {
 	now := time.Now().UTC().UnixMilli()
 	session := newLiveSessionFixture(wallet, "owner-a", now+30_000)
 	session.State = LiveSessionSettled // server-owned: must be overwritten
-	require.NoError(t, CreateLiveSession(ctx, session))
+	require.NoError(t, ReserveLiveSession(ctx, session))
 	require.True(t, strings.HasPrefix(session.ID, LiveSessionIDPrefix))
 	require.LessOrEqual(t, len(session.ID), 40)
 
@@ -122,37 +122,44 @@ func TestLiveSessionCreateActivateCheckpointLeaseFencing(t *testing.T) {
 	require.Empty(t, stored.ProviderSessionID)
 	require.Positive(t, stored.CreatedAtMs)
 
-	// Checkpoints require an active session; activation requires the owner.
-	require.ErrorIs(t, CheckpointLiveSession(ctx, session.ID, "owner-a", 1, `{}`, now+60_000), ErrLiveSessionLeaseLost)
+	// An owner renews its lease from the start; everything else requires the owner.
+	require.NoError(t, CheckpointLiveSession(ctx, session.ID, "owner-a", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `{}`, LeaseUntilMs: now + 60_000, ExpiresAtMs: now + 90_000}))
+	require.ErrorIs(t, CheckpointLiveSession(ctx, session.ID, "owner-b", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `{}`, LeaseUntilMs: now + 60_000}), ErrLiveSessionLeaseLost)
+	require.ErrorIs(t, AttachLiveSessionLog(ctx, session.ID, "owner-b", 7), ErrLiveSessionLeaseLost)
+	require.NoError(t, AttachLiveSessionLog(ctx, session.ID, "owner-a", 7))
 	require.ErrorIs(t, ActivateLiveSession(ctx, session.ID, "owner-b", "sess_abc-123", true, now+60_000), ErrLiveSessionLeaseLost)
 	require.NoError(t, ActivateLiveSession(ctx, session.ID, "owner-a", "sess_abc-123", true, now+60_000))
-	require.ErrorIs(t, ActivateLiveSession(ctx, session.ID, "owner-a", "sess_abc-123", true, now+60_000), ErrLiveSessionLeaseLost)
+	require.NoError(t, ActivateLiveSession(ctx, session.ID, "owner-a", "sess_abc-123", true, now+60_000), "a lost confirmation may be repeated")
+	require.ErrorIs(t, ActivateLiveSession(ctx, session.ID, "owner-a", "sess_other", true, now+60_000), ErrLiveSessionLeaseLost)
+	require.ErrorIs(t, ActivateLiveSession(ctx, session.ID, "owner-b", "sess_abc-123", true, now+60_000), ErrLiveSessionLeaseLost)
 
 	stored, err = GetLiveSession(ctx, session.ID)
 	require.NoError(t, err)
 	require.Equal(t, LiveSessionActive, stored.State)
 	require.Equal(t, "sess_abc-123", stored.ProviderSessionID)
 	require.True(t, stored.Video)
+	require.Equal(t, 7, stored.ProvisionalLogID)
+	require.Equal(t, now+90_000, stored.ExpiresAtMs)
 	require.Equal(t, now+60_000, stored.LeaseUntilMs)
 
 	ledger := `{"records":[{"input":12}]}`
-	require.NoError(t, CheckpointLiveSession(ctx, session.ID, "owner-a", 250, ledger, now+90_000))
+	require.NoError(t, CheckpointLiveSession(ctx, session.ID, "owner-a", LiveSessionCheckpoint{CommittedQuota: 250, LedgerState: ledger, LeaseUntilMs: now + 90_000}))
 	stored, err = GetLiveSession(ctx, session.ID)
 	require.NoError(t, err)
 	require.Equal(t, int64(250), stored.CommittedQuota)
 	require.Equal(t, ledger, stored.LedgerState)
 	require.Equal(t, now+90_000, stored.LeaseUntilMs)
+	require.Equal(t, now+90_000, stored.ExpiresAtMs, "a checkpoint without an expiry keeps the known one")
 
 	// A different owner never renews, and a stale identical checkpoint is idempotent.
-	require.ErrorIs(t, CheckpointLiveSession(ctx, session.ID, "owner-b", 300, ledger, now+120_000), ErrLiveSessionLeaseLost)
-	require.NoError(t, CheckpointLiveSession(ctx, session.ID, "owner-a", 250, ledger, now+90_000))
+	require.ErrorIs(t, CheckpointLiveSession(ctx, session.ID, "owner-b", LiveSessionCheckpoint{CommittedQuota: 300, LedgerState: ledger, LeaseUntilMs: now + 120_000}), ErrLiveSessionLeaseLost)
+	require.NoError(t, CheckpointLiveSession(ctx, session.ID, "owner-a", LiveSessionCheckpoint{CommittedQuota: 250, LedgerState: ledger, LeaseUntilMs: now + 90_000}))
 
-	// An expired lease is lost even for its recorded owner.
+	// Owners are unique per acquisition: an expired but unclaimed lease may be
+	// renewed by its owner, never by anyone else.
 	require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", session.ID).Update("lease_until_ms", now-1).Error)
-	require.ErrorIs(t, CheckpointLiveSession(ctx, session.ID, "owner-a", 300, ledger, now+120_000), ErrLiveSessionLeaseLost)
-	stored, err = GetLiveSession(ctx, session.ID)
-	require.NoError(t, err)
-	require.Equal(t, int64(250), stored.CommittedQuota, "a rejected checkpoint must not write")
+	require.ErrorIs(t, CheckpointLiveSession(ctx, session.ID, "owner-b", LiveSessionCheckpoint{CommittedQuota: 300, LedgerState: ledger, LeaseUntilMs: now + 120_000}), ErrLiveSessionLeaseLost)
+	require.NoError(t, CheckpointLiveSession(ctx, session.ID, "owner-a", LiveSessionCheckpoint{CommittedQuota: 300, LedgerState: ledger, LeaseUntilMs: now + 120_000}))
 
 	_, err = GetLiveSession(ctx, NewLiveSessionID())
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
@@ -193,8 +200,6 @@ func TestLiveSessionExtendReservationIsAtomic(t *testing.T) {
 	// Wrong owner, mismatched payer and closed states never debit.
 	require.ErrorIs(t, ExtendLiveSessionReservation(ctx, id, "owner-b", wallet.token.Id, wallet.user.Id, 10), ErrLiveSessionLeaseLost)
 	require.ErrorIs(t, ExtendLiveSessionReservation(ctx, id, "owner-a", wallet.token.Id+1, wallet.user.Id, 10), ErrLiveSessionLeaseLost)
-	require.NoError(t, MarkLiveSessionSettling(ctx, id, "owner-a", `{}`, 0))
-	require.ErrorIs(t, ExtendLiveSessionReservation(ctx, id, "owner-a", wallet.token.Id, wallet.user.Id, 10), ErrLiveSessionLeaseLost)
 	afterUser, afterRemain, afterUsed, afterReserved = liveSessionBalances(t, wallet, id)
 	require.Equal(t, []int64{gotUser, gotRemain, gotUsed, gotReserved}, []int64{afterUser, afterRemain, afterUsed, afterReserved})
 
@@ -203,7 +208,7 @@ func TestLiveSessionExtendReservationIsAtomic(t *testing.T) {
 	creating := createLiveSessionFixture(t, wallet, "owner-c", now+60_000, LiveSessionCreating)
 	require.NoError(t, ExtendLiveSessionReservation(ctx, creating, "owner-c", wallet.token.Id, wallet.user.Id, 500))
 	finalUser, finalRemain, finalUsed, finalReserved := liveSessionBalances(t, wallet, creating)
-	require.Equal(t, gotUser-500, finalUser)
+	require.Equal(t, gotUser-1500, finalUser, "the admission hold and the extension both debit the owner")
 	require.Equal(t, gotRemain, finalRemain)
 	require.Equal(t, gotUsed, finalUsed)
 	require.Equal(t, int64(1500), finalReserved)
@@ -222,7 +227,6 @@ func TestLiveSessionClaimExpiredOnlyClaimsDueOpenRows(t *testing.T) {
 	now := time.Now().UTC().UnixMilli()
 	expiredActive := createLiveSessionFixture(t, wallet, "dead", now-3000, LiveSessionActive)
 	expiredCreating := createLiveSessionFixture(t, wallet, "dead", now-2000, LiveSessionCreating)
-	expiredSettling := createLiveSessionFixture(t, wallet, "dead", now-1000, LiveSessionSettling)
 	createLiveSessionFixture(t, wallet, "alive", now+60_000, LiveSessionActive)
 	createLiveSessionFixture(t, wallet, "dead", now-5000, LiveSessionSettled)
 	createLiveSessionFixture(t, wallet, "dead", now-5000, LiveSessionFailed)
@@ -239,15 +243,15 @@ func TestLiveSessionClaimExpiredOnlyClaimsDueOpenRows(t *testing.T) {
 		require.Equal(t, "adopter", stored.LeaseOwner)
 		require.Equal(t, now+30_000, stored.LeaseUntilMs)
 	}
-	require.Equal(t, []string{expiredActive, expiredCreating, expiredSettling}, ids, "oldest lease first")
+	require.Equal(t, []string{expiredActive, expiredCreating}, ids, "oldest lease first")
 
 	again, err := ClaimExpiredLiveSessions(ctx, "second", now, 30_000, 0)
 	require.NoError(t, err)
 	require.Empty(t, again)
 
 	// The adopter now owns the lease; the dead owner is fenced out.
-	require.ErrorIs(t, CheckpointLiveSession(ctx, expiredActive, "dead", 1, `{}`, now+60_000), ErrLiveSessionLeaseLost)
-	require.NoError(t, CheckpointLiveSession(ctx, expiredActive, "adopter", 1, `{}`, now+60_000))
+	require.ErrorIs(t, CheckpointLiveSession(ctx, expiredActive, "dead", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `{}`, LeaseUntilMs: now + 60_000}), ErrLiveSessionLeaseLost)
+	require.NoError(t, CheckpointLiveSession(ctx, expiredActive, "adopter", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `{}`, LeaseUntilMs: now + 60_000}))
 
 	// Even long after expiry, terminal rows are never claimed.
 	later, err := ClaimExpiredLiveSessions(ctx, "third", now+3_600_000, 30_000, 1)
@@ -325,54 +329,9 @@ func TestLiveSessionReleaseAllowsImmediateAdoption(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 	require.Equal(t, id, claimed[0].ID)
-	require.ErrorIs(t, CheckpointLiveSession(ctx, id, "owner-a", 1, `{}`, now+60_000), ErrLiveSessionLeaseLost)
+	require.ErrorIs(t, CheckpointLiveSession(ctx, id, "owner-a", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `{}`, LeaseUntilMs: now + 60_000}), ErrLiveSessionLeaseLost)
 	require.ErrorIs(t, ReleaseLiveSessionLease(ctx, id, "owner-a"), ErrLiveSessionLeaseLost)
-	require.NoError(t, CheckpointLiveSession(ctx, id, "owner-b", 1, `{}`, now+60_000))
-}
-
-// TestLiveSessionSettlingAndFinishTransitions covers the terminal state machine.
-func TestLiveSessionSettlingAndFinishTransitions(t *testing.T) {
-	wallet := liveSessionTestStore(t)
-	ctx := context.Background()
-	now := time.Now().UTC().UnixMilli()
-	id := createLiveSessionFixture(t, wallet, "owner-a", now+60_000, LiveSessionActive)
-
-	require.ErrorIs(t, FinishLiveSession(ctx, id, "owner-a", LiveSessionSettled), ErrLiveSessionLeaseLost, "settled requires settling")
-	require.ErrorIs(t, FinishLiveSession(ctx, id, "owner-a", LiveSessionFailed), ErrLiveSessionLeaseLost, "active sessions settle first")
-	err := FinishLiveSession(ctx, id, "owner-a", LiveSessionActive)
-	require.Error(t, err)
-	require.NotErrorIs(t, err, ErrLiveSessionLeaseLost)
-
-	require.ErrorIs(t, MarkLiveSessionSettling(ctx, id, "owner-b", `{"final":true}`, 900), ErrLiveSessionLeaseLost)
-	require.NoError(t, MarkLiveSessionSettling(ctx, id, "owner-a", `{"final":true}`, 900))
-	require.NoError(t, MarkLiveSessionSettling(ctx, id, "owner-a", `{"final":true}`, 900), "repeatable while settling")
-	stored, err := GetLiveSession(ctx, id)
-	require.NoError(t, err)
-	require.Equal(t, LiveSessionSettling, stored.State)
-	require.Equal(t, `{"final":true}`, stored.LedgerState)
-	require.Equal(t, int64(900), stored.CommittedQuota)
-
-	// Settling sessions still renew through checkpoints.
-	require.NoError(t, CheckpointLiveSession(ctx, id, "owner-a", 950, `{"final":true}`, now+90_000))
-	require.ErrorIs(t, FinishLiveSession(ctx, id, "owner-b", LiveSessionSettled), ErrLiveSessionLeaseLost)
-	require.NoError(t, FinishLiveSession(ctx, id, "owner-a", LiveSessionSettled))
-	stored, err = GetLiveSession(ctx, id)
-	require.NoError(t, err)
-	require.Equal(t, LiveSessionSettled, stored.State)
-	require.Zero(t, stored.LeaseUntilMs)
-	require.Equal(t, "owner-a", stored.LeaseOwner, "the finishing owner stays visible")
-
-	require.ErrorIs(t, FinishLiveSession(ctx, id, "owner-a", LiveSessionSettled), ErrLiveSessionLeaseLost)
-	require.ErrorIs(t, MarkLiveSessionSettling(ctx, id, "owner-a", `{}`, 1), ErrLiveSessionLeaseLost)
-	require.ErrorIs(t, CheckpointLiveSession(ctx, id, "owner-a", 1, `{}`, now+90_000), ErrLiveSessionLeaseLost)
-	require.ErrorIs(t, ReleaseLiveSessionLease(ctx, id, "owner-a"), ErrLiveSessionLeaseLost)
-
-	// A failed creation goes straight to failed and is never adopted.
-	creating := createLiveSessionFixture(t, wallet, "owner-c", now-1, LiveSessionCreating)
-	require.NoError(t, FinishLiveSession(ctx, creating, "owner-c", LiveSessionFailed))
-	claimed, err := ClaimExpiredLiveSessions(ctx, "adopter", now+3_600_000, 30_000, 0)
-	require.NoError(t, err)
-	require.Empty(t, claimed)
+	require.NoError(t, CheckpointLiveSession(ctx, id, "owner-b", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `{}`, LeaseUntilMs: now + 60_000}))
 }
 
 // TestLiveSessionInputValidation rejects malformed inputs before any write and
@@ -383,18 +342,18 @@ func TestLiveSessionInputValidation(t *testing.T) {
 	now := time.Now().UTC().UnixMilli()
 
 	bad := newLiveSessionFixture(wallet, "", now+60_000)
-	require.Error(t, CreateLiveSession(ctx, bad), "empty owner")
+	require.Error(t, ReserveLiveSession(ctx, bad), "empty owner")
 	bad = newLiveSessionFixture(wallet, "owner", now+60_000)
 	bad.LedgerState = "not json"
-	require.Error(t, CreateLiveSession(ctx, bad))
+	require.Error(t, ReserveLiveSession(ctx, bad))
 	bad = newLiveSessionFixture(wallet, "owner", now+60_000)
 	bad.InitialQuota = -1
-	require.Error(t, CreateLiveSession(ctx, bad))
+	require.Error(t, ReserveLiveSession(ctx, bad))
 	bad = newLiveSessionFixture(wallet, "owner", time.Now().UTC().UnixNano())
-	require.Error(t, CreateLiveSession(ctx, bad), "lease too far in the future")
+	require.Error(t, ReserveLiveSession(ctx, bad), "lease too far in the future")
 	bad = newLiveSessionFixture(wallet, "owner", now+60_000)
 	bad.ID = "ls_'; DROP TABLE live_sessions; --"
-	require.Error(t, CreateLiveSession(ctx, bad))
+	require.Error(t, ReserveLiveSession(ctx, bad))
 	var count int64
 	require.NoError(t, DB.Model(&LiveSession{}).Count(&count).Error)
 	require.Zero(t, count)
@@ -402,7 +361,7 @@ func TestLiveSessionInputValidation(t *testing.T) {
 	clipped := newLiveSessionFixture(wallet, "owner", now+60_000)
 	clipped.TokenName = strings.Repeat("é", 40) // 80 bytes
 	clipped.RequestID = strings.Repeat("r", 100)
-	require.NoError(t, CreateLiveSession(ctx, clipped))
+	require.NoError(t, ReserveLiveSession(ctx, clipped))
 	stored, err := GetLiveSession(ctx, clipped.ID)
 	require.NoError(t, err)
 	require.Equal(t, strings.Repeat("é", 32), stored.TokenName)
@@ -410,9 +369,11 @@ func TestLiveSessionInputValidation(t *testing.T) {
 
 	require.Error(t, ActivateLiveSession(ctx, clipped.ID, "owner", "sess/../x", false, now+60_000))
 	require.Error(t, ActivateLiveSession(ctx, clipped.ID, "owner", strings.Repeat("a", 129), false, now+60_000))
-	require.Error(t, CheckpointLiveSession(ctx, clipped.ID, "owner", -1, `{}`, now+60_000))
-	require.Error(t, CheckpointLiveSession(ctx, clipped.ID, "owner", 1, `"`+strings.Repeat("x", MaxLiveSessionLedgerState)+`"`, now+60_000))
-	require.Error(t, MarkLiveSessionSettling(ctx, clipped.ID, "", `{}`, 1))
+	require.Error(t, CheckpointLiveSession(ctx, clipped.ID, "owner", LiveSessionCheckpoint{CommittedQuota: -1, LedgerState: `{}`, LeaseUntilMs: now + 60_000}))
+	require.Error(t, CheckpointLiveSession(ctx, clipped.ID, "owner", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `"` + strings.Repeat("x", MaxLiveSessionLedgerState) + `"`, LeaseUntilMs: now + 60_000}))
+	require.Error(t, SettleLiveSession(ctx, clipped.ID, "", LiveSessionSettled, 1, `{}`, ConsumeLogReconcileDetail{}))
+	require.Error(t, SettleLiveSession(ctx, clipped.ID, "owner", LiveSessionActive, 1, `{}`, ConsumeLogReconcileDetail{}))
+	require.Error(t, SettleLiveSession(ctx, clipped.ID, "owner", LiveSessionFailed, 1, `{}`, ConsumeLogReconcileDetail{}), "a failed session never charges")
 	_, err = ClaimExpiredLiveSessions(ctx, "owner", now, 0, 0)
 	require.Error(t, err)
 	_, err = ClaimExpiredLiveSessions(ctx, strings.Repeat("o", 65), now, 1000, 0)
@@ -454,7 +415,70 @@ func TestLiveSessionSchemaIndexes(t *testing.T) {
 	liveSessionTestStore(t)
 	require.True(t, DB.Migrator().HasIndex(&LiveSession{}, "idx_live_sessions_due"))
 	require.True(t, DB.Migrator().HasIndex(&LiveSession{}, "idx_live_sessions_provider_session_id"))
-	require.True(t, DB.Migrator().HasIndex(&LiveSession{}, "idx_live_sessions_log_due"))
+}
+
+// TestFindOwnedLiveSession checks that a session is found only by its owner and only
+// once it exists at the provider, and that a refused creation cannot claim an ID.
+func TestFindOwnedLiveSession(t *testing.T) {
+	wallet := liveSessionTestStore(t)
+	seed := func(provider, state string, userID int, createdAtMs int64) string {
+		id := createLiveSessionFixture(t, wallet, "owner", time.Now().Add(time.Hour).UnixMilli(), state)
+		require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", id).
+			Updates(map[string]any{"provider_session_id": provider, "user_id": userID, "created_at_ms": createdAtMs}).Error)
+		return id
+	}
+	owner := wallet.user.Id
+	seed("live_a", LiveSessionSettled, owner, 1_000)
+	newest := seed("live_a", LiveSessionActive, owner, 2_000)
+	seed("live_a", LiveSessionActive, owner+1, 3_000)
+	seed("live_a", LiveSessionFailed, owner, 4_000)
+	seed("live_b", LiveSessionCreating, owner, 1_000)
+
+	found, err := FindOwnedLiveSession(context.Background(), owner, "", "live_a")
+	require.NoError(t, err)
+	require.Equal(t, newest, found.ID)
+	for name, tc := range map[string]struct {
+		user int
+		id   string
+	}{"unknown user": {owner + 2, "live_a"}, "no user": {0, "live_a"}, "not started": {owner, "live_b"},
+		"unknown id": {owner, "live_c"}, "empty id": {owner, ""}, "hostile id": {owner, "live_a' OR '1'='1"}} {
+		_, err := FindOwnedLiveSession(context.Background(), tc.user, "", tc.id)
+		require.ErrorIs(t, err, gorm.ErrRecordNotFound, name)
+	}
+}
+
+// TestLiveSessionSurface checks that a Realtime call and a GPT-Live session with the same
+// provider ID are told apart, that a row from before the column counts as GPT-Live, and
+// that only a transport without a gateway connection fits a Realtime call.
+func TestLiveSessionSurface(t *testing.T) {
+	wallet := liveSessionTestStore(t)
+	seed := func(surface any) string {
+		id := createLiveSessionFixture(t, wallet, "owner", time.Now().Add(time.Hour).UnixMilli(), LiveSessionActive)
+		require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", id).
+			Updates(map[string]any{"provider_session_id": "shared_1", "surface": surface}).Error)
+		return id
+	}
+	unset, call := seed(nil), seed(LiveSurfaceRealtime)
+	for surface, want := range map[string]string{"": unset, LiveSurfaceRealtime: call} {
+		found, err := FindOwnedLiveSession(context.Background(), wallet.user.Id, surface, "shared_1")
+		require.NoError(t, err, surface)
+		require.Equal(t, want, found.ID, surface)
+	}
+	for name, tc := range map[string]struct {
+		surface, transport string
+		valid              bool
+	}{
+		"GPT-Live over WebSocket": {"", LiveTransportWebSocket, true},
+		"call over WebRTC":        {LiveSurfaceRealtime, LiveTransportWebRTC, true},
+		"call over SIP":           {LiveSurfaceRealtime, LiveTransportSIP, true},
+		"call over WebSocket":     {LiveSurfaceRealtime, LiveTransportWebSocket, false},
+		"unknown surface":         {"other", LiveTransportWebRTC, false},
+	} {
+		row := newLiveSessionFixture(wallet, "owner", time.Now().Add(time.Hour).UnixMilli())
+		row.Surface, row.Transport = tc.surface, tc.transport
+		err := ReserveLiveSession(context.Background(), row)
+		require.Equal(t, tc.valid, err == nil, "%s: %v", name, err)
+	}
 }
 
 // TestDeleteFinishedLiveSessionsRetention keeps active and recent rows and
@@ -471,7 +495,7 @@ func TestDeleteFinishedLiveSessionsRetention(t *testing.T) {
 			updated = time.Now().UTC().UnixMilli()
 		}
 		require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", id).
-			UpdateColumns(map[string]any{"state": state, "updated_at_ms": updated}).Error)
+			UpdateColumns(map[string]any{"state": state, "log_recorded": true, "updated_at_ms": updated}).Error)
 	}
 	deleted, err := DeleteFinishedLiveSessions(ctx, time.Now().UTC().Add(-7*24*time.Hour).UnixMilli(), 100)
 	require.NoError(t, err)
@@ -479,69 +503,30 @@ func TestDeleteFinishedLiveSessionsRetention(t *testing.T) {
 	var remaining int64
 	require.NoError(t, DB.Model(&LiveSession{}).Count(&remaining).Error)
 	require.Equal(t, int64(2), remaining)
+
+	// A finished session whose consume log is still queued is never deleted.
+	id := createLiveSessionFixture(t, wallet, "owner-retention", lease, LiveSessionCreating)
+	require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", id).
+		UpdateColumns(map[string]any{"state": LiveSessionSettled, "log_recorded": false, "updated_at_ms": old}).Error)
+	deleted, err = DeleteFinishedLiveSessions(ctx, old+1, 100)
+	require.NoError(t, err)
+	require.Zero(t, deleted, "the recent settled row is newer than the cutoff and the queued log blocks the old one")
 }
 
+// TestLiveSessionExpiredOwnerCannotReserve checks that an owner whose expired session was
+// claimed by another one can reserve nothing more. Until then it may continue, because no
+// other acquisition uses its name.
 func TestLiveSessionExpiredOwnerCannotReserve(t *testing.T) {
 	wallet := liveSessionTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC().UnixMilli()
 	id := createLiveSessionFixture(t, wallet, "expired-owner", now-1, LiveSessionActive)
+	require.NoError(t, ExtendLiveSessionReservation(ctx, id, "expired-owner", wallet.token.Id, wallet.user.Id, 100))
+	claimed, err := ClaimExpiredLiveSessions(ctx, "next-owner", now, 60_000, 1)
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
 	user, remain, used, reserved := liveSessionBalances(t, wallet, id)
 	require.ErrorIs(t, ExtendLiveSessionReservation(ctx, id, "expired-owner", wallet.token.Id, wallet.user.Id, 100), ErrLiveSessionLeaseLost)
-	u, r, q, a := liveSessionBalances(t, wallet, id)
-	require.Equal(t, []int64{user, remain, used, reserved}, []int64{u, r, q, a})
-}
-
-// Exercise both signed wallet deltas, a transaction failure after writing the
-// receipt, successful adoption and an exact duplicate settlement.
-func TestLiveSessionDurableSettlementReceipt(t *testing.T) {
-	for _, total := range []int64{100, 1500, 1000} {
-		t.Run(fmt.Sprint(total), func(t *testing.T) {
-			wallet := liveSessionTestStore(t)
-			ctx := context.Background()
-			now := time.Now().UTC().UnixMilli()
-			id := createLiveSessionFixture(t, wallet, "first-acquisition", now+60_000, LiveSessionActive)
-			require.NoError(t, PreConsumeTokenQuota(ctx, wallet.token.Id, 1000))
-			require.NoError(t, MarkLiveSessionSettling(ctx, id, "first-acquisition", "{}", total, total))
-			u, r, q, _ := liveSessionBalances(t, wallet, id)
-			if total != 1000 {
-				require.NoError(t, DB.Exec(`CREATE TRIGGER fail_live_settle BEFORE UPDATE OF quota ON users BEGIN SELECT RAISE(ABORT,'injected wallet failure'); END`).Error)
-				applied, err := SettleLiveSessionQuota(ctx, id, "first-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
-				require.Error(t, err)
-				require.False(t, applied)
-				row, err := GetLiveSession(ctx, id)
-				require.NoError(t, err)
-				require.Equal(t, LiveSessionSettling, row.State)
-				require.Equal(t, total, *row.FinalQuota)
-				a, b, c, _ := liveSessionBalances(t, wallet, id)
-				require.Equal(t, []int64{u, r, q}, []int64{a, b, c})
-				require.NoError(t, DB.Exec("DROP TRIGGER fail_live_settle").Error)
-			}
-			require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", id).Update("lease_until_ms", 0).Error)
-			claimed, err := ClaimExpiredLiveSessions(ctx, "second-acquisition", now, 60_000, 1)
-			require.NoError(t, err)
-			require.Len(t, claimed, 1)
-			applied, err := SettleLiveSessionQuota(ctx, id, "first-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
-			require.ErrorIs(t, err, ErrLiveSessionLeaseLost)
-			require.False(t, applied)
-			require.ErrorIs(t, MarkLiveSessionSettling(ctx, id, "second-acquisition", "{}", total, total+1), ErrLiveSessionLeaseLost)
-			applied, err = SettleLiveSessionQuota(ctx, id, "second-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
-			require.NoError(t, err)
-			require.True(t, applied)
-			applied, err = SettleLiveSessionQuota(ctx, id, "second-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
-			require.NoError(t, err)
-			require.False(t, applied, "a lost successful commit response cannot repeat the wallet delta")
-			a, b, c, _ := liveSessionBalances(t, wallet, id)
-			require.Equal(t, int64(1_000_000)-total, a)
-			require.Equal(t, int64(500_000)-total, b)
-			require.Equal(t, total, c)
-			row, err := GetLiveSession(ctx, id)
-			require.NoError(t, err)
-			require.Equal(t, LiveSessionSettled, row.State)
-			require.Equal(t, total, *row.FinalQuota)
-			claimed, err = ClaimExpiredLiveSessions(ctx, "third-acquisition", now+100_000, 60_000, 1)
-			require.NoError(t, err)
-			require.Empty(t, claimed)
-		})
-	}
+	u, r, q, held := liveSessionBalances(t, wallet, id)
+	require.Equal(t, []int64{user, remain, used, reserved}, []int64{u, r, q, held})
 }

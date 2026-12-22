@@ -72,10 +72,10 @@ func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Read
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
 	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (*model.Usage, *model.ErrorWithStatusCode) {
 		if meta.IsStream {
-			respErr, streamUsage := StreamHandler(c, resp)
+			respErr, streamUsage := StreamHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
 			return streamUsage, respErr
 		}
-		respErr, textUsage := Handler(c, resp)
+		respErr, textUsage := Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 		return textUsage, respErr
 	})
 }

@@ -122,14 +122,14 @@ func (channel *Channel) GetToolingConfig() *ChannelToolingConfig {
 }
 
 // GetToolingConfigWithContext loads channel tooling policy with a context-aware
-// logger. Parameters: ctx carries request correlation. Returns: a cloned policy
-// or nil when configuration is absent or malformed.
+// logger. Parameters: ctx carries request correlation. Returns: a cloned policy, or
+// nil when the configuration has none. Another malformed member of the configuration
+// does not hide the policy, as in request routing.
 func (channel *Channel) GetToolingConfigWithContext(ctx context.Context) *ChannelToolingConfig {
 	cfg, err := channel.LoadConfig()
 	if err != nil {
-		logger.FromContext(ctx).Error("failed to load channel config for tooling",
+		logger.FromContext(ctx).Error("channel config is malformed; using the tooling part that parsed",
 			append(channel.Ref().Zap(), zap.Error(err))...)
-		return nil
 	}
 	return cloneChannelToolingConfig(cfg.Tooling)
 }

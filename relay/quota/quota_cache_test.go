@@ -692,14 +692,12 @@ func TestComputeLegacyPromptIncludesCacheBuckets(t *testing.T) {
 		write5mPrice = eff.CacheWrite5mRatio
 	}
 
-	// legacy overlap logic:
-	// nonCachedPrompt = 100 - 20 = 80
-	// write5m 90 exceeds nonCachedPrompt by 10 => effective write5m 80, nonCachedPrompt 0
-	effectiveWrite5m := 80
+	// 20 read and 90 written tokens exceed the 100-token prompt by 10: the
+	// cheaper reads give way, so 10 stay cached and every write is billed.
 	expected := int64(math.Ceil(
-		float64(20)*cachedInputPrice +
+		float64(10)*cachedInputPrice +
 			float64(10)*normalOutputPrice +
-			float64(effectiveWrite5m)*write5mPrice,
+			float64(90)*write5mPrice,
 	))
 
 	require.Equal(t, expected, result.TotalQuota)

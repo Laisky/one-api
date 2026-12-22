@@ -11,7 +11,7 @@ func TestReview651GlobalClaudeHost(t *testing.T) {
 		{"global-opus56", "claude-opus-5-6", "global", "", "aiplatform.googleapis.com", "global"},
 		{"global-sonnet56", "claude-sonnet-5-6", "global", "", "aiplatform.googleapis.com", "global"},
 		{"existing-opus55", "claude-opus-5-5", "global", "", "aiplatform.googleapis.com", "global"},
-		{"regional", "claude-sonnet-5-6", "us", "", "us-aiplatform.googleapis.com", "us"},
+		{"regional", "claude-sonnet-5-6", "us", "", "aiplatform.us.rep.googleapis.com", "us"},
 		{"custom", "claude-opus-5-6", "global", "https://custom.example.invalid", "custom.example.invalid", "global"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

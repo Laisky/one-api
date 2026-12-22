@@ -35,4 +35,6 @@ type ResponseAPIRequest struct {
 	TopP               *float64                       `json:"top_p,omitempty"`                // Optional: Alternative to sampling with temperature
 	Truncation         *string                        `json:"truncation,omitempty"`           // Optional: Truncation strategy
 	User               *string                        `json:"user,omitempty"`                 // Optional: Stable identifier for end-users
+	// MaxToolCalls is the most calls of all built-in tools together that the provider may run.
+	MaxToolCalls *int64 `json:"max_tool_calls,omitempty"`
 }

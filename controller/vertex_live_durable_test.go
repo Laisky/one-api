@@ -86,7 +86,7 @@ func TestVertexLiveDurableAccounting(t *testing.T) {
 			}
 			collector := realtime.NewGeminiLedger()
 			if tc.measured {
-				require.NoError(t, collector.Observe([]byte(`{"serverContent":{"modelTurn":{},"turnComplete":true},"usageMetadata":{"promptTokenCount":400,"responseTokenCount":200,"totalTokenCount":600,"thoughtsTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100},{"modality":"IMAGE","tokenCount":100},{"modality":"VIDEO","tokenCount":100}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100}]}}`)))
+				require.NoError(t, collector.Observe([]byte(`{"serverContent":{"modelTurn":{},"turnComplete":true},"usageMetadata":{"promptTokenCount":400,"responseTokenCount":200,"totalTokenCount":600,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100},{"modality":"IMAGE","tokenCount":100},{"modality":"VIDEO","tokenCount":100}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100}]}}`)))
 			}
 			ledger := collector.Finish(tc.pending)
 			usage := &relaymodel.Usage{Realtime: ledger, PromptTokens: int(ledger.InputTokens), CompletionTokens: int(ledger.OutputTokens)}
@@ -136,6 +136,7 @@ func TestVertexLiveUsesActualRequestMetadata(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/realtime?model=alias", nil)
 	gmw.SetLogger(c, logger.Logger)
 	c.Set(ctxkey.Channel, channeltype.VertextAI)
+	fixture.Config.Region = "asia-south1"
 	c.Set(ctxkey.Config, fixture.Config)
 	c.Set(ctxkey.RequestModel, "alias")
 	c.Set(ctxkey.ModelMapping, map[string]string{"alias": fixture.ActualModelName})

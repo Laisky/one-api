@@ -15,21 +15,31 @@ import (
 // not erase earlier counts. input_tokens excludes cache buckets on Claude.
 type httpUsageReceipt struct {
 	// ordinary validates root counters independently from canonical iterations.
-	ordinary    *httpUsageReceipt
-	iterations  []httpUsageIteration
+	ordinary   *httpUsageReceipt
+	iterations []httpUsageIteration
+	// settlement holds the separately priced parts, see settlementReceipts.
+	settlement []model.UsageReceipt
+	// model is the model the provider names on the message whose root counters
+	// these are; requested is what the gateway asked for.
+	model       string
+	requested   requestedInference
 	serviceTier string
-	input       *int
-	output      *int
-	cached      *int
-	creation    *int
-	write5m     *int
-	write1h     *int
+	// speed and geo are the reported inference speed and location.
+	speed, geo string
+	input      *int
+	output     *int
+	cached     *int
+	creation   *int
+	write5m    *int
+	write1h    *int
 	// tools tracks provider-executed tool invocations for the same message.
 	tools serverToolTally
 }
 
 type httpUsageUpdate struct {
 	ServiceTier   *string `json:"service_tier"`
+	Speed         *string `json:"speed"`
+	InferenceGeo  *string `json:"inference_geo"`
 	Input         *int    `json:"input_tokens"`
 	Output        *int    `json:"output_tokens"`
 	Cached        *int    `json:"cache_read_input_tokens"`
@@ -52,69 +62,73 @@ func (r *httpUsageReceipt) apply(raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &update); err != nil {
 		return errors.Wrap(err, "decode Claude usage receipt")
 	}
-	// Root totals exclude compaction. Keep their validation state separate so a
-	// repeated root aggregate cannot contradict a canonical iteration TTL sum.
+	// Root totals exclude compaction and other models' work. Keep their
+	// validation state separate so a repeated root aggregate cannot contradict
+	// a canonical iteration TTL sum.
 	ordinary := *r
 	if r.ordinary != nil {
 		ordinary = *r.ordinary
 	}
 	ordinary.ordinary, ordinary.iterations = nil, nil
 	ordinary.tools = r.tools
+	baseline := ordinary
+	iterations := r.iterations
+	reported := !emptyJSONList(update.Iterations)
+	if reported && fallbackAnswerModel(r.iterations) == "" && bytes.Contains(update.Iterations, []byte(iterationFallback)) {
+		// A fallback took over after message_start: from here on the root counters
+		// describe the answering attempt only and no longer accumulate the first.
+		ordinary.input, ordinary.output, ordinary.cached = nil, nil, nil
+		ordinary.creation, ordinary.write5m, ordinary.write1h = nil, nil, nil
+	}
 	if err := ordinary.applyCounters(update); err != nil {
 		return err
 	}
-	if len(bytes.TrimSpace(update.Iterations)) > 0 && !bytes.Equal(bytes.TrimSpace(update.Iterations), []byte("null")) {
-		baseline := ordinary
-		if r.ordinary != nil {
-			baseline = *r.ordinary
+	if reported {
+		if r.ordinary == nil {
+			baseline = ordinary
 		}
-		previous := latestHTTPUsageIterationBaseline(r.iterations, baseline)
-		canonical, iterations, err := sumHTTPUsageIterations(update.Iterations, previous)
+		var err error
+		iterations, err = decodeHTTPUsageIterations(update.Iterations, latestHTTPUsageIterationBaseline(r.iterations, baseline))
 		if err != nil {
 			return err
 		}
-		// The official SDK excludes compaction from every root usage field.
 		// Canonical message counters seed the cumulative ordinary component;
 		// omitted indexed cache fields retain independently verified root data.
-		ordinaryComponent, err := sumHTTPUsageIterationComponent(iterations, false)
-		if err != nil {
+		if err := applyHTTPUsageIterationComponent(&ordinary, iterations, update); err != nil {
 			return err
 		}
-		if err := applyHTTPUsageIterationComponent(&ordinary, iterations, ordinaryComponent); err != nil {
-			return err
-		}
-		compaction, err := sumHTTPUsageIterationComponent(iterations, true)
-		if err != nil {
-			return err
-		}
-		canonical, err = sumHTTPUsageReceipts([]httpUsageReceipt{compaction, ordinary})
-		if err != nil {
-			return err
-		}
-		canonical.serviceTier, canonical.tools = ordinary.serviceTier, ordinary.tools
-		canonical.ordinary, canonical.iterations = &ordinary, iterations
-		*r = canonical
+	}
+	if len(iterations) == 0 {
+		*r = ordinary
 		return nil
 	}
-	if len(r.iterations) > 0 {
-		// Cumulative root counters replace only non-compaction work. Preserve
-		// compaction token/cache buckets independently, including one-hour TTLs.
-		compaction, err := sumHTTPUsageIterationComponent(r.iterations, true)
-		if err != nil {
-			return err
+	// The visible totals are the answer plus the compaction that prepared it.
+	// Cumulative root counters replace only the answer's work, so compaction
+	// token and cache buckets stay independent, including one-hour TTLs.
+	visible := []httpUsageReceipt{ordinary}
+	for _, iteration := range iterations {
+		if iteration.kind == iterationCompaction {
+			visible = append(visible, iteration.receipt)
 		}
-		next, err := sumHTTPUsageReceipts([]httpUsageReceipt{compaction, ordinary})
-		if err != nil {
-			return err
-		}
-		next.iterations = r.iterations
-		next.serviceTier, next.tools = ordinary.serviceTier, ordinary.tools
-		next.ordinary = &ordinary
-		*r = next
-		return nil
 	}
-	*r = ordinary
+	next, err := sumHTTPUsageReceipts(visible)
+	if err != nil {
+		return err
+	}
+	next.model, next.requested, next.tools = ordinary.model, ordinary.requested, ordinary.tools
+	next.serviceTier, next.speed, next.geo = ordinary.serviceTier, ordinary.speed, ordinary.geo
+	next.ordinary, next.iterations = &ordinary, iterations
+	if next.settlement, err = next.settlementReceipts(); err != nil {
+		return err
+	}
+	*r = next
 	return nil
+}
+
+// emptyJSONList reports whether raw is absent, null or an empty array.
+func emptyJSONList(raw json.RawMessage) bool {
+	compact := bytes.Join(bytes.Fields(raw), nil)
+	return len(compact) == 0 || bytes.Equal(compact, []byte("null")) || bytes.Equal(compact, []byte("[]"))
 }
 
 // applyCounters validates one ordinary usage update without interpreting iterations.
@@ -129,6 +143,8 @@ func (r *httpUsageReceipt) applyCounters(update httpUsageUpdate) error {
 	if update.ServiceTier != nil {
 		next.serviceTier = *update.ServiceTier
 	}
+	next.speed = model.CostlierProcessing(next.speed, update.Speed)
+	next.geo = model.CostlierProcessing(next.geo, update.InferenceGeo)
 	pairs := [][2]**int{{&next.input, &update.Input}, {&next.output, &update.Output}, {&next.cached, &update.Cached}, {&next.creation, &update.Creation}}
 	if update.CacheCreation != nil {
 		pairs = append(pairs, [2]**int{&next.write5m, &update.CacheCreation.Write5m}, [2]**int{&next.write1h, &update.CacheCreation.Write1h})
@@ -187,7 +203,10 @@ func (r *httpUsageReceipt) snapshot() *model.Usage {
 	}
 	// Messages input_tokens never counts cache reads or writes, whatever the
 	// model is called (Claude, or another model served over Messages).
-	usage := &model.Usage{ServiceTier: r.serviceTier, PromptCache: model.PromptCacheExcluded}
+	usage := &model.Usage{ServiceTier: r.serviceTier, Speed: r.speed, InferenceGeo: r.geo, PromptCache: model.PromptCacheExcluded}
+	if len(r.settlement) > 0 {
+		usage.SettlementReceipts = append([]model.UsageReceipt(nil), r.settlement...)
+	}
 	if r.input != nil {
 		usage.PromptTokens = *r.input
 	}

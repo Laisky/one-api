@@ -3,6 +3,8 @@ package controller
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -96,6 +98,7 @@ func (r *mcpToolRegistry) rebuildRequestTools(request *relaymodel.GeneralOpenAIR
 			// A schema retry changes the server, not the declared wire identity.
 			functionTool.Function.Name = tool.Function.Name
 		}
+		functionTool.CacheControl = tool.CacheControl
 		updated = append(updated, functionTool)
 	}
 	request.Tools = updated
@@ -241,4 +244,48 @@ func filterCallIDs(ids []string) []string {
 		filtered = append(filtered, id)
 	}
 	return filtered
+}
+
+// releaseChatToolChoice lets the model answer once it made a forced call: forcing it
+// again would buy rounds until the limit without an answer. Parameters: choice is the
+// Chat tool_choice of the finished round, which is not modified, and called lists the
+// tools the round called. Returns: the choice of the next round, which is choice itself
+// while the tool it names was not called, and which keeps a list of allowed tools.
+func releaseChatToolChoice(choice any, called []string) any {
+	if choice == "required" {
+		return "auto"
+	}
+	forced, ok := choice.(map[string]any)
+	if !ok || !forcedToolCalled(forced, called) {
+		return choice
+	}
+	switch forced["type"] {
+	case "auto", "none":
+		return choice
+	case "allowed_tools":
+	default:
+		return "auto"
+	}
+	list, ok := forced["allowed_tools"].(map[string]any)
+	if !ok || list["mode"] != "required" {
+		return choice
+	}
+	released, optional := maps.Clone(forced), maps.Clone(list)
+	optional["mode"] = "auto"
+	released["allowed_tools"] = optional
+	return released
+}
+
+// forcedToolCalled reports whether called has the tool that a tool_choice object names.
+// Any call satisfies an object without a name. Parameters: choice is a Chat, Responses
+// or Claude tool_choice and called lists the tools a round called.
+func forcedToolCalled(choice map[string]any, called []string) bool {
+	name, _ := choice["name"].(string)
+	for _, kind := range []string{"function", "custom"} {
+		if tool, ok := choice[kind].(map[string]any); ok {
+			name, _ = tool["name"].(string)
+		}
+	}
+	name = strings.TrimSpace(name)
+	return name == "" || slices.ContainsFunc(called, func(call string) bool { return strings.EqualFold(strings.TrimSpace(call), name) })
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -92,8 +93,12 @@ func streamResponseAIProxyLibrary2OpenAI(c *gin.Context, response *LibraryStream
 	}
 }
 
-func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	var usage model.Usage
+// StreamHandler relays a library stream as chat chunks. The library reports no usage,
+// so the answer's text is counted and labeled as an estimate. Parameters: c is the
+// request context, resp the library's stream, promptTokens the admitted prompt and
+// modelName the tokenizer's model. Returns: any error and the estimated usage.
+func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
+	var answer strings.Builder
 	var documents []LibraryDocument
 	providerFinished := false
 	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
@@ -123,6 +128,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 				documents = aiProxyLibraryResponse.Documents
 			}
 			providerFinished = providerFinished || aiProxyLibraryResponse.Finish
+			answer.WriteString(aiProxyLibraryResponse.Content)
 			response := streamResponseAIProxyLibrary2OpenAI(c, &aiProxyLibraryResponse)
 			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
 				lg.Error("render object data error", zap.Error(err))
@@ -146,6 +152,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			documents = AIProxyLibraryResponse.Documents
 		}
 		providerFinished = providerFinished || AIProxyLibraryResponse.Finish
+		answer.WriteString(AIProxyLibraryResponse.Content)
 		response := streamResponseAIProxyLibrary2OpenAI(c, &AIProxyLibraryResponse)
 		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
 		if err != nil {
@@ -153,13 +160,14 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		}
 	}
 
+	usage := openai.ResponseText2Usage(answer.String(), modelName, promptTokens)
 	if streamErr != nil {
 		err := resp.Body.Close()
 		if err != nil {
 			lg.Warn("error reading stream response", zap.String("error", logger.Redact(streamErr)))
 			return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
 		}
-		return openai.ErrorWrapper(streamErr, "read_stream_failed", http.StatusInternalServerError), &usage
+		return openai.ErrorWrapper(streamErr, "read_stream_failed", http.StatusInternalServerError), usage
 	}
 
 	if !providerFinished {
@@ -172,17 +180,21 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	if err != nil {
 		lg.Error("render object data error", zap.Error(err))
 	}
-	openai_compatible.FinalizeStreamWithBridge(c, &usage)
+	openai_compatible.FinalizeStreamWithBridge(c, usage)
 
 	err = resp.Body.Close()
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
 	}
 
-	return nil, &usage
+	return nil, usage
 }
 
-func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
+// Handler relays a complete library answer as a chat completion. The library reports
+// no usage, so the answer's text is counted and labeled as an estimate. Parameters: c
+// is the request context, resp the library's answer, promptTokens the admitted prompt
+// and modelName the tokenizer's model. Returns: any error and the estimated usage.
+func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	var AIProxyLibraryResponse LibraryResponse
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -202,6 +214,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 			model.ErrorType(strconv.Itoa(AIProxyLibraryResponse.ErrCode)), AIProxyLibraryResponse.ErrCode), nil
 	}
 	fullTextResponse := responseAIProxyLibrary2OpenAI(c, &AIProxyLibraryResponse)
+	fullTextResponse.Usage = *openai.ResponseText2Usage(AIProxyLibraryResponse.Answer, modelName, promptTokens)
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil

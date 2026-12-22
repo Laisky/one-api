@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -18,10 +19,13 @@ const maxRequestMediaBytes = 24 << 20
 
 // requestMediaBudget tracks one Claude request's remaining image bytes and the
 // request context whose cancellation stops further fetches and interrupts a
-// remote download in flight.
+// remote download in flight. A document adds nothing to it: its bytes arrive in
+// the request body, whose size is limited before conversion.
 type requestMediaBudget struct {
 	ctx       context.Context
 	remaining int
+	// urlDocuments reports whether the platform reads documents by URL.
+	urlDocuments bool
 }
 
 // newRequestMediaBudget returns a budget of limit bytes bound to ctx; a nil
@@ -100,44 +104,27 @@ func (b *requestMediaBudget) load(url string) (mimeType, data string, err error)
 }
 
 // convertToolResultMediaBlocks rebuilds the content of a Claude tool_result
-// block from the ordered parts a Chat tool message carries in ToolResultParts.
-// Text parts become text blocks (empty ones are dropped because Claude rejects
-// them) and image_url parts become base64 image blocks through the shared,
-// size-limited and SSRF-guarded image fetcher used for user-message images.
-// Parameters: budget bounds the request's total image bytes and stops fetching
-// once the request is cancelled; parts is the tool message's ToolResultParts.
-// Returns: the blocks, or nil when the parts carry no image so the caller keeps
-// the historical string content; an error when an image cannot be loaded or
-// the budget is exhausted.
+// block from the ordered parts of a tool message. Text parts become text blocks
+// (empty ones are dropped because Claude rejects them), image_url parts become
+// base64 image blocks through the shared, size-limited and SSRF-guarded image
+// fetcher used for user-message images, and file parts become the document or
+// image block Claude documents for their type. Parameters: budget bounds the
+// request's total image bytes and stops fetching once the request is cancelled;
+// parts are the tool message's parts. Returns: the blocks, or nil when the parts
+// carry no image or file so the caller keeps the historical string content; an
+// error when a part cannot be loaded, is unreadable for Claude, or the budget is
+// exhausted.
 func convertToolResultMediaBlocks(budget *requestMediaBudget, parts []model.MessageContent) ([]Content, error) {
-	if len(parts) == 0 {
+	if !slices.ContainsFunc(parts, func(part model.MessageContent) bool { return part.Type != model.ContentTypeText }) {
 		return nil, nil
 	}
-	blocks := make([]Content, 0, len(parts))
-	images := 0
-	for index, part := range parts {
-		switch part.Type {
-		case model.ContentTypeText:
-			if part.Text != nil && *part.Text != "" {
-				blocks = append(blocks, Content{Type: "text", Text: *part.Text})
-			}
-		case model.ContentTypeImageURL:
-			if part.ImageURL == nil || part.ImageURL.Url == "" {
-				continue
-			}
-			mimeType, data, err := budget.load(part.ImageURL.Url)
-			if err != nil {
-				return nil, errors.Wrapf(err, "load tool result image part %d", index)
-			}
-			blocks = append(blocks, Content{
-				Type:   "image",
-				Source: &ImageSource{Type: "base64", MediaType: mimeType, Data: data},
-			})
-			images++
-		}
+	blocks, err := budget.blocks(parts)
+	if err != nil {
+		return nil, err
 	}
-	if images == 0 {
-		return nil, nil
+	for index := range blocks {
+		// The tool_result block carries the control; see toolResultCacheControl.
+		blocks[index].CacheControl = nil
 	}
 	return blocks, nil
 }

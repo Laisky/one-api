@@ -7,8 +7,8 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 )
 
-// cacheWriteBucket selects one cache-write price field (5-minute or 1-hour)
-// on a model config and on a tier.
+// cacheWriteBucket selects one cache-write price field (5-minute, 1-hour or
+// 12-hour) on a model config and on a tier.
 type cacheWriteBucket struct {
 	// config returns the bucket's field of a model config.
 	config func(*adaptor.ModelConfig) *float64
@@ -16,23 +16,24 @@ type cacheWriteBucket struct {
 	tier func(*adaptor.ModelRatioTier) *float64
 }
 
-// cacheWriteBuckets lists the 5-minute and 1-hour cache-write buckets, in the
-// index order of omittedCacheWriteFloor's arrays.
-var cacheWriteBuckets = [2]cacheWriteBucket{
+// cacheWriteBuckets lists the 5-minute, 1-hour and 12-hour cache-write buckets,
+// in the index order of omittedCacheWriteFloor's arrays.
+var cacheWriteBuckets = [3]cacheWriteBucket{
 	{config: func(c *adaptor.ModelConfig) *float64 { return &c.CacheWrite5mRatio },
 		tier: func(t *adaptor.ModelRatioTier) *float64 { return &t.CacheWrite5mRatio }},
 	{config: func(c *adaptor.ModelConfig) *float64 { return &c.CacheWrite1hRatio },
 		tier: func(t *adaptor.ModelRatioTier) *float64 { return &t.CacheWrite1hRatio }},
+	{config: func(c *adaptor.ModelConfig) *float64 { return &c.CacheWrite12hRatio },
+		tier: func(t *adaptor.ModelRatioTier) *float64 { return &t.CacheWrite12hRatio }},
 }
 
 // omittedCacheWriteFloor is the provider write rule for the cache-write
 // prices a channel entry omits. For each bucket, multiplier is the provider's
 // published write price divided by its input price, and published is the
 // provider's write price itself; a zero multiplier leaves the bucket as the
-// entry configures it. baseOnly limits the rule to the entry's base prices.
+// entry configures it.
 type omittedCacheWriteFloor struct {
-	multiplier, published [2]float64
-	baseOnly              bool
+	multiplier, published [len(cacheWriteBuckets)]float64
 }
 
 // providerCacheWriteFloor returns the write rule for a channel entry's
@@ -42,27 +43,12 @@ type omittedCacheWriteFloor struct {
 // no price for that bucket anywhere (base, tiers, windows or window tiers):
 // an entry that states any write price for a bucket keeps its own write
 // schedule, and a provider whose write price is at or below input changes
-// nothing. A model whose billing policy leaves the writes of a long-context
-// tier unpriced (adaptor.ModelBillingPolicy.CacheWriteUnpricedFromInputTokens)
-// never has an own tier priced, since any tier write price qualifies every
-// longer prompt (CacheWriteUnpriced): only its base prices are, and only when
-// its own tiers all start in the unpriced range and it has no own windows, so
-// no own tier inherits a base write below its input price; any other entry
-// for such a model is left unchanged. Parameters: entry is the converted
-// channel entry before inheritance, published the provider's unwindowed
-// configuration and modelName the billed model. Returns: the rule.
-func providerCacheWriteFloor(entry, published adaptor.ModelConfig, modelName string) omittedCacheWriteFloor {
+// nothing. Parameters: entry is the converted channel entry before inheritance
+// and published the provider's unwindowed configuration. Returns: the rule.
+func providerCacheWriteFloor(entry, published adaptor.ModelConfig) omittedCacheWriteFloor {
 	var floor omittedCacheWriteFloor
 	if !(published.Ratio > 0) {
 		return floor
-	}
-	if policy, declared := adaptor.LookupModelBillingPolicy(modelName); declared && policy.CacheWriteUnpricedFromInputTokens > 0 {
-		if len(entry.TimeWindows) > 0 || slices.ContainsFunc(entry.Tiers, func(tier adaptor.ModelRatioTier) bool {
-			return tier.InputTokenThreshold < policy.CacheWriteUnpricedFromInputTokens
-		}) {
-			return floor
-		}
-		floor.baseOnly = true
 	}
 	for i, bucket := range cacheWriteBuckets {
 		write := *bucket.config(&published)
@@ -94,10 +80,10 @@ func statesCacheWrite(entry adaptor.ModelConfig, bucket cacheWriteBucket) bool {
 // prices itself anywhere in its schedule (base, tiers, windows or window
 // tiers); the provider's write rule fills only the buckets it omits.
 // Parameters: local is the persisted channel entry. Returns: whether the
-// entry states a 5-minute and a 1-hour write price.
-func EntryStatesCacheWrites(local model.ModelConfigLocal) (write5m, write1h bool) {
+// entry states a 5-minute, a 1-hour and a 12-hour write price.
+func EntryStatesCacheWrites(local model.ModelConfigLocal) (write5m, write1h, write12h bool) {
 	cfg := convertLocalModelConfigRatioOnly(local)
-	return statesCacheWrite(cfg, cacheWriteBuckets[0]), statesCacheWrite(cfg, cacheWriteBuckets[1])
+	return statesCacheWrite(cfg, cacheWriteBuckets[0]), statesCacheWrite(cfg, cacheWriteBuckets[1]), statesCacheWrite(cfg, cacheWriteBuckets[2])
 }
 
 // tiersStateCacheWrite reports whether any tier sets one cache-write field.
@@ -114,7 +100,7 @@ func tiersStateCacheWrite(tiers []adaptor.ModelRatioTier, bucket cacheWriteBucke
 // applied reports whether the rule prices any bucket.
 // Returns: true when at least one multiplier is set.
 func (f omittedCacheWriteFloor) applied() bool {
-	return f.multiplier[0] > 0 || f.multiplier[1] > 0
+	return slices.ContainsFunc(f.multiplier[:], func(multiplier float64) bool { return multiplier > 0 })
 }
 
 // applyOwnSchedule prices the omitted writes of the input prices the entry
@@ -123,11 +109,11 @@ func (f omittedCacheWriteFloor) applied() bool {
 // times the provider's multiplier, so a write never bills below the input
 // price in force; a tier or overlay without a ratio keeps the earlier input
 // and write prices. It runs before inheritance, so inherited provider tiers
-// and windows keep the provider's own write prices, and does nothing for a
-// base-only rule. Parameters: entry is the converted channel entry. Returns:
-// the entry with independent copies of its tiers and windows.
+// and windows keep the provider's own write prices. Parameters: entry is the
+// converted channel entry. Returns: the entry with independent copies of its
+// tiers and windows.
 func (f omittedCacheWriteFloor) applyOwnSchedule(entry adaptor.ModelConfig) adaptor.ModelConfig {
-	if !f.applied() || f.baseOnly {
+	if !f.applied() {
 		return entry
 	}
 	entry.Tiers = f.applyTiers(entry.Tiers)

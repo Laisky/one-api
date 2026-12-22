@@ -70,6 +70,9 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_claude_messages_request", http.StatusBadRequest)
 	}
+	if unknown, err = admitClaudeAdvisorTools(raw, uses, unknown, claudeAdvisorServed(c, meta, plan)); err != nil {
+		return openai.ErrorWrapper(err, "invalid_claude_messages_request", http.StatusBadRequest)
+	}
 	if len(uses) == 0 {
 		return nil
 	}
@@ -83,13 +86,25 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	if err := validateHeliumHostedSearch(meta, uses["web_search"] > 0 && !localSearch); err != nil {
 		return wrapConvertRequestError(err)
 	}
+	allowance, apiErr := priceClaudeTools(c, meta, claudeChannelRecord(c), relay.GetAdaptor(meta.APIType), uses, unknown)
+	if apiErr != nil {
+		return apiErr
+	}
+	c.Set(ctxkey.ClaudeToolAllowanceQuota, allowance)
+	return nil
+}
+
+// priceClaudeTools applies the shared tool policy to classified Claude capabilities.
+// Parameters: c is the request context; meta, channel and provider the policy sources;
+// uses the reservation bound of each capability and unknown the types among them that
+// the gateway does not know. Returns: the paid allowance to reserve, or a 400 error
+// naming the first capability that the channel neither allows nor prices.
+func priceClaudeTools(c *gin.Context, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor, uses map[string]int64, unknown []string) (int64, *relaymodel.ErrorWithStatusCode) {
 	requested := make(map[string]struct{}, len(uses))
 	for name := range uses {
 		requested[name] = struct{}{}
 	}
-	provider := relay.GetAdaptor(meta.APIType)
 	ctx := gmw.Ctx(c)
-	channel := claudeChannelRecord(c)
 	quotes, err := tooling.BuiltinToolQuotes(ctx, meta.ActualModelName, meta, channel, provider, requested)
 	if err != nil {
 		for _, name := range unknown {
@@ -98,7 +113,7 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 				break
 			}
 		}
-		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
+		return 0, openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
 
 	tooling.RecordConservativeDeepSeekTools(c, meta, quotes, uses)
@@ -106,19 +121,18 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	// separate conservative allowance, including converted hosted tools.
 	// Keep other independently priced Claude server capabilities additive.
 	allowance := claudeOtherToolAllowance(meta, quotes, uses)
-	c.Set(ctxkey.ClaudeToolAllowanceQuota, allowance)
 	lg := gmw.GetLogger(c)
 	lg.Debug("admitted Claude provider tools",
 		zap.Any("tool_uses", uses),
 		zap.Int64("tool_allowance_quota", allowance),
 	)
-	return nil
+	return allowance, nil
 }
 
 // claudeDiscoverySupported checks the selected execution route, not its tariff.
 func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
 	if plan.request == nil {
-		return c.GetBool(ctxkey.ClaudeDirectPassthrough) || plan.toolSearch != nil
+		return c.GetBool(ctxkey.ClaudeDirectPassthrough) || plan.native != nil
 	}
 	if _, local := plan.names[tooling.BuiltinToolSearch]; !local {
 		return false
@@ -326,6 +340,9 @@ func admitConvertedClaudeBuiltins(c *gin.Context, meta *metalib.Meta, converted 
 	if err != nil {
 		return openai.ErrorWrapper(errors.Wrap(err, "converted Claude request"), builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
+	if err := refuseDroppedClaudeTools(c, meta, converted); err != nil {
+		return wrapConvertRequestError(err)
+	}
 	return nil
 }
 
@@ -343,7 +360,9 @@ func applyClaudeServerToolCharges(c *gin.Context, usage **relaymodel.Usage, meta
 	if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
 		existing, _ = raw.(*model.ToolUsageSummary)
 	}
-	tooling.ApplyBuiltinToolCharges(c, usage, meta, claudeChannelRecord(c), provider)
+	channel := claudeChannelRecord(c)
+	dropTokenBilledAdvisorCalls(c, channel)
+	tooling.ApplyBuiltinToolCharges(c, usage, meta, channel, provider)
 	raw, ok := c.Get(ctxkey.ToolInvocationSummary)
 	if !ok {
 		return

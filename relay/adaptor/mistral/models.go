@@ -110,8 +110,9 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 
 	// devstral models.
 	"devstral-2512": {
-		Ratio:                       0.4 * ratio.MilliTokensUsd, // $0.40 input
-		CompletionRatio:             5.0,                        // $2.00 output
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               262144,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -120,22 +121,24 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-2-123B-Instruct-2512",
-		Description:                 "Devstral 2 (2025-12) 123B agentic coding (text-to-text) model with 256k context. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5).",
+		Description:                 "Devstral 2 (2025-12) 123B agentic coding (text-to-text) model with 256k context. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 	"devstral-medium-2507": {
-		Ratio:                       0.4 * ratio.MilliTokensUsd,
-		CompletionRatio:             5.0,
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
 		OutputModalities:            textOnlyModalities,
 		SupportedFeatures:           chatFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Devstral Medium 2025-07 agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31.",
+		Description:                 "Devstral Medium 2025-07 agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 	"devstral-medium-latest": {
-		Ratio:                       0.4 * ratio.MilliTokensUsd, // $0.40 input
-		CompletionRatio:             5.0,                        // $2.00 output
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               262144,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -144,11 +147,12 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-2-123B-Instruct-2512",
-		Description:                 "Devstral Medium agentic coding model (alias for the latest release; currently devstral-2512).",
+		Description:                 "Devstral Medium agentic coding model (alias for the latest release; currently devstral-2512). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 	"devstral-small-2507": {
-		Ratio:                       0.1 * ratio.MilliTokensUsd, // $0.10 input
-		CompletionRatio:             3.0,                        // $0.30 output
+		Ratio:                       0.15 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.015 * ratio.MilliTokensUsd,
+		CompletionRatio:             0.6 / 0.15,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -157,11 +161,12 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-Small-2507",
-		Description:                 "Devstral Small 2025-07 open-weight agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31.",
+		Description:                 "Devstral Small 2025-07 open-weight agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Small 4.",
 	},
 	"devstral-small-latest": {
-		Ratio:                       0.1 * ratio.MilliTokensUsd, // $0.10 input
-		CompletionRatio:             3.0,                        // $0.30 output
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -170,7 +175,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-Small-2507",
-		Description:                 "Devstral Small agentic coding model (alias for the latest release; currently devstral-small-2507).",
+		Description:                 "Devstral Small agentic coding model (alias for the latest release; currently devstral-small-2507). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 
 	// labs models.
@@ -190,8 +195,9 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 
 	// magistral models.
 	"magistral-medium-2509": {
-		Ratio:                       2.0 * ratio.MilliTokensUsd,
-		CompletionRatio:             2.5,
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -199,11 +205,12 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedFeatures:           reasoningFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
 		SupportedReasoningEfforts:   magistralReasoningEfforts,
-		Description:                 "Magistral Medium 1.2 reasoning model snapshot 2509 with native vision and tool use. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5).",
+		Description:                 "Magistral Medium 1.2 reasoning model snapshot 2509 with native vision and tool use. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 	"magistral-medium-latest": {
-		Ratio:                       2.0 * ratio.MilliTokensUsd, // $2 input
-		CompletionRatio:             2.5,                        // $5 output
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -211,7 +218,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedFeatures:           reasoningFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
 		SupportedReasoningEfforts:   magistralReasoningEfforts,
-		Description:                 "Magistral Medium reasoning model (alias for the latest release; currently magistral-medium-2509, which is deprecated 2026-05-22 and retires 2026-07-31, replaced by Mistral Medium 3.5).",
+		Description:                 "Magistral Medium reasoning model (alias for the latest release; currently magistral-medium-2509, which is deprecated 2026-05-22 and retires 2026-07-31, replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 	"magistral-small-2509": {
 		Ratio:                       0.5 * ratio.MilliTokensUsd,
@@ -343,15 +350,16 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 	"mistral-large-4-0":    large4ModelConfig(),
 	"mistral-large-latest": large4LatestModelConfig(),
 	"mistral-medium-2508": {
-		Ratio:                       0.4 * ratio.MilliTokensUsd, // $0.40 input
-		CompletionRatio:             5.0,                        // $2.00 output
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
 		OutputModalities:            textOnlyModalities,
 		SupportedFeatures:           chatFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Mistral Medium 3.1 (2025-08) multimodal chat model with 128k context. Deprecated 2026-05-22; retires 2026-08-31 (replaced by Mistral Medium 3.5).",
+		Description:                 "Mistral Medium 3.1 (2025-08) multimodal chat model with 128k context. Deprecated 2026-05-22; retires 2026-08-31 (replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 	"mistral-medium-2604": {
 		Ratio:                       1.5 * ratio.MilliTokensUsd, // $1.50 input
@@ -393,8 +401,9 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		CachedInputRatio:            .15 * ratio.MilliTokensUsd,
 	},
 	"mistral-small-2506": {
-		Ratio:                       0.1 * ratio.MilliTokensUsd, // $0.10 input
-		CompletionRatio:             3.0,                        // $0.30 output
+		Ratio:                       0.15 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.015 * ratio.MilliTokensUsd,
+		CompletionRatio:             0.6 / 0.15,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -403,7 +412,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
-		Description:                 "Mistral Small 3.2 24B open-weight multimodal chat model snapshot 2506. Deprecated 2026-04-30; retires 2026-07-31.",
+		Description:                 "Mistral Small 3.2 24B open-weight multimodal chat model snapshot 2506. Deprecated 2026-04-30; retires 2026-07-31. Mistral bills a retired name at the price of its replacement, Mistral Small 4.",
 	},
 	"mistral-small-2603": {
 		Ratio:                       0.15 * ratio.MilliTokensUsd, // $0.15 input
@@ -453,8 +462,9 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 
 	// pixtral models.
 	"pixtral-large-2411": {
-		Ratio:                       2.0 * ratio.MilliTokensUsd,
-		CompletionRatio:             3.0,
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -463,18 +473,19 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Pixtral-Large-Instruct-2411",
-		Description:                 "Pixtral Large 2024-11 124B open-weight multimodal vision-language model. Deprecated 2026-02-27; RETIRED 2026-05-31.",
+		Description:                 "Pixtral Large 2024-11 124B open-weight multimodal vision-language model. Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 	"pixtral-large-latest": {
-		Ratio:                       2.0 * ratio.MilliTokensUsd, // $2 input
-		CompletionRatio:             3.0,                        // $6 output
+		Ratio:                       1.5 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
 		OutputModalities:            textOnlyModalities,
 		SupportedFeatures:           chatFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Pixtral Large 124B multimodal vision-language model (alias for pixtral-large-2411). Deprecated 2026-02-27; RETIRED 2026-05-31.",
+		Description:                 "Pixtral Large 124B multimodal vision-language model (alias for pixtral-large-2411). Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
 	},
 
 	// voxtral models.
@@ -502,6 +513,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 	},
 	"voxtral-mini-transcribe-3":      voxtralTranscribeConfig(0.0035),
 	"voxtral-mini-transcribe-3-0":    voxtralTranscribeConfig(0.0035),
+	"voxtral-mini-transcribe-3-1":    voxtralTranscribe31Config(0.0035),
 	"voxtral-mini-transcribe-latest": voxtralTranscribeConfig(0.0035),
 	"voxtral-mini-tts-2603": {
 		Audio: &adaptor.AudioPricingConfig{InputUnit: "characters", InputPriceUsd: 16, InputPriceQuantity: 1e6},
@@ -515,24 +527,16 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		OutputModalities: []string{"audio"},
 		Description:      "Voxtral TTS (2026-03) zero-shot voice cloning text-to-speech model at $16 per million input characters.",
 	},
-	"voxtral-mini-tts-3":      voxtralTTSConfig(),
-	"voxtral-mini-tts-3-0":    voxtralTTSConfig(),
-	"voxtral-mini-tts-latest": voxtralTTSConfig(),
-	"voxtral-small-2507": {
-		Ratio:                       0.1 * ratio.MilliTokensUsd, // $0.10 input
-		CompletionRatio:             4.0,                        // $0.40 output
-		ContextLength:               32768,
-		MaxOutputTokens:             8192,
-		InputModalities:             []string{"text", "audio"},
-		OutputModalities:            textOnlyModalities,
-		SupportedFeatures:           chatFeatures,
-		SupportedSamplingParameters: commonSamplingParams,
-		Quantization:                "bf16",
-		HuggingFaceID:               "mistralai/Voxtral-Small-24B-2507",
-		Description:                 "Voxtral Small 24B (2025-07) open-weight audio-conditioned instruct model with 32k context.",
-	},
+	"voxtral-mini-tts-3":              voxtralTTSConfig(),
+	"voxtral-mini-tts-3-0":            voxtralTTSConfig(),
+	"voxtral-mini-tts-3-1":            voxtralTTS31Config(),
+	"voxtral-mini-tts-latest":         voxtralTTSConfig(),
+	"voxtral-small-2507":              voxtralSmallConfig(),
+	"voxtral-small-25-07":             voxtralSmallConfig(),
+	"voxtral-small-latest":            voxtralSmallConfig(),
 	"voxtral-small-transcribe-3":      voxtralTranscribeConfig(0.004),
 	"voxtral-small-transcribe-3-0":    voxtralTranscribeConfig(0.004),
+	"voxtral-small-transcribe-3-1":    voxtralTranscribe31Config(0.004),
 	"voxtral-small-transcribe-latest": voxtralTranscribeConfig(0.004),
 	"voxtral-tts-2603": {
 		Audio: &adaptor.AudioPricingConfig{InputUnit: "characters", InputPriceUsd: 16, InputPriceQuantity: 1e6},
@@ -651,6 +655,29 @@ func large4LatestModelConfig() adaptor.ModelConfig {
 	return cfg
 }
 
+// voxtralSmallConfig returns independently owned pricing for a Voxtral Small alias, a
+// chat model that sells its recordings by the minute and its text by the token. It
+// takes no parameters. The model hears 12.5 tokens per second, one per 80 ms
+// (https://arxiv.org/abs/2507.13264). Sources checked 2026-12-22:
+// https://docs.mistral.ai/models/voxtral-small-25-07
+// https://docs.mistral.ai/inference/pricing
+func voxtralSmallConfig() adaptor.ModelConfig {
+	return adaptor.ModelConfig{
+		Ratio:                       0.1 * ratio.MilliTokensUsd, // $0.10 input
+		CompletionRatio:             3.0,                        // $0.30 output
+		Audio:                       &adaptor.AudioPricingConfig{UsdPerSecond: 0.004 / 60, PromptTokensPerSecond: 12.5},
+		ContextLength:               32768,
+		MaxOutputTokens:             8192,
+		InputModalities:             []string{"text", "audio"},
+		OutputModalities:            textOnlyModalities,
+		SupportedFeatures:           chatFeatures,
+		SupportedSamplingParameters: commonSamplingParams,
+		Quantization:                "bf16",
+		HuggingFaceID:               "mistralai/Voxtral-Small-24B-2507",
+		Description:                 "Voxtral Small 24B (2025-07) open-weight audio-conditioned instruct model with 32k context. Text costs $0.10/$0.30 per million tokens and recordings $0.004 per minute.",
+	}
+}
+
 // voxtralTranscribeConfig returns independent duration pricing for an offline
 // Voxtral Transcribe 3 alias. Parameter usd is the price per minute; no realtime
 // transport is implied. Sources checked 2026-11-16:
@@ -667,6 +694,29 @@ func voxtralTranscribeConfig(usd float64) adaptor.ModelConfig {
 		},
 		Description: "Voxtral Transcribe 3 preview, released 2026-10-20, for the native /v1/audio/transcriptions endpoint. Billed by input audio duration, not text tokens. The documented context is 32k; no undocumented maximum output, cached-audio billing or realtime transport is implied.",
 	}
+}
+
+// voxtralTranscribe31Config returns independent duration pricing for an offline Voxtral
+// Transcribe 3.1 model. Parameter usd is the price per minute. Sources checked
+// 2026-12-22:
+// https://docs.mistral.ai/models/voxtral-mini-transcribe-3-1
+// https://docs.mistral.ai/models/voxtral-small-transcribe-3-1
+// https://docs.mistral.ai/inference/pricing
+func voxtralTranscribe31Config(usd float64) adaptor.ModelConfig {
+	cfg := voxtralTranscribeConfig(usd)
+	cfg.ContextLength = 64_000
+	cfg.Description = "Voxtral Transcribe 3.1 preview for the native /v1/audio/transcriptions endpoint, with timestamps and speaker diarization in 54 languages. Billed by input audio duration, not text tokens. The documented context is 64k."
+	return cfg
+}
+
+// voxtralTTS31Config returns independently owned character pricing for Voxtral Mini TTS
+// 3.1. It takes no parameters. Sources checked 2026-12-22:
+// https://docs.mistral.ai/models/voxtral-mini-tts-3-1
+// https://docs.mistral.ai/inference/pricing
+func voxtralTTS31Config() adaptor.ModelConfig {
+	cfg := voxtralTTSConfig()
+	cfg.Description = "Voxtral Mini TTS 3.1 preview for the native /v1/audio/speech endpoint at $13 per million input characters. Context and output ceilings are not published."
+	return cfg
 }
 
 // voxtralTTSConfig returns independently owned character pricing for an offline

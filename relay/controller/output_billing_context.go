@@ -8,7 +8,6 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -46,7 +45,7 @@ func outputBillingContextFromRequest(c *gin.Context, meta *metalib.Meta) (output
 		ChannelModelRatio:   channelModelRatio,
 		ChannelModelConfigs: channelModelConfigs,
 		PricingAdaptor:      pricingAdaptor,
-		GroupRatio:          c.GetFloat64(ctxkey.ChannelRatio),
+		GroupRatio:          billedGroupFor(c, meta).Ratio,
 		ModelName:           meta.ActualModelName,
 		PromptTokens:        meta.PromptTokens,
 		RequestTime:         meta.StartTime,
@@ -59,8 +58,9 @@ type outputBillingContext struct {
 	ChannelModelRatio   map[string]float64
 	ChannelModelConfigs map[string]model.ModelConfigLocal
 	PricingAdaptor      adaptor.Adaptor
-	GroupRatio          float64
-	ModelName           string
-	PromptTokens        int
-	RequestTime         time.Time
+	// GroupRatio is billedGroup.Ratio: it includes the regional surcharge.
+	GroupRatio   float64
+	ModelName    string
+	PromptTokens int
+	RequestTime  time.Time
 }

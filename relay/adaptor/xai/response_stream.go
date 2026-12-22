@@ -2,9 +2,11 @@ package xai
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -33,15 +35,16 @@ type responseAPIStreamEvent struct {
 //
 // Byte fidelity is deliberate: every line read is written back unchanged, so the
 // client sees exactly what x.AI sent, including event ordering, unknown event
-// types and any provider-specific fields. The only added behaviour is a flush per
-// line — without it the stream would sit in the server's write buffer — and the
-// usage sniffing itself, which never alters the forwarded bytes.
+// types and any provider-specific fields. The added behaviour is a flush per
+// line, without which the stream would sit in the server's write buffer, and the
+// usage sniffing. One line can change: a usage block whose reasoning tokens are
+// only in total_tokens gets the output count that the client is charged for.
 //
-// Returning a nil usage is still possible (a truncated stream, or a provider that
-// stops emitting usage). That is reported to the caller as-is; the billing layer
-// is responsible for settling such a request at its pre-consumed estimate rather
-// than dropping it, so a missing usage can never produce an invisible charge.
-func (a *Adaptor) streamResponseAPI(c *gin.Context, resp *http.Response, _ *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
+// A stream that ends without a usage block (truncated, abandoned by the client, or
+// a provider that stops emitting usage) is still paid work. The usage is then
+// measured from the forwarded events and labeled as an estimate. A stream that broke
+// before its first byte reports nothing, so that another channel can still answer.
+func (a *Adaptor) streamResponseAPI(c *gin.Context, resp *http.Response, meta *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
 	defer resp.Body.Close()
 
 	for key, values := range resp.Header {
@@ -58,21 +61,40 @@ func (a *Adaptor) streamResponseAPI(c *gin.Context, resp *http.Response, _ *meta
 	reader := bufio.NewReader(resp.Body)
 
 	var usage *ResponseAPIUsage
+	received := false
+	observed := model.NewResponseUsageAccumulator(true)
+	settle := func(interrupted bool) *model.Usage {
+		if !received {
+			return nil
+		}
+		if reported := usage.toModelUsage(); reported != nil && reported.PromptTokens > 0 && reported.CompletionTokens > 0 {
+			return reported
+		}
+		if interrupted {
+			observed.MarkIncomplete()
+		}
+		return observed.Finish(meta.PromptTokens, func(text string) int {
+			return openai_compatible.CountTokenText(text, meta.ActualModelName)
+		})
+	}
 	for {
 		// ReadBytes has no token-size ceiling, so an oversized event (a large
 		// base64 payload, for instance) is forwarded rather than truncated.
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) > 0 {
+			received = true
+			observed.Observe(line)
+			if found := extractStreamUsage(line); found != nil {
+				usage = found
+				line = found.restatedLine(line)
+			}
 			if _, writeErr := c.Writer.Write(line); writeErr != nil {
-				return usage.toModelUsage(), openai_compatible.ErrorWrapper(
+				return settle(true), openai_compatible.ErrorWrapper(
 					errors.Wrap(writeErr, "write stream chunk to client"),
 					"write_response_body_failed", http.StatusInternalServerError)
 			}
 			if canFlush {
 				flusher.Flush()
-			}
-			if found := extractStreamUsage(line); found != nil {
-				usage = found
 			}
 		}
 		if readErr != nil {
@@ -82,13 +104,13 @@ func (a *Adaptor) streamResponseAPI(c *gin.Context, resp *http.Response, _ *meta
 			// The client already holds a partial stream, so the request is not a
 			// failure it can retry; report the usage recovered so far and let the
 			// caller bill for what was actually delivered.
-			return usage.toModelUsage(), openai_compatible.ErrorWrapper(
+			return settle(true), openai_compatible.ErrorWrapper(
 				errors.Wrap(readErr, "read upstream stream"),
 				"read_response_body_failed", http.StatusInternalServerError)
 		}
 	}
 
-	return usage.toModelUsage(), nil
+	return settle(false), nil
 }
 
 // extractStreamUsage returns the usage block carried by one SSE line, or nil when
@@ -112,6 +134,22 @@ func extractStreamUsage(line []byte) *ResponseAPIUsage {
 		return event.Response.Usage
 	}
 	return event.Usage
+}
+
+// restatedLine returns the SSE data line that carried u with its counters in
+// OpenAI semantics. Parameters: line is the complete line, including its ending.
+// Returns: line itself when xAI already counts reasoning inside output_tokens.
+func (u *ResponseAPIUsage) restatedLine(line []byte) []byte {
+	start, end := bytes.IndexByte(line, '{'), bytes.LastIndexByte(line, '}')
+	if start < 0 || end < start {
+		return line
+	}
+	body := line[start : end+1]
+	restated := u.restatedBody(body)
+	if bytes.Equal(restated, body) {
+		return line
+	}
+	return slices.Concat(line[:start], restated, line[end+1:])
 }
 
 // toModelUsage converts a recovered usage block, tolerating a nil receiver so

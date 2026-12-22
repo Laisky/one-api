@@ -1,99 +1,30 @@
 package adaptor
 
-import (
-	"slices"
-	"strings"
-	"sync/atomic"
-)
+import "sync/atomic"
 
-// ModelBillingPolicy declares which billing dimensions of a publisher catalog
-// entry carry a verified tariff, so request admission, transport selection and
-// receipt settlement consult descriptive capabilities instead of model names.
-// The zero value imposes no restriction; publisher catalogs list only models
-// whose published tariff leaves a billable dimension unpriced.
+// ModelBillingPolicy declares billing facts of a publisher catalog entry that its
+// prices alone cannot express, so request admission and receipt settlement consult
+// descriptive capabilities instead of model names.
+// The zero value imposes no restriction. Which processing tiers a model sells is
+// not part of the policy: ModelConfig.ServiceTiers prices them, and a tier
+// without a price is refused.
 type ModelBillingPolicy struct {
-	// SupportedServiceTiers lists the only provider service tiers the catalog
-	// prices, pinned request tier first. Empty means the catalog does not
-	// restrict the requested or provider-reported service tier.
-	SupportedServiceTiers []string
-	// HTTPOnly reports that only HTTP requests pass the tariff admission guards.
-	// WebSocket frames bypass them, so WebSocket billing is not qualified.
-	HTTPOnly bool
-	// CacheWriteUnpricedFromInputTokens is the input-token threshold of the
-	// catalog tier for which the publisher publishes no cache-write price. Zero
-	// means every catalog tier has a known cache-write tariff. Tier resolution
-	// otherwise inherits the base write rate for the omitted tier field.
-	CacheWriteUnpricedFromInputTokens int
-	// UnpricedCacheWriteInputMultiplier prices a cache write that still reaches
-	// the unpriced tier (for example when admission's local token estimate fell
-	// below the threshold) as an estimate no cheaper than this multiple of the
-	// tier's uncached input rate. It must come from the publisher's documented
-	// generic write rule; zero keeps the tier resolver's inherited write rate.
-	// Such receipts remain unpriced estimates either way.
-	UnpricedCacheWriteInputMultiplier float64
 	// NativeTariffOnly reports that the policy describes only the publisher's
 	// first-party tariff; a known hosted provider bills the model by its own
-	// operator tariff, so these restrictions do not apply to its receipts.
+	// operator tariff, so these facts do not apply to its receipts.
 	NativeTariffOnly bool
 	// CaptureRawUsageReceipt reports that settlement must observe the raw
 	// upstream usage receipt, because presentation converters drop billable
 	// envelope dimensions such as the actual service tier.
 	CaptureRawUsageReceipt bool
-}
-
-// RestrictsServiceTier reports whether the policy limits provider service
-// tiers. It takes no parameters and returns true when SupportedServiceTiers
-// is non-empty.
-func (p ModelBillingPolicy) RestrictsServiceTier() bool {
-	return len(p.SupportedServiceTiers) > 0
-}
-
-// SupportsServiceTier reports whether tier has a catalog tariff. Parameter
-// tier is a requested or provider-reported service tier; matching ignores case
-// and surrounding whitespace. It returns true for every tier when the policy is
-// unrestricted, and false for an empty tier when it is restricted.
-func (p ModelBillingPolicy) SupportsServiceTier(tier string) bool {
-	if !p.RestrictsServiceTier() {
-		return true
-	}
-	tier = strings.TrimSpace(tier)
-	for _, supported := range p.SupportedServiceTiers {
-		if strings.EqualFold(tier, supported) {
-			return true
-		}
-	}
-	return false
-}
-
-// PinnedServiceTier returns the service tier a restricted request must carry so
-// the upstream cannot select an unpriced tier. It takes no parameters and
-// returns the first supported tier, or an empty string when unrestricted.
-func (p ModelBillingPolicy) PinnedServiceTier() string {
-	if !p.RestrictsServiceTier() {
-		return ""
-	}
-	return p.SupportedServiceTiers[0]
-}
-
-// PermitsWebSocket reports whether WebSocket transport billing is qualified.
-// It takes no parameters and returns false for HTTP-only policies.
-func (p ModelBillingPolicy) PermitsWebSocket() bool {
-	return !p.HTTPOnly
-}
-
-// HasCacheWriteTariff reports whether cache writes have a published tariff for
-// a request. Parameter promptTokens is the request's total input-token count.
-// It returns false only when the request reaches the catalog tier whose
-// cache-write price the publisher leaves unpublished.
-func (p ModelBillingPolicy) HasCacheWriteTariff(promptTokens int) bool {
-	return p.CacheWriteUnpricedFromInputTokens <= 0 || promptTokens < p.CacheWriteUnpricedFromInputTokens
-}
-
-// Clone returns a copy of the policy that shares no mutable state with p. It
-// takes no parameters and returns the copy.
-func (p ModelBillingPolicy) Clone() ModelBillingPolicy {
-	p.SupportedServiceTiers = slices.Clone(p.SupportedServiceTiers)
-	return p
+	// CacheWritePriceEstimated reports that the publisher states no cache-write
+	// price for the model. The catalog then applies the publisher's generic write
+	// rule, and settlement labels such a charge as an estimate.
+	CacheWritePriceEstimated bool
+	// LongContextPriceEstimated reports that the publisher states no price for the
+	// model's context tiers. The catalog then applies the publisher's generic
+	// long-context rule, and settlement labels such a charge as an estimate.
+	LongContextPriceEstimated bool
 }
 
 // ModelBillingPolicyLookup resolves a publisher catalog policy. Parameter

@@ -213,7 +213,7 @@ func TestClientCompatibilityClaudePaidErrorsRetainLedger(t *testing.T) {
 	// Each round is representable independently; only their cache sum overflows.
 	overflowLast := strings.Replace(final, `"input_tokens":11,"output_tokens":7`, fmt.Sprintf(`"cache_creation_input_tokens":%d,"cache_creation":{"ephemeral_1h_input_tokens":%d},"input_tokens":0,"output_tokens":0`, int(^uint(0)>>1), int(^uint(0)>>1)), 1)
 	for _, body := range []string{overflowFirst, overflowLast} {
-		_, receiptErr := anthropic.ParseClaudeMessageUsage([]byte(body))
+		_, receiptErr := anthropic.ParseClaudeMessageUsage(nil, []byte(body))
 		require.NoError(t, receiptErr, "merge-overflow fixture must be independently valid")
 	}
 	for _, tc := range []struct {

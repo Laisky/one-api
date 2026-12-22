@@ -21,6 +21,8 @@ type httpContentBlock struct {
 	closed    bool
 	// server holds streamed state for provider-side blocks (server tools).
 	server *streamServerBlock
+	// text holds the span and the citations of a text block.
+	text streamTextBlock
 }
 
 type httpStreamState struct {
@@ -46,6 +48,8 @@ type httpStreamState struct {
 	// between text written before and after a server-tool round.
 	textEmitted      bool
 	separatorPending bool
+	// textLength counts the characters of the converted message so far.
+	textLength int
 }
 
 // consume validates one Anthropic event, merges receipts, and forwards content.
@@ -98,6 +102,7 @@ func (s *httpStreamState) consume(c *gin.Context, raw []byte) error {
 		if message.ID == "" {
 			return errors.New("Claude message_start has no message ID")
 		}
+		s.receipt.model = message.Model
 		if err := s.receipt.apply(message.Usage); err != nil {
 			return err
 		}
@@ -153,12 +158,14 @@ func (s *httpStreamState) consume(c *gin.Context, raw []byte) error {
 		var content struct {
 			Index *int `json:"index"`
 			Block *struct {
-				Type string `json:"type"`
-				Name string `json:"name"`
+				Type      string          `json:"type"`
+				Name      string          `json:"name"`
+				Citations json.RawMessage `json:"citations"`
 			} `json:"content_block"`
 			Delta *struct {
-				Type        string `json:"type"`
-				PartialJSON string `json:"partial_json"`
+				Type        string          `json:"type"`
+				PartialJSON string          `json:"partial_json"`
+				Citation    json.RawMessage `json:"citation"`
 			} `json:"delta"`
 		}
 		if err := decodeClaudeJSON(raw, &content); err != nil {
@@ -179,6 +186,7 @@ func (s *httpStreamState) consume(c *gin.Context, raw []byte) error {
 				s.tools++
 			}
 			s.receipt.tools.observeBlock(content.Block.Type, content.Block.Name)
+			block.text.citations = claudeCitationList(content.Block.Citations)
 			s.blocks[index] = block
 		case "content_block_delta":
 			if block == nil || block.closed || content.Delta == nil {
@@ -186,6 +194,12 @@ func (s *httpStreamState) consume(c *gin.Context, raw []byte) error {
 			}
 			if content.Delta.Type == "input_json_delta" && content.Delta.PartialJSON != "" {
 				block.arguments = true
+			}
+			if content.Delta.Type == "citations_delta" && !native {
+				if citation, ok := claudeURLCitation(content.Delta.Citation); ok {
+					block.text.citations = append(block.text.citations, citation)
+				}
+				return nil // a citation carries no text; it is written when its block ends
 			}
 		case "content_block_stop":
 			if block == nil || block.closed {
@@ -211,7 +225,7 @@ func (s *httpStreamState) consume(c *gin.Context, raw []byte) error {
 				chunk.Choices[0].Delta.ToolCalls = []model.Tool{{Index: &index, Function: &model.Function{Arguments: "{}"}}}
 				return s.writeChat(c, chunk)
 			}
-			return nil
+			return s.writeCitations(c, block)
 		}
 		if err := decodeClaudeJSON(raw, &event); err != nil {
 			return err
@@ -222,7 +236,7 @@ func (s *httpStreamState) consume(c *gin.Context, raw []byte) error {
 			return nil
 		}
 		if block.kind == "text" {
-			s.separateServerText(chunk)
+			s.placeText(chunk, &block.text)
 		}
 		for i := range chunk.Choices {
 			chunk.Choices[i].FinishReason = nil

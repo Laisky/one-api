@@ -7,7 +7,6 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -23,26 +22,6 @@ func decodeClaudeJSON(raw []byte, value any) error {
 
 // prepareClaudeChatControls normalizes request-local controls without mutating caller-owned data.
 func prepareClaudeChatControls(c *gin.Context, request model.GeneralOpenAIRequest) (model.GeneralOpenAIRequest, error) {
-	// The portable extra_body extension might otherwise be silently omitted
-	// during conversion. Check the same Claude speed policy before doing any
-	// upstream preparation, without copying unrelated extension values.
-	if len(request.ExtraBody) > 0 {
-		speed := make(map[string]any, 1)
-		for key, value := range request.ExtraBody {
-			if common.JSONKeyMatches(key, claudeSpeedField) {
-				speed[key] = value
-			}
-		}
-		if len(speed) > 0 {
-			raw, err := json.Marshal(speed)
-			if err != nil {
-				return request, errors.Wrap(err, "validation failed: encode Claude speed extension")
-			}
-			if err := ValidateStandardSpeed(raw); err != nil {
-				return request, errors.Wrap(err, "validate Claude speed extension")
-			}
-		}
-	}
 	if request.MaxCompletionTokens != nil && *request.MaxCompletionTokens > 0 {
 		request.MaxTokens = *request.MaxCompletionTokens
 	}
@@ -188,6 +167,9 @@ func convertClaudeToolChoice(value any, hasTools bool) (any, error) {
 		var function struct {
 			Name string `json:"name"`
 		}
+		if len(fields["function"]) == 0 {
+			return nil, errors.New("validation failed: chosen function has no name")
+		}
 		if err := json.Unmarshal(fields["function"], &function); err != nil {
 			return nil, errors.Wrap(err, "validation failed: invalid chosen function")
 		}
@@ -200,4 +182,36 @@ func convertClaudeToolChoice(value any, hasTools bool) (any, error) {
 	default:
 		return nil, errors.New("validation failed: unsupported tool_choice.type")
 	}
+}
+
+// limitParallelToolUse applies parallel_tool_calls to a converted tool_choice, which is
+// where Claude has the setting. Parameters: choice is the result of convertClaudeToolChoice
+// and parallel the caller's setting. Returns: a choice that allows one call of a tool in
+// each answer when the caller turned parallel calls off, else choice itself.
+func limitParallelToolUse(choice any, parallel *bool) any {
+	if parallel == nil || *parallel {
+		return choice
+	}
+	limited := map[string]any{"disable_parallel_tool_use": true}
+	switch fields := choice.(type) {
+	case map[string]any:
+		for name, value := range fields {
+			limited[name] = value
+		}
+	case map[string]json.RawMessage:
+		for name, value := range fields {
+			if name != "disable_parallel_tool_use" {
+				limited[name] = value
+			}
+		}
+		if string(fields["type"]) == `"none"` {
+			return choice
+		}
+	default:
+		return choice // a request without tools
+	}
+	if limited["type"] == "none" {
+		return choice // Claude calls no tool and refuses the setting
+	}
+	return limited
 }

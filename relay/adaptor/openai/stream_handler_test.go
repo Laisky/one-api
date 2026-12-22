@@ -201,8 +201,9 @@ func TestStreamHandler_ToolCalls(t *testing.T) {
 	errResp, responseText, _ := StreamHandler(c, resp, relaymode.ChatCompletions)
 
 	require.Nil(t, errResp)
-	// No text content was sent, so responseText is empty
-	assert.Equal(t, "", responseText)
+	// The returned text estimates the usage when the provider reports none, so it has
+	// to contain the generated arguments: they were free of charge before.
+	assert.Equal(t, `{"city":"NYC"}`, responseText)
 
 	body := w.Body.String()
 	assert.Contains(t, body, "get_weather")

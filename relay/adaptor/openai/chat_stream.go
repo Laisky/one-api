@@ -152,7 +152,10 @@ streamLoop:
 					}
 
 					choice.Delta.SetReasoningContent(c.Query("reasoning_format"), currentReasoningChunk)
-					responseText.WriteString(conv.AsString(choice.Delta.Content))
+					responseText.WriteString(conv.AsString(choice.Delta.Content) + string(choice.Delta.Refusal))
+					for i := range choice.Delta.ToolCalls {
+						responseText.WriteString(choice.Delta.ToolCalls[i].CallText())
+					}
 
 				}
 
@@ -222,6 +225,7 @@ streamLoop:
 						}
 					}
 				}
+				usage = completionsStreamUsage(tracker, streamResponse.Usage, usage)
 			}
 
 			continue
@@ -301,6 +305,9 @@ streamLoop:
 			if streamResponse.Usage != nil {
 				usage = streamResponse.Usage
 			}
+			if streamResponse.UsageRestated {
+				data = dataPrefix + string(model.RewriteUsageCounters([]byte(data[dataPrefixLength:]), usage))
+			}
 			// Process each choice in the response
 			if tracker != nil {
 				if err := openai_compatible.ObserveStreamChunk(c, &streamResponse, CountTokenText); err != nil {
@@ -326,7 +333,10 @@ streamLoop:
 				choice.Delta.SetReasoningContent(c.Query("reasoning_format"), currentReasoningChunk)
 
 				// Accumulate response content
-				responseText.WriteString(conv.AsString(choice.Delta.Content))
+				responseText.WriteString(conv.AsString(choice.Delta.Content) + string(choice.Delta.Refusal))
+				for i := range choice.Delta.ToolCalls {
+					responseText.WriteString(choice.Delta.ToolCalls[i].CallText())
+				}
 
 			}
 
@@ -402,6 +412,7 @@ streamLoop:
 					}
 				}
 			}
+			usage = completionsStreamUsage(tracker, streamResponse.Usage, usage)
 		}
 	}
 
@@ -450,6 +461,7 @@ streamLoop:
 	}
 
 	combined := reasoningText.String() + responseText.String()
+	c.Set(streamReasoningSeenKey, reasoningText.Len() > 0)
 	// Clean up resources
 	if err := resp.Body.Close(); err != nil {
 		return ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), combined, usage
@@ -480,6 +492,21 @@ streamLoop:
 
 	// Return the complete response text (reasoning + content) and usage
 	return nil, combined, usage
+}
+
+// completionsStreamUsage takes the usage of one legacy completions chunk, after the
+// chunk's own text was counted, because the receipt covers that text.
+// Parameters: tracker funds the stream (may be nil), reported is the chunk's usage
+// (usually nil) and current the latest usage so far. Returns: the latest usage.
+func completionsStreamUsage(tracker *streaming.QuotaTracker, reported, current *model.Usage) *model.Usage {
+	if reported == nil || (reported.PromptTokens == 0 && reported.CompletionTokens == 0) {
+		return current
+	}
+	reported.RestateFromTotal()
+	if tracker != nil {
+		tracker.UpdateFinalUsage(reported)
+	}
+	return reported
 }
 
 // Helper function to extract reasoning content from message delta

@@ -122,8 +122,8 @@ func wsSettlementGateway(t *testing.T, upstream *wsScriptedUpstream) (*httptest.
 	return gateway, requestID, done
 }
 
-// wsSettlementSetup resets the durable ledger, enables consume logs, and
-// captures every Responses settlement. It returns the captured settlements.
+// wsSettlementSetup resets the durable ledger, enables consume logs, shortens the
+// wait for turns whose caller has left, and captures every Responses settlement. It returns the captured settlements.
 func wsSettlementSetup(t *testing.T) func() []billing.QuotaConsumeDetail {
 	t.Helper()
 	billingAccountingSetup(t, wsSettlementBalance)
@@ -132,6 +132,7 @@ func wsSettlementSetup(t *testing.T) func() []billing.QuotaConsumeDetail {
 	t.Cleanup(func() { config.BatchUpdateEnabled = oldBatch })
 	config.SetLogConsumeEnabled(true)
 	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	limitWSDrain(t, 200*time.Millisecond)
 	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", fallbackUserID).Update("quota", wsSettlementBalance).Error)
 	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", fallbackTokenID).Updates(map[string]any{"remain_quota": wsSettlementBalance, "used_quota": 0, "unlimited_quota": false}).Error)
 	var mu sync.Mutex

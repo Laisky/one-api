@@ -254,7 +254,7 @@ type ChatResponse struct {
 	ID          string      `json:"id"`
 	Input       ChatInput   `json:"input"`
 	Logs        string      `json:"logs"`
-	Metrics     FluxMetrics `json:"metrics"`
+	Metrics     ChatMetrics `json:"metrics"`
 	// Output could be `string` or `[]string`
 	Output    any             `json:"output"`
 	StartedAt time.Time       `json:"started_at"`
@@ -286,6 +286,16 @@ func (r *ChatResponse) GetOutput() ([]string, error) {
 	default:
 		return nil, errors.Errorf("unknown output type: [%T]%v", r.Output, r.Output)
 	}
+}
+
+// ChatMetrics is the receipt of a finished language-model prediction.
+//
+// https://replicate.com/meta/meta-llama-3-8b/examples?input=http&output=json
+type ChatMetrics struct {
+	InputTokenCount  int     `json:"input_token_count"`
+	OutputTokenCount int     `json:"output_token_count"`
+	PredictTime      float64 `json:"predict_time"`
+	TotalTime        float64 `json:"total_time"`
 }
 
 // ChatResponseUrl is task urls of ChatResponse

@@ -19,17 +19,27 @@ const (
 	MaxAudioBytes   = 32 << 20
 	maxWireBytes    = 64 << 20
 	sampleRate      = 24000
+	// TokensPerSecond is the published size of speech in audio tokens
+	// (https://ai.google.dev/gemini-api/docs/pricing), and pcmBytesPerToken the 16-bit
+	// mono PCM of one of them.
+	TokensPerSecond  = 25
+	pcmBytesPerToken = 2 * sampleRate / TokensPerSecond
 )
 
 // Plan holds one validated request. It never stores credentials in diagnostic fields.
 type Plan struct {
-	Body        []byte
-	Format      string
-	Stream      bool
-	SSE         bool
-	Speed       float64
-	OutputLimit int
-	Encoder     string
+	Body   []byte
+	Format string
+	// Stream tells that the client gets the audio in pieces, and UpstreamStream that
+	// the provider sends it so.
+	Stream         bool
+	UpstreamStream bool
+	SSE            bool
+	Speed          float64
+	OutputLimit    int
+	Encoder        string
+	// Prompt is the text that the provider counts as input.
+	Prompt string
 }
 
 // Turn is a verbatim transcript segment with separate delivery metadata.
@@ -50,6 +60,7 @@ type extension struct {
 	Speakers        []Speaker `json:"speakers,omitempty"`
 	Turns           []Turn    `json:"turns,omitempty"`
 	MaxOutputTokens int       `json:"max_output_tokens,omitempty"`
+	LanguageCode    string    `json:"language_code,omitempty"`
 }
 
 // speechRequest is the accepted standard speech surface after extra_body normalization.
@@ -65,24 +76,6 @@ type speechRequest struct {
 	Gemini         extension `json:"gemini,omitempty"`
 }
 
-// CanonicalModelID returns a constant upstream identifier for a supported client model.
-// Untrusted model text is never returned for interpolation into a network request URL.
-func CanonicalModelID(model string) string {
-	switch model {
-	case "gemini-3.8-flash-tts":
-		return "gemini-3.8-flash-tts"
-	case "gemini-3.8-flash-lite-tts":
-		return "gemini-3.8-flash-lite-tts"
-	default:
-		return ""
-	}
-}
-
-// SupportsModel reports whether model uses the explicitly implemented 3.8 TTS protocol.
-func SupportsModel(model string) bool {
-	return CanonicalModelID(model) != ""
-}
-
 // strictJSON decodes exactly one JSON value, rejecting unknown fields and trailing data.
 func strictJSON(data []byte, target any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -96,11 +89,13 @@ func strictJSON(data []byte, target any) error {
 	return nil
 }
 
-// Prepare validates normalized client bytes and builds a native payload for actualModel.
-// Unknown options, unmetered transcripts, and unavailable codecs fail before dispatch.
-func Prepare(body []byte, actualModel string) (*Plan, error) {
-	if !SupportsModel(actualModel) {
-		return nil, errors.New("Gemini speech requires gemini-3.8-flash-tts or gemini-3.8-flash-lite-tts; legacy and Live models use different protocols")
+// Prepare validates normalized client bytes and builds a native payload for actualModel
+// on provider. Unknown options, unmetered transcripts, and unavailable codecs fail
+// before dispatch.
+func Prepare(body []byte, actualModel string, provider Provider) (*Plan, error) {
+	speech, ok := findModel(actualModel)
+	if !ok {
+		return nil, errors.New("Gemini speech requires one of " + strings.Join(ModelIDs(), ", ") + "; other models, such as Live ones, use different protocols")
 	}
 	if len(body) > 128<<10 || !utf8.Valid(body) {
 		return nil, errors.New("speech request exceeds 128 KiB or is not valid UTF-8")
@@ -118,7 +113,7 @@ func Prepare(body []byte, actualModel string) (*Plan, error) {
 	if utf8.RuneCountInString(req.Instructions) > 4096 {
 		return nil, errors.New("speech instructions exceed 4096 characters")
 	}
-	plan := &Plan{Format: req.ResponseFormat, Stream: req.Stream, Speed: 1, OutputLimit: MaxOutputTokens}
+	plan := &Plan{Format: req.ResponseFormat, Stream: req.Stream, Speed: 1}
 	if plan.Format == "" {
 		plan.Format = "mp3"
 	}
@@ -141,26 +136,32 @@ func Prepare(body []byte, actualModel string) (*Plan, error) {
 	if math.IsNaN(plan.Speed) || math.IsInf(plan.Speed, 0) || plan.Speed < 0.25 || plan.Speed > 4 {
 		return nil, errors.New("speech speed must be between 0.25 and 4")
 	}
-	if req.Gemini.MaxOutputTokens != 0 {
-		plan.OutputLimit = req.Gemini.MaxOutputTokens
+	plan.UpstreamStream = plan.Stream && (provider == VertexAI || !speech.unaryOnGeminiAPI)
+	var err error
+	if plan.OutputLimit, err = outputLimit(req.Gemini.MaxOutputTokens, provider); err != nil {
+		return nil, err
 	}
-	if plan.OutputLimit < 1 || plan.OutputLimit > MaxOutputTokens {
-		return nil, errors.New("invalid Gemini speech output token limit")
-	}
-	parts, speechConfig, err := buildParts(req)
+	parts, speechConfig, err := buildParts(req, speech)
 	if err != nil {
 		return nil, err
 	}
-	payload := map[string]any{
-		"contents": []any{map[string]any{"role": "user", "parts": parts}},
-		"generationConfig": map[string]any{
-			"responseModalities": []string{"AUDIO"},
-			"maxOutputTokens":    plan.OutputLimit,
-			"responseFormat":     map[string]any{"audio": map[string]any{"mimeType": "AUDIO_L16", "sampleRate": sampleRate}},
-			"speechConfig":       speechConfig,
-		},
+	plan.Prompt = promptText(parts)
+	if req.Gemini.LanguageCode != "" {
+		speechConfig["languageCode"] = req.Gemini.LanguageCode
 	}
-	plan.Body, err = json.Marshal(payload)
+	generation := map[string]any{"responseModalities": []string{"AUDIO"}, "speechConfig": speechConfig}
+	if provider != VertexAI {
+		// Vertex AI answers 400 to every value of this field.
+		generation["maxOutputTokens"] = plan.OutputLimit
+	}
+	if speech.speechMetadata {
+		// Older models always return headerless 16-bit PCM at 24 kHz.
+		generation["responseFormat"] = map[string]any{"audio": map[string]any{"mimeType": "AUDIO_L16", "sampleRate": sampleRate}}
+	}
+	plan.Body, err = json.Marshal(map[string]any{
+		"contents":         []any{map[string]any{"role": "user", "parts": parts}},
+		"generationConfig": generation,
+	})
 	if err != nil {
 		return nil, errors.Wrap(err, "encode native speech request")
 	}
@@ -173,17 +174,47 @@ func Prepare(body []byte, actualModel string) (*Plan, error) {
 	return plan, nil
 }
 
-// buildParts separates transcript and style, validating that dialogue cannot replace metered input.
-func buildParts(req speechRequest) ([]any, map[string]any, error) {
+// promptText returns the text of a request that the provider counts as input: the
+// transcript, the speakers and the styles. Parameter parts is the result of
+// buildParts.
+func promptText(parts []any) string {
+	var text strings.Builder
+	for _, value := range parts {
+		part, _ := value.(map[string]any)
+		content, _ := part["text"].(string)
+		text.WriteString(content + "\n")
+		metadata, _ := part["speech_metadata"].(map[string]string)
+		text.WriteString(metadata["speaker"] + "\n" + metadata["style"] + "\n")
+	}
+	return strings.TrimSpace(text.String())
+}
+
+// buildParts builds the text parts and the speechConfig of a request, validating that
+// dialogue cannot replace metered input. Parameters: req is the client request and
+// speech its model.
+func buildParts(req speechRequest, speech speechModel) ([]any, map[string]any, error) {
+	if len(req.Gemini.LanguageCode) > 35 {
+		return nil, nil, errors.New("invalid Gemini speech language code")
+	}
 	if len(req.Gemini.Speakers) == 0 && len(req.Gemini.Turns) == 0 {
 		if strings.TrimSpace(req.Voice) == "" || len(req.Voice) > 8192 {
 			return nil, nil, errors.New("a Gemini voice string is required")
+		}
+		if !speech.speechMetadata {
+			if !prebuiltVoice(req.Voice) {
+				return nil, nil, errors.New("this Gemini speech model takes only the name of a prebuilt voice")
+			}
+			return []any{map[string]any{"text": withStyle(req.Instructions, req.Input)}},
+				map[string]any{"voiceConfig": prebuiltVoiceConfig(req.Voice)}, nil
 		}
 		part := map[string]any{"text": req.Input}
 		if req.Instructions != "" {
 			part["speech_metadata"] = map[string]string{"style": req.Instructions}
 		}
 		return []any{part}, map[string]any{"voiceConfig": map[string]string{"voice": req.Voice}}, nil
+	}
+	if speech.singleSpeaker {
+		return nil, nil, errors.New("this Gemini speech model has no dialogue")
 	}
 	if req.Voice != "" || len(req.Gemini.Speakers) != 2 || len(req.Gemini.Turns) < 2 || len(req.Gemini.Turns) > 128 {
 		return nil, nil, errors.New("dialogue requires exactly two speakers and 2 to 128 turns, without a top-level voice")
@@ -195,16 +226,20 @@ func buildParts(req speechRequest) ([]any, map[string]any, error) {
 			return nil, nil, errors.New("dialogue speakers must have unique names and prebuilt Gemini voices")
 		}
 		known[speaker.Speaker] = true
-		voices = append(voices, map[string]any{"speaker": speaker.Speaker, "voiceConfig": map[string]any{"prebuiltVoiceConfig": map[string]string{"voiceName": speaker.Voice}}})
+		voices = append(voices, map[string]any{"speaker": speaker.Speaker, "voiceConfig": prebuiltVoiceConfig(speaker.Voice)})
 	}
 	parts := make([]any, 0, len(req.Gemini.Turns))
-	var transcript strings.Builder
+	var transcript, dialogue strings.Builder
 	styleChars := 0
 	for _, turn := range req.Gemini.Turns {
 		if !known[turn.Speaker] || turn.Text == "" {
 			return nil, nil, errors.New("every dialogue turn needs text and a configured speaker")
 		}
+		if turn.Style != "" && !speech.speechMetadata {
+			return nil, nil, errors.New("this Gemini speech model takes one style for the whole dialogue; use instructions")
+		}
 		transcript.WriteString(turn.Text)
+		dialogue.WriteString("\n" + turn.Speaker + ": " + turn.Text)
 		style := req.Instructions
 		if turn.Style != "" {
 			if style != "" {
@@ -221,7 +256,32 @@ func buildParts(req speechRequest) ([]any, map[string]any, error) {
 	if transcript.String() != req.Input {
 		return nil, nil, errors.New("dialogue turn text concatenation must exactly equal speech input")
 	}
-	return parts, map[string]any{"multiSpeakerVoiceConfig": map[string]any{"speakerVoiceConfigs": voices}}, nil
+	config := map[string]any{"multiSpeakerVoiceConfig": map[string]any{"speakerVoiceConfigs": voices}}
+	if speech.speechMetadata {
+		return parts, config, nil
+	}
+	// Google's form of a dialogue for the older models names the speakers first.
+	style := req.Instructions
+	if style == "" {
+		style = "TTS the following conversation between " + req.Gemini.Speakers[0].Speaker + " and " + req.Gemini.Speakers[1].Speaker
+	}
+	return []any{map[string]any{"text": strings.TrimSuffix(style, ":") + ":" + dialogue.String()}}, config, nil
+}
+
+// withStyle joins the style and the transcript in the form that Google documents for
+// models without a field for the style. Parameters: style may be empty and text is the
+// transcript. Returns: the text to send.
+func withStyle(style, text string) string {
+	if style == "" {
+		return text
+	}
+	return strings.TrimSuffix(style, ":") + ": " + text
+}
+
+// prebuiltVoiceConfig returns the voiceConfig that selects one of Google's prebuilt
+// voices. Parameter voice is its name.
+func prebuiltVoiceConfig(voice string) map[string]any {
+	return map[string]any{"prebuiltVoiceConfig": map[string]string{"voiceName": voice}}
 }
 
 // prebuiltVoice restricts multi-speaker synthesis to Google's documented prebuilt voice set.

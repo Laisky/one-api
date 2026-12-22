@@ -7,13 +7,14 @@ import (
 	"github.com/Laisky/errors/v2"
 
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/gemini/tts"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // geminiSpeechTargetPolicy freezes the exact destinations authorized by a selected channel.
 // Parameters: m supplies administrator-owned routing settings, not client URL fields.
-// Returns: an anchored allowlist for the two supported models and two transport modes.
+// Returns: an anchored allowlist for the supported models and the two transport modes.
 func geminiSpeechTargetPolicy(m *meta.Meta) (*regexp.Regexp, error) {
 	if m == nil || !isGeminiSpeechChannel(m.ChannelType) {
 		return nil, errors.New("invalid Gemini speech channel")
@@ -40,7 +41,7 @@ func geminiSpeechTargetPolicy(m *meta.Meta) (*regexp.Regexp, error) {
 		return nil, errors.New("Gemini speech route configuration exceeds size limit")
 	}
 	var destinations []string
-	for _, modelID := range []string{"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"} {
+	for _, modelID := range tts.ModelIDs() {
 		routing.ActualModelName = modelID
 		for _, stream := range []bool{false, true} {
 			target, err := geminiSpeechURL(routing, stream)

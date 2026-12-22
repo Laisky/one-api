@@ -45,6 +45,7 @@ func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) 
 	var chatResp chatTextResponse
 	if err := json.Unmarshal(body, &chatResp); err == nil && len(chatResp.Choices) > 0 {
 		claudeResp := chatResponseToClaude(c, &chatResp)
+		chatResp.Usage.RestateFromTotal()
 		claudeResp.Usage = PresentConvertedClaudeUsage(c, &chatResp.Usage, chatResp.Model)
 		return MarshalClaudeHTTPResponse(resp, claudeResp)
 	}
@@ -125,8 +126,13 @@ func responseAPIUsageToUsage(r *responseAPIUsage) *relaymodel.Usage {
 		CacheWrite1hTokens: r.CacheWrite1hTokens,
 	}
 	if r.InputTokensDetails != nil {
-		usage.PromptTokensDetails = &relaymodel.UsagePromptTokensDetails{CachedTokens: r.InputTokensDetails.CachedTokens}
+		usage.PromptTokensDetails = &relaymodel.UsagePromptTokensDetails{
+			CachedTokens: r.InputTokensDetails.CachedTokens, AudioTokens: r.InputTokensDetails.AudioTokens,
+			TextTokens: r.InputTokensDetails.TextTokens, ImageTokens: r.InputTokensDetails.ImageTokens,
+		}
 	}
+	usage.CompletionTokensDetails = r.OutputTokensDetails
+	usage.RestateFromTotal()
 	return usage
 }
 
@@ -145,11 +151,13 @@ func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymo
 	}
 
 	ids := NewClaudeToolIDAllocator()
+	refused := false
 	for _, item := range r.Output {
 		switch item.Type {
 		case "message":
 			if strings.EqualFold(item.Role, "assistant") {
 				for _, part := range item.Content {
+					refused = refused || part.Refusal != ""
 					if text := responseAPIContentText(part); text != "" {
 						out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: text})
 					}
@@ -160,6 +168,15 @@ func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymo
 				if s.Type == "summary_text" && s.Text != "" {
 					out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: s.Text})
 				}
+			}
+			for _, part := range item.Content {
+				if part.Type == "reasoning_text" && part.Text != "" {
+					out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: part.Text})
+				}
+			}
+		case "mcp_list_tools", "mcp_call", "mcp_approval_request":
+			if text := item.mcpText(); text != "" {
+				out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: text})
 			}
 		case "function_call":
 			// Restore any sanitized name so the client sees the original
@@ -181,7 +198,8 @@ func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymo
 	if r.IncompleteDetails != nil {
 		incompleteReason = r.IncompleteDetails.Reason
 	}
-	out.StopReason = FinalizeClaudeStopReason(ClaudeStopReasonFromResponseStatus(r.Status, incompleteReason), ClaudeContentHasToolUse(out.Content))
+	out.StopReason = ClaudeStopReasonOfRefusal(
+		FinalizeClaudeStopReason(ClaudeStopReasonFromResponseStatus(r.Status, incompleteReason), ClaudeContentHasToolUse(out.Content)), refused)
 	return out
 }
 
@@ -190,6 +208,8 @@ func responseAPIContentText(content responseAPIContent) string {
 	switch strings.ToLower(strings.TrimSpace(content.Type)) {
 	case "output_text", "input_text", "text":
 		return strings.TrimSpace(content.Text)
+	case "refusal":
+		return strings.TrimSpace(string(content.Refusal))
 	case "output_json":
 		if len(content.JSON) > 0 {
 			return strings.TrimSpace(string(content.JSON))
@@ -214,7 +234,7 @@ func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.Claude
 	}
 
 	ids := NewClaudeToolIDAllocator()
-	stopReason := ""
+	stopReason, refused := "", false
 	for _, choice := range r.Choices {
 		if thinking := ChatMessageThinking(choice.Message); thinking != "" {
 			out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: thinking})
@@ -237,6 +257,11 @@ func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.Claude
 					}
 				}
 			}
+		}
+
+		if choice.Message.Refusal != "" {
+			refused = true
+			out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: string(choice.Message.Refusal)})
 		}
 
 		// Tool calls -> tool_use blocks; restore any sanitized name so the
@@ -266,7 +291,7 @@ func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.Claude
 		}
 	}
 
-	out.StopReason = FinalizeClaudeStopReason(stopReason, ClaudeContentHasToolUse(out.Content))
+	out.StopReason = ClaudeStopReasonOfRefusal(FinalizeClaudeStopReason(stopReason, ClaudeContentHasToolUse(out.Content)), refused)
 	return out
 }
 

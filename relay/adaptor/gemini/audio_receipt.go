@@ -1,23 +1,29 @@
 package gemini
 
 import (
-	"github.com/Laisky/one-api/relay/model"
+	"slices"
 	"strings"
+
+	"github.com/Laisky/one-api/relay/model"
 )
 
 // NativeUsageReceiptKey carries server-only usage across the Claude protocol bridge.
 const NativeUsageReceiptKey = "oneapi.native_google_usage_receipt"
 
 // applyNativeGoogleAudioReceipt preserves measured modality counts without
-// changing the public prompt total. Invalid or incomplete cache evidence remains
-// explicitly uncertain rather than receiving a fabricated cheaper text rate.
+// changing the public prompt total. Parameters: usage receives them, and prompt and
+// cache are the reported breakdowns. A breakdown that lists audio in impossible counts
+// makes the whole prompt uncertain, and invalid or missing cache evidence makes the
+// cached part uncertain; settlement prices both at the dearest possible modality.
 func applyNativeGoogleAudioReceipt(usage *model.Usage, prompt, cache []PromptTokensDetails) {
 	if usage == nil {
 		return
 	}
 	audio, valid := nativeModalityCount(prompt, "AUDIO", usage.PromptTokens)
 	if !valid {
-		usage.BillingEstimateReason = "gemini_invalid_input_modality_receipt"
+		if slices.ContainsFunc(prompt, func(entry PromptTokensDetails) bool { return strings.EqualFold(entry.Modality, "AUDIO") }) {
+			usage.NativeGoogleAudio = &model.NativeGoogleAudioUsage{Unknown: true}
+		}
 		return
 	}
 	if audio == 0 {

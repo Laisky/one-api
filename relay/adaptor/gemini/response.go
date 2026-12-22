@@ -14,6 +14,7 @@ import (
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -292,7 +293,7 @@ func streamResponseGeminiChat2OpenAI(c *gin.Context, geminiResponse *ChatRespons
 	response.Id = tracing.GenerateChatCompletionID(c)
 	response.Created = helper.GetTimestamp()
 	response.Object = "chat.completion.chunk"
-	response.Model = "gemini"
+	response.Model = openai_compatible.ResponseModelName(c, "gemini")
 	response.Choices = choices
 
 	return &response
@@ -498,13 +499,19 @@ func geminiCandidateImageTokens(meta *UsageMetadata) int {
 	return count
 }
 
-// geminiStreamText extracts textual stream content for fallback token estimation.
+// geminiStreamText collects what one stream delta shows for a local token count:
+// text, thought summaries and tool calls. Parameters: message is the delta. Returns:
+// the text to count.
 func geminiStreamText(message model.Message) string {
 	var text strings.Builder
 	for _, part := range message.ParseContent() {
 		if part.Type == model.ContentTypeText && part.Text != nil {
 			text.WriteString(*part.Text)
 		}
+	}
+	text.WriteString(message.ReasoningText())
+	for index := range message.ToolCalls {
+		text.WriteString(message.ToolCalls[index].CallText())
 	}
 	return text.String()
 }

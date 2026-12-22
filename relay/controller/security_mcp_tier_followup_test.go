@@ -39,9 +39,19 @@ type mcpTierRoundObservation struct {
 // provider rounds and one local MCP call. Parameters: t owns disposable SQLite
 // and loopback fixtures. Returns: none; owner and token admission reject an
 // unaffordable second round, funded rounds settle once, and explicit errors refund.
+//
+// Claude Haiku 5.5 costs five times more from 100,001 input tokens. The provider applies
+// that price to one request, and each round is a request with a receipt of its own, so
+// each round is funded and settled at the price of its own prompt:
+//   - without a prefix, both rounds are long;
+//   - cross_ rounds are short and only their sum is long, so both cost the short price;
+//   - grow_ starts short, and the tool result makes the second round long by itself.
+//
+// An unreported second round has no receipt and keeps the hold of its own prompt.
 func TestSecurityMCPFollowupTierReservation(t *testing.T) {
 	for _, protocol := range []string{"messages", "chat"} {
-		for _, scenario := range []string{"owner_low", "token_low", "funded", "refund_second", "cross_owner_low", "cross_token_low", "cross_funded", "cross_refund_second", "injected_funded"} {
+		for _, scenario := range []string{"owner_low", "token_low", "funded", "refund_second", "cross_owner_low", "cross_token_low", "cross_funded", "cross_refund_second", "cross_unreported",
+			"grow_owner_low", "grow_token_low", "grow_funded", "grow_unreported", "injected_funded"} {
 			t.Run(protocol+"/"+scenario, func(t *testing.T) {
 				runMCPTierFollowupFixture(t, protocol, scenario)
 			})
@@ -71,13 +81,27 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 	crossThreshold := strings.HasPrefix(scenario, "cross_")
 	if crossThreshold {
 		words = 30000
+		// One short round costs less than 4000, and two cost more than 5000.
 		if scenario == "cross_owner_low" {
-			userBalance = 10000
+			userBalance = 5000
 		}
 		if scenario == "cross_token_low" {
-			tokenBalance = 10000
+			tokenBalance = 5000
 		}
 	}
+	growing := strings.HasPrefix(scenario, "grow_")
+	toolAnswer := "local tool answer"
+	if growing {
+		words, toolAnswer = 30000, strings.Repeat("test ", 30000)
+		// This pays for two short rounds, but not for a short and a long one.
+		if scenario == "grow_owner_low" {
+			userBalance = 20000
+		}
+		if scenario == "grow_token_low" {
+			tokenBalance = 20000
+		}
+	}
+	unreported := strings.HasSuffix(scenario, "unreported")
 	xaiVideoSetup(t, userBalance, false)
 	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", fallbackTokenID).Update("remain_quota", tokenBalance).Error)
 	priorRounds := config.MCPMaxToolRounds
@@ -104,7 +128,7 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 			result = map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "bounded-tier-probe", "version": "1"}}
 		case "tools/call":
 			toolCalls.Add(1)
-			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "local tool answer"}}}
+			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": toolAnswer}}}
 		default:
 			http.Error(w, "unexpected fixture method", http.StatusBadRequest)
 			return
@@ -162,6 +186,10 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 			content = `[{"type":"tool_use","id":"call_probe","name":"probe","input":{}}]`
 			stop = "tool_use"
 		}
+		if unreported && round == 2 {
+			_, _ = fmt.Fprintf(w, `{"id":"bounded-turn-2","type":"message","role":"assistant","model":"%s","content":%s,"stop_reason":"end_turn"}`, name, content)
+			return
+		}
 		if _, err := fmt.Fprintf(w, `{"id":"bounded-turn-%d","type":"message","role":"assistant","model":"%s","content":%s,"stop_reason":"%s","usage":{"input_tokens":%d,"output_tokens":%d}}`, round, name, content, stop, got.Prompt, output); err != nil {
 			return
 		}
@@ -203,14 +231,19 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 	prompt, err := getClaudeMessagesPromptTokens(context.Background(), firstRequest)
 	require.NoError(t, err)
 	meta.PromptTokens = prompt
-	firstQuote := quotautil.Compute(quotautil.ComputeInput{
-		Usage:     &relaymodel.Usage{PromptTokens: prompt, CompletionTokens: output},
-		ModelName: name, ModelRatio: .05, GroupRatio: 1, PricingAdaptor: providerAdaptor, RequestTime: meta.StartTime,
-	}).TotalQuota
-	if crossThreshold {
+	// roundPrice is what one round with the given prompt costs as a request of its own.
+	roundPrice := func(prompt int) int64 {
+		return quotautil.Compute(quotautil.ComputeInput{
+			Usage:     &relaymodel.Usage{PromptTokens: prompt, CompletionTokens: output},
+			ModelName: name, ModelRatio: .05, GroupRatio: 1, PricingAdaptor: providerAdaptor, RequestTime: meta.StartTime,
+		}).TotalQuota
+	}
+	firstQuote := roundPrice(prompt)
+	if crossThreshold || growing {
 		require.Less(t, prompt, 100000)
 		require.Greater(t, prompt*2, 100000)
 		require.Less(t, firstQuote, int64(4000))
+		require.Greater(t, firstQuote*2, int64(5000))
 	} else {
 		require.Greater(t, prompt, 100000)
 		require.Greater(t, firstQuote, int64(26000))
@@ -274,10 +307,7 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 	require.GreaterOrEqual(t, reloadUserQuota(t), int64(0))
 	require.GreaterOrEqual(t, token.RemainQuota, int64(0))
 	if scenario == "injected_funded" {
-		expectedFirst := quotautil.Compute(quotautil.ComputeInput{
-			Usage:     &relaymodel.Usage{PromptTokens: rounds[0].Prompt, CompletionTokens: output},
-			ModelName: name, ModelRatio: .05, GroupRatio: 1, PricingAdaptor: providerAdaptor, RequestTime: meta.StartTime,
-		}).TotalQuota
+		expectedFirst := roundPrice(rounds[0].Prompt)
 		require.Greater(t, expectedFirst, firstQuote)
 		require.Equal(t, expectedFirst, userBalance-rounds[0].User, "injected tools fund only the first-round difference")
 	} else {
@@ -297,11 +327,23 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 			require.Zero(t, incremental)
 			require.Equal(t, firstQuote, total)
 		} else {
-			require.Nil(t, apiErr)
-			require.Greater(t, incremental, int64(26000))
+			// The Chat conversion refuses a reply without usage; the work is paid all the same.
+			require.Equal(t, unreported && protocol == "chat", apiErr != nil, "%v", apiErr)
+			// The provider prices each round by its own prompt, so a round is reserved
+			// and charged at the price of that prompt, never of the rounds' sum.
+			secondPrice := roundPrice(rounds[1].Prompt)
 			if crossThreshold {
-				require.Greater(t, total, firstQuote*5, "aggregate tariff must cover crossing the input tier")
+				require.Less(t, rounds[1].Prompt, 100000)
+				require.Less(t, secondPrice, int64(4000))
+			} else {
+				require.Greater(t, rounds[1].Prompt, 100000)
+				require.Greater(t, incremental, int64(26000))
 			}
+			if scenario != "injected_funded" {
+				require.Equal(t, secondPrice, incremental, "the second round is reserved at the price of its own prompt")
+			}
+			require.Equal(t, roundPrice(rounds[0].Prompt)+secondPrice, total, "each round is charged at its own price")
+			require.Equal(t, unreported, usage.BillingEstimateReason != "")
 			require.LessOrEqual(t, total, held+incremental)
 			require.Equal(t, held+incremental, userBalance-rounds[1].User)
 		}

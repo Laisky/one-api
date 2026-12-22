@@ -172,6 +172,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 				break
 			}
 			response := streamResponseZhipu2OpenAI(string(payloadBytes))
+			response.Model = openai_compatible.ResponseModelName(c, response.Model)
 			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
 				lg.Error("error marshalling oversized stream response", zap.Error(err))
 			}
@@ -184,6 +185,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		}
 		if strings.HasPrefix(lineText, "data:") {
 			response := streamResponseZhipu2OpenAI(lineText[5:])
+			response.Model = openai_compatible.ResponseModelName(c, response.Model)
 			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
 				lg.Error("error marshalling stream response", zap.Error(err))
 			}
@@ -196,6 +198,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			}
 			providerEnded = true
 			response, zhipuUsage := streamMetaResponseZhipu2OpenAI(&zhipuResponse)
+			response.Model = openai_compatible.ResponseModelName(c, response.Model)
 			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
 				lg.Error("error marshalling stream response", zap.Error(err))
 			}
@@ -249,7 +252,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 		}, nil
 	}
 	fullTextResponse := responseZhipu2OpenAI(&zhipuResponse)
-	fullTextResponse.Model = "chatglm"
+	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "chatglm")
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil

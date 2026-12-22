@@ -280,6 +280,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			if response == nil {
 				continue
 			}
+			response.Model = openai_compatible.ResponseModelName(c, response.Model)
 			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
 				lg.Error("error rendering response: ", zap.Error(err))
 			}
@@ -306,6 +307,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		if response == nil {
 			continue
 		}
+		response.Model = openai_compatible.ResponseModelName(c, response.Model)
 		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
 		if err != nil {
 			lg.Error("error rendering response: ", zap.Error(err))
@@ -356,7 +358,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 			model.WithUpstreamErrorParam(aliResponse.RequestId)), nil
 	}
 	fullTextResponse := responseAli2OpenAI(&aliResponse)
-	fullTextResponse.Model = "qwen"
+	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "qwen")
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil

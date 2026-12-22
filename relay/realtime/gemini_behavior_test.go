@@ -28,10 +28,10 @@ func geminiServerFixture(receipt, content string) []byte {
 // estimating transcript length. Parameters: t is the test handle. Returns: none.
 func TestGeminiUsagePartitionsAndTranscripts(t *testing.T) {
 	t.Parallel()
-	raw := `{"promptTokenCount":100,"responseTokenCount":50,"totalTokenCount":150,"thoughtsTokenCount":10,"promptTokensDetails":[{"modality":"TEXT","tokenCount":10},{"modality":"AUDIO","tokenCount":20},{"modality":"IMAGE","tokenCount":30},{"modality":"VIDEO","tokenCount":40}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":20},{"modality":"AUDIO","tokenCount":30}]}`
+	raw := `{"promptTokenCount":100,"responseTokenCount":50,"totalTokenCount":160,"thoughtsTokenCount":10,"promptTokensDetails":[{"modality":"TEXT","tokenCount":10},{"modality":"AUDIO","tokenCount":20},{"modality":"IMAGE","tokenCount":30},{"modality":"VIDEO","tokenCount":40}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":20},{"modality":"AUDIO","tokenCount":30}]}`
 	record, err := DecodeGeminiUsage([]byte(raw))
 	require.NoError(t, err)
-	require.Equal(t, Tokens{Input: 100, Output: 50, Text: 10, Audio: 20, Image: 30, Video: 40, OutputText: 20, OutputAudio: 30, ReasoningTokens: 10}, record.Tokens)
+	require.Equal(t, Tokens{Input: 100, Output: 60, Text: 10, Audio: 20, Image: 30, Video: 40, OutputText: 30, OutputAudio: 30, ReasoningTokens: 10}, record.Tokens)
 	collector := NewGeminiLedger()
 	for _, content := range []string{`{"inputTranscription":{"text":"PRIVATE transcript"}}`, `{"outputTranscription":{"text":"PRIVATE transcript"}}`, `{"outputTranscription":{"text":"PRIVATE transcript"}}`} {
 		require.NoError(t, collector.Observe(geminiServerFixture("", content)))
@@ -68,10 +68,13 @@ func TestGeminiReceiptValidation(t *testing.T) {
 		{"unknown_modality", strings.Replace(valid, `"TEXT"`, `"FUTURE_MODALITY"`, 1), true},
 		{"modality_exceeds_parent", `{"promptTokenCount":10,"totalTokenCount":10,"promptTokensDetails":[{"modality":"TEXT","tokenCount":11}]}`, false},
 		{"modality_sum_exceeds_parent", `{"promptTokenCount":10,"totalTokenCount":10,"promptTokensDetails":[{"modality":"TEXT","tokenCount":6},{"modality":"AUDIO","tokenCount":5}]}`, false},
-		{"inconsistent_total", strings.Replace(valid, `"totalTokenCount":120`, `"totalTokenCount":121`, 1), false},
+		{"unexplained_total", strings.Replace(valid, `"totalTokenCount":120`, `"totalTokenCount":121`, 1), true},
+		{"total_below_parts", strings.Replace(valid, `"totalTokenCount":120`, `"totalTokenCount":119`, 1), false},
 		{"duplicate_key", strings.Replace(valid, `"promptTokenCount":100`, `"promptTokenCount":100,"promptTokenCount":0`, 1), false},
 		{"duplicate_modality", `{"promptTokenCount":2,"totalTokenCount":2,"promptTokensDetails":[{"modality":"TEXT","tokenCount":1},{"modality":"TEXT","tokenCount":1}]}`, false},
-		{"unknown_cache_discount", `{"promptTokenCount":10,"totalTokenCount":10,"cachedContentTokenCount":5,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":10}],"cacheTokensDetails":[{"modality":"AUDIO","tokenCount":5}]}`, false},
+		{"cached_audio", `{"promptTokenCount":10,"totalTokenCount":10,"cachedContentTokenCount":5,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":10}],"cacheTokensDetails":[{"modality":"AUDIO","tokenCount":5}]}`, true},
+		{"cache_exceeds_prompt", `{"promptTokenCount":10,"totalTokenCount":10,"cachedContentTokenCount":11}`, false},
+		{"cache_partition_exceeds_count", `{"promptTokenCount":10,"totalTokenCount":10,"cachedContentTokenCount":5,"cacheTokensDetails":[{"modality":"AUDIO","tokenCount":6}]}`, false},
 		{"explicit_zero_cache", `{"totalTokenCount":0,"cacheTokensDetails":[{"modality":"TEXT","tokenCount":0}]}`, true},
 		{"trailing_json", valid + `{}`, false},
 	}
@@ -88,8 +91,9 @@ func TestGeminiReceiptValidation(t *testing.T) {
 	}
 }
 
-// TestGeminiThinkingAndToolConservation ensures additional and inclusive counters
-// are never billed twice. Parameters: t is the test handle. Returns: none.
+// TestGeminiThinkingAndToolConservation ensures that thinking and tool-use tokens
+// are charged whether or not the total mentions them, and exactly once when it does.
+// Parameters: t is the test handle. Returns: none.
 func TestGeminiThinkingAndToolConservation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -97,7 +101,7 @@ func TestGeminiThinkingAndToolConservation(t *testing.T) {
 		total           int
 		wantIn, wantOut int64
 	}{
-		{"inclusive", 120, 100, 20}, {"additional", 135, 105, 30},
+		{"left_out_of_total", 120, 105, 30}, {"only_thinking_in_total", 130, 105, 30}, {"in_total", 135, 105, 30}, {"unexplained_rest", 142, 105, 37},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := strings.Replace(geminiReceiptFixture(100, 20), `"totalTokenCount":120`, fmt.Sprintf(`"totalTokenCount":%d,"thoughtsTokenCount":10,"toolUsePromptTokenCount":5,"toolUsePromptTokensDetails":[{"modality":"TEXT","tokenCount":5}]`, tc.total), 1)
@@ -110,14 +114,15 @@ func TestGeminiThinkingAndToolConservation(t *testing.T) {
 	}
 }
 
-// TestGeminiThinkingReclassifiesUnallocatedOutput verifies that a thinking
-// counter first consumes an otherwise-unattributed response partition. Parameters:
-// t is the test handle. Returns: none.
-func TestGeminiThinkingReclassifiesUnallocatedOutput(t *testing.T) {
+// TestGeminiThinkingIsNotUnattributedOutput verifies that a thinking counter is
+// charged besides a response whose modality is missing: equal or smaller numbers do not
+// prove that the response already contains it. Parameters: t is the test handle.
+// Returns: none.
+func TestGeminiThinkingIsNotUnattributedOutput(t *testing.T) {
 	t.Parallel()
 	record, err := DecodeGeminiUsage([]byte(`{"promptTokenCount":100,"responseTokenCount":100,"totalTokenCount":200,"thoughtsTokenCount":50,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}]}`))
 	require.NoError(t, err)
-	require.Equal(t, Tokens{Input: 100, Text: 100, Output: 100, OutputText: 50, OutputUnallocated: 50, ReasoningTokens: 50}, record.Tokens)
+	require.Equal(t, Tokens{Input: 100, Text: 100, Output: 150, OutputText: 50, OutputUnallocated: 100, ReasoningTokens: 50}, record.Tokens)
 }
 
 // TestGeminiToolUseRemainderPreservesUnattributedTokens verifies that omitted
@@ -130,8 +135,8 @@ func TestGeminiToolUseRemainderPreservesUnattributedTokens(t *testing.T) {
 		total                            int
 		want                             Tokens
 	}{
-		{name: "inclusive_omitted", total: 120, promptDetails: `95`, toolDetails: ``, want: Tokens{Input: 100, Text: 95, Unallocated: 5, Output: 20, OutputText: 20}},
-		{name: "inclusive_unknown", total: 120, promptDetails: `95`, toolDetails: `,"toolUsePromptTokensDetails":[{"modality":"FUTURE_MODALITY","tokenCount":5}]`, want: Tokens{Input: 100, Text: 95, Unallocated: 5, Output: 20, OutputText: 20}},
+		{name: "left_out_omitted", total: 120, promptDetails: `95`, toolDetails: ``, want: Tokens{Input: 105, Text: 95, Unallocated: 10, Output: 20, OutputText: 20}},
+		{name: "left_out_unknown", total: 120, promptDetails: `95`, toolDetails: `,"toolUsePromptTokensDetails":[{"modality":"FUTURE_MODALITY","tokenCount":5}]`, want: Tokens{Input: 105, Text: 95, Unallocated: 10, Output: 20, OutputText: 20}},
 		{name: "additional_omitted", total: 125, promptDetails: `100`, toolDetails: ``, want: Tokens{Input: 105, Text: 100, Unallocated: 5, Output: 20, OutputText: 20}},
 		{name: "additional_unknown", total: 125, promptDetails: `100`, toolDetails: `,"toolUsePromptTokensDetails":[{"modality":"FUTURE_MODALITY","tokenCount":5}]`, want: Tokens{Input: 105, Text: 100, Unallocated: 5, Output: 20, OutputText: 20}},
 	} {
@@ -270,21 +275,23 @@ func TestGeminiLedgerCapacityPreservesBoundary(t *testing.T) {
 	require.Len(t, g.Finish(false).Records, MaxRecords)
 }
 
-// TestGeminiInclusiveCounterPartitions distinguishes aggregate evidence from
-// coincidentally equal missing partitions. Parameters: t owns the test. Returns: none.
-func TestGeminiInclusiveCounterPartitions(t *testing.T) {
+// TestGeminiCounterPartitions verifies that thinking and tool-use tokens keep their own
+// modality next to incomplete prompt and response partitions, and that a part of the
+// total that no counter explains is charged. Parameters: t owns the test. Returns: none.
+func TestGeminiCounterPartitions(t *testing.T) {
 	t.Parallel()
 	raw := `{"promptTokenCount":100,"responseTokenCount":20,"totalTokenCount":120,"thoughtsTokenCount":10,"toolUsePromptTokenCount":5,"promptTokensDetails":[{"modality":"TEXT","tokenCount":95}],"toolUsePromptTokensDetails":[{"modality":"TEXT","tokenCount":5}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":10}]}`
 	record, err := DecodeGeminiUsage([]byte(raw))
 	require.NoError(t, err)
-	// The five tool tokens may already be inside the 95 known prompt text
-	// tokens. Equality with the remainder cannot prove a new text allocation.
-	require.Equal(t, Tokens{Input: 100, Text: 95, Unallocated: 5, Output: 20, OutputText: 10, OutputAudio: 10, ReasoningTokens: 10}, record.Tokens)
+	want := Tokens{Input: 105, Text: 100, Unallocated: 5, Output: 30, OutputText: 10, OutputAudio: 10, OutputUnallocated: 10, ReasoningTokens: 10}
+	require.Equal(t, want, record.Tokens)
 	record, err = DecodeGeminiUsage([]byte(strings.Replace(raw, `"totalTokenCount":120`, `"totalTokenCount":135`, 1)))
-	require.NoError(t, err, "the aggregate explicitly proves additional thinking and tool input")
-	require.Equal(t, Tokens{Input: 105, Text: 100, Unallocated: 5, Output: 30, OutputText: 10, OutputAudio: 10, OutputUnallocated: 10, ReasoningTokens: 10}, record.Tokens)
-	_, err = DecodeGeminiUsage([]byte(strings.Replace(raw, `"totalTokenCount":120`, `"totalTokenCount":121`, 1)))
-	require.Error(t, err, "an unexplained aggregate remains invalid")
+	require.NoError(t, err)
+	require.Equal(t, want, record.Tokens, "a total that includes them changes nothing")
+	record, err = DecodeGeminiUsage([]byte(strings.Replace(raw, `"totalTokenCount":120`, `"totalTokenCount":140`, 1)))
+	require.NoError(t, err)
+	want.Output, want.OutputUnallocated = 35, 15
+	require.Equal(t, want, record.Tokens, "five tokens beyond every counter are charged as output")
 }
 
 // TestGeminiEqualStandaloneReceiptsNeedTurnScope prevents a legitimate equal-cost

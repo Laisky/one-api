@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	rmodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/providerlink"
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
@@ -101,7 +102,9 @@ func TestRealtimeReceiptSurvivesClientWriteFailure(t *testing.T) {
 	_ = peer.Close()
 	ledger := realtime.NewLedger()
 	done := make(chan error, 1)
-	go func() { done <- copyMeteredRealtimeUpstream(reader, closed, ledger) }()
+	go func() {
+		done <- copyMeteredRealtimeUpstream(providerlink.New(reader, providerlink.Timings{}), &realtimeClient{conn: closed}, ledger.Observe)
+	}()
 	require.NoError(t, writer.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.done","response":{"id":"paid","usage":{"input_tokens":1,"output_tokens":0}}}`)))
 	select {
 	case err := <-done:

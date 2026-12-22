@@ -62,7 +62,7 @@ func preConsumeJinaQuota(c *gin.Context, m *metalib.Meta) (int64, *relaymodel.Er
 	if apiErr != nil {
 		return 0, apiErr
 	}
-	amount, err := jina.BudgetQuota(budget, reserveRatio, outputRatio, c.GetFloat64(ctxkey.ChannelRatio))
+	amount, err := jina.BudgetQuota(budget, reserveRatio, outputRatio, billedGroupFor(c, m).Ratio)
 	if err != nil {
 		return 0, openai.ErrorWrapper(err, "invalid_jina_pricing", http.StatusBadRequest)
 	}

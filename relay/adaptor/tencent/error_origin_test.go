@@ -36,19 +36,21 @@ func (b originBody) Close() error { return b.closeErr }
 // codes, messages, causes, and a stack frame identifying the returning function.
 func TestExternalErrorsCarryOrigin(t *testing.T) {
 	failure := errors.New("synthetic external failure")
+	handle := func(c *gin.Context, r *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
+		return Handler(c, r, "hunyuan-pro", 7)
+	}
 	cases := []struct {
 		name, body, code, frame string
 		readErr, closeErr       error
 		invoke                  func(*gin.Context, *http.Response) (*model.ErrorWithStatusCode, *model.Usage)
 	}{
-		{"handler read", "", "read_response_body_failed", "Handler", failure, nil, Handler},
-		{"handler close", "{}", "close_response_body_failed", "Handler", nil, failure, Handler},
-		{"handler json", "{", "unmarshal_response_body_failed", "Handler", nil, nil, Handler},
+		{"handler read", "", "read_response_body_failed", "Handler", failure, nil, handle},
+		{"handler close", "{}", "close_response_body_failed", "Handler", nil, failure, handle},
+		{"handler json", "{", "unmarshal_response_body_failed", "Handler", nil, nil, handle},
 		{"embedding decode", "{", "unmarshal_response_body_failed", "EmbeddingHandler", nil, nil, EmbeddingHandler},
 		{"embedding close", "{}", "close_response_body_failed", "EmbeddingHandler", nil, failure, EmbeddingHandler},
 		{"stream close", "", "close_response_body_failed", "StreamHandler", nil, failure, func(c *gin.Context, r *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-			e, _ := StreamHandler(c, r)
-			return e, nil
+			return StreamHandler(c, r, "hunyuan-pro", 7)
 		}},
 	}
 	for _, tc := range cases {
@@ -84,7 +86,7 @@ func TestHandlerWriteFailureCarriesOrigin(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
 	c.Writer = failingResponseWriter{ResponseWriter: c.Writer, err: failure}
-	result, _ := Handler(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}"))})
+	result, _ := Handler(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}"))}, "hunyuan-pro", 7)
 	require.NotNil(t, result)
 	require.Equal(t, "write_response_body_failed", result.Code)
 	require.Equal(t, failure.Error(), result.Message)

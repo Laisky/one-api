@@ -7,18 +7,26 @@ import (
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
-
-	"github.com/Laisky/one-api/relay/adaptor"
 )
 
-// PrepareRequestBody applies known-model compatibility at the final prepared HTTP boundary.
-// Every model is checked for fast mode, which no bundled Claude tariff prices; models without
-// a control policy keep their bytes unchanged, and no retry or second inference is introduced.
+// PrepareRequestBody applies known-model compatibility and the processing policy
+// of the selected platform at the final prepared HTTP boundary. Parameters: c
+// carries the relay metadata and may be nil, name is the provider model and
+// reader the prepared body. Returns: the reader to send, or a validation error.
 func PrepareRequestBody(c *gin.Context, name string, reader io.Reader) (io.Reader, error) {
+	return PreparePlatformRequestBody(c, requestProcessingPolicy(c), name, reader)
+}
+
+// PreparePlatformRequestBody is PrepareRequestBody for an explicit platform
+// policy. Every model is checked for processing the platform cannot serve;
+// models without a control policy keep their bytes unchanged, and no retry or
+// second inference is introduced. The requested processing is remembered in c
+// for reading the response receipt.
+func PreparePlatformRequestBody(c *gin.Context, policy ProcessingPolicy, name string, reader io.Reader) (io.Reader, error) {
 	name = CompatibilityModel(c, name)
 	isStandard52 := IsClaude52(name)
 	if !isStandard52 && !IsClaudeSonnet55(name) && !IsClaudeHaiku55(name) && !IsClaude56(name) {
-		return validateSpeedPreservingReader(reader)
+		return policy.preparePreservingReader(c, name, reader)
 	}
 	if reader == nil {
 		return nil, errors.New("validation failed: missing Claude body")
@@ -30,6 +38,9 @@ func PrepareRequestBody(c *gin.Context, name string, reader io.Reader) (io.Reade
 	if len(raw) > maxClaudeHTTPPayload {
 		return nil, errors.New("validation failed: Claude body exceeds gateway 32 MiB limit")
 	}
+	if raw, err = policy.PrepareBody(c, name, raw); err != nil {
+		return nil, err
+	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, errors.Wrap(err, "validation failed: invalid Claude JSON")
@@ -38,17 +49,8 @@ func PrepareRequestBody(c *gin.Context, name string, reader io.Reader) (io.Reade
 		if fields == nil {
 			return nil, errors.New("validation failed: Claude request must be an object")
 		}
-		if speed, exists := fields["speed"]; exists {
-			var value string
-			if err := json.Unmarshal(speed, &value); err != nil || value != "standard" {
-				return nil, adaptor.UnbillableRequestControl(errors.New("validation failed: Claude 5.2 only supports standard speed billing; fast mode is not supported"))
-			}
-		}
 		// Preserve opaque signed thinking and all extensions byte-for-byte.
 		return bytes.NewReader(raw), nil
-	}
-	if err := ValidateStandardSpeed(raw); err != nil {
-		return nil, err
 	}
 	if err := NormalizeSonnet55Controls(name, fields); err != nil {
 		return nil, err
@@ -59,22 +61,21 @@ func PrepareRequestBody(c *gin.Context, name string, reader io.Reader) (io.Reade
 	if err := NormalizeClaude56Controls(name, fields); err != nil {
 		return nil, err
 	}
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(fields); err != nil {
-		return nil, errors.Wrap(err, "encode prepared Claude body")
+	body, err := encodeClaudeJSON(fields)
+	if err != nil {
+		return nil, err
 	}
-	return bytes.NewReader(out.Bytes()), nil
+	return bytes.NewReader(body), nil
 }
 
-// validateSpeedPreservingReader applies ValidateStandardSpeed to a body that
-// has no model control policy. A seekable reader is rewound to its starting
-// offset and returned unchanged, so its identity and bytes are preserved;
-// other readers are replaced by an in-memory copy of the same bytes.
-// Parameters: reader is the prepared body and may be nil. Returns: the reader
-// to forward, or a validation or read error.
-func validateSpeedPreservingReader(reader io.Reader) (io.Reader, error) {
+// preparePreservingReader applies the policy to a body that has no model control
+// policy. A seekable reader is rewound to its starting offset and returned
+// unchanged, so its identity and bytes are preserved; other readers, and a body
+// the policy had to change, are replaced by an in-memory copy. Parameters: c
+// receives the requested processing, name is the canonical model and reader the
+// prepared body, which may be nil. Returns: the reader to forward, or a
+// validation or read error.
+func (p ProcessingPolicy) preparePreservingReader(c *gin.Context, name string, reader io.Reader) (io.Reader, error) {
 	if reader == nil {
 		return nil, nil
 	}
@@ -91,11 +92,12 @@ func validateSpeedPreservingReader(reader io.Reader) (io.Reader, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "read prepared Claude body")
 	}
-	if err := ValidateStandardSpeed(raw); err != nil {
+	body, err := p.PrepareBody(c, name, raw)
+	if err != nil {
 		return nil, err
 	}
-	if !seekable {
-		return bytes.NewReader(raw), nil
+	if !seekable || !bytes.Equal(body, raw) {
+		return bytes.NewReader(body), nil
 	}
 	if _, err := seeker.Seek(start, io.SeekStart); err != nil {
 		return nil, errors.Wrap(err, "rewind prepared Claude body")

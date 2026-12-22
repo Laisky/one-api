@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gin-gonic/gin"
+
+	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 )
 
@@ -19,6 +22,24 @@ func copyClaudeProtocolHeaders(destination, source http.Header) http.Header {
 		}
 	}
 	return headers
+}
+
+// RequestedBetas returns the beta names a request to a platform other than the Claude API
+// needs: those of the caller's anthropic-beta headers, and the one of the thinking
+// controls that the gateway found in the body. Parameters: c is the request context and
+// may be nil. Returns: the names in lower case and in order, each of them once.
+func RequestedBetas(c *gin.Context) []string {
+	if c == nil {
+		return nil
+	}
+	var betas []string
+	if c.Request != nil {
+		betas = append(betas, adaptor.ForwardableRequestHeaders(c.Request.Header).Values("anthropic-beta")...)
+	}
+	if c.GetBool(ctxkey.ClaudeThinkingBindingControlsEnabled) {
+		betas = append(betas, AnthropicBetaThinkingBindingControls)
+	}
+	return mergeAnthropicBetaHeaders(betas)
 }
 
 // CopyClaudeResponseHeaders forwards correlation, retry and Anthropic rate-limit

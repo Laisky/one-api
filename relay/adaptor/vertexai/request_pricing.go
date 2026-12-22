@@ -12,6 +12,7 @@ import (
 	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
+	vertexaiClaude "github.com/Laisky/one-api/relay/adaptor/vertexai/claude"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -19,6 +20,7 @@ import (
 var (
 	_ adaptor.RequestPricingValidator           = (*Adaptor)(nil)
 	_ adaptor.OperatorTariffPolicy              = (*Adaptor)(nil)
+	_ adaptor.OperatorTariffMultiplesPolicy     = (*Adaptor)(nil)
 	_ pricing.OperatorTariffSupplementValidator = (*Adaptor)(nil)
 )
 
@@ -37,6 +39,16 @@ func requiresClaude52Pricing(name string) bool {
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
 	return requiresClaude52Pricing(modelName) ||
 		(adaptor.IsLiveOnlyGoogleModel(modelName) && !hasVertexLiveTariff(modelName))
+}
+
+// OperatorTariffMultiples returns the fast-speed multiple of Claude 5.2, which
+// Anthropic publishes for Vertex AI although Google publishes no standard price.
+// Parameters: modelName is the mapped model. Returns: nil for other models.
+func (a *Adaptor) OperatorTariffMultiples(modelName string) map[string]adaptor.ServiceTierPricing {
+	if !requiresClaude52Pricing(modelName) {
+		return nil
+	}
+	return vertexaiClaude.ModelRatios[modelName].ServiceTiers
 }
 
 // ValidateRequestPricing requires complete channel-owned tariffs for Claude 5.2.

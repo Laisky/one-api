@@ -148,6 +148,9 @@ func getResponseAPIRequestBody(c *gin.Context, meta *metalib.Meta, responseAPIRe
 	// body is rebuilt; the client's raw value is never forwarded.
 	if responseAPIRequest != nil {
 		openai.ScopePromptCacheKey(lg, meta, &responseAPIRequest.PromptCacheKey, "responses")
+		if err := admitResponseServiceTier(c, meta, responseAPIRequest, rawBody); err != nil {
+			return nil, errors.Wrap(err, "admit Responses service tier")
+		}
 	}
 	patched, stats, changed, err := normalizeResponseAPIRawBody(rawBody, responseAPIRequest, meta.ChannelType)
 	if err != nil {
@@ -224,9 +227,9 @@ func normalizeResponseAPIRawBody(rawBody []byte, request *openai.ResponseAPIRequ
 	// also forces a re-marshal, so exact duplicate keys in the raw body cannot
 	// survive on the unchanged-raw passthrough path below.
 	changed := openai.StripResponseBackgroundKeys(root)
-	guardChanged, guardErr := normalizeNativeOpenAIStandardTier(root, request.Model, channelType)
+	guardChanged, guardErr := normalizeNativeOpenAIControls(root, request.Model, channelType)
 	if guardErr != nil {
-		return nil, stats, false, errors.Wrap(guardErr, "validate native OpenAI Standard pricing")
+		return nil, stats, false, errors.Wrap(guardErr, "validate native OpenAI priced controls")
 	}
 	changed = changed || guardChanged
 	for key := range root {
@@ -238,6 +241,13 @@ func normalizeResponseAPIRawBody(rawBody []byte, request *openai.ResponseAPIRequ
 	if keyChanged, err := syncResponsePromptCacheKey(root, request.PromptCacheKey); err != nil {
 		return nil, stats, false, err
 	} else if keyChanged {
+		changed = true
+	}
+
+	// The typed tier is the admitted one (admitResponseServiceTier).
+	if tierChanged, err := syncResponseServiceTier(root, request.ServiceTier); err != nil {
+		return nil, stats, false, err
+	} else if tierChanged {
 		changed = true
 	}
 

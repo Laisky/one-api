@@ -112,11 +112,11 @@ func rejectAzureSpeechRedirect(_ *http.Request, _ []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
-// traceAzureSpeechWrite attaches a client trace that records whether the whole
-// synthesis request was written to the provider. Parameters: req is the
+// traceAudioWrite attaches a client trace that records whether the whole
+// audio request was written to the provider. Parameters: req is the
 // outgoing request. Returns the traced request and a reporter that is true once
 // the request was fully written, after which a transport failure is ambiguous.
-func traceAzureSpeechWrite(req *http.Request) (*http.Request, func() bool) {
+func traceAudioWrite(req *http.Request) (*http.Request, func() bool) {
 	var wrote atomic.Bool
 	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
 		if info.Err == nil {
@@ -132,15 +132,15 @@ func traceAzureSpeechWrite(req *http.Request) (*http.Request, func() bool) {
 // request was written is definitive (nothing was processed), so failover may
 // retry it. After the request was written, Azure may have synthesized and billed
 // it: the attempt is marked ambiguous so it is never replayed, and the audio
-// relay's failure path refunds the caller's reservation. The operator absorbs
-// any provider charge for that attempt and can reconcile it from the warning.
+// relay's failure path retains the caller's reservation, which becomes a labelled
+// charge (SettleTerminalRetainedReservation).
 func azureSpeechTransportError(c *gin.Context, err error, written bool) *relaymodel.ErrorWithStatusCode {
 	err = adaptor.SanitizeRequestURLError(err)
 	if !written {
 		return openai.ErrorWrapper(errors.Wrap(err, "Azure Speech transport failed before the request was sent"), "azure_speech_request_failed", http.StatusBadGateway)
 	}
 	c.Set(ctxkey.AudioOutcomeAmbiguous, true)
-	gmw.GetLogger(c).Warn("Azure Speech outcome is unknown after the request was sent; not replaying, caller reservation is refunded",
+	gmw.GetLogger(c).Warn("Azure Speech outcome is unknown after the request was sent; not replaying, caller reservation is retained",
 		zap.Int("channel_id", c.GetInt(ctxkey.ChannelId)), zap.Error(err))
 	return openai.ErrorWrapper(errors.Wrap(err, "Azure Speech transport failed after the request was sent; the outcome is unknown"), "azure_speech_outcome_unknown", http.StatusBadGateway)
 }

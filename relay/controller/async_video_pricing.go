@@ -26,7 +26,7 @@ func asyncVideoQuotedQuota(c *gin.Context, info *meta.Meta, request *relaymodel.
 	}
 	ad := resolvePricingAdaptor(info)
 	cfg, configured := pricing.ResolveModelConfig(info.ActualModelName, overrides, ad, info.StartTime)
-	group := c.GetFloat64(ctxkey.ChannelRatio)
+	group := billedGroupFor(c, info).Ratio
 	if configured && cfg.PerCall != nil {
 		quota, err := decimalQuotaRate(1000, cfg.PerCall.UsdPerThousandCalls, billingratio.QuotaPerUsd, group)
 		return quota, "", err

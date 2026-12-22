@@ -238,6 +238,26 @@ func TestPromptCacheOptionsBreakpointSurvival(t *testing.T) {
 	}
 }
 
+// TestPromptCacheExtendedLifetimeRoutes proves a 12-hour lifetime is forwarded and
+// billed at its own price ($20 per million tokens, 10 quota per token) on both
+// client formats that reach OpenAI's Responses API. Parameter t owns the ledger
+// and the fake upstreams.
+func TestPromptCacheExtendedLifetimeRoutes(t *testing.T) {
+	const options = `"prompt_cache_options":{"ttl":"12h"},`
+	for _, tc := range []cacheRouteCase{
+		{name: "native_chat", host: "native", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", options, "")},
+		{name: "native_responses", host: "native", protocol: "responses", path: "/v1/responses", body: responsesCacheBody("alias", options)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := relayCacheRoute(t, tc)
+			require.False(t, got.failed, got.message)
+			require.Equal(t, map[string]any{"ttl": "12h"}, got.body["prompt_cache_options"])
+			require.GreaterOrEqual(t, got.reserved, int64(got.promptTokens)*10+16*20, "the hold covers a 12-hour write of the whole prompt")
+			requireExactSettlement(t, got.relayCyberCacheResult, cacheRouteInput*10+cacheRouteOutput*20)
+		})
+	}
+}
+
 // TestPromptCacheOptionsRefusedBeforeDispatch proves an invalid client value
 // is answered as HTTP 400 before any reservation or provider call on every
 // route to a metered host, matching native Responses. Parameter t owns the
@@ -245,7 +265,7 @@ func TestPromptCacheOptionsBreakpointSurvival(t *testing.T) {
 func TestPromptCacheOptionsRefusedBeforeDispatch(t *testing.T) {
 	const twelveHours = `"prompt_cache_options":{"ttl":"12h"},`
 	for _, tc := range []cacheRouteCase{
-		{name: "native_chat_12h", host: "native", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", twelveHours, "")},
+		{name: "native_chat_24h", host: "native", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", `"prompt_cache_options":{"ttl":"24h"},`, "")},
 		{name: "native_chat_unknown_mode", host: "native", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", `"prompt_cache_options":{"mode":"always"},`, "")},
 		{name: "native_fallback_12h", host: "native", protocol: "responses_fallback", path: "/v1/responses", body: responsesCacheBody("alias", twelveHours)},
 		{name: "openrouter_chat_12h", host: "openrouter", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", twelveHours, "")},
@@ -363,17 +383,21 @@ func TestChatCheckpointPreservesAdmittedPromptCacheOptions(t *testing.T) {
 // dispatched, even when the provider conversion would remove that marker.
 func TestPromptCacheInvalidBreakpointRefusedBeforeDispatch(t *testing.T) {
 	const options = `"prompt_cache_options":{"mode":"explicit"},`
-	const invalidPart = `,"prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}`
+	const invalidPart = `,"prompt_cache_breakpoint":{"mode":"explicit","ttl":"24h"}`
+	const extendedPart = `,"prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}`
+	fallbackBody := func(part string) string {
+		return `{"model":"alias","max_output_tokens":16,` + options +
+			`"input":[{"role":"user","content":[{"type":"input_text","text":"private fixture"` + part + `}]}]}`
+	}
 	for _, tc := range []cacheRouteCase{
 		{name: "native_chat", host: "native", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", options, invalidPart)},
 		{name: "openrouter_chat", host: "openrouter", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", options, invalidPart)},
-		{name: "native_fallback", host: "native", protocol: "responses_fallback", path: "/v1/responses", body: responsesCacheBody("alias", options)},
+		{name: "openrouter_chat_12h", host: "openrouter", protocol: "chat", path: "/v1/chat/completions", body: chatCacheBody("alias", options, extendedPart)},
+		{name: "native_fallback", host: "native", protocol: "responses_fallback", path: "/v1/responses", body: fallbackBody(invalidPart)},
+		// The fallback reaches Chat Completions, which does not sell 12-hour writes.
+		{name: "native_fallback_12h", host: "native", protocol: "responses_fallback", path: "/v1/responses", body: fallbackBody(extendedPart)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.protocol == "responses_fallback" {
-				tc.body = `{"model":"alias","max_output_tokens":16,` + options +
-					`"input":[{"role":"user","content":[{"type":"input_text","text":"private fixture"` + invalidPart + `}]}]}`
-			}
 			got := relayCacheRoute(t, tc)
 			require.Equal(t, http.StatusBadRequest, got.status, "invalid breakpoint response: %s; provider calls: %d", got.message, got.calls)
 			require.True(t, got.failed)

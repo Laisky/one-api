@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Laisky/errors/v2"
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -21,7 +20,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
 var errUpstreamEmbeddingResponse = errors.New("upstream embedding response error")
@@ -95,16 +93,23 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 			}
 		}
 
+		// Such a body can still carry a receipt; without one the caller keeps the
+		// reservation.
+		var rawUsage *model.Usage
+		if textResponse.Usage.PromptTokens > 0 && textResponse.Usage.CompletionTokens > 0 {
+			calculateTokenUsage(logger, &textResponse, promptTokens, modelName)
+			rawUsage = &textResponse.Usage
+		}
 		c.Writer.WriteHeader(resp.StatusCode)
 		if _, err = io.Copy(c.Writer, resp.Body); err != nil {
-			return ErrorWrapper(err, "copy_response_body_failed", http.StatusInternalServerError), nil
+			return ErrorWrapper(err, "copy_response_body_failed", http.StatusInternalServerError), rawUsage
 		}
 
 		if err = resp.Body.Close(); err != nil {
-			return ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
+			return ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), rawUsage
 		}
 
-		return nil, nil
+		return nil, rawUsage
 	}
 
 	// Process reasoning content in each choice
@@ -135,13 +140,13 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		resp.Body = io.NopCloser(bytes.NewReader(responseBody))
 		// For Claude Messages conversion, just return the usage information
 		// The DoResponse method will handle the response conversion and writing
-		calculateTokenUsage(&textResponse, promptTokens, modelName)
+		calculateTokenUsage(logger, &textResponse, promptTokens, modelName)
 		return nil, &textResponse.Usage
 	}
 
 	// Calculate token usage BEFORE writing to client so we can still return usage
 	// even if client disconnects causes a write error.
-	calculateTokenUsage(&textResponse, promptTokens, modelName)
+	calculateTokenUsage(logger, &textResponse, promptTokens, modelName)
 
 	if modifiedBody, marshalErr := json.Marshal(textResponse); marshalErr != nil {
 		logger.Error("failed to marshal modified response body",
@@ -186,7 +191,7 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 
 	// Close the reset body
 	if err = resp.Body.Close(); err != nil {
-		return ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
+		return ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), &textResponse.Usage
 	}
 
 	// Usage was already calculated above
@@ -326,78 +331,43 @@ func processReasoningContent(msg *TextResponseChoice) string {
 	return reasoningContent
 }
 
-// Helper function to calculate token usage
-func calculateTokenUsage(response *SlimTextResponse, promptTokens int, modelName string) {
-	// Calculate tokens if not provided by the API
-	if response.Usage.TotalTokens == 0 ||
-		(response.Usage.PromptTokens == 0 && response.Usage.CompletionTokens == 0) {
-
-		completionTokens := 0
-		for _, choice := range response.Choices {
-			// Count content tokens
-			completionTokens += CountTokenText(choice.Message.StringContent(), modelName)
-
-			// Count reasoning tokens in all possible locations
-			if choice.Message.Reasoning != nil {
-				completionTokens += CountToken(*choice.Message.Reasoning)
-			}
-			if choice.Message.ReasoningContent != nil {
-				completionTokens += CountToken(*choice.Message.ReasoningContent)
-			}
-			if choice.Reasoning != nil {
-				completionTokens += CountToken(*choice.Reasoning)
-			}
-			if choice.ReasoningContent != nil {
-				completionTokens += CountToken(*choice.ReasoningContent)
-			}
-		}
-
-		// Set usage values
-		response.Usage = model.Usage{
-			PromptTokens:     promptTokens,
-			CompletionTokens: completionTokens,
-			TotalTokens:      promptTokens + completionTokens,
-		}
-	} else if hasAudioTokens(response) {
-		// Handle audio tokens conversion
-		calculateAudioTokens(response, modelName)
+// calculateTokenUsage completes the usage of a buffered chat answer in place with
+// openai_compatible.CompleteUsage, so a missing counter never discards the reported
+// ones. Parameters: lg is the request logger, response the parsed answer, promptTokens
+// the admitted prompt and modelName the model whose tokenizer applies.
+func calculateTokenUsage(lg glog.Logger, response *SlimTextResponse, promptTokens int, modelName string) {
+	usage := &response.Usage
+	var visible openai_compatible.VisibleOutput
+	if usage.CompletionTokens == 0 {
+		visible = visibleChatOutput(response.Choices, modelName)
 	}
-
-	// Promote any top-level cached_tokens into the nested
-	// prompt_tokens_details.cached_tokens field so downstream billing applies
-	// the cache-hit ratio. No-op for OpenAI-shaped responses.
-	response.Usage.NormalizeCachedTokens()
-	response.Usage.NormalizeCacheWriteTokens()
+	// Only a receipt that counts the prompt and agrees that nothing was generated
+	// measures an empty answer.
+	empty := usage.PromptTokens > 0 && usage.CompletionTokens == 0 && usage.TotalTokens == usage.PromptTokens && visible.Tokens == 0
+	if !empty {
+		*usage = openai_compatible.CompleteUsage(lg, *usage, promptTokens, visible, modelName)
+	}
+	usage.NormalizeCachedTokens()
+	usage.NormalizeCacheWriteTokens()
 }
 
-// Helper function to check if response has audio tokens
-func hasAudioTokens(response *SlimTextResponse) bool {
-	return (response.PromptTokensDetails != nil && response.PromptTokensDetails.AudioTokens > 0) ||
-		(response.CompletionTokensDetails != nil && response.CompletionTokensDetails.AudioTokens > 0)
-}
-
-// Helper function to calculate audio token usage
-func calculateAudioTokens(response *SlimTextResponse, modelName string) {
-	// Convert audio tokens for prompt
-	audioCfg, found := pricing.ResolveAudioPricing(modelName, nil, &Adaptor{}, time.Time{})
-	promptRatio := pricing.DefaultAudioPromptRatio
-	completionRatio := pricing.DefaultAudioCompletionRatio
-	if found && audioCfg != nil {
-		promptRatio = audioCfg.PromptRatio
-		completionRatio = audioCfg.CompletionRatio
+// visibleChatOutput counts everything the provider generated that the answer
+// shows: text, a refusal, reasoning and tool calls. Parameters: choices are the parsed choices
+// and modelName selects the tokenizer. Returns: the local count.
+func visibleChatOutput(choices []TextResponseChoice, modelName string) openai_compatible.VisibleOutput {
+	var text strings.Builder
+	visible := openai_compatible.VisibleOutput{}
+	for i := range choices {
+		message := &choices[i].Message
+		text.WriteString(message.StringContent())
+		text.WriteString(string(message.Refusal))
+		reasoning := message.ReasoningText()
+		visible.Reasoning = visible.Reasoning || reasoning != ""
+		text.WriteString(reasoning)
+		for index := range message.ToolCalls {
+			text.WriteString(message.ToolCalls[index].CallText())
+		}
 	}
-
-	if response.PromptTokensDetails != nil {
-		response.Usage.PromptTokens = response.PromptTokensDetails.TextTokens +
-			int(math.Ceil(float64(response.PromptTokensDetails.AudioTokens)*promptRatio))
-	}
-
-	// Convert audio tokens for completion
-	if response.CompletionTokensDetails != nil {
-		response.Usage.CompletionTokens = response.CompletionTokensDetails.TextTokens +
-			int(math.Ceil(float64(response.CompletionTokensDetails.AudioTokens)*promptRatio*completionRatio))
-	}
-
-	// Calculate total tokens
-	response.Usage.TotalTokens = response.Usage.PromptTokens + response.Usage.CompletionTokens
+	visible.Tokens = CountTokenText(text.String(), modelName)
+	return visible
 }

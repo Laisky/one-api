@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 )
@@ -111,8 +110,9 @@ func TestRollback_DBAccounting_ConcurrentMix(t *testing.T) {
 	// runs MySQL/Postgres). See billing_accounting_test.go for the rationale.
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err)
+	previousMaxOpen := sqlDB.Stats().MaxOpenConnections
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { sqlDB.SetMaxOpenConns(config.SQLMaxOpenConns) })
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(previousMaxOpen) })
 
 	for i := 0; i < total; i++ {
 		preConsume(t, Q)

@@ -37,7 +37,7 @@ var zeroCostBuiltins = []string{BuiltinToolSearch}
 
 // anthropicClientTool matches Anthropic tool types that are executed by the
 // caller's own client. The provider only emits tool_use blocks for them.
-var anthropicClientTool = regexp.MustCompile(`^(bash|text_editor|computer|computer_toolset|browser_toolset|memory)_\d{8}$`)
+var anthropicClientTool = regexp.MustCompile(`^(bash|text_editor|computer|computer_toolset|browser_toolset|memory|wait)_\d{8}$`)
 
 // ClaudeToolKind classifies one Claude Messages tool declaration.
 type ClaudeToolKind int
@@ -96,14 +96,11 @@ func BuiltinToolQuotes(ctx context.Context, modelName string, meta *metalib.Meta
 		return quotes, nil
 	}
 	effectiveModel := resolveModelName(meta, modelName)
-	policy := buildToolPolicyWithContext(ctx, channel, effectiveToolProvider(meta, channel, provider), effectiveModel)
+	policy := hostedToolPolicyFor(meta, channel, provider).resolve(ctx, effectiveModel)
 	for toolName := range requested {
 		canonical := strings.ToLower(strings.TrimSpace(toolName))
-		if !policy.isAllowed(canonical) {
-			return nil, errors.Errorf("tool %s is not allowed on this channel (model=%s); update the tooling whitelist or pricing", canonical, effectiveModel)
-		}
-		if policy.pricing[canonical] < 0 {
-			return nil, errors.Errorf("tool %s has an invalid negative quota price (model=%s)", canonical, effectiveModel)
+		if err := policy.admit(canonical, effectiveModel); err != nil {
+			return nil, err
 		}
 		quotes[canonical] = policy.pricing[canonical]
 	}

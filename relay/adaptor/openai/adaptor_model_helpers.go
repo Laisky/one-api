@@ -209,9 +209,12 @@ func stringRef(value string) *string {
 	return &value
 }
 
+// ensureWebSearchTool adds the hosted web search tool to a request whose model or
+// options need it, unless the caller declared one in any documented spelling.
+// Parameters: request is changed in place.
 func ensureWebSearchTool(request *model.GeneralOpenAIRequest) {
 	for _, tool := range request.Tools {
-		if strings.EqualFold(tool.Type, "web_search") {
+		if _, ok := hostedSearchType(tool.Type); ok {
 			return
 		}
 	}

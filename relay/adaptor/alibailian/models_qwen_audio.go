@@ -28,6 +28,7 @@ func qwenAudioModels() map[string]adaptor.ModelConfig {
 		"qwen3-omni-flash": {
 			Ratio:                       nativeRate(1.8),
 			CompletionRatio:             6.9 / 1.8,
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 15.8 / 1.8, CompletionRatio: 62.6 / 15.8},
 			ContextLength:               262144,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text", "image"},
@@ -35,7 +36,7 @@ func qwenAudioModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs"},
 			SupportedSamplingParameters: []string{"temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty", "repetition_penalty", "stop", "seed", "max_tokens"},
 			Quantization:                "bf16",
-			Description:                 "Qwen3-Omni Flash on Bailian: closed-weight multimodal tier (text I/O rate billed here).",
+			Description:                 "Qwen3-Omni Flash on Bailian: closed-weight multimodal tier; audio input CNY 15.8 and audio output CNY 62.6 per 1M tokens.",
 		},
 	}
 }

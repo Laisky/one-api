@@ -15,6 +15,25 @@ import (
 // upstream entitlement decision nor evidence of channel health.
 var ErrModelRequiresLiveTransport = errors.New("model requires the Gemini Live API")
 
+// ErrModelRequiresLiveInteractions marks a Google model that is served only by the Live
+// Interactions API, a WebRTC and WebSocket protocol of its own that is billed by session
+// time. The gateway serves the Live API (BidiGenerateContent) and not that one.
+var ErrModelRequiresLiveInteractions = errors.New("the model is served only by Google's Live Interactions API, which this gateway does not support")
+
+// liveInteractionsModel is the only model that has no other API. Source, read 2026-12-22:
+// https://aistudio.google.com/docs/live-api/duplex.
+const liveInteractionsModel = "gemini-live-duplex-1"
+
+// RefuseLiveInteractionsModel refuses the models of the Live Interactions API. Parameters:
+// model is the upstream ID. Returns: an error wrapping ErrModelRequiresLiveInteractions, or
+// nil for every other model.
+func RefuseLiveInteractionsModel(model string) error {
+	if model != liveInteractionsModel {
+		return nil
+	}
+	return errors.Wrapf(ErrModelRequiresLiveInteractions, "model %q cannot be used; gemini-live-1 answers on GET /v1/realtime", model)
+}
+
 // liveOnlyGoogleModels records known native-only transport facts. The original
 // five IDs came from the 2026-09-18 Developer catalog; the additional Vertex IDs
 // come from https://docs.cloud.google.com/vertex-ai/generative-ai/docs/live-api.
@@ -27,6 +46,11 @@ var liveOnlyGoogleModels = map[string]struct{}{
 	"gemini-3.5-transcribe-live":         {},
 	"gemini-live-2.5-flash-native-audio": {},
 	"gemini-3.5-transcribe-live-preview": {},
+	"gemini-live-1":                      {},
+	"gemini-4-live":                      {},
+	"gemini-4-live-translate":            {},
+	"gemini-transcribe-live-1":           {},
+	liveInteractionsModel:                {},
 }
 
 // IsLiveOnlyGoogleModel reports whether Google's native generation transport
@@ -58,7 +82,8 @@ func WithoutLiveOnlyGoogleModels(models []string) []string {
 // normalized or wrapped error. Returns: true when another channel may still provide
 // a compatible REST bridge for the requested model.
 func IsRESTTransportMismatch(err error) bool {
-	return errors.Is(err, ErrModelRequiresLiveTransport) || errors.Is(err, ErrModelRequiresLiveSessionTransport)
+	return errors.Is(err, ErrModelRequiresLiveTransport) || errors.Is(err, ErrModelRequiresLiveSessionTransport) ||
+		errors.Is(err, ErrModelRequiresLiveInteractions)
 }
 
 // ErrModelRequiresLiveSessionTransport marks an OpenAI GPT-Live model sent to
@@ -94,6 +119,9 @@ func ValidateRESTModelTransport(m *meta.Meta) error {
 	}
 	if !IsLiveOnlyGoogleModel(m.ActualModelName) {
 		return nil
+	}
+	if err := RefuseLiveInteractionsModel(m.ActualModelName); err != nil {
+		return err
 	}
 	requestedModel := strings.TrimSpace(m.OriginModelName)
 	if requestedModel == "" {

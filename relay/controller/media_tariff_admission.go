@@ -73,7 +73,7 @@ func mediaTariffAdmission(c *gin.Context, info *meta.Meta, fallback int64, stage
 	if err := validateSingleGenerationRequest(c); err != nil {
 		return 0, openai.ErrorWrapper(err, "unbounded_generation_request", http.StatusBadRequest)
 	}
-	quote, err := pricing.GenerationQuota(tariff, c.GetFloat64(ctxkey.ChannelRatio))
+	quote, err := pricing.GenerationQuota(tariff, billedGroupFor(c, info).Ratio)
 	if err != nil {
 		return 0, openai.ErrorWrapper(err, "invalid_generation_tariff", http.StatusBadRequest)
 	}

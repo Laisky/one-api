@@ -16,7 +16,9 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
-const claudeFileImageFallbackTokens = 853
+// claudeFileImageFallbackTokens is reserved for an image that only the provider
+// can read and whose model is outside the high-resolution tier.
+const claudeFileImageFallbackTokens = claudevision.StandardMaxImageTokens
 
 // fastTokenEstimateThreshold names the former shortcut boundary for compatibility regressions.
 const fastTokenEstimateThreshold = 1 * 1024 * 1024

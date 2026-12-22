@@ -23,6 +23,8 @@ import (
 // value describes every other host, which keeps its historical behavior.
 type promptCacheContract struct {
 	host promptCacheHost
+	// extended reports that the host sells 12-hour cache writes for the model.
+	extended bool
 }
 
 // promptCacheHost names which verified metered prompt-cache contract applies.
@@ -48,7 +50,7 @@ const (
 func resolvePromptCacheContract(channelType int, modelName string) promptCacheContract {
 	switch {
 	case openai.ImplicitPromptCacheWrites(channelType, modelName):
-		return promptCacheContract{host: promptCacheHostNativeOpenAI}
+		return promptCacheContract{host: promptCacheHostNativeOpenAI, extended: openai.ExtendedPromptCacheWrites(channelType, modelName)}
 	case channelType == channeltype.OpenRouter && openrouter.ImplicitPromptCacheWrites(modelName):
 		return promptCacheContract{host: promptCacheHostOpenRouter}
 	default:
@@ -57,20 +59,34 @@ func resolvePromptCacheContract(channelType int, modelName string) promptCacheCo
 }
 
 // promptCacheContractFor resolves the contract of the dispatch described by m
-// for modelName. It returns the zero contract when m is nil.
+// for modelName. OpenAI sells 12-hour writes only through the Responses API, so a
+// dispatch to Chat Completions has no extended lifetime. It returns the zero
+// contract when m is nil.
 func promptCacheContractFor(m *metalib.Meta, modelName string) promptCacheContract {
 	if m == nil {
 		return promptCacheContract{}
 	}
-	return resolvePromptCacheContract(m.ChannelType, modelName)
+	contract := resolvePromptCacheContract(m.ChannelType, modelName)
+	contract.extended = contract.extended && openai.ShouldForceResponseAPI(m)
+	return contract
 }
 
 // completeAdmission reports whether admission must use the complete,
 // cache-aware tier quote. Parameter cfg is the resolved (ratio-only) model
 // configuration. It returns true when cfg declares context tiers or the host
 // meters automatic cache writes, so a flat channel override still funds them.
+// A price that depends only on the processing tier needs the prepared request
+// but keeps the flat quote (see pricedByPreparedRequest).
 func (p promptCacheContract) completeAdmission(cfg adaptor.ModelConfig) bool {
 	return len(cfg.Tiers) > 0 || p.meteredAutomaticWrites()
+}
+
+// pricedByPreparedRequest reports whether the price depends on the exact request
+// sent upstream, so the request must be prepared before quota is reserved: a
+// complete quote reads its cache controls, and a processing tier has its own
+// price. Parameter cfg is the resolved (ratio-only) model configuration.
+func (p promptCacheContract) pricedByPreparedRequest(cfg adaptor.ModelConfig) bool {
+	return p.completeAdmission(cfg) || len(cfg.ServiceTiers) > 0
 }
 
 // meteredAutomaticWrites reports whether the host bills automatic cache
@@ -85,9 +101,18 @@ func (p promptCacheContract) meteredAutomaticWrites() bool {
 // means one). The flat-tariff opt-in is derived from the contract, so no call
 // site can forget it.
 func (p promptCacheContract) admissionOptions(write5m, write1h bool, outputCount int) quotautil.AdmissionOptions {
+	return p.quoteOptions(promptCacheAdmission{write5m: write5m, write1h: write1h}, outputCount)
+}
+
+// quoteOptions is admissionOptions for a complete cache-write decision,
+// including 12-hour writes. Parameters: cache is the decision for the prepared
+// payload and outputCount the number of generated choices (zero means one).
+// Returns: the shared quota estimator options.
+func (p promptCacheContract) quoteOptions(cache promptCacheAdmission, outputCount int) quotautil.AdmissionOptions {
 	return quotautil.AdmissionOptions{
-		CacheWrite5m:      write5m,
-		CacheWrite1h:      write1h,
+		CacheWrite5m:      cache.write5m,
+		CacheWrite1h:      cache.write1h,
+		CacheWrite12h:     cache.write12h,
 		OutputCount:       outputCount,
 		IncludeFlatTariff: p.meteredAutomaticWrites(),
 	}

@@ -40,6 +40,13 @@ var vertexSuggestedModels = []string{
 	// gemini-live-2.5-flash-native-audio retires on 2026-12-13 (replacement:
 	// gemini-3.8-live); it stays routable and priced, but is no longer suggested.
 	"gemini-3.8-live",
+	// Text to speech on /v1/audio/speech. gemini-2.5-flash-lite-preview-tts retires on
+	// 2027-01-28 and is priced, but not suggested.
+	"gemini-3.8-flash-tts",
+	"gemini-3.8-flash-lite-tts",
+	"gemini-3.1-flash-tts-preview",
+	"gemini-2.5-flash-tts",
+	"gemini-2.5-pro-tts",
 	// Claude rawPredict routes: older retired Claude generations stay routable only.
 	"claude-fable-5",
 	"claude-fable-5-1",

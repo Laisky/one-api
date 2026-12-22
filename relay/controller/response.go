@@ -16,6 +16,7 @@ import (
 	applog "github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -151,9 +152,11 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	tooling.RecordConservativeDeepSeekTools(c, meta, quotes, nil)
 	// Validate every surviving tool, including types unknown to the builtin
-	// registry, before reserving quota. The wire boundary repeats this check.
-	if err := validateNativeResponseToolBilling(responseAPIRequest.Tools); err != nil {
-		return openai.ErrorWrapper(err, "tool_billing_not_supported", http.StatusBadRequest)
+	// registry, before reserving quota. The wire boundary repeats the type check.
+	hostedPolicy := tooling.HostedToolPolicy{Channel: channelRecord, ChannelType: meta.ChannelType, Provider: requestAdaptor, At: meta.StartTime,
+		Residency: adaptor.ModelResidency(requestAdaptor, meta)}
+	if code, err := admitNativeResponseTools(gmw.Ctx(c), hostedPolicy, responseAPIRequest.Model, responseAPIRequest.Tools, requestedResponseTools(c)); err != nil {
+		return openai.ErrorWrapper(err, code, http.StatusBadRequest)
 	}
 
 	// get channel model ratio
@@ -170,11 +173,11 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	outputRatio := ratio * completionRatio
 	backgroundEnabled := responseAPIRequest.Background != nil && *responseAPIRequest.Background
 
-	// Tiered requests and metered prompt-cache contracts quote and dispatch
+	// A request whose controls decide its price is quoted from and dispatched as
 	// the same normalized bytes. Other flat pricing retains its order.
 	var preparedBody []byte
 	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	if promptCacheContractFor(meta, responseAPIRequest.Model).completeAdmission(tierConfig) {
+	if responseAPIRequest.ServiceTier != nil || promptCacheContractFor(meta, responseAPIRequest.Model).pricedByPreparedRequest(tierConfig) {
 		preparedBody, err = prepareResponseTierBody(c, meta, responseAPIRequest, requestAdaptor)
 		if err != nil {
 			return wrapConvertRequestError(err)
@@ -240,6 +243,8 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return wrapDoRequestError(err)
 	}
 	upstreamCapture := wrapUpstreamResponse(resp)
+	tooling.ObserveHostedTools(c, meta, resp)
+	reportedTier := observeReportedServiceTier(meta, resp)
 	// Immediately record a provisional request cost even if pre-consume was skipped (trusted path)
 	// using the estimated base quota; reconcile when usage arrives.
 	{
@@ -300,9 +305,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if meta.IsStream {
 			var responseText string
 			respErr, responseText, usage = openai.ResponseAPIDirectStreamHandler(c, resp, meta.Mode)
-			if usage == nil || usage.TotalTokens == 0 {
-				usage = openai.ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens)
-			}
+			usage = openai.CompleteStreamUsage(c, usage, responseText, meta)
 			openai.AnnotateResponseStreamUsage(c, usage)
 		} else {
 			respErr, usage = openai.ResponseAPIDirectHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
@@ -310,6 +313,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 	}
+	reportedTier.attach(c, usage)
 	lg.Debug("response api DoResponse returned",
 		append(responseAPIErrorLogFields(usage != nil, respErr),
 			zap.String("model", meta.ActualModelName),

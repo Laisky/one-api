@@ -46,6 +46,8 @@ var TableMigrationOrder = []TableInfo{
 	{"logs", &model.Log{}},
 	{"user_request_costs", &model.UserRequestCost{}},
 	{"traces", &model.Trace{}},
+	// Settlements that were saved but not charged yet are money, so they move too.
+	{"quota_debits", &model.QuotaDebit{}},
 }
 
 // TableInfo holds information about a table and its corresponding model

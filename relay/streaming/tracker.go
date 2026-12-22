@@ -38,9 +38,16 @@ type QuotaTrackerParams struct {
 	ChannelCompletionRatio map[string]float64
 	PricingAdaptor         adaptor.Adaptor
 	RequestTime            time.Time
-	FlushInterval          time.Duration
-	Logger                 *zap.Logger
-	Ctx                    context.Context
+	// ServiceTier is the requested processing tier and ResidencyMultiplier the
+	// channel's location surcharge; both scale the interim charges.
+	ServiceTier         string
+	ResidencyMultiplier float64
+	// RequestAudio is the audio of the request, which costs more than text both in
+	// interim charges and in a receipt that does not attribute it.
+	RequestAudio  relaymodel.RequestAudio
+	FlushInterval time.Duration
+	Logger        *zap.Logger
+	Ctx           context.Context
 }
 
 // QuotaTracker incrementally accounts for completion tokens during streaming
@@ -52,9 +59,15 @@ type QuotaTracker struct {
 	mu            sync.Mutex
 	chargedQuota  int64
 	completionSum int
-	lastFlush     time.Time
-	finalUsage    *relaymodel.Usage
-	abortErr      error
+	// speechSum is the part of completionSum that is speech, and speechBytes the
+	// audio data it was estimated from.
+	speechSum, speechBytes int
+	lastFlush              time.Time
+	finalUsage             *relaymodel.Usage
+	abortErr               error
+	// reasoningSeen records that the stream showed reasoning text, which is then
+	// part of completionSum.
+	reasoningSeen bool
 }
 
 // NewQuotaTracker constructs a streaming quota tracker. If FlushInterval is not
@@ -116,16 +129,31 @@ func FromContext(c *gin.Context) *QuotaTracker {
 // atomically funds every additional unreserved observation. The delta should
 // represent text tokens only; prompt tokens are handled via pre-consumption.
 func (t *QuotaTracker) RecordCompletionTokens(delta int) error {
-	if delta <= 0 {
+	return t.recordOutput(delta, 0)
+}
+
+// recordOutput is RecordCompletionTokens for output with speech. Parameters: text
+// counts new text tokens and speech the bytes of new audio data. Returns: a funding
+// error.
+func (t *QuotaTracker) recordOutput(text, speech int) error {
+	if text <= 0 && speech <= 0 {
 		return t.maybeFlush(false)
 	}
 
 	t.mu.Lock()
+	t.speechBytes += max(speech, 0)
+	tokens := speechTokens(t.speechBytes)
+	delta := max(text, 0) + max(tokens-t.speechSum, 0)
+	t.speechSum = max(t.speechSum, tokens)
 	t.completionSum += delta
 	// New output after a cumulative receipt is not covered by that receipt.
 	// Preserve its input/cache dimensions but mark the growing output estimated.
 	if t.finalUsage != nil {
+		if t.finalUsage.CompletionTokens == 0 || t.finalUsage.OutputEstimate != relaymodel.OutputReported {
+			t.finalUsage.OutputEstimate = t.outputEstimateLocked()
+		}
 		t.finalUsage.CompletionTokens = t.completionSum
+		t.finalUsage.CompletionTokensDetails = t.outputDetailsLocked(t.finalUsage.CompletionTokensDetails)
 		t.finalUsage.TotalTokens = t.finalUsage.PromptTokens + t.completionSum
 		t.finalUsage.BillingEstimateReason = "stream_output_after_last_receipt"
 	}
@@ -157,9 +185,23 @@ func (t *QuotaTracker) UpdateFinalUsage(usage *relaymodel.Usage) {
 	clone.CompletionTokens = max(clone.CompletionTokens, 0)
 	if clone.BillingEstimateReason != "" {
 		clone.PromptTokens = max(clone.PromptTokens, t.params.PromptTokens)
-		clone.CompletionTokens = max(clone.CompletionTokens, t.completionSum)
+		if clone.CompletionTokens < t.completionSum {
+			clone.CompletionTokens = t.completionSum
+			clone.OutputEstimate = t.outputEstimateLocked()
+		}
+		if clone.OutputEstimate == relaymodel.OutputWithoutReasoning {
+			clone.OutputEstimate = t.outputEstimateLocked()
+		}
+		if remainder := clone.TotalTokens - clone.PromptTokens; clone.PromptCache != relaymodel.PromptCacheExcluded && remainder > clone.CompletionTokens {
+			clone.CompletionTokens, clone.OutputEstimate = remainder, relaymodel.OutputReported
+		}
 		clone.TotalTokens = max(clone.TotalTokens, clone.PromptTokens+clone.CompletionTokens)
 		clone.BillingEstimateQuotaFloor = max(clone.BillingEstimateQuotaFloor, t.params.QuotedQuota)
+	}
+	if clone.BillingEstimateReason != "" {
+		clone.CompletionTokensDetails = t.outputDetailsLocked(clone.CompletionTokensDetails)
+	} else if clone.CompletionTokensDetails != nil {
+		t.speechSum = clone.CompletionTokensDetails.AudioTokens
 	}
 	t.finalUsage = &clone
 	t.params.PromptTokens = clone.PromptTokens
@@ -270,6 +312,9 @@ func (t *QuotaTracker) computeTargetQuotaLocked() int64 {
 		ChannelCompletionRatio: t.params.ChannelCompletionRatio,
 		PricingAdaptor:         t.params.PricingAdaptor,
 		RequestTime:            t.params.RequestTime,
+		ServiceTier:            t.params.ServiceTier,
+		ResidencyMultiplier:    t.params.ResidencyMultiplier,
+		RequestAudio:           t.params.RequestAudio,
 	})
 	target := max(result.TotalQuota-t.params.PreConsumedQuota, 0)
 	return target
@@ -299,11 +344,41 @@ func (t *QuotaTracker) currentUsageLocked() *relaymodel.Usage {
 		return &clone
 	}
 	total := t.params.PromptTokens + t.completionSum
-	return &relaymodel.Usage{
+	usage := &relaymodel.Usage{
 		BillingEstimateReason:     "stream_usage_not_reported",
+		OutputEstimate:            t.outputEstimateLocked(),
 		BillingEstimateQuotaFloor: t.params.QuotedQuota,
 		PromptTokens:              t.params.PromptTokens,
 		CompletionTokens:          t.completionSum,
 		TotalTokens:               total,
+		CompletionTokensDetails:   t.outputDetailsLocked(nil),
 	}
+	if recording := t.params.RequestAudio.InputTokens; recording > 0 {
+		usage.PromptTokensDetails = &relaymodel.UsagePromptTokensDetails{AudioTokens: min(recording, usage.PromptTokens)}
+	}
+	return usage
+}
+
+// outputDetailsLocked attributes the observed output to speech and text, so that
+// an unfinished stream pays the audio price for the speech it delivered and for
+// nothing else. Parameter details is the last receipt's breakdown, which may be nil
+// and is not modified. Returns: the breakdown, or details for a request without
+// audio.
+func (t *QuotaTracker) outputDetailsLocked(details *relaymodel.UsageCompletionTokensDetails) *relaymodel.UsageCompletionTokensDetails {
+	if t.speechSum == 0 && !t.params.RequestAudio.Output {
+		return details
+	}
+	var owned relaymodel.UsageCompletionTokensDetails
+	if details != nil {
+		owned = *details
+	}
+	owned.AudioTokens = max(owned.AudioTokens, t.speechSum)
+	owned.TextTokens = max(t.completionSum-owned.AudioTokens-owned.ReasoningTokens, owned.TextTokens)
+	return &owned
+}
+
+// outputEstimateLocked classifies the locally counted output of the stream. The
+// caller holds the mutex. Returns: whether reasoning text is part of the count.
+func (t *QuotaTracker) outputEstimateLocked() relaymodel.OutputEstimate {
+	return relaymodel.LocalOutputEstimate(t.reasoningSeen)
 }

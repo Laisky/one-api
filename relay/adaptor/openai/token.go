@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/Laisky/zap"
 
 	tiktoken "github.com/Laisky/one-api/internal/tokenizer"
 
@@ -21,6 +19,7 @@ import (
 	imgutil "github.com/Laisky/one-api/common/image"
 	"github.com/Laisky/one-api/relay/adaptor/common/claudevision"
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -120,8 +119,6 @@ func getTokenNum(tokenEncoder *tiktoken.Tiktoken, text string) int {
 // CountTokenMessages counts the number of tokens in a list of messages.
 func CountTokenMessages(ctx context.Context,
 	messages []model.Message, actualModel string) int {
-	lg := gmw.GetLogger(ctx)
-
 	actualModel = claudeImageReservationModel(ctx, actualModel)
 	tokenEncoder := getTokenEncoder(actualModel)
 	// Reference:
@@ -141,8 +138,6 @@ func CountTokenMessages(ctx context.Context,
 
 	tokenNum := 0
 	var totalAudioTokens float64
-	var audioTokensPerSecond float64
-	audioTokensConfigured := false
 	for _, message := range messages {
 		tokenNum += tokensPerMessage
 		contents := message.ParseContent()
@@ -161,29 +156,7 @@ func CountTokenMessages(ctx context.Context,
 				}
 				tokenNum += EstimateImageTokens(ctx, imageURL, detail, actualModel)
 			case model.ContentTypeInputAudio:
-				audioData, err := base64.StdEncoding.DecodeString(content.InputAudio.Data)
-				if err != nil {
-					lg.Error("error decoding audio data", zap.Error(err))
-				}
-
-				if !audioTokensConfigured {
-					audioCfg, found := pricing.ResolveAudioPricing(actualModel, nil, &Adaptor{}, time.Time{})
-					if found && audioCfg != nil && audioCfg.PromptTokensPerSecond > 0 {
-						audioTokensPerSecond = audioCfg.PromptTokensPerSecond
-					} else {
-						audioTokensPerSecond = pricing.DefaultAudioPromptTokensPerSecond
-					}
-					audioTokensConfigured = true
-				}
-
-				audioTokens, err := helper.GetAudioTokens(ctx,
-					bytes.NewReader(audioData),
-					audioTokensPerSecond)
-				if err != nil {
-					lg.Error("error counting audio tokens", zap.Error(err))
-				} else {
-					totalAudioTokens += audioTokens
-				}
+				totalAudioTokens += countChatAudioTokens(ctx, content.InputAudio, actualModel)
 			}
 		}
 		if deepseekcompat.IsFlashVisionModel(actualModel) {
@@ -480,6 +453,14 @@ func CountTokenInput(input any, model string) int {
 	return 0
 }
 
+// init gives every OpenAI-compatible adaptor the exact tokenizer.
+func init() {
+	openai_compatible.SetTextTokenizer(CountTokenText)
+}
+
+// CountTokenText counts the tokens of a text. Parameters: text is the text and model
+// selects the tokenizer. Returns: the count, approximate when the operator enabled
+// approximate counting or no tokenizer could be loaded.
 func CountTokenText(text string, model string) int {
 	tokenEncoder := getTokenEncoder(model)
 	return getTokenNum(tokenEncoder, text)

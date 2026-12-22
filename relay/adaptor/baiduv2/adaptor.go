@@ -79,7 +79,7 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	return a.DefaultPricingMethods.GetCompletionRatio(modelName)
 }
 
-// DefaultToolingConfig returns Baidu v2 tooling defaults (none documented publicly as of 2026-05-18).
+// DefaultToolingConfig returns Baidu Qianfan's published prices of built-in tools.
 func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 	return BaiduV2ToolingDefaults
 }

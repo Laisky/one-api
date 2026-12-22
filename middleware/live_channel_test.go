@@ -5,20 +5,18 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
-	miniredis "github.com/alicebob/miniredis/v2"
-	"github.com/go-redis/redis/v8"
 )
 
 // liveTestModel is the GPT-Live model used by these tests.
@@ -318,85 +316,100 @@ func TestSelectLiveSessionChannelPinnedChannel(t *testing.T) {
 	}
 }
 
-func TestDistributeDefersPinnedModelLessLiveHandshake(t *testing.T) {
-	db := setupLiveChannelTestDB(t)
-	user := createLiveTestUser(t, db, 880)
-	pinned := createLiveTestChannel(t, db, 881, channeltype.OpenAI, liveTestModel, 100, "")
-	c, _ := newLiveRequestContext(t, "/v1/live/sessions", true, user.Id)
-	c.Set(ctxkey.SpecificChannelId, pinned.Id)
-	Distribute()(c)
-	require.True(t, c.GetBool(ctxkey.LiveDeferredChannelSelection))
-	require.Zero(t, c.GetInt(ctxkey.ChannelId))
-	require.NoError(t, SelectLiveSessionChannel(c, liveTestModel))
-	require.Equal(t, pinned.Id, c.GetInt(ctxkey.ChannelId))
+// serveLiveHandshake sends one Live WebSocket handshake through Distribute and
+// ChannelRateLimit, then selects the channel the way the Live handler does: a
+// deferred handshake is bound by SelectLiveSessionChannel with sessionModel, and
+// an already routed one must name the routed model. Parameters: t is the test
+// handle, target the request URL, pinnedChannel the admin-pinned channel id (0
+// for none), userId the authenticated user and sessionModel the session.start
+// model. Returns: the context the handler saw (nil when a middleware refused the
+// request), the handler's selection error and the HTTP recorder.
+func serveLiveHandshake(t *testing.T, target string, pinnedChannel, userId int, sessionModel string) (*gin.Context, error, *httptest.ResponseRecorder) {
+	t.Helper()
+	var seen *gin.Context
+	var selectErr error
+	engine := gin.New()
+	engine.GET("/v1/live/sessions", func(c *gin.Context) {
+		gmw.SetLogger(c, logger.Logger)
+		c.Set(ctxkey.Id, userId)
+		c.Set(ctxkey.TokenId, 905)
+		c.Set(ctxkey.RequestModel, c.Query("model")) // as TokenAuth records the hint
+		if pinnedChannel != 0 {
+			c.Set(ctxkey.SpecificChannelId, pinnedChannel)
+		}
+		c.Next()
+	}, Distribute(), ChannelRateLimit(), func(c *gin.Context) {
+		seen = c.Copy()
+		if c.GetBool(ctxkey.LiveDeferredChannelSelection) || c.GetInt(ctxkey.ChannelId) == 0 {
+			selectErr = SelectLiveSessionChannel(c, sessionModel)
+		} else if routed := c.GetString(ctxkey.RequestModel); routed != sessionModel {
+			selectErr = errkind.InvalidRequestErr(errors.Errorf("session.start model %q does not match the routed model %q", sessionModel, routed))
+		}
+		seen = c.Copy()
+	})
+
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+	return seen, selectErr, rec
 }
 
-func TestDeferredLiveChannelRateLimitMatchesHinted(t *testing.T) {
-	for _, useRedis := range []bool{false, true} {
-		name := "memory"
-		if useRedis {
-			name = "redis"
-		}
-		t.Run(name, func(t *testing.T) {
-			oldRedis, oldRDB := common.IsRedisEnabled(), common.RDB
-			common.SetRedisEnabled(useRedis)
-			t.Cleanup(func() { common.SetRedisEnabled(oldRedis); common.RDB = oldRDB })
-			if useRedis {
-				server := miniredis.RunT(t)
-				client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
-				common.RDB = client
-				t.Cleanup(func() { require.NoError(t, client.Close()) })
-			}
-			db := setupLiveChannelTestDB(t)
-			user := createLiveTestUser(t, db, 882)
-			channel := createLiveTestChannel(t, db, 883, channeltype.OpenAI, liveTestModel, 100, "")
-			require.NoError(t, db.Model(channel).Updates(map[string]any{"ratelimit": 1, "key": "sk-live-rate-fixture-883"}).Error)
-			oldEnabled, oldDisabled, oldDuration := config.ChannelRateLimitEnabled, config.RateLimitDisabled, config.ChannelRateLimitDuration
-			config.ChannelRateLimitEnabled, config.RateLimitDisabled, config.ChannelRateLimitDuration = true, false, 60
-			t.Cleanup(func() {
-				config.ChannelRateLimitEnabled, config.RateLimitDisabled, config.ChannelRateLimitDuration = oldEnabled, oldDisabled, oldDuration
-			})
-			c, rec := newLiveRequestContext(t, "/v1/live/sessions?model="+liveTestModel, true, user.Id)
-			c.Set(ctxkey.RequestModel, liveTestModel)
-			Distribute()(c)
-			ChannelRateLimit()(c)
-			require.False(t, c.IsAborted())
-			require.Zero(t, rec.Body.Len())
-			deferred, rec := newLiveRequestContext(t, "/v1/live/sessions", true, user.Id)
-			Distribute()(deferred)
-			require.True(t, deferred.GetBool(ctxkey.LiveDeferredChannelSelection))
-			err := SelectLiveSessionChannel(deferred, liveTestModel)
-			require.Error(t, err)
-			require.Equal(t, errkind.RateLimited, errkind.Of(err))
-			require.Zero(t, rec.Body.Len(), "deferred admission cannot write an HTTP response")
-			require.False(t, deferred.IsAborted())
-			// Reverse order with a fresh channel. Deferred admission consumes exactly
-			// one request; the query-hinted path consumes the next, then both refuse.
-			channel2 := createLiveTestChannel(t, db, 884, channeltype.OpenAI, liveTestModel, 100, "")
-			require.NoError(t, db.Model(channel2).Updates(map[string]any{"ratelimit": 2, "key": "sk-live-rate-fixture-884"}).Error)
-			makeRequest := func(hinted bool) (*gin.Context, *httptest.ResponseRecorder) {
-				target := "/v1/live/sessions"
-				if hinted {
-					target += "?model=" + liveTestModel
-				}
-				c, rec := newLiveRequestContext(t, target, true, user.Id)
-				c.Set(ctxkey.SpecificChannelId, channel2.Id)
-				if hinted {
-					c.Set(ctxkey.RequestModel, liveTestModel)
-				}
-				Distribute()(c)
-				ChannelRateLimit()(c)
-				return c, rec
-			}
-			first, firstRec := makeRequest(false)
-			require.NoError(t, SelectLiveSessionChannel(first, liveTestModel))
-			require.Zero(t, firstRec.Body.Len())
-			second, _ := makeRequest(true)
-			require.False(t, second.IsAborted())
-			third, thirdRec := makeRequest(false)
-			require.Equal(t, errkind.RateLimited, errkind.Of(SelectLiveSessionChannel(third, liveTestModel)))
-			require.Zero(t, thirdRec.Body.Len())
+// TestDistributeDefersModelLessPinnedLiveHandshake verifies that an admin-pinned
+// Live handshake without a query model accepts the model named by session.start:
+// the pinned channel is validated and bound only once that model is known.
+// Parameters: t is the test handle.
+func TestDistributeDefersModelLessPinnedLiveHandshake(t *testing.T) {
+	db := setupLiveChannelTestDB(t)
+	user := createLiveTestUser(t, db, 871)
+	createLiveTestChannel(t, db, 872, channeltype.OpenAI, liveTestModel, 300, "")
+	pinned := createLiveTestChannel(t, db, 873, channeltype.OpenAI, liveTestModel, 100, "")
+	disabled := createLiveTestChannel(t, db, 874, channeltype.OpenAI, liveTestModel, 100, "")
+	require.NoError(t, db.Model(disabled).Update("status", model.ChannelStatusManuallyDisabled).Error)
 
-		})
-	}
+	c, err, rec := serveLiveHandshake(t, "/v1/live/sessions", pinned.Id, user.Id, liveTestModel)
+	require.NotNil(t, c, "the pinned handshake must reach its handler: %s", rec.Body)
+	require.NoError(t, err, "a valid session.start model must not be refused as a mismatch")
+	require.Equal(t, pinned.Id, c.GetInt(ctxkey.ChannelId), "the pin must win over a higher-priority channel")
+	require.Equal(t, liveTestModel, c.GetString(ctxkey.RequestModel))
+	require.False(t, c.GetBool(ctxkey.LiveDeferredChannelSelection))
+
+	c, err, _ = serveLiveHandshake(t, "/v1/live/sessions", pinned.Id, user.Id, "gpt-live-1")
+	require.NotNil(t, c)
+	require.Equal(t, errkind.InvalidRequest, errkind.Of(err), "%v", err)
+	require.Contains(t, err.Error(), "does not support the requested model: gpt-live-1")
+	require.Zero(t, c.GetInt(ctxkey.ChannelId))
+
+	c, err, _ = serveLiveHandshake(t, "/v1/live/sessions", disabled.Id, user.Id, liveTestModel)
+	require.NotNil(t, c)
+	require.Equal(t, errkind.Config, errkind.Of(err), "%v", err)
+	require.Zero(t, c.GetInt(ctxkey.ChannelId))
+}
+
+// TestDistributePinnedLiveQueryHint verifies that a pinned Live handshake with a
+// ?model= hint keeps binding the pinned channel before the upgrade, and still
+// refuses a hint the pinned channel does not serve with HTTP 400.
+// Parameters: t is the test handle.
+func TestDistributePinnedLiveQueryHint(t *testing.T) {
+	db := setupLiveChannelTestDB(t)
+	user := createLiveTestUser(t, db, 875)
+	createLiveTestChannel(t, db, 876, channeltype.OpenAI, liveTestModel+",gpt-live-1", 300, "")
+	pinned := createLiveTestChannel(t, db, 877, channeltype.OpenAI, liveTestModel, 100, "")
+
+	c, _ := newLiveRequestContext(t, "/v1/live/sessions?model="+liveTestModel, true, user.Id)
+	c.Set(ctxkey.RequestModel, liveTestModel)
+	c.Set(ctxkey.SpecificChannelId, pinned.Id)
+	Distribute()(c)
+	require.False(t, c.IsAborted())
+	require.Equal(t, pinned.Id, c.GetInt(ctxkey.ChannelId))
+	require.False(t, c.GetBool(ctxkey.LiveDeferredChannelSelection))
+
+	c, rec := newLiveRequestContext(t, "/v1/live/sessions?model=gpt-live-1", true, user.Id)
+	c.Set(ctxkey.RequestModel, "gpt-live-1")
+	c.Set(ctxkey.SpecificChannelId, pinned.Id)
+	Distribute()(c)
+	require.True(t, c.IsAborted())
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "does not support the requested model: gpt-live-1")
 }

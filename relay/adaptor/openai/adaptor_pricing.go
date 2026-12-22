@@ -68,19 +68,24 @@ func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig
 	return a.pricingTable()
 }
 
-// RequiresOperatorTariff marks launch IDs with only a verified first-party
-// tariff as operator-priced on generic compatible channels. Keep legacy
-// compatible model pricing unchanged; dedicated adaptors enforce their own
-// tariff policies.
+// RequiresOperatorTariff marks the launch IDs in sharedCatalogOperatorTariffIDs
+// (GPT-6.3 Astra, GPT-6.2 Cyber) as operator-priced on every channel type that
+// inherits the shared catalog. Those types no longer resolve a tariff for these
+// IDs, so without this policy they would bill the generic default ratio. Legacy
+// shared pricing stays unchanged and dedicated adaptors enforce their own tariff
+// policies. Parameters: modelName is the requested or mapped model ID. Returns:
+// true when only an operator price can bill modelName on this channel.
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
-	_, required := genericOperatorTariffModelIDs[normalizedModelName(modelName)]
-	return channeltype.IsOpenAICompatible(a.ChannelType) && required
+	return isSharedCatalogOperatorTariffModel(modelName) && inheritsSharedCatalog(a.ChannelType)
 }
 
-// ValidateRequestPricing admits a generic compatible native-tariff-only deployment only
-// after the mapped model has a complete operator price in this channel.
+// ValidateRequestPricing admits an operator-priced launch model on a channel that
+// inherits the shared catalog only after the mapped model has a complete operator
+// price in this channel. Parameters: c is the request context and m the dispatch
+// metadata. Returns: nil when the request is billable, otherwise an error naming
+// the missing price.
 func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
-	if !channeltype.IsOpenAICompatible(a.ChannelType) {
+	if !inheritsSharedCatalog(a.ChannelType) {
 		return nil
 	}
 	return pricing.ValidateOperatorTariff(c, m, a)

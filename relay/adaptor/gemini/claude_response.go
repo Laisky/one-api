@@ -140,7 +140,8 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 	if claudeResp.Usage.InputTokens == 0 && meta.PromptTokens > 0 {
 		claudeResp.Usage.InputTokens = meta.PromptTokens
 	}
-	if claudeResp.Usage.OutputTokens == 0 {
+	missingOutput := claudeResp.Usage.OutputTokens == 0
+	if missingOutput {
 		completionTokens := openai.CountTokenText(textBuilder.String(), meta.ActualModelName)
 		if toolArgs := toolArgsBuilder.String(); toolArgs != "" {
 			completionTokens += openai.CountTokenText(toolArgs, meta.ActualModelName)
@@ -149,7 +150,7 @@ func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http
 	}
 	// promptTokenCount includes cachedContentTokenCount (OpenAI semantics);
 	// settle on that receipt and present it in Anthropic semantics.
-	claudeResp.Usage = openai_compatible.PresentConvertedClaudeUsage(c, geminiClaudeUsageReceipt(claudeResp.Usage.InputTokens, claudeResp.Usage.OutputTokens, geminiReceiptCachedTokens(geminiResp.UsageMetadata)), meta.ActualModelName)
+	claudeResp.Usage = openai_compatible.PresentConvertedClaudeUsage(c, geminiClaudeUsageReceipt(claudeResp.Usage.InputTokens, claudeResp.Usage.OutputTokens, geminiReceiptCachedTokens(geminiResp.UsageMetadata), missingOutput), meta.ActualModelName)
 
 	newResp, failure := openai_compatible.MarshalClaudeHTTPResponse(resp, claudeResp)
 	if failure != nil {
@@ -183,10 +184,15 @@ func geminiReceiptCachedTokens(usage *UsageMetadata) int {
 
 // geminiClaudeUsageReceipt builds the OpenAI-semantics receipt a Claude
 // conversion settles on. Parameters: prompt and completion are the settled
-// counters after estimate fallbacks, and cached is the cached prompt prefix
-// already included in prompt. Returns: the canonical usage receipt.
-func geminiClaudeUsageReceipt(prompt, completion, cached int) *model.Usage {
+// counters after estimate fallbacks, cached is the cached prompt prefix already
+// included in prompt, and estimated states that completion was counted from the
+// answer because Gemini reported none. Returns: the canonical usage receipt.
+func geminiClaudeUsageReceipt(prompt, completion, cached int, estimated bool) *model.Usage {
 	usage := &model.Usage{PromptTokens: prompt, CompletionTokens: completion, TotalTokens: prompt + completion}
+	if estimated {
+		usage.BillingEstimateReason = "gemini_response_missing_usage_receipt"
+		usage.OutputEstimate = model.OutputWithoutReasoning
+	}
 	if cached > 0 {
 		usage.PromptTokensDetails = &model.UsagePromptTokensDetails{CachedTokens: cached}
 	}
@@ -368,7 +374,8 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 	if promptTokens == 0 && meta.PromptTokens > 0 {
 		promptTokens = meta.PromptTokens
 	}
-	if completionTokens == 0 {
+	missingOutput := completionTokens == 0
+	if missingOutput {
 		completionTokens = openai.CountTokenText(textOutput, meta.ActualModelName)
 		if toolArgs := toolArgsText.String(); toolArgs != "" {
 			completionTokens += openai.CountTokenText(toolArgs, meta.ActualModelName)
@@ -377,7 +384,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 
 	// The buffered stream already holds the final receipt, so message_start and
 	// the cumulative message_delta both present it in Anthropic semantics.
-	claudeUsage := openai_compatible.PresentConvertedClaudeUsage(c, geminiClaudeUsageReceipt(promptTokens, completionTokens, cachedTokens), meta.ActualModelName)
+	claudeUsage := openai_compatible.PresentConvertedClaudeUsage(c, geminiClaudeUsageReceipt(promptTokens, completionTokens, cachedTokens, missingOutput), meta.ActualModelName)
 	startUsage := claudeUsage
 	startUsage.OutputTokens = 0
 	output := &bytes.Buffer{}

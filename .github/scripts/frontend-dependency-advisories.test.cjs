@@ -187,6 +187,25 @@ test(`${theme}: installed semver copies are patched and preserve normal range se
   }
 });
 
+// parse5Copies returns every installed parse5 the theme's consumers load, labelled by consumer.
+function parse5Copies() {
+  const copies = [['jsdom', consumerRequire('jsdom')('parse5')]];
+  if (theme === 'modern') {
+    // Both render untrusted Markdown in the shipped bundle.
+    copies.push(['hast-util-raw', consumerRequire('rehype-raw', 'hast-util-raw')('parse5')]);
+    copies.push(['hast-util-from-html', consumerRequire('rehype-katex', 'hast-util-from-html-isomorphic', 'hast-util-from-html')('parse5')]);
+  }
+  return copies;
+}
+
+test(`${theme}: parse5 replaces consecutive low surrogates instead of throwing (GHSA-wp8c-jm64-5g84)`, () => {
+  for (const [consumer, { parseFragment, serialize }] of parse5Copies()) {
+    for (const input of ['\uDC00\uDC00', '<p title="\uDC00\uDC00">\uDC00\uDC00</p>']) {
+      assert.doesNotThrow(() => serialize(parseFragment(input)), `${consumer}: lone surrogates must not crash the parser`);
+    }
+    assert.equal(serialize(parseFragment('<p>\u{1F600}</p>')), '<p>\u{1F600}</p>', `${consumer}: valid pairs are preserved`);
+  }
+});
 
 // The modern Markdown plugin paths previously resolved parse5 7 independently
 // of jsdom's already-patched parser. Test what each real consumer loads.

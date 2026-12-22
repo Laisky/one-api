@@ -25,8 +25,10 @@ type ResponseAPIStreamEvent struct {
 	RequiredAction *ResponseAPIRequiredAction `json:"required_action,omitempty"`
 
 	// Output item events (type contains "output_item")
-	OutputIndex int         `json:"output_index,omitempty"` // Index of the output item
-	Item        *OutputItem `json:"item,omitempty"`         // Output item for item-level events
+	OutputIndex int `json:"output_index,omitempty"` // Index of the output item
+	// hasOutputIndex tells an absent output_index from the first position.
+	hasOutputIndex bool
+	Item           *OutputItem `json:"item,omitempty"` // Output item for item-level events
 
 	// Content events (type contains "content" or "output_text")
 	ItemId       string          `json:"item_id,omitempty"`       // ID of the item containing the content
@@ -35,6 +37,11 @@ type ResponseAPIStreamEvent struct {
 	Part         *OutputContent  `json:"part,omitempty"`          // Content part for part-level events
 	Delta        json.RawMessage `json:"delta,omitempty"`         // Delta payload (string or object)
 	Text         string          `json:"text,omitempty"`          // Full text content (for done events)
+	Refusal      string          `json:"refusal,omitempty"`       // Full refusal text (for response.refusal.done)
+
+	// Annotation events (response.output_text.annotation.added)
+	AnnotationIndex int `json:"annotation_index,omitempty"` // Index of the annotation within the part
+	Annotation      any `json:"annotation,omitempty"`       // The annotation itself
 
 	// Function call events (type contains "function_call")
 	Arguments string          `json:"arguments,omitempty"` // Complete function arguments (for done events)
@@ -83,7 +90,9 @@ type responseAPIStreamEnvelope struct {
 	ContentIndex   int                  `json:"content_index,omitempty"`
 	Part           *OutputContent       `json:"part,omitempty"`
 	Delta          json.RawMessage      `json:"delta,omitempty"`
+	Refusal        model.RefusalText    `json:"refusal,omitempty"`
 	Arguments      string               `json:"arguments,omitempty"`
+	Input          json.RawMessage      `json:"input,omitempty"`
 	JSONRaw        json.RawMessage      `json:"json,omitempty"`
 }
 
@@ -190,6 +199,7 @@ func buildResponseAPIStreamEventFromEnvelope(envelope *responseAPIStreamEnvelope
 		ContentIndex:   envelope.ContentIndex,
 		Part:           envelope.Part,
 		Delta:          cloneResponseAPIStreamRawMessage(envelope.Delta),
+		Refusal:        string(envelope.Refusal),
 		Arguments:      envelope.Arguments,
 		Output:         cloneResponseAPIStreamRawMessage(envelope.OutputRaw),
 		JSON:           cloneResponseAPIStreamRawMessage(envelope.JSONRaw),
@@ -199,6 +209,14 @@ func buildResponseAPIStreamEventFromEnvelope(envelope *responseAPIStreamEnvelope
 
 	if envelope.OutputIndex != nil {
 		streamEvent.OutputIndex = *envelope.OutputIndex
+		streamEvent.hasOutputIndex = true
+	}
+	if len(envelope.Input) > 0 {
+		// Only custom tool events carry their text here; other shapes are ignored.
+		var input string
+		if err := json.Unmarshal(envelope.Input, &input); err == nil {
+			streamEvent.Input = input
+		}
 	}
 
 	if len(envelope.UsageRaw) > 0 {
@@ -286,6 +304,26 @@ func ConvertStreamEventToResponse(event *ResponseAPIStreamEvent) ResponseAPIResp
 				},
 			}
 			response.Output = []OutputItem{outputItem}
+		}
+
+	case strings.HasPrefix(event.Type, "response.reasoning_text."):
+		// Handle the raw reasoning of open-weight models
+		text := event.Text
+		if strings.HasSuffix(event.Type, ".delta") {
+			text = extractStringFromRaw(event.Delta, "text", "delta")
+		}
+		if text != "" {
+			response.Output = []OutputItem{{Type: "reasoning", Content: []OutputContent{{Type: "reasoning_text", Text: text}}}}
+		}
+
+	case strings.HasPrefix(event.Type, "response.refusal."):
+		// Handle the events of a refusal part
+		text := event.Refusal
+		if strings.HasSuffix(event.Type, ".delta") {
+			text = extractStringFromRaw(event.Delta, "refusal", "text", "delta")
+		}
+		if text != "" {
+			response.Output = []OutputItem{{Type: "message", Role: "assistant", Content: []OutputContent{{Type: "refusal", Refusal: text}}}}
 		}
 
 	case strings.HasPrefix(event.Type, "response.output_text.delta"):

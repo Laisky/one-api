@@ -40,7 +40,9 @@ type liveToolFloorCase struct {
 // any interruption, is covered by that turn's receipt; every other result
 // needs a receipt for a turn that starts after it, and without one the session
 // settles at the measured receipts plus the result's input estimate instead of
-// serving the result unbilled. Parameters: t owns real loopback sockets and
+// serving the result unbilled. A result that is not silent makes the provider go
+// on, so when the connection then breaks, the turn it may have started costs what
+// was reserved for it: the conversation read again and the output allowance. Parameters: t owns real loopback sockets and
 // the in-memory user/token ledger. Returns: none.
 func TestGeminiLiveFunctionResultReceiptFloor(t *testing.T) {
 	const measured = int64(30_000)
@@ -167,7 +169,11 @@ func runLiveToolFloorCase(t *testing.T, tc liveToolFloorCase, measured int64) {
 
 		t.Logf("forwarded=%t charge=%d observed=%v complete=%v estimated=%v reserved=%v user=%d token=%d", got != "", row.Quota, row.Metadata["realtime_observed_quota"], row.Metadata["realtime_billing_complete"], row.Metadata[model.LogMetadataKeyEstimatedCharge], row.Metadata["realtime_budget_reserved"], user, token)
 		if tc.estimated {
-			want := measured + int64(math.Ceil(float64(len(response))*liveBudgetTextQuotaPerToken))
+			unseen := 0.0
+			if scheduling == "" {
+				unseen = 20_000*1.5 + 3_000*6
+			}
+			want := measured + int64(math.Ceil(float64(len(response))*liveBudgetTextQuotaPerToken+unseen))
 			require.EqualValues(t, want, row.Quota, "completed receipt plus the unreceipted result's input evidence is retained")
 			require.GreaterOrEqual(t, int64(row.Quota), measured+int64(math.Ceil(40_000.0/4*liveBudgetTextQuotaPerToken)), "independent weak token bound is retained")
 			require.LessOrEqual(t, float64(row.Quota), row.Metadata["realtime_budget_reserved"].(float64), "estimated charge never exceeds prepaid reservation")

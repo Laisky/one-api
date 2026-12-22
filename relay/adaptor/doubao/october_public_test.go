@@ -70,7 +70,8 @@ func TestOctoberArkStandardModels(t *testing.T) {
 	require.EqualValues(t, 384000, cfg["deepseek-v4-pro-ga-260813"].MaxOutputTokens)
 	require.Empty(t, cfg["doubao-seed-translation-250915"].SupportedFeatures)
 	require.NotContains(t, cfg["glm-5-3-flash-260828"].SupportedFeatures, "structured_outputs")
-	require.NotContains(t, cfg, "deepseek-v4-1-flash-260910", "completion-time tariffs are not request-start windows")
+	require.Len(t, cfg["deepseek-v4-1-flash-260910"].TimeWindows, 1, "Ark's peak price applies on weekdays only")
+	require.InDelta(t, 1, cfg["deepseek-v4-1-flash-260910"].Ratio/ratio.MilliTokensRmb, 1e-12)
 	require.EqualValues(t, 32001, cfg["doubao-seed-1.6"].Tiers[0].InputTokenThreshold)
 	require.InDelta(t, .8, cfg["doubao-seed-1.6"].Ratio/ratio.MilliTokensRmb, 1e-12)
 }

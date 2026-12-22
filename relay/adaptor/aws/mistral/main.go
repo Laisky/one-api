@@ -2,12 +2,8 @@ package aws
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
-	"time"
 
 	"github.com/Laisky/errors/v2"
-	"github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -15,15 +11,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/aws/internal/streamfinalizer"
 	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
@@ -170,10 +163,15 @@ func Handler(c *gin.Context, awsCli *bedrockruntime.Client, modelName string) (*
 	}
 
 	// Use Converse API for regular requests
-	return handleWithConverseAPI(c, awsCli, req, awsModelName, modelName)
+	return handleWithConverseAPI(c, awsCli, req, awsModelName)
 }
 
-// handleWithInvokeModel handles requests with tools using InvokeModel API
+// handleWithInvokeModel handles requests with tools using InvokeModel API.
+// Parameters: c is the request context, awsCli the Bedrock client, mistralReq the
+// converted request, awsModelName the Bedrock model and modelName the name shown
+// to the client. Returns: the failure, nil on success, and the billable usage of a
+// finished generation, which is returned even when the answer cannot be decoded or
+// delivered.
 func handleWithInvokeModel(c *gin.Context, awsCli *bedrockruntime.Client, mistralReq *Request, awsModelName, modelName string) (*relaymodel.ErrorWithStatusCode, *relaymodel.Usage) {
 	// Convert request to JSON for InvokeModel
 	requestJSON, err := json.Marshal(mistralReq)
@@ -189,61 +187,60 @@ func handleWithInvokeModel(c *gin.Context, awsCli *bedrockruntime.Client, mistra
 		Body:        requestJSON,
 	}
 
-	awsResp, err := awsCli.InvokeModel(gmw.Ctx(c), input)
+	utils.MarkInvocation(c)
+	awsResp, err := awsCli.InvokeModel(gmw.Ctx(c), input, utils.NoInferenceRetry)
 	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "InvokeModel")), nil
+		return utils.InvocationError(c, errors.Wrap(err, "InvokeModel")), nil
 	}
 
 	// Parse the response
+	size := utils.WorkSize{PromptBytes: len(requestJSON), OutputBytes: len(awsResp.Body), MaxOutputTokens: mistralReq.MaxTokens}
 	var mistralResp Response
 	err = json.Unmarshal(awsResp.Body, &mistralResp)
 	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "unmarshal response")), nil
+		return utils.WrapErr(errors.Wrap(err, "unmarshal response")), invokeUsage(c, awsResp, size)
 	}
 
 	// Convert to OpenAI format
 	openaiResp := ResponseMistral2OpenAI(c, &mistralResp, modelName)
-	openaiResp.Model = modelName
+	usage := invokeUsage(c, awsResp, size)
+	openaiResp.Usage = *usage
 
-	// Calculate token usage using accurate AWS Bedrock CountTokens API
-	// Convert Mistral messages to relaymodel.Message for accurate token counting
-	var relayMessages []relaymodel.Message
-	for _, msg := range mistralReq.Messages {
-		relayMessages = append(relayMessages, relaymodel.Message{
-			Role:    msg.Role,
-			Content: msg.Content,
-		})
-	}
-
-	// Use accurate token counting from AWS Bedrock
-	promptTokens, err := utils.GetAccurateTokenCount(gmw.Ctx(c), awsCli, relayMessages, modelName)
-	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "prompt token")), nil
-	}
-
-	usage := relaymodel.Usage{
-		PromptTokens: promptTokens,
-	}
-
-	// Use accurate completion token counting from response content
-	if len(openaiResp.Choices) > 0 {
-		content := openaiResp.Choices[0].Message.StringContent()
-		completionTokens, err := utils.CountTokenText(gmw.Ctx(c), awsCli, content, modelName)
-		if err != nil {
-			return utils.WrapErr(errors.Wrap(err, "completion token")), nil
-		}
-
-		usage.CompletionTokens = completionTokens
-	}
-	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	openaiResp.Usage = usage
-
-	c.JSON(http.StatusOK, openaiResp)
-	return nil, &usage
+	return utils.DeliverJSON(c, openaiResp, usage)
 }
 
-// handleWithConverseAPI handles regular requests using Converse API
-func handleWithConverseAPI(c *gin.Context, awsCli *bedrockruntime.Client, mistralReq *Request, awsModelName, modelName string) (*relaymodel.ErrorWithStatusCode, *relaymodel.Usage) {
+// invokeUsage returns the billable usage of a finished InvokeModel generation: the
+// receipt in Bedrock's response headers, else the usage object of the answer, else
+// an upper bound of the request and the answer, tool schemas and tool calls
+// included. Bedrock's CountTokens is not an alternative: the model cards of the
+// Mistral models list it as unsupported, so it rejects the call after the
+// generation was already paid for. Parameters: c is the request context, output the
+// SDK result and size the byte sizes of request and answer. Returns: the usage,
+// labelled when it is estimated.
+func invokeUsage(c *gin.Context, output *bedrockruntime.InvokeModelOutput, size utils.WorkSize) *relaymodel.Usage {
+	if usage := utils.InvokeModelUsage(output.ResultMetadata); usage != nil {
+		return usage
+	}
+	var answer struct {
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(output.Body, &answer); err != nil {
+		gmw.GetLogger(c).Debug("Bedrock answer has no readable usage object", zap.Error(err))
+	} else if prompt, completion := answer.Usage.PromptTokens, answer.Usage.CompletionTokens; prompt > 0 && completion > 0 {
+		return &relaymodel.Usage{PromptTokens: prompt, CompletionTokens: completion, TotalTokens: prompt + completion}
+	}
+	return utils.UpperBoundUsage(c, size, utils.InvokeUsageMissing)
+}
+
+// handleWithConverseAPI handles regular requests using Converse API.
+// Parameters: c is the request context, awsCli the Bedrock client, mistralReq the
+// converted request and awsModelName the Bedrock model. Returns: the failure, nil
+// on success, and the billable usage of a finished generation, which is returned
+// even when the answer cannot be delivered.
+func handleWithConverseAPI(c *gin.Context, awsCli *bedrockruntime.Client, mistralReq *Request, awsModelName string) (*relaymodel.ErrorWithStatusCode, *relaymodel.Usage) {
 	// Convert Mistral request to Converse API format
 	converseReq, err := convertMistralToConverseRequest(mistralReq, awsModelName)
 	if err != nil {
@@ -251,35 +248,18 @@ func handleWithConverseAPI(c *gin.Context, awsCli *bedrockruntime.Client, mistra
 	}
 
 	// Use Converse API to get actual token counts
-	awsResp, err := awsCli.Converse(gmw.Ctx(c), converseReq)
+	utils.MarkInvocation(c)
+	awsResp, err := awsCli.Converse(gmw.Ctx(c), converseReq, utils.NoInferenceRetry)
 	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "Converse")), nil
+		return utils.InvocationError(c, errors.Wrap(err, "Converse")), nil
 	}
 
 	// Convert Converse response to OpenAI format
 	openaiResp := convertConverseResponseToOpenAI(c, awsResp, c.GetString(ctxkey.RequestModel))
+	usage := utils.ConverseUsage(c, converseReq, awsResp)
+	openaiResp.Usage = *usage
 
-	// Extract actual usage from Converse API response
-	var usage relaymodel.Usage
-	if awsResp.Usage != nil {
-		if awsResp.Usage.InputTokens != nil {
-			usage.PromptTokens = int(*awsResp.Usage.InputTokens)
-		}
-		if awsResp.Usage.OutputTokens != nil {
-			usage.CompletionTokens = int(*awsResp.Usage.OutputTokens)
-		}
-		if awsResp.Usage.TotalTokens != nil {
-			usage.TotalTokens = int(*awsResp.Usage.TotalTokens)
-		} else {
-			// Calculate total if not provided
-			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-		}
-	}
-
-	openaiResp.Usage = usage
-
-	c.JSON(http.StatusOK, openaiResp)
-	return nil, &usage
+	return utils.DeliverJSON(c, openaiResp, usage)
 }
 
 // ResponseMistral2OpenAI converts Mistral response to OpenAI format
@@ -326,251 +306,6 @@ func ResponseMistral2OpenAI(c *gin.Context, mistralResponse *Response, modelName
 		Created: helper.GetTimestamp(),
 		Model:   modelName,
 		Choices: []openai.TextResponseChoice{choice},
-	}
-}
-
-// StreamHandler handles streaming requests using appropriate API
-func StreamHandler(c *gin.Context, awsCli *bedrockruntime.Client) (*relaymodel.ErrorWithStatusCode, *relaymodel.Usage) {
-	lg := gmw.GetLogger(c)
-	createdTime := helper.GetTimestamp()
-	awsModelName, err := awsModelID(c.GetString(ctxkey.RequestModel))
-	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "awsModelID")), nil
-	}
-	awsModelName = utils.ConvertModelID2CrossRegionProfile(gmw.Ctx(c), awsModelName, awsCli.Options().Region)
-
-	mistralReq, ok := c.Get(ctxkey.ConvertedRequest)
-	if !ok {
-		return utils.WrapErr(errors.New("request not found")), nil
-	}
-
-	req := mistralReq.(*Request)
-
-	// Use InvokeModelWithResponseStream when tools are present, ConverseStream otherwise
-	if len(req.Tools) > 0 {
-		return handleStreamWithInvokeModel(c, awsCli, req, awsModelName, createdTime, lg)
-	}
-
-	// Use ConverseStream API for regular requests
-	return handleStreamWithConverseAPI(c, awsCli, req, awsModelName, createdTime, lg)
-}
-
-// handleStreamWithInvokeModel handles streaming requests with tools using InvokeModelWithResponseStream
-func handleStreamWithInvokeModel(c *gin.Context, awsCli *bedrockruntime.Client, mistralReq *Request, awsModelName string, createdTime int64, lg log.Logger) (*relaymodel.ErrorWithStatusCode, *relaymodel.Usage) {
-	// Convert request to JSON for InvokeModelWithResponseStream
-	requestJSON, err := json.Marshal(mistralReq)
-	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "marshal request")), nil
-	}
-
-	awsReq := &bedrockruntime.InvokeModelWithResponseStreamInput{
-		ModelId:     aws.String(awsModelName),
-		Accept:      aws.String("application/json"),
-		ContentType: aws.String("application/json"),
-		Body:        requestJSON,
-	}
-
-	awsResp, err := awsCli.InvokeModelWithResponseStream(gmw.Ctx(c), awsReq)
-	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "InvokeModelWithResponseStream")), nil
-	}
-	stream := awsResp.GetStream()
-	defer stream.Close()
-
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.Header().Set("Pragma", "no-cache")
-
-	var usage relaymodel.Usage
-	var id string
-
-	c.Stream(func(w io.Writer) bool {
-		event, ok := <-stream.Events()
-		if !ok {
-			openai_compatible.FinalizeStreamWithBridge(c, &usage)
-			return false
-		}
-
-		switch v := event.(type) {
-		case *types.ResponseStreamMemberChunk:
-			var mistralResp StreamResponse
-			err := json.Unmarshal(v.Value.Bytes, &mistralResp)
-			if err != nil {
-				lg.Error("error unmarshalling stream response", zap.Error(err))
-				return false
-			}
-
-			// Convert Mistral streaming response to OpenAI format
-			openaiResp := StreamResponseMistral2OpenAI(c, &mistralResp, c.GetString(ctxkey.RequestModel))
-			if openaiResp == nil {
-				return true
-			}
-
-			if id == "" {
-				id = openaiResp.Id
-			}
-			openaiResp.Id = id
-			openaiResp.Model = c.GetString(ctxkey.RequestModel)
-			openaiResp.Created = createdTime
-
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, openaiResp); err != nil {
-				lg.Error("error rendering stream response", zap.Error(err))
-				return true
-			}
-			return true
-
-		case *types.UnknownUnionMember:
-			lg.Warn("unknown event type in stream", zap.String("tag", v.Tag))
-			return false
-		default:
-			lg.Warn("unexpected event type in stream")
-			return false
-		}
-	})
-
-	return nil, &usage
-}
-
-// handleStreamWithConverseAPI handles streaming requests using ConverseStream API
-func handleStreamWithConverseAPI(c *gin.Context, awsCli *bedrockruntime.Client, mistralReq *Request, awsModelName string, createdTime int64, lg log.Logger) (*relaymodel.ErrorWithStatusCode, *relaymodel.Usage) {
-	// Convert Mistral request to Converse API format
-	converseReq, err := convertMistralToConverseStreamRequest(mistralReq, awsModelName)
-	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "convert to converse request")), nil
-	}
-
-	awsResp, err := awsCli.ConverseStream(gmw.Ctx(c), converseReq)
-	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "ConverseStream")), nil
-	}
-	stream := awsResp.GetStream()
-	defer stream.Close()
-
-	// Set response headers for SSE
-	common.SetEventStreamHeaders(c)
-
-	var usage relaymodel.Usage
-	var id string
-	finalizer := streamfinalizer.NewFinalizer(
-		c.GetString(ctxkey.RequestModel),
-		createdTime,
-		&usage,
-		gmw.GetLogger(c),
-		func(payload []byte) bool {
-			// The finalizer marshals an openai.ChatCompletionsStreamResponse to
-			// bytes; decode it back into the chunk object so it can be routed
-			// through the Response API rewrite bridge (the /v1/responses chat
-			// fallback) when one is installed, instead of emitting raw
-			// chat-completion SSE.
-			var chunk openai.ChatCompletionsStreamResponse
-			if err := json.Unmarshal(payload, &chunk); err != nil {
-				lg.Error("error unmarshalling final stream response", zap.Error(err))
-				return false
-			}
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, &chunk); err != nil {
-				lg.Error("error rendering final stream response", zap.Error(err))
-				return false
-			}
-			return true
-		},
-	)
-
-	c.Stream(func(w io.Writer) bool {
-		event, ok := <-stream.Events()
-		if !ok {
-			if !finalizer.FinalizeOnClose() {
-				return false
-			}
-			openai_compatible.FinalizeStreamWithBridge(c, &usage)
-			return false
-		}
-
-		switch v := event.(type) {
-		case *types.ConverseStreamOutputMemberMessageStart:
-			// Handle message start
-			id = tracing.GenerateChatCompletionIDFromContext(c)
-			finalizer.SetID(id)
-			return true
-
-		case *types.ConverseStreamOutputMemberContentBlockDelta:
-			// Handle content delta - this is where the actual text content comes from ConverseStream
-			if v.Value.Delta != nil {
-				var response *openai.ChatCompletionsStreamResponse
-
-				// Check if this is a text delta (AWS SDK union type pattern)
-				switch deltaValue := v.Value.Delta.(type) {
-				case *types.ContentBlockDeltaMemberText:
-					if textDelta := deltaValue.Value; textDelta != "" {
-						// Create OpenAI-compatible streaming response with simple string content
-						response = &openai.ChatCompletionsStreamResponse{
-							Id:      id,
-							Object:  "chat.completion.chunk",
-							Created: createdTime,
-							Model:   c.GetString(ctxkey.RequestModel),
-							Choices: []openai.ChatCompletionsStreamResponseChoice{
-								{
-									Index: 0,
-									Delta: relaymodel.Message{
-										Role:    "assistant",
-										Content: textDelta,
-									},
-								},
-							},
-						}
-					}
-				}
-
-				// Send the response if we have one
-				if response != nil {
-					if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-						lg.Error("error rendering stream response", zap.Error(err))
-						return true
-					}
-				}
-			}
-			return true
-
-		case *types.ConverseStreamOutputMemberMessageStop:
-			return finalizer.RecordStop(convertStopReason(string(v.Value.StopReason)))
-
-		case *types.ConverseStreamOutputMemberMetadata:
-			return finalizer.RecordMetadata(v.Value.Usage)
-
-		default:
-			// Handle other event types
-			return true
-		}
-	})
-
-	return nil, &usage
-}
-
-// StreamResponseMistral2OpenAI converts Mistral streaming response to OpenAI format
-func StreamResponseMistral2OpenAI(c *gin.Context, mistralResponse *StreamResponse, modelName string) *openai.ChatCompletionsStreamResponse {
-	if len(mistralResponse.Choices) == 0 {
-		return nil
-	}
-
-	choice := mistralResponse.Choices[0]
-
-	return &openai.ChatCompletionsStreamResponse{
-		Id:      tracing.GenerateChatCompletionID(c),
-		Object:  "chat.completion.chunk",
-		Created: time.Now().Unix(),
-		Model:   modelName,
-		Choices: []openai.ChatCompletionsStreamResponseChoice{
-			{
-				Index: choice.Index,
-				Delta: relaymodel.Message{
-					Role:      choice.Delta.Role,
-					Content:   choice.Delta.Content,
-					ToolCalls: convertToolCalls(choice.Delta.ToolCalls),
-				},
-				FinishReason: convertStopReason(choice.StopReason),
-			},
-		},
 	}
 }
 

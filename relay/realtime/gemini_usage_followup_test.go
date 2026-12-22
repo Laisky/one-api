@@ -36,14 +36,14 @@ func TestGeminiAdditionalTotalsTakePrecedenceOverRemainderCoincidence(t *testing
 	}
 }
 
-// TestGeminiInclusiveToolSubsetRefinesUnallocatedPrompt verifies that known
-// tool modalities can fit inside an incomplete prompt without adding tokens.
+// TestGeminiToolTokensOutsideTotalAreCharged verifies that tool-use tokens the total
+// leaves out are charged in their own modality besides an incomplete prompt.
 // Parameters: t owns the test. Returns: none.
-func TestGeminiInclusiveToolSubsetRefinesUnallocatedPrompt(t *testing.T) {
+func TestGeminiToolTokensOutsideTotalAreCharged(t *testing.T) {
 	t.Parallel()
 	record, err := DecodeGeminiUsage([]byte(`{"promptTokenCount":100,"responseTokenCount":20,"totalTokenCount":120,"toolUsePromptTokenCount":5,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":90}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":20}],"toolUsePromptTokensDetails":[{"modality":"TEXT","tokenCount":5}]}`))
 	require.NoError(t, err)
-	require.Equal(t, Tokens{Input: 100, Text: 5, Audio: 90, Unallocated: 5, Output: 20, OutputText: 20}, record.Tokens)
+	require.Equal(t, Tokens{Input: 105, Text: 5, Audio: 90, Unallocated: 10, Output: 20, OutputText: 20}, record.Tokens)
 }
 
 // TestGeminiOutputRegressionRetainsEarlierEvidence verifies that a regressing

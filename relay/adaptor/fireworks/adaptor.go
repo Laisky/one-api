@@ -152,9 +152,8 @@ func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Met
 		if meta.IsStream {
 			var responseText string
 			err, responseText, usage = openai.ResponseAPIDirectStreamHandler(c, resp, meta.Mode)
-			if usage == nil || usage.TotalTokens == 0 {
-				usage = openai.ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens)
-			}
+			usage = openai.CompleteStreamUsage(c, usage, responseText, meta)
+			openai.AnnotateResponseStreamUsage(c, usage)
 			return
 		}
 		err, usage = openai.ResponseAPIDirectHandler(c, resp, meta.PromptTokens, meta.ActualModelName)

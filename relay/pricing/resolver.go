@@ -128,15 +128,34 @@ func resolveAudioPricing(modelName string, channelConfigs map[string]model.Model
 	return nil, false
 }
 
+// ConvertLocalServiceTiers converts a channel entry's processing-tier prices into
+// adaptor form. Parameters: local is the persisted map. Returns: a new map, or nil
+// when the entry states none and therefore inherits the provider's.
+func ConvertLocalServiceTiers(local map[string]model.ServiceTierPricingLocal) map[string]adaptor.ServiceTierPricing {
+	if len(local) == 0 {
+		return nil
+	}
+	tiers := make(map[string]adaptor.ServiceTierPricing, len(local))
+	for name, tier := range local {
+		tiers[adaptor.CanonicalServiceTier(name)] = adaptor.ServiceTierPricing(tier)
+	}
+	return tiers
+}
+
+// convertLocalModelConfig converts a persisted channel entry, including its media
+// prices and time windows. Parameters: local is the entry. Returns: the adaptor
+// configuration, sharing no mutable state with local.
 func convertLocalModelConfig(local model.ModelConfigLocal) adaptor.ModelConfig {
 	cfg := adaptor.ModelConfig{
-		Ratio:             local.Ratio,
-		CompletionRatio:   local.CompletionRatio,
-		CachedInputRatio:  local.CachedInputRatio,
-		CacheWrite5mRatio: local.CacheWrite5mRatio,
-		CacheWrite1hRatio: local.CacheWrite1hRatio,
-		MaxTokens:         local.MaxTokens,
-		ContextLength:     local.ContextLength,
+		Ratio:              local.Ratio,
+		CompletionRatio:    local.CompletionRatio,
+		CachedInputRatio:   local.CachedInputRatio,
+		CacheWrite5mRatio:  local.CacheWrite5mRatio,
+		CacheWrite1hRatio:  local.CacheWrite1hRatio,
+		CacheWrite12hRatio: local.CacheWrite12hRatio,
+		ServiceTiers:       ConvertLocalServiceTiers(local.ServiceTiers),
+		MaxTokens:          local.MaxTokens,
+		ContextLength:      local.ContextLength,
 	}
 	if len(local.Tiers) > 0 {
 		cfg.Tiers = make([]adaptor.ModelRatioTier, 0, len(local.Tiers))
@@ -147,6 +166,7 @@ func convertLocalModelConfig(local model.ModelConfigLocal) adaptor.ModelConfig {
 				CachedInputRatio:     t.CachedInputRatio,
 				CacheWrite5mRatio:    t.CacheWrite5mRatio,
 				CacheWrite1hRatio:    t.CacheWrite1hRatio,
+				CacheWrite12hRatio:   t.CacheWrite12hRatio,
 				InputTokenThreshold:  t.InputTokenThreshold,
 				OutputTokenThreshold: t.OutputTokenThreshold,
 			})
@@ -369,12 +389,14 @@ func resolveModelConfigRatioOnly(modelName string, channelConfigs map[string]mod
 // persisted channel config. Returns: the adaptor config.
 func convertLocalModelConfigRatioOnly(local model.ModelConfigLocal) adaptor.ModelConfig {
 	cfg := adaptor.ModelConfig{
-		Ratio:             local.Ratio,
-		CompletionRatio:   local.CompletionRatio,
-		CachedInputRatio:  local.CachedInputRatio,
-		CacheWrite5mRatio: local.CacheWrite5mRatio,
-		CacheWrite1hRatio: local.CacheWrite1hRatio,
-		MaxTokens:         local.MaxTokens,
+		Ratio:              local.Ratio,
+		CompletionRatio:    local.CompletionRatio,
+		CachedInputRatio:   local.CachedInputRatio,
+		CacheWrite5mRatio:  local.CacheWrite5mRatio,
+		CacheWrite1hRatio:  local.CacheWrite1hRatio,
+		CacheWrite12hRatio: local.CacheWrite12hRatio,
+		ServiceTiers:       ConvertLocalServiceTiers(local.ServiceTiers),
+		MaxTokens:          local.MaxTokens,
 	}
 	if len(local.Tiers) > 0 {
 		cfg.Tiers = make([]adaptor.ModelRatioTier, 0, len(local.Tiers))
@@ -385,6 +407,7 @@ func convertLocalModelConfigRatioOnly(local model.ModelConfigLocal) adaptor.Mode
 				CachedInputRatio:     t.CachedInputRatio,
 				CacheWrite5mRatio:    t.CacheWrite5mRatio,
 				CacheWrite1hRatio:    t.CacheWrite1hRatio,
+				CacheWrite12hRatio:   t.CacheWrite12hRatio,
 				InputTokenThreshold:  t.InputTokenThreshold,
 				OutputTokenThreshold: t.OutputTokenThreshold,
 			})

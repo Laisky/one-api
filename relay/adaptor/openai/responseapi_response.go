@@ -86,6 +86,10 @@ type OutputItem struct {
 	ApprovalRequestId *string      `json:"approval_request_id,omitempty"` // ID of approval request (for mcp_call)
 	Error             *string      `json:"error,omitempty"`               // Error message if MCP call failed (for mcp_call)
 	Output            string       `json:"output,omitempty"`              // Output from MCP tool call (for mcp_call)
+
+	// structuredOutput and structuredError hold an output or error that is no
+	// string, such as the output list of a hosted shell call, as the provider sent it.
+	structuredOutput, structuredError json.RawMessage
 }
 
 // MarshalJSON serializes the output item with the fields its type requires
@@ -103,6 +107,12 @@ func (o OutputItem) MarshalJSON() ([]byte, error) {
 		return nil, errors.Wrap(err, "marshal response API output item")
 	}
 	var extras []wireField
+	if o.Output == "" && len(o.structuredOutput) > 0 {
+		extras = append(extras, wireField{"output", string(o.structuredOutput)})
+	}
+	if o.Error == nil && len(o.structuredError) > 0 {
+		extras = append(extras, wireField{"error", string(o.structuredError)})
+	}
 	switch o.Type {
 	case "message":
 		if len(o.Content) == 0 {
@@ -132,6 +142,7 @@ type OutputContent struct {
 	ExtraContent *model.ToolExtraContent `json:"extra_content,omitempty"`
 	Type         string                  `json:"type"`                  // Type of content (e.g., "output_text", "summary_text")
 	Text         string                  `json:"text,omitempty"`        // Text content
+	Refusal      string                  `json:"refusal,omitempty"`     // Text of a refusal part, in which the model declines to answer
 	JSON         json.RawMessage         `json:"json,omitempty"`        // Structured JSON content for structured outputs
 	Annotations  []any                   `json:"annotations,omitempty"` // Annotations for the content
 	Logprobs     json.RawMessage         `json:"logprobs,omitempty"`    // Token log probabilities, retained verbatim from upstream output_text

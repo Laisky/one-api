@@ -285,7 +285,7 @@ func GetModelCapabilities(modelName string) ProviderCapabilities {
 			SupportsThinking:            true, // Claude supports thinking
 			SupportsLogitBias:           false,
 			SupportsServiceTier:         false,
-			SupportsParallelToolCalls:   false,
+			SupportsParallelToolCalls:   true, // a member of its tool_choice
 			SupportsTopLogprobs:         false,
 			SupportsPrediction:          false,
 			SupportsMaxCompletionTokens: false,

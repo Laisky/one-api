@@ -9,7 +9,6 @@ import (
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
-	"github.com/Laisky/one-api/relay/model"
 )
 
 // TestGPT62CyberCatalog checks GPT-6.2 Cyber's Standard tariff, long-context
@@ -39,27 +38,55 @@ func TestGPT62CyberCatalog(t *testing.T) {
 	require.NotContains(t, InheritedModelRatios(), id, "Azure and other hosts need an operator tariff")
 	policy, ok := NativeModelBillingPolicy(channeltype.OpenAI, id)
 	require.True(t, ok)
-	require.Equal(t, []string{"default"}, policy.SupportedServiceTiers)
-	require.True(t, policy.HTTPOnly)
+	native := nativeModelRatios[id]
+	require.Empty(t, native.ServiceTiers, "OpenAI sells the model at Standard only")
 	require.True(t, policy.NativeTariffOnly)
 	require.True(t, policy.CaptureRawUsageReceipt)
-	require.Zero(t, policy.CacheWriteUnpricedFromInputTokens, "the long-context cache write is published")
+	require.False(t, policy.CacheWritePriceEstimated, "the long-context cache write is published")
+	require.InDelta(t, 100*ratio.MilliTokensUsd, native.CacheWrite12hRatio, 1e-12)
+	require.Len(t, native.Tiers, 1)
+	require.InDelta(t, 200*ratio.MilliTokensUsd, native.Tiers[0].CacheWrite12hRatio, 1e-12)
 	require.True(t, CapturesRawUsageReceipt(channeltype.OpenAI, id))
 	require.False(t, CapturesRawUsageReceipt(channeltype.OpenAICompatible, id))
 }
 
-// TestGPT62CyberStandardTierAndResponses checks that native requests are sent
-// to the Responses API and that non-Standard service tiers are refused before
-// dispatch. It takes a test handle and returns nothing.
-func TestGPT62CyberStandardTierAndResponses(t *testing.T) {
+// TestGPT62CyberCompatibleChannelsNeedOperatorTariff checks that generic
+// OpenAI-compatible channels and the legacy resellers sharing their catalog
+// neither advertise nor price GPT-6.2 Cyber from OpenAI's first-party tariff, that the global fallback layer does not supply it
+// either, and that native OpenAI keeps its published entry. GPT-6 Cyber predates
+// this launch policy and stays in the shared catalog. It takes a test handle and
+// returns nothing; no provider is called.
+func TestGPT62CyberCompatibleChannelsNeedOperatorTariff(t *testing.T) {
+	t.Parallel()
+	const id = "gpt-6.2-cyber"
+	for _, channel := range []int{channeltype.OpenAICompatible, channeltype.Custom, channeltype.API2D, channeltype.CloseAI, channeltype.FastGPT} {
+		provider := &Adaptor{ChannelType: channel}
+		require.True(t, provider.RequiresOperatorTariff(id), "channel type %d", channel)
+		require.True(t, provider.RequiresOperatorTariff(" GPT-6.2-CYBER "), "a respelled deployment must not escape the policy")
+		require.NotContains(t, provider.GetDefaultModelPricing(), id)
+		require.NotContains(t, provider.GetModelList(), id)
+		_, catalog := GetCompatibleChannelMeta(channel)
+		require.NotContains(t, catalog, id)
+		require.False(t, provider.RequiresOperatorTariff("gpt-6-cyber"))
+		require.Contains(t, provider.GetModelList(), "gpt-6-cyber")
+	}
+
+	for _, channel := range []int{channeltype.Unknown, channeltype.OpenAI, channeltype.Azure, channeltype.Groq} {
+		require.False(t, (&Adaptor{ChannelType: channel}).RequiresOperatorTariff(id), "channel type %d has its own policy", channel)
+	}
+	native := &Adaptor{ChannelType: channeltype.OpenAI}
+	require.Contains(t, native.GetModelList(), id)
+	require.Equal(t, nativeModelRatios[id], native.GetDefaultModelPricing()[id])
+	require.NotContains(t, native.GetGlobalFallbackModelPricing(), id)
+}
+
+// TestGPT62CyberResponses checks that native requests are sent to the Responses
+// API. TestCyberStandardTier covers its processing tiers. It takes a test handle
+// and returns nothing.
+func TestGPT62CyberResponses(t *testing.T) {
 	t.Parallel()
 	info := &meta.Meta{ChannelType: channeltype.OpenAI, ActualModelName: "gpt-6.2-cyber", BaseURL: "https://api.openai.com"}
 	require.True(t, ShouldForceResponseAPI(info))
-	provider := &Adaptor{ChannelType: channeltype.OpenAI}
-	for _, tier := range []string{"auto", "fast", "priority", "flex"} {
-		request := &model.GeneralOpenAIRequest{Model: "alias", ServiceTier: &tier}
-		require.ErrorContains(t, provider.applyRequestTransformations(info, request), "Standard")
-	}
 }
 
 // TestOpenAILifecycleDecember2026 checks the deprecation notices rechecked on

@@ -12,6 +12,7 @@ import (
 	"github.com/Laisky/one-api/common/identity"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
+	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -69,6 +70,19 @@ type Meta struct {
 	// UpstreamRequestURL is the final URL sent to the upstream provider.
 	// Populated by the relay layer before/after the request is dispatched.
 	UpstreamRequestURL string
+	// InferenceProfile is the Bedrock inference profile the administrator
+	// configured for ActualModelName, or empty when the gateway selects one. It
+	// decides both where the request is sent and its residency price.
+	InferenceProfile string
+	// ServiceTier is the processing tier stated in this attempt's upstream
+	// request, empty when none is stated. Quota admission reserves its price.
+	ServiceTier string
+	// ObserveServiceTier reports that the tier the provider reports, not the
+	// stated one, decides this attempt's price, so settlement must read it.
+	ObserveServiceTier bool
+	// RequestAudio is the audio this request exchanges, which quota admission
+	// reserves and settlement needs to price tokens without a modality.
+	RequestAudio relaymodel.RequestAudio
 }
 
 // GetMappedModelName returns the mapped model name and a bool indicating if the model name is mapped
@@ -122,6 +136,8 @@ func GetByContext(c *gin.Context) *Meta {
 			existingMeta.ChannelRatio = c.GetFloat64(ctxkey.ChannelRatio)
 			existingMeta.ModelMapping = c.GetStringMapString(ctxkey.ModelMapping)
 			existingMeta.ForcedSystemPrompt = c.GetString(ctxkey.SystemPrompt)
+			// The previous channel's processing tier says nothing about this one.
+			existingMeta.ServiceTier, existingMeta.ObserveServiceTier = "", false
 
 			// Update config
 			if cfg, ok := c.Get(ctxkey.Config); ok {
@@ -141,6 +157,7 @@ func GetByContext(c *gin.Context) *Meta {
 			// Update the cached meta in context
 			Set2Context(c, existingMeta)
 		}
+		existingMeta.resolveInferenceProfile(c)
 		return existingMeta
 	}
 
@@ -183,8 +200,30 @@ func GetByContext(c *gin.Context) *Meta {
 	return &meta
 }
 
+// Set2Context stores the relay metadata of the current attempt in c, after
+// resolving the fields that depend on the selected channel and mapped model.
 func Set2Context(c *gin.Context, meta *Meta) {
+	meta.resolveInferenceProfile(c)
 	c.Set(ctxkey.Meta, meta)
+}
+
+// resolveInferenceProfile sets InferenceProfile from the channel record in c for
+// the current mapped model. Parameters: c is the request context. It writes only
+// a changed value, so concurrent readers of unchanged metadata are not disturbed.
+func (m *Meta) resolveInferenceProfile(c *gin.Context) {
+	if m == nil {
+		return
+	}
+	profile := ""
+	if m.ChannelType == channeltype.AwsClaude {
+		stored, _ := c.Get(ctxkey.ChannelModel)
+		if channel, ok := stored.(*model.Channel); ok && channel != nil {
+			profile = strings.TrimSpace(channel.GetInferenceProfileArnMapWithContext(gmw.Ctx(c))[m.ActualModelName])
+		}
+	}
+	if m.InferenceProfile != profile {
+		m.InferenceProfile = profile
+	}
 }
 
 // EnsureActualModelName guarantees that ActualModelName is populated with either the mapped

@@ -36,12 +36,13 @@ func isLiveWebSocketHandshake(c *gin.Context) bool {
 		relaymode.GetByPath(c.Request.URL.Path) == relaymode.Live
 }
 
-// deferLiveChannelSelection lets a model-less GPT-Live handshake reach
-// its handler without a selected channel. GPT-Live clients connect with no query
-// parameters and name the model only in the first session.start frame, so the
-// channel can be chosen only after the upgrade, by SelectLiveSessionChannel.
-// A model-less Live request that is not a WebSocket upgrade is rejected, because
-// no other transport is served and it could never name a model.
+// deferLiveChannelSelection lets a model-less GPT-Live handshake, admin-pinned or
+// not, reach its handler without a selected channel. GPT-Live clients connect
+// with no query parameters and name the model only in the first session.start
+// frame, so the channel can be chosen only after the upgrade, by
+// SelectLiveSessionChannel. A model-less Live request that is not a WebSocket
+// upgrade is rejected, because no other transport is served and it could never
+// name a model.
 //
 // Parameters:
 //   - c: current gin context; on success the deferred flag is set and the chain
@@ -66,23 +67,50 @@ func deferLiveChannelSelection(c *gin.Context) {
 // applies the same token model allow-list as TokenAuth and the same channel
 // selection policy as Distribute (or, for an admin-pinned channel, the same
 // eligibility checks), then sets ctxkey.RequestModel, binds the channel context
-// via SetupContextForSelectedChannel and clears
-// ctxkey.LiveDeferredChannelSelection. It never writes an HTTP response, because
-// the connection has already been upgraded and hijacked; the caller reports the
-// returned error over the WebSocket.
+// via SetupContextForSelectedChannel, clears ctxkey.LiveDeferredChannelSelection
+// and consumes one request of the channel's rate limit, which ChannelRateLimit
+// could not do before a channel was known. Call it only for a deferred
+// handshake: every other request is already counted by ChannelRateLimit. It
+// never writes an HTTP response, because the connection has already been upgraded
+// and hijacked; the caller reports the returned error over the WebSocket.
 //
 // Parameters:
 //   - c: the request context that passed TokenAuth and Distribute.
 //   - requestModel: the session.model value from the client's session.start frame.
 //
 // Returns:
-//   - error: nil when a channel is bound. Otherwise an error marked
+//   - error: nil when a channel is bound and admitted. Otherwise an error marked
 //     errkind.InvalidRequest (empty or padded model, invalid or unsuitable pinned
 //     channel), errkind.Forbidden (model outside the token allow-list),
 //     errkind.Config (pinned channel disabled, or "No available channels for
-//     Model %s under Group %s"), or an unmarked server error when the pinned
-//     channel cannot be loaded.
+//     Model %s under Group %s"), errkind.RateLimited (the bound channel's rate
+//     limit is spent), or an unmarked server error when the pinned channel cannot
+//     be loaded or the rate limiter backend fails.
 func SelectLiveSessionChannel(c *gin.Context, requestModel string) error {
+	return SelectUntriedLiveSessionChannel(c, requestModel, nil)
+}
+
+// SelectUntriedLiveSessionChannel is SelectUntriedSessionChannel for GPT-Live. Parameters
+// and returns: as there.
+func SelectUntriedLiveSessionChannel(c *gin.Context, requestModel string, tried map[int]bool) error {
+	return SelectUntriedSessionChannel(c, requestModel, relaymode.Live, tried)
+}
+
+// SelectUntriedSessionChannel is SelectLiveSessionChannel for a request that may need
+// several channels: accepting an inbound call that only one provider project knows, or
+// opening a Realtime translation session that a provider refused. An admin-pinned
+// channel is tried once.
+//
+// Parameters:
+//   - c: the request context that passed TokenAuth.
+//   - requestModel: the session.model value.
+//   - relayMode: the endpoint the channel must serve.
+//   - tried: ids of the channels that already refused; nil excludes none.
+//
+// Returns:
+//   - error: as SelectLiveSessionChannel; errkind.Config when no untried channel
+//     is left.
+func SelectUntriedSessionChannel(c *gin.Context, requestModel string, relayMode int, tried map[int]bool) error {
 	if c == nil || c.Request == nil {
 		return errors.New("live channel selection requires a request context")
 	}
@@ -110,13 +138,16 @@ func SelectLiveSessionChannel(c *gin.Context, requestModel string) error {
 
 	var channel *model.Channel
 	if channelId := c.GetInt(ctxkey.SpecificChannelId); channelId != 0 {
-		pinned, err := loadPinnedLiveChannel(c, channelId, requestModel)
+		if tried[channelId] {
+			return errkind.ConfigErr(errors.Errorf("Channel #%d has already been tried", channelId))
+		}
+		pinned, err := loadPinnedLiveChannel(c, channelId, requestModel, relayMode)
 		if err != nil {
 			return errors.Wrap(err, "validate pinned live channel")
 		}
 		channel = pinned
 	} else {
-		selected, err := selectChannelForRequest(c, userGroup, requestModel, relaymode.Live, false)
+		selected, err := selectChannelForRequest(c, userGroup, requestModel, relayMode, false, tried)
 		if err != nil {
 			// WithStack keeps the client-facing "No available channels ..." text.
 			return errors.WithStack(err)
@@ -129,31 +160,93 @@ func SelectLiveSessionChannel(c *gin.Context, requestModel string) error {
 		zap.String("model", requestModel),
 		zap.Int("channel_id", channel.Id),
 	)
-	SetupContextForSelectedChannel(c, channel, requestModel)
-	if c.GetBool(ctxkey.LiveDeferredChannelSelection) {
-		if err := admitDeferredChannelRateLimit(c); err != nil {
-			return errors.Wrap(err, "admit deferred live channel")
-		}
+	return bindLiveSessionChannel(c, channel, requestModel)
+}
+
+// BindOwnedLiveSessionChannel binds the channel of a session the caller already
+// owns to a request that creates another session from it, such as a fork. The
+// caller must still be allowed to use the model on that channel.
+//
+// Parameters:
+//   - c: the request context that passed TokenAuth.
+//   - requestModel: the caller's model name of the existing session.
+//   - channelId and channelUUID: identify the session's channel; a numeric id
+//     alone could name another channel created after a deletion.
+//
+// Returns:
+//   - error: errkind.Forbidden for a model outside the token allow-list,
+//     errkind.Config when the caller's group cannot use the channel now,
+//     errkind.RateLimited when the channel's rate limit is spent, or an unmarked
+//     server error.
+func BindOwnedLiveSessionChannel(c *gin.Context, requestModel string, channelId int, channelUUID string) error {
+	if availableModels := c.GetString(ctxkey.AvailableModels); availableModels != "" &&
+		!IsModelInList(requestModel, availableModels) {
+		return errkind.ForbiddenErr(errors.Errorf("This API key does not have permission to use the model: %s", requestModel))
 	}
+	unavailable := errkind.ConfigErr(errors.New("the channel of this GPT-Live session is not available"))
+	routable, err := model.AbilityRoutable(gmw.Ctx(c), c.GetString(ctxkey.Group), requestModel, channelId)
+	if err != nil {
+		return errors.Wrap(err, "check live session channel")
+	}
+	if !routable {
+		return unavailable
+	}
+	channel, err := model.GetChannelById(channelId, true)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return unavailable
+		}
+		return errors.Wrap(err, "load live session channel")
+	}
+	if channel.UUID != channelUUID || channel.Status != model.ChannelStatusEnabled {
+		return unavailable
+	}
+	c.Set(ctxkey.RequestModel, requestModel)
+	return bindLiveSessionChannel(c, channel, requestModel)
+}
+
+// bindLiveSessionChannel binds a selected channel to the request and consumes one
+// request of its rate limit.
+//
+// Parameters:
+//   - c: the request context.
+//   - channel: the selected channel.
+//   - requestModel: the session model.
+//
+// Returns:
+//   - error: errkind.RateLimited when the channel's rate limit is spent, or an
+//     unmarked error when the rate limiter backend fails.
+func bindLiveSessionChannel(c *gin.Context, channel *model.Channel, requestModel string) error {
+	SetupContextForSelectedChannel(c, channel, requestModel)
 	c.Set(ctxkey.LiveDeferredChannelSelection, false)
+
+	allowed, err := takeChannelRateLimit(c)
+	if err != nil {
+		return errors.Wrap(err, "check channel rate limit")
+	}
+	if !allowed {
+		// Same client-facing text as ChannelRateLimit.
+		return errkind.RateLimitedErr(errors.New("rate limit exceeded"))
+	}
 	return nil
 }
 
 // loadPinnedLiveChannel loads an admin-pinned channel and verifies that it can
-// serve a GPT-Live session for the requested model, mirroring the pinned-channel
+// serve a voice session for the requested model, mirroring the pinned-channel
 // checks in Distribute.
 //
 // Parameters:
 //   - c: current gin context, used for request-aware endpoint configuration.
 //   - channelId: the pinned channel id from ctxkey.SpecificChannelId.
 //   - requestModel: the session model, already validated as non-empty.
+//   - relayMode: the endpoint the channel must serve.
 //
 // Returns:
 //   - *model.Channel: the pinned channel when it is eligible.
 //   - error: an errkind.InvalidRequest error for an unknown channel or one that
-//     does not support the model or the live endpoint, an errkind.Config error
+//     does not support the model or the endpoint, an errkind.Config error
 //     for a disabled channel, or an unmarked error when the lookup fails.
-func loadPinnedLiveChannel(c *gin.Context, channelId int, requestModel string) (*model.Channel, error) {
+func loadPinnedLiveChannel(c *gin.Context, channelId int, requestModel string, relayMode int) (*model.Channel, error) {
 	channel, err := model.GetChannelById(channelId, true)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -169,9 +262,9 @@ func loadPinnedLiveChannel(c *gin.Context, channelId int, requestModel string) (
 	if !channel.SupportsModel(requestModel) {
 		return nil, errkind.InvalidRequestErr(errors.Errorf("Channel #%d does not support the requested model: %s", channelId, requestModel))
 	}
-	if !channelSupportsEndpointForModel(c, channel, relaymode.Live, requestModel) {
+	if !channelSupportsEndpointForModel(c, channel, relayMode, requestModel) {
 		return nil, errkind.InvalidRequestErr(errors.Errorf("Channel #%d does not support the requested endpoint: %s",
-			channelId, channeltype.RelayModeToEndpointName(relaymode.Live)))
+			channelId, channeltype.RelayModeToEndpointName(relayMode)))
 	}
 
 	return channel, nil

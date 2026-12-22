@@ -186,7 +186,7 @@ func TestResponseToolOutputImagesKeepUnknownPartsInPlace(t *testing.T) {
 		map[string]any{"type": "input_file", "filename": "notes.txt"},
 		map[string]any{"type": "input_image", "image_url": toolImageDataURL},
 		"loose",
-	})
+	}, false)
 	require.True(t, ok)
 	require.Len(t, parts, 3)
 	require.JSONEq(t, `{"type":"input_file","filename":"notes.txt"}`, *parts[0].Text)

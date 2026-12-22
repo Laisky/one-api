@@ -31,6 +31,9 @@ type ChatCompletionsStreamResponse struct {
 	Model   string                                `json:"model"`
 	Choices []ChatCompletionsStreamResponseChoice `json:"choices"`
 	Usage   *model.Usage                          `json:"usage,omitempty"`
+	// UsageRestated records that decoding changed the provider's counters
+	// (model.Usage.RestateFromTotal), so the original bytes must not be forwarded.
+	UsageRestated bool `json:"-"`
 }
 
 type ChatCompletionsStreamResponseChoice struct {
@@ -123,9 +126,25 @@ func UpstreamErrorWrapper(err error, code string, statusCode int) *model.ErrorWi
 	return wrapped
 }
 
-// CountTokenText estimates token count (simplified implementation)
+// textTokenizer is the exact tokenizer that package openai installs. This package
+// cannot import it.
+var textTokenizer func(text, modelName string) int
+
+// SetTextTokenizer installs the tokenizer behind CountTokenText. It must be called
+// during package initialization only. Parameters: count returns the tokens of a
+// text for a model.
+func SetTextTokenizer(count func(text, modelName string) int) {
+	textTokenizer = count
+}
+
+// CountTokenText counts the tokens of a text whose provider reported no count, for
+// billing. Parameters: text is the text and modelName selects the tokenizer.
+// Returns: the exact count, or about one token for four bytes when no tokenizer is
+// installed.
 func CountTokenText(text string, modelName string) int {
-	// Simple estimation: ~4 characters per token
+	if textTokenizer != nil {
+		return textTokenizer(text, modelName)
+	}
 	return len(text) / 4
 }
 
@@ -304,9 +323,9 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 			"no_choices_in_response", http.StatusInternalServerError), nil
 	}
 
-	fallbackCompletion := 0
+	var visible VisibleOutput
 	if textResponse.Usage.CompletionTokens == 0 {
-		fallbackCompletion = estimateOriginalCompletionTokens(textResponse.Choices, modelName)
+		visible = originalVisibleOutput(textResponse.Choices, modelName)
 	}
 	reasoningFormat := c.Query("reasoning_format")
 	for i := range textResponse.Choices {
@@ -330,31 +349,8 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		}
 	}
 
-	// Calculate usage if not provided
+	textResponse.Usage = CompleteUsage(logger, textResponse.Usage, promptTokens, visible, modelName)
 	usage := textResponse.Usage
-	if usage.PromptTokens == 0 {
-		usage.PromptTokens = promptTokens
-	}
-	if usage.CompletionTokens == 0 {
-		usage.CompletionTokens = max(fallbackCompletion, usage.TotalTokens-usage.PromptTokens)
-		usage.BillingEstimateReason = "response_usage_missing_completion"
-		logger.Warn("estimating completion from original billable response",
-			zap.String("model", modelName), zap.Int("completion_tokens", usage.CompletionTokens))
-	}
-	if usage.TotalTokens == 0 {
-		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	}
-	// Promote any top-level cached_tokens (e.g. StepFun) into the nested
-	// prompt_tokens_details.cached_tokens field so downstream billing applies
-	// the cache-hit ratio. No-op for OpenAI-shaped responses.
-	usage.NormalizeCachedTokens()
-	usage.NormalizeCacheWriteTokens()
-	logger.Debug("finalized usage for non-stream (openai-compatible)",
-		zap.Int("prompt_tokens", usage.PromptTokens),
-		zap.Int("completion_tokens", usage.CompletionTokens),
-		zap.Int("total_tokens", usage.TotalTokens))
-
-	textResponse.Usage = usage
 
 	if rewriteAny, exists := c.Get(ctxkey.ResponseRewriteHandler); exists {
 		if rewriter, ok := rewriteAny.(func(*gin.Context, int, *SlimTextResponse) error); ok {
@@ -511,9 +507,9 @@ func HandlerWithThinking(c *gin.Context, resp *http.Response, promptTokens int, 
 			"no_choices_in_response", http.StatusInternalServerError), nil
 	}
 
-	fallbackCompletion := 0
+	var visible VisibleOutput
 	if textResponse.Usage.CompletionTokens == 0 {
-		fallbackCompletion = estimateOriginalCompletionTokens(textResponse.Choices, modelName)
+		visible = originalVisibleOutput(textResponse.Choices, modelName)
 	}
 	// Process response choices to extract thinking content
 	for i, choice := range textResponse.Choices {
@@ -532,27 +528,10 @@ func HandlerWithThinking(c *gin.Context, resp *http.Response, promptTokens int, 
 		}
 	}
 
-	// Forward the modified response to client
-	c.JSON(resp.StatusCode, textResponse)
-
-	// Calculate usage if not provided
+	// The client and the ledger see the same finalized usage.
+	textResponse.Usage = CompleteUsage(logger, textResponse.Usage, promptTokens, visible, modelName)
 	usage := textResponse.Usage
-	if usage.PromptTokens == 0 {
-		usage.PromptTokens = promptTokens
-	}
-	if usage.CompletionTokens == 0 {
-		usage.CompletionTokens = max(fallbackCompletion, usage.TotalTokens-usage.PromptTokens)
-		usage.BillingEstimateReason = "response_usage_missing_completion"
-		logger.Warn("estimating completion from original billable response",
-			zap.String("model", modelName), zap.Int("completion_tokens", usage.CompletionTokens))
-	}
-	if usage.TotalTokens == 0 {
-		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	}
-	logger.Debug("finalized usage for non-stream with thinking",
-		zap.Int("prompt_tokens", usage.PromptTokens),
-		zap.Int("completion_tokens", usage.CompletionTokens),
-		zap.Int("total_tokens", usage.TotalTokens))
+	c.JSON(resp.StatusCode, textResponse)
 
 	return nil, &usage
 }

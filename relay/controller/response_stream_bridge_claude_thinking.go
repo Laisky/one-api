@@ -12,43 +12,74 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// handleClaudeThinkingBlocks turns verbatim Claude thinking blocks into one
-// completed reasoning item each. Parameters: c is the request context, choice
-// the upstream choice, blocks the replayable blocks in original order, searches
-// the provider-executed web searches and tools any tool calls of the same delta
-// (a whole message rendered as one chunk), so each block lands before the
-// function_call it preceded and searches follow the leading thinking. Streaming Claude
-// sends each block in its own chunk once its signature arrived, which emits
+// handleLeadingItems announces what a delta carries before its text: the reasoning, then
+// the provider-executed web searches. Verbatim Claude thinking blocks supersede the
+// delta's joined reasoning text and become one completed reasoning item each. Parameters:
+// c is the request context, choice the upstream choice and delta its delta, which is a
+// whole message when a finished answer is rendered as a stream. Returns: the thinking
+// blocks that follow the text, for handleThinkingAndCalls.
+func (h *chatToResponseStreamBridge) handleLeadingItems(c *gin.Context, choice *responseChoiceState, delta model.Message) []model.ClaudeThinkingBlock {
+	blocks := delta.ClaudeThinkingBlocks
+	if len(blocks) == 0 {
+		for _, text := range []*string{delta.Reasoning, delta.ReasoningContent, delta.Thinking} {
+			if text != nil && *text != "" {
+				h.appendReasoningDelta(c, *text)
+			}
+		}
+	} else {
+		blocks = h.sealClaudeThinkingBlocks(c, choice, blocks, func(block model.ClaudeThinkingBlock) bool {
+			return block.ToolCallsBefore == 0 && !block.AfterText
+		})
+	}
+	if len(delta.WebSearchCalls) > 0 && h.writeErr == nil {
+		h.handleWebSearchCalls(c, delta.WebSearchCalls)
+	}
+	return blocks
+}
+
+// handleThinkingAndCalls announces what a delta carries after its text: the tool calls,
+// each after the Claude thinking that preceded it. Parameters: c is the request context,
+// choice the upstream choice, blocks the thinking blocks handleLeadingItems left, in
+// their original order, and tools the delta's tool calls. Streaming Claude sends each
+// block in its own chunk once its signature arrived, which emits
 // response.output_item.done immediately and lets clients that record items in
 // done order (Codex) keep the thinking ahead of the turn's calls and text.
-func (h *chatToResponseStreamBridge) handleClaudeThinkingBlocks(c *gin.Context, choice *responseChoiceState, blocks []model.ClaudeThinkingBlock, searches []model.WebSearchCall, tools []model.Tool) {
-	lg := gmw.GetLogger(c)
-	next := 0
-	seal := func(ready func(model.ClaudeThinkingBlock) bool) {
-		for next < len(blocks) && ready(blocks[next]) && h.writeErr == nil {
-			h.sealClaudeThinkingBlock(c, lg, choice, blocks[next])
-			next++
+func (h *chatToResponseStreamBridge) handleThinkingAndCalls(c *gin.Context, choice *responseChoiceState, blocks []model.ClaudeThinkingBlock, tools []model.Tool) {
+	if len(blocks) == 0 {
+		if len(tools) > 0 && h.writeErr == nil {
+			h.handleToolCalls(c, tools)
 		}
-	}
-	// Thinking that preceded every caller tool call comes first, then the
-	// provider-executed searches, matching buildResponseOutput's JSON order.
-	seal(func(block model.ClaudeThinkingBlock) bool { return block.ToolCallsBefore == 0 })
-	if len(searches) > 0 && h.writeErr == nil {
-		h.handleWebSearchCalls(c, searches)
+		return
 	}
 	for i := range tools {
-		seal(func(block model.ClaudeThinkingBlock) bool { return block.ToolCallsBefore <= i })
+		blocks = h.sealClaudeThinkingBlocks(c, choice, blocks, func(block model.ClaudeThinkingBlock) bool { return block.ToolCallsBefore <= i })
 		if h.writeErr != nil {
 			return
 		}
 		h.handleToolCalls(c, tools[i:i+1])
 	}
-	seal(func(model.ClaudeThinkingBlock) bool { return true })
-	lg.Debug("bridged Claude thinking blocks to reasoning items",
-		zap.Int("thinking_blocks", len(blocks)),
-		zap.Int("sealed_reasoning_items", len(choice.sealedReasoning)),
-		zap.Bool("include_encrypted_content", h.includeEncrypted),
-	)
+	h.sealClaudeThinkingBlocks(c, choice, blocks, func(model.ClaudeThinkingBlock) bool { return true })
+}
+
+// sealClaudeThinkingBlocks completes one reasoning item for each leading block that is
+// ready. Parameters: c is the request context, choice the upstream choice, blocks the
+// replayable blocks in original order and ready reports whether a block's place in the
+// answer is reached. Returns: the blocks from the first one that is not ready.
+func (h *chatToResponseStreamBridge) sealClaudeThinkingBlocks(c *gin.Context, choice *responseChoiceState, blocks []model.ClaudeThinkingBlock, ready func(model.ClaudeThinkingBlock) bool) []model.ClaudeThinkingBlock {
+	lg := gmw.GetLogger(c)
+	next := 0
+	for next < len(blocks) && ready(blocks[next]) && h.writeErr == nil {
+		h.sealClaudeThinkingBlock(c, lg, choice, blocks[next])
+		next++
+	}
+	if next > 0 {
+		lg.Debug("bridged Claude thinking blocks to reasoning items",
+			zap.Int("thinking_blocks", next),
+			zap.Int("sealed_reasoning_items", len(choice.sealedReasoning)),
+			zap.Bool("include_encrypted_content", h.includeEncrypted),
+		)
+	}
+	return blocks[next:]
 }
 
 // sealClaudeThinkingBlock completes the choice's open reasoning item with block,

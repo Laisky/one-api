@@ -65,13 +65,32 @@ var CompatibleChannels = []int{
 //     fallback catalog, because an adaptor whose channel is unknown (an
 //     embedder such as Azure, or a catalog sweep) is no evidence of OpenAI itself.
 func GetCompatibleChannelPricing(channelType int) map[string]adaptor.ModelConfig {
+	if table := dedicatedChannelPricing(channelType); table != nil {
+		return table
+	}
+	return sharedModelRatios
+}
+
+// inheritsSharedCatalog reports whether a channel type bills from the shared
+// OpenAI catalog because this package has no tariff table for it: the generic
+// compatible types and the legacy OpenAI resellers (API2D, CloseAI, ...).
+// Parameters: channelType is the channel type from relay/channeltype. Returns:
+// false for native OpenAI, for an unset type and for a type with its own table.
+func inheritsSharedCatalog(channelType int) bool {
+	return channelType != channeltype.Unknown && dedicatedChannelPricing(channelType) == nil
+}
+
+// dedicatedChannelPricing returns the tariff table audited for one channel type.
+// Parameters: channelType is the channel type from relay/channeltype. Returns:
+// the table, or nil when the type has none and inherits the shared catalog.
+func dedicatedChannelPricing(channelType int) map[string]adaptor.ModelConfig {
 	switch channelType {
 	case channeltype.OpenAI:
 		return nativeModelRatios
 	case channeltype.Azure:
 		// Azure inherits OpenAI's catalog except native-only IDs, so the
 		// embedded OpenAI adaptor never sees a tariff Foundry did not publish.
-		return inheritedModelRatios
+		return azureModelRatios
 	case channeltype.AI360:
 		return ai360.ModelRatios
 	case channeltype.Moonshot:
@@ -113,7 +132,7 @@ func GetCompatibleChannelPricing(channelType int) map[string]adaptor.ModelConfig
 	case channeltype.GeminiOpenAICompatible:
 		return geminiOpenaiCompatible.ModelRatios
 	default:
-		return sharedModelRatios
+		return nil
 	}
 }
 

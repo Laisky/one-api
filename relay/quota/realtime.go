@@ -13,7 +13,7 @@ import (
 )
 
 // ErrRealtimePriceUnavailable identifies receipts with one or more unpriceable
-// buckets. Resolved buckets remain chargeable; the result is a lower bound.
+// buckets and no session model whose prices could bound them.
 var ErrRealtimePriceUnavailable = errors.New("realtime price unavailable")
 
 // pausedDurationUpperBoundReason labels paused session seconds billed at the
@@ -23,6 +23,22 @@ const pausedDurationUpperBoundReason = "paused_duration_priced_at_active_rate"
 // videoInputUpperBoundReason labels a video-input surcharge billed on every
 // active second because the provider reports no video duration.
 const videoInputUpperBoundReason = "video_input_surcharge_on_all_active_seconds"
+
+// unpricedModalityUpperBoundPrefix precedes the modalities of a receipt that were
+// charged at the dearest rate they can have because the tariff has no price for them.
+const unpricedModalityUpperBoundPrefix = "unpriced_modality_at_dearest_rate:"
+
+// fallbackModelUpperBoundReason labels a receipt whose model or unit has no price and
+// that was charged at the conversation model's rates.
+const fallbackModelUpperBoundReason = "unpriced_model_at_session_rates"
+
+// realtimeAudioTokensPerSecond is the number of audio input tokens OpenAI counts per
+// second (one per 100 ms).
+const realtimeAudioTokensPerSecond = 10
+
+// extendedCacheWriteFactor is the published price of a 12-hour cache write
+// relative to a 30-minute one, for tariffs that state only the latter.
+const extendedCacheWriteFactor = 2
 
 // computeRealtime prices each authoritative receipt under its own model and
 // context tier, then rounds the session once. Unpriceable buckets stay explicitly
@@ -37,6 +53,13 @@ func computeRealtime(input ComputeInput) ComputeResult {
 	var total, correction float64
 	for _, record := range ledger.Records {
 		rates, ratios, rateErr := resolveRealtimeRecordRates(input, record)
+		if rateErr != nil {
+			if bound, boundRatios, ok := boundRealtimeRates(input, record, rateErr); ok {
+				result.FallbackPriced = true
+				appendRealtimeBillingIssue(&result, rateErr.Error())
+				rates, ratios, rateErr = bound, boundRatios, nil
+			}
+		}
 		if record.Model == "" {
 			result.UsedModelRatio, result.UsedCompletionRatio = ratios.UsedModelRatio, ratios.UsedCompletionRatio
 		}
@@ -61,13 +84,15 @@ func computeRealtime(input ComputeInput) ComputeResult {
 		if cost > 0 && input.GroupRatio > 0 && ratios.UpperBoundReason != "" && !strings.Contains(result.UpperBoundReason, ratios.UpperBoundReason) {
 			result.UpperBoundReason = strings.TrimPrefix(result.UpperBoundReason+";"+ratios.UpperBoundReason, ";")
 		}
-		// Compensated summation avoids per-turn floating-point accumulation drift.
-		y := cost - correction
+		// Each record pays its own model's regional surcharge, so the configured
+		// group ratio applies to the sum. Compensated summation avoids per-turn
+		// floating-point accumulation drift.
+		y := cost*input.forReceiptModel(record.Model).residency - correction
 		next := total + y
 		correction = (next - total) - y
 		total = next
 	}
-	quota, err := realtime.RoundQuota(total, input.GroupRatio, input.Usage.ToolsCost)
+	quota, err := realtime.RoundQuota(total, input.configuredGroup, input.Usage.ToolsCost)
 	if err != nil {
 		result.UnpricedUsage = true
 		appendRealtimeBillingIssue(&result, err.Error())
@@ -110,13 +135,17 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 	probe := realtimeRecordProbe(input, record, modelName)
 	resolved := Compute(probe)
 	rates := realtime.Rates{Text: resolved.UsedModelRatio, OutputText: resolved.UsedModelRatio * resolved.UsedCompletionRatio}
-	effective := pricing.ResolveEffectivePricingForUsageFromConfig(probe.Usage.PromptTokens, probe.Usage.CompletionTokens, cfg)
+	// The same resolver as HTTP settlement, so context tier and processing tier
+	// scale cache reads and writes exactly like the ordinary rates.
+	effective := resolveTokenPricing(probe, cfg, true).effective
 	rates.CachedText = rates.Text
 	if effective.CachedInputRatio < 0 {
 		rates.CachedText = 0
 	} else if effective.CachedInputRatio > 0 {
 		rates.CachedText = effective.CachedInputRatio
 	}
+	rates.CacheWrite = max(effective.CacheWrite5mRatio, 0)
+	rates.CacheWriteLong = max(effective.CacheWrite5mRatio, rates.Text) * extendedCacheWriteFactor
 	audio, hasAudio := pricing.ResolveAudioPricing(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
 	if record.Duration {
 		if !hasAudio || audio.UsdPerSecond <= 0 {
@@ -163,19 +192,18 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 	if durationPriced {
 		return realtime.Rates{}, resolved, errors.Wrap(realtime.ErrInvalidUsage, durationTokenReceiptIssue)
 	}
-	var missing []string
-	if hasAudio {
-		promptRatio, completionRatio := audio.PromptRatio, audio.CompletionRatio
-		if promptRatio == 0 {
-			promptRatio = pricing.DefaultAudioPromptRatio
+	// A modality without a price of its own is charged at the dearest rate it could
+	// have, and labeled: its tokens were used, so they are never free.
+	var missing, bounded []string
+	if hasUnpricedProcessing(probe, cfg) {
+		missing = append(missing, "service tier")
+	}
+	if hasAudio || record.Tokens.Audio > 0 || record.Tokens.OutputAudio > 0 {
+		prices := resolveAudioTokenPrices(probe, textTokenPrices{input: rates.Text, cached: rates.CachedText, output: rates.OutputText})
+		rates.Audio, rates.OutputAudio = prices.input, prices.output
+		if (record.Tokens.Audio > 0 && prices.inputAssumed) || (record.Tokens.OutputAudio > 0 && prices.outputAssumed) {
+			bounded = append(bounded, audioModality)
 		}
-		if completionRatio == 0 {
-			completionRatio = pricing.DefaultAudioCompletionRatio
-		}
-		rates.Audio = rates.Text * promptRatio
-		rates.OutputAudio = rates.Audio * completionRatio
-	} else if record.Tokens.Audio > 0 || record.Tokens.OutputAudio > 0 {
-		missing = append(missing, "audio")
 	}
 	// Vertex lists "Output: video (avatar)" separately. The operator prices it
 	// with video.output_token_ratio, relative to the effective text input rate
@@ -204,21 +232,66 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 	needsAudioCache := record.Tokens.CachedAudio > 0 || (record.Tokens.CachedUnallocated > 0 && record.Tokens.Audio > 0)
 	needsImageCache := record.Tokens.CachedImage > 0 || (record.Tokens.CachedUnallocated > 0 && record.Tokens.Image > 0)
 	if needsAudioCache && !hasSupplement {
-		missing = append(missing, "audio cache")
-	}
-	if needsImageCache && !hasImageCache {
-		missing = append(missing, "image cache")
+		rates.CachedAudio = rates.Audio
+		bounded = append(bounded, "audio cache")
 	}
 	if record.Tokens.Image > 0 && rates.Image == 0 {
-		missing = append(missing, "image")
+		rates.Image = max(rates.Text, rates.Audio)
+		bounded = append(bounded, "image")
 	}
-	if record.Tokens.Video > 0 || record.Tokens.CachedVideo > 0 {
-		missing = append(missing, "video")
+	if needsImageCache && !hasImageCache {
+		rates.CachedImage = rates.Image
+		bounded = append(bounded, "image cache")
+	}
+	if record.Tokens.Video > 0 {
+		rates.Video = max(rates.Text, rates.Audio, rates.Image)
+		rates.CachedVideo = rates.Video
+		bounded = append(bounded, "video")
+	}
+	if len(bounded) > 0 {
+		resolved.UpperBoundReason = unpricedModalityUpperBoundPrefix + strings.Join(bounded, ",")
 	}
 	if len(missing) > 0 {
 		return rates, resolved, errors.Wrapf(ErrRealtimePriceUnavailable, "%s for model %q", strings.Join(missing, ", "), modelName)
 	}
 	return rates, resolved, nil
+}
+
+// boundRealtimeRates prices a receipt that has no tariff of its own at rates that its
+// real price does not exceed. Parameters: input is the session pricing, record the
+// receipt and cause the error of its own prices. Returns: the rates, the resolution
+// labeled as an upper bound, and false when no bound exists: free or unpriced session
+// models, malformed usage, and Live modalities whose settlement keeps the funded estimate.
+//
+// The receipt of another model, such as an input transcription, costs what the same
+// usage of the conversation model costs. Seconds without a price per second cost the
+// audio tokens that the provider counts for them.
+func boundRealtimeRates(input ComputeInput, record realtime.Record, cause error) (realtime.Rates, ComputeResult, bool) {
+	if !errors.Is(cause, ErrRealtimePriceUnavailable) || errors.Is(cause, errLiveModalityUnpriced) {
+		return realtime.Rates{}, ComputeResult{}, false
+	}
+	models := []string{""}
+	if record.Model != "" {
+		models = []string{record.Model, ""}
+	}
+	for _, name := range models {
+		probe := record
+		probe.Model = name
+		if record.Duration {
+			probe.Duration, probe.Tokens = false, realtime.Tokens{Input: 1, Audio: 1}
+		} else if name == record.Model {
+			continue
+		}
+		rates, resolved, err := resolveRealtimeRecordRates(input, probe)
+		if err != nil || rates.Text <= 0 || (record.Duration && rates.Audio <= 0) {
+			continue
+		}
+		rates.Second = rates.Audio * realtimeAudioTokensPerSecond
+		rates.PausedSecond = rates.Second
+		resolved.UpperBoundReason = fallbackModelUpperBoundReason
+		return rates, resolved, true
+	}
+	return realtime.Rates{}, ComputeResult{}, false
 }
 
 // realtimeRecordProbe builds the token-only Compute input that resolves one
@@ -229,6 +302,9 @@ func realtimeRecordProbe(input ComputeInput, record realtime.Record, modelName s
 	probe := input
 	probe.ModelName = modelName
 	probe.GroupRatio = 1
+	// The record already names the reported tier, or the requested one when the
+	// provider reported none.
+	probe.ServiceTier = record.ServiceTier
 	probe.Usage = &relaymodel.Usage{PromptTokens: int(record.Tokens.Input), CompletionTokens: int(record.Tokens.Output)}
 	if record.Model != "" {
 		probe.ModelRatio = pricing.ResolveModelRatioAt(modelName, input.ChannelModelConfigs, input.ChannelModelRatio, input.PricingAdaptor, input.RequestTime)

@@ -103,7 +103,7 @@ func (a *Adaptor) DoRequest(c *gin.Context, m *meta.Meta, requestBody io.Reader)
 	// Route through DoRequestHelper with this adaptor so GetRequestURL and
 	// SetupRequestHeader dispatch by model family (openai vs anthropic surface).
 	if m.AzureTargetsAnthropic() {
-		prepared, err := anthropic.PrepareRequestBody(c, m.ActualModelName, requestBody)
+		prepared, err := anthropic.PreparePlatformRequestBody(c, anthropic.FoundryProcessing, m.ActualModelName, requestBody)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +163,13 @@ func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig
 		if anthropic.IsClaude52(k) {
 			v.SupportedReasoningEfforts = []string{"low", "medium", "high", "xhigh"}
 		}
+		// Standard deployments refuse the speed control, so its price is not
+		// part of their tariff; FoundryFastClaudeModels states fast mode.
+		v.ServiceTiers = nil
 		merged[k] = v
+	}
+	for fast, base := range FoundryFastClaudeModels {
+		merged[fast] = fastClaudeTariff(merged[base], base)
 	}
 	return merged
 }
@@ -172,6 +178,9 @@ func (a *Adaptor) GetModelRatio(modelName string) float64 {
 	if a.RequiresOperatorTariff(modelName) {
 		// No Foundry tariff exists; dispatch requires an operator channel price.
 		return a.DefaultPricingMethods.GetModelRatio(modelName)
+	}
+	if base, fast := foundryFastBase(modelName); fast {
+		return a.claude.GetModelRatio(base) * anthropic.FastSpeedTariff()[adaptor.InferenceSpeedFast].Multiplier
 	}
 	if meta.IsClaudeModelName(modelName) {
 		return a.claude.GetModelRatio(modelName)
@@ -183,6 +192,9 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	if a.RequiresOperatorTariff(modelName) {
 		// No Foundry tariff exists; dispatch requires an operator channel price.
 		return a.DefaultPricingMethods.GetCompletionRatio(modelName)
+	}
+	if base, fast := foundryFastBase(modelName); fast {
+		return a.claude.GetCompletionRatio(base)
 	}
 	if meta.IsClaudeModelName(modelName) {
 		return a.claude.GetCompletionRatio(modelName)

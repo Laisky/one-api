@@ -48,7 +48,7 @@ func (u *Usage) PromptIncludesCacheBuckets(modelName string) bool {
 	if u.PromptTokensDetails != nil {
 		cached = max(u.PromptTokensDetails.CachedTokens, 0)
 	}
-	writes := max(u.CacheWrite5mTokens, 0) + max(u.CacheWrite1hTokens, 0)
+	writes := max(u.CacheWrite5mTokens, 0) + max(u.CacheWrite1hTokens, 0) + max(u.CacheWrite12hTokens, 0)
 	if cached > u.PromptTokens || writes > u.PromptTokens {
 		return false
 	}
@@ -75,7 +75,7 @@ func (u *Usage) PromptTokensWithCache(modelName string) int {
 	if u.PromptTokensDetails != nil {
 		cached = u.PromptTokensDetails.CachedTokens
 	}
-	for _, count := range []int{cached, u.CacheWrite5mTokens, u.CacheWrite1hTokens} {
+	for _, count := range []int{cached, u.CacheWrite5mTokens, u.CacheWrite1hTokens, u.CacheWrite12hTokens} {
 		count = max(count, 0)
 		if count > math.MaxInt-total {
 			return math.MaxInt

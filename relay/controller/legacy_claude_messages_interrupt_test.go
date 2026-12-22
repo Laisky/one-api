@@ -58,9 +58,9 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 			stream: "data: {\"id\":\"as-1\",\"result\":\"ack\",\"is_end\":false,\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":2,\"total_tokens\":13}}\n\n",
 		},
 		{
-			// Coze reports no usage; the adaptor counts the delivered text
-			// against the 9-token prompt estimate: 9*2 + 1*6.
-			name: "coze read error", fixture: "coze", truncate: true, charge: 24,
+			// Coze reports no usage, so the count of the delivered text is an
+			// estimate and the reservation stays charged: 9*2 + 64*6.
+			name: "coze read error", fixture: "coze", truncate: true, charge: 402,
 			stream: "data:{\"event\":\"message\",\"message\":{\"role\":\"assistant\",\"type\":\"answer\",\"content\":\"ack\",\"content_type\":\"text\"},\"is_finish\":false,\"index\":0,\"conversation_id\":\"c1\"}\n\n",
 		},
 		{

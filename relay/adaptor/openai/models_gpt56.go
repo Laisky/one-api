@@ -138,16 +138,19 @@ var gpt56SolStandardLongContextTier = adaptor.ModelRatioTier{
 	InputTokenThreshold: 272_001,
 }
 
-// nativeModelRatios adds first-party dated tariffs without changing the
-// catalog inherited by other providers.
-var nativeModelRatios = withNativeGPT56SolSchedule(ModelRatios)
+// nativeModelRatios adds first-party dated tariffs, processing tiers and 12-hour
+// cache writes without changing the catalog inherited by other providers.
+var nativeModelRatios = withServiceTiers(withExtendedCacheWrites(withNativeGPT56SolSchedule(ModelRatios)), nativeServiceTiers)
 
 // withNativeGPT56SolSchedule returns a catalog copy with the native Sol
-// promotion cutoff applied to the two public IDs. Parameters: shared is the
-// unscheduled catalog for providers that inherit OpenAI model defaults.
+// promotion cutoff applied to the two public IDs and to the deprecated Daybreak
+// Blue alias, whose model card resolves it to gpt-5.6-sol without a price of its
+// own (https://developers.openai.com/api/docs/models/gpt-daybreak-blue-latest).
+// Parameters: shared is the unscheduled catalog for providers that inherit OpenAI
+// model defaults.
 func withNativeGPT56SolSchedule(shared map[string]adaptor.ModelConfig) map[string]adaptor.ModelConfig {
 	native := maps.Clone(shared)
-	for _, name := range []string{"gpt-5.6-sol", "gpt-5.6"} {
+	for _, name := range []string{"gpt-5.6-sol", "gpt-5.6", "gpt-daybreak-blue-latest"} {
 		cfg := native[name]
 		cfg.TimeWindows = []adaptor.TimeWindow{{
 			Name:     "gpt-5.6-sol-standard-from-december-2026",

@@ -48,8 +48,9 @@ func deepseek_aiModels() map[string]adaptor.ModelConfig {
 			Description:                 "deepseek-ai/DeepSeek-V3.2 on siliconflow; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"deepseek-ai/DeepSeek-V3.2-Exp": {
-			Ratio:                       nativeRate(1.89),
-			CompletionRatio:             2.87 / 1.89,
+			Ratio:                       nativeRate(4), // served and billed as DeepSeek-V3.2
+			CompletionRatio:             1.5,
+			CachedInputRatio:            nativeRate(0.4),
 			ContextLength:               163840,
 			MaxOutputTokens:             163840,
 			InputModalities:             []string{"text"},
@@ -60,7 +61,7 @@ func deepseek_aiModels() map[string]adaptor.ModelConfig {
 			DefaultReasoningEffort:      "medium",
 			Quantization:                "fp8",
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V3.2-Exp",
-			Description:                 "DeepSeek V3.2 Exp sparse-attention hybrid reasoning + chat MoE model on SiliconFlow.",
+			Description:                 "DeepSeek V3.2 Exp sparse-attention hybrid reasoning + chat MoE model on SiliconFlow. SiliconFlow serves and bills this name as DeepSeek-V3.2 (notice of 2025-12-04).",
 		},
 		"deepseek-ai/DeepSeek-V4-Flash": {
 			Ratio:            nativeRate(1.5),

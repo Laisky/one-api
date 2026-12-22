@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,10 @@ const responseEmptyToolOutputText = "(empty tool output)"
 // responseFallbackToolSummaryLimit bounds each loaded-tool line in a lowered
 // tool_search_output so a large catalog cannot dominate the tool result text.
 const responseFallbackToolSummaryLimit = 160
+
+// responseLoweredToolset is the member of a lowered function_call that holds the client
+// toolset of the call, which the client states as its namespace.
+const responseLoweredToolset = "toolset_name"
 
 // lowerResponseFallbackToolItems rewrites Responses history items that have no
 // Chat Completions counterpart into the function_call / function_call_output /
@@ -85,6 +90,13 @@ func lowerResponseFallbackToolItems(input ResponseAPIInput, catalog *ResponseFal
 			namespace, _ := item["namespace"].(string)
 			name, _ := item["name"].(string)
 			_, hasNamespace := item["namespace"]
+			if catalog.isToolsetCall(namespace, name) {
+				clone := cloneResponseInputItem(item)
+				delete(clone, "namespace")
+				clone[responseLoweredToolset] = namespace
+				lowered = append(lowered, clone)
+				continue
+			}
 			flat := catalog.FlatName(namespace, name)
 			if !hasNamespace && flat == name {
 				lowered = append(lowered, raw)
@@ -603,6 +615,13 @@ func validResponseReasoningEffort(effort string) bool {
 	}
 }
 
+// responseHasCacheControl reports whether an assistant message carries a
+// prompt-cache breakpoint, which joining its text parts would lose.
+func responseHasCacheControl(message *model.Message) bool {
+	parts, _ := message.Content.([]model.MessageContent)
+	return slices.ContainsFunc(parts, func(part model.MessageContent) bool { return len(part.CacheControl) > 0 })
+}
+
 // mergeAssistantTurnText folds an assistant message item into the open
 // assistant tool-call message of the same turn. Parameters: target is the open
 // assistant message, msg the lowered assistant item, pendingReasoning staged
@@ -612,7 +631,8 @@ func mergeAssistantTurnText(target *model.Message, msg *model.Message, pendingRe
 	if target == nil || msg == nil {
 		return
 	}
-	if responseHasGoogleTextMetadata(target) || responseHasGoogleTextMetadata(msg) {
+	if responseHasGoogleTextMetadata(target) || responseHasGoogleTextMetadata(msg) ||
+		responseHasCacheControl(target) || responseHasCacheControl(msg) {
 		target.Content = append(responseGoogleMessageParts(target), responseGoogleMessageParts(msg)...)
 		target.ExtraContent = nil
 	} else if text := msg.StringContent(); text != "" {

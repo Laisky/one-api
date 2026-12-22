@@ -98,3 +98,23 @@ func RequiresOperatorTariff(provider Adaptor, modelName string) bool {
 	policy, ok := provider.(OperatorTariffPolicy)
 	return ok && policy.RequiresOperatorTariff(modelName)
 }
+
+// OperatorTariffMultiplesPolicy is implemented by a provider that publishes what
+// faster or slower processing costs relative to the standard price of a model whose
+// standard price only the operator can state.
+type OperatorTariffMultiplesPolicy interface {
+	// OperatorTariffMultiples returns the published multiples of modelName by
+	// processing tier or speed, nil when there are none.
+	OperatorTariffMultiples(modelName string) map[string]ServiceTierPricing
+}
+
+// OperatorTariffMultiples returns the multiples that provider publishes for a model
+// which only an operator tariff can price. Parameters: provider is the pricing adaptor
+// and modelName the mapped model ID. Returns: nil when the provider publishes none.
+func OperatorTariffMultiples(provider Adaptor, modelName string) map[string]ServiceTierPricing {
+	policy, ok := provider.(OperatorTariffMultiplesPolicy)
+	if !ok {
+		return nil
+	}
+	return policy.OperatorTariffMultiples(modelName)
+}

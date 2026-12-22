@@ -130,13 +130,13 @@ func TestResolveTariffQuotesOmittedCacheWrites(t *testing.T) {
 
 // TestEntryStatesCacheWrites pins which buckets an entry prices itself.
 func TestEntryStatesCacheWrites(t *testing.T) {
-	w5, w1 := EntryStatesCacheWrites(model.ModelConfigLocal{Ratio: 1})
+	w5, w1, _ := EntryStatesCacheWrites(model.ModelConfigLocal{Ratio: 1})
 	require.False(t, w5)
 	require.False(t, w1)
-	w5, w1 = EntryStatesCacheWrites(model.ModelConfigLocal{Tiers: []model.ModelRatioTierLocal{{InputTokenThreshold: 1, CacheWrite1hRatio: 2}}})
+	w5, w1, _ = EntryStatesCacheWrites(model.ModelConfigLocal{Tiers: []model.ModelRatioTierLocal{{InputTokenThreshold: 1, CacheWrite1hRatio: 2}}})
 	require.False(t, w5)
 	require.True(t, w1)
-	w5, w1 = EntryStatesCacheWrites(model.ModelConfigLocal{TimeWindows: []model.TimeWindowLocal{{Overlay: model.ModelConfigLocal{
+	w5, w1, _ = EntryStatesCacheWrites(model.ModelConfigLocal{TimeWindows: []model.TimeWindowLocal{{Overlay: model.ModelConfigLocal{
 		Tiers: []model.ModelRatioTierLocal{{InputTokenThreshold: 1, CacheWrite5mRatio: 2}}}}}})
 	require.True(t, w5)
 	require.False(t, w1)

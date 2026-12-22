@@ -49,8 +49,8 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	return a.DefaultPricingMethods.GetCompletionRatio(modelName)
 }
 
-// DefaultToolingConfig returns no server-metered tool defaults; Formula tools are
-// executed by the client and are not settled as built-in relay calls.
+// DefaultToolingConfig returns Moonshot's published prices of built-in tools. Formula
+// tools are executed by the client and are not settled as built-in relay calls.
 func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 	return MoonshotToolingDefaults
 }

@@ -34,7 +34,7 @@ func buildClaudeToolsForMCP(request *ClaudeMessagesRequest) []relaymodel.Tool {
 	for _, claudeTool := range request.Tools {
 		toolType := strings.TrimSpace(claudeTool.Type)
 		if toolType != "" && claudeTool.InputSchema == nil {
-			tools = append(tools, relaymodel.Tool{Type: toolType})
+			tools = append(tools, relaymodel.Tool{Type: toolType, MaxUses: claudeTool.MaxUses})
 			continue
 		}
 		parameters, ok := claudeTool.InputSchema.(map[string]any)
@@ -134,10 +134,12 @@ func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextR
 // Planning never dispatches or reserves quota; it can safely run before
 // provider capability admission even when endpoint overrides differ by mode.
 type claudeMCPRoutePlan struct {
-	toolSearch *claudeToolSearchMCPRegistry
-	registry   *mcpToolRegistry
-	names      map[string]struct{}
-	request    *relaymodel.GeneralOpenAIRequest
+	// native runs the rounds in the Messages format of a Claude upstream; registry
+	// and request run them as Chat for every other provider.
+	native   *claudeToolSearchMCPRegistry
+	registry *mcpToolRegistry
+	names    map[string]struct{}
+	request  *relaymodel.GeneralOpenAIRequest
 }
 
 // runChat executes the converted Messages plan using the opening hold. Only
@@ -169,6 +171,9 @@ func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessa
 	if request == nil || len(request.Tools) == 0 {
 		return plan, nil
 	}
+	if c.GetBool(ctxkey.ClaudeDirectPassthrough) && responseFallbackLowersToClaude(meta) {
+		return planNativeClaudeMCPRoute(c, meta, request, provider)
+	}
 	if hasToolSearchInClaudeRequest(request) && !meta.IsStream {
 		registry, err := injectDeferredMCPToolsForToolSearch(c, request)
 		if err != nil {
@@ -176,7 +181,7 @@ func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessa
 		}
 		if registry != nil && len(registry.candidatesByName) != 0 {
 			if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
-				plan.toolSearch = registry
+				plan.native = registry
 				return plan, nil
 			}
 			return planConvertedClaudeDiscovery(c, meta, request, registry)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/model"
 )
 
@@ -88,15 +90,17 @@ func indexOf(t *testing.T, names []string, name string) int {
 // stop first, producers drain before the consuming sinks are closed, exporters
 // flush after the sinks, and the database closes last.
 func TestNewShutdownSequenceOrder(t *testing.T) {
-	names := stepNames(newShutdownSequence(nil, nil, nil, true, nil))
+	names := stepNames(newShutdownSequence(nil, nil, nil, true, nil, nil))
 
 	require.Equal(t, []string{
 		"stop_admissions",
+		"live_sessions",
 		"http_server",
 		"pprof_server",
 		"batch_updater",
 		"background_tasks",
 		"retention_workers",
+		"settlement_outbox",
 		"trace_sinks",
 		"otel_providers",
 		"database",
@@ -112,6 +116,8 @@ func TestNewShutdownSequenceOrder(t *testing.T) {
 	database := indexOf(t, names, "database")
 
 	require.Less(t, admissions, httpSrv, "admissions must stop before HTTP drains")
+	require.Less(t, indexOf(t, names, "live_sessions"), httpSrv,
+		"GPT-Live sessions must be told to end before a slow HTTP request can use up the shutdown budget")
 	require.Less(t, httpSrv, batchUpdater, "HTTP must drain before producers are stopped")
 	require.Less(t, batchUpdater, background,
 		"the batch updater must be signalled before the critical-task drain joins its final flush")
@@ -120,6 +126,12 @@ func TestNewShutdownSequenceOrder(t *testing.T) {
 	require.Less(t, retention, sinks,
 		"retention sweeps must be joined before the trace sinks close, so no sweep is "+
 			"still deleting rows when the sinks and then the database close under it")
+	outbox := indexOf(t, names, "settlement_outbox")
+	require.Less(t, background, outbox,
+		"billing tasks queue unsaved settlements while they drain, so the last save comes after the drain")
+	require.Less(t, retention, outbox,
+		"the worker that saves queued settlements must be joined before the last save")
+	require.Less(t, outbox, database, "queued settlements must be saved while the database is open")
 	require.Less(t, retention, database,
 		"retention sweeps must stop well before the database handles are closed")
 	require.Less(t, background, sinks,
@@ -134,8 +146,8 @@ func TestNewShutdownSequenceOrder(t *testing.T) {
 // components do not change the order or disappear from the sequence, so the
 // deadline report names the same steps in every deployment shape.
 func TestNewShutdownSequenceKeepsOrderWithDisabledComponents(t *testing.T) {
-	enabled := stepNames(newShutdownSequence(nil, nil, nil, true, nil))
-	disabled := stepNames(newShutdownSequence(nil, nil, nil, false, nil))
+	enabled := stepNames(newShutdownSequence(nil, nil, nil, true, nil, nil))
+	disabled := stepNames(newShutdownSequence(nil, nil, nil, false, nil, nil))
 
 	require.Equal(t, enabled, disabled)
 }
@@ -288,7 +300,7 @@ func TestShutdownSequenceStopsBackgroundWorkersBeforeSinksAndDatabase(t *testing
 	workerCtx, stopWorkers := context.WithCancel(context.Background())
 	defer stopWorkers()
 
-	steps := newShutdownSequence(nil, nil, nil, false, stopWorkers)
+	steps := newShutdownSequence(nil, nil, nil, false, nil, stopWorkers)
 	cancelled := runStepsRecordingWorkerContext(t, steps, workerCtx)
 
 	require.False(t, cancelled["http_server"],
@@ -299,6 +311,40 @@ func TestShutdownSequenceStopsBackgroundWorkersBeforeSinksAndDatabase(t *testing
 		"no producer may still be running when the consuming sinks close")
 	require.True(t, cancelled["database"],
 		"no producer may still be running when the database handles close")
+}
+
+// TestShutdownEndsLiveSessionsBeforeDrain verifies that a GPT-Live WebSocket session,
+// whose handler counts as an in-flight request for up to two hours, is told to end
+// before the drain waits for it.
+//
+// Parameters:
+//   - t: the running test.
+//
+// Return values: none.
+func TestShutdownEndsLiveSessionsBeforeDrain(t *testing.T) {
+	workerCtx, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
+	liveCtx, stopLive := context.WithCancel(workerCtx)
+	defer stopLive()
+
+	var settled atomic.Bool
+	done := graceful.BeginRequest()
+	go func() {
+		defer done()
+		<-liveCtx.Done()
+		settled.Store(true)
+	}()
+
+	deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, step := range newShutdownSequence(nil, nil, nil, false, stopLive, stopWorkers) {
+		if step.name == "retention_workers" {
+			require.True(t, settled.Load(), "the session must have settled when the drain returns")
+			require.NoError(t, workerCtx.Err(), "other workers still run while requests drain")
+			return
+		}
+		require.NoError(t, step.run(deadline), "step %q must not wait for the session until the deadline", step.name)
+	}
 }
 
 // TestRetentionStepJoinsAllDatabaseBackgroundWorkers verifies cancellation is
@@ -319,7 +365,7 @@ func TestRetentionStepJoinsAllDatabaseBackgroundWorkers(t *testing.T) {
 		close(finished)
 	})
 
-	steps := newShutdownSequence(nil, nil, nil, false, stopWorkers)
+	steps := newShutdownSequence(nil, nil, nil, false, nil, stopWorkers)
 	retention := steps[indexOf(t, stepNames(steps), "retention_workers")]
 	require.NoError(t, retention.run(context.Background()))
 
@@ -337,7 +383,7 @@ func TestShutdownSequenceToleratesMissingWorkerCanceller(t *testing.T) {
 	lg, messages := recordingLogger(t)
 
 	unfinished := runShutdownSequence(context.Background(), lg,
-		newShutdownSequence(nil, nil, nil, false, nil))
+		newShutdownSequence(nil, nil, nil, false, nil, nil))
 
 	require.Empty(t, unfinished)
 	require.Contains(t, messages(), "graceful shutdown complete")
@@ -397,7 +443,7 @@ func TestDatabaseShutdownStepDoesNotCloseAfterDeadline(t *testing.T) {
 	expired, cancel := context.WithDeadline(context.Background(), time.Now().UTC().Add(-time.Second))
 	defer cancel()
 
-	steps := newShutdownSequence(nil, nil, nil, false, nil)
+	steps := newShutdownSequence(nil, nil, nil, false, nil, nil)
 	database := steps[len(steps)-1]
 	require.Equal(t, "database", database.name)
 

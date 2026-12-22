@@ -47,7 +47,9 @@ func decodeStreamReceipt(reader io.Reader, chunk *ChatCompletionsStreamResponse)
 		return false, err
 	}
 	complete := fields.Input != nil && fields.Output != nil && *fields.Input >= 0 && *fields.Output >= 0
-	if !complete {
+	if complete {
+		chunk.UsageRestated = usage.RestateFromTotal()
+	} else {
 		usage.BillingEstimateReason = "stream_usage_missing_counters"
 	}
 	chunk.Usage = usage
@@ -63,7 +65,7 @@ func nextStreamReceiptCompleteness(previous, complete bool, chunk *ChatCompletio
 	}
 	for _, choice := range chunk.Choices {
 		delta := choice.Delta
-		if delta.StringContent() != "" || len(delta.ToolCalls) > 0 || delta.ReasoningContent != nil || delta.Reasoning != nil || delta.Thinking != nil {
+		if delta.StringContent() != "" || delta.Refusal != "" || len(delta.ToolCalls) > 0 || delta.ReasoningContent != nil || delta.Reasoning != nil || delta.Thinking != nil {
 			return false
 		}
 	}

@@ -1,90 +1,50 @@
 package controller
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/channeltype"
-	metalib "github.com/Laisky/one-api/relay/meta"
-	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// TestGPT61TerraStandardServiceTierAdmission checks the final native Responses
-// provider body before upstream dispatch. Terra's audited tariff is Standard-only.
-func TestGPT61TerraStandardServiceTierAdmission(t *testing.T) {
-	for _, tier := range []string{"fast", "priority", "flex", "auto", "ultrafast"} {
-		t.Run(tier, func(t *testing.T) {
-			raw := []byte(`{"model":"gpt-6.1-terra","input":"hello","service_tier":"` + tier + `"}`)
-			var request openai.ResponseAPIRequest
-			require.NoError(t, json.Unmarshal(raw, &request))
-			_, _, _, err := normalizeResponseAPIRawBody(raw, &request, channeltype.OpenAI)
-			require.ErrorContains(t, err, "Standard")
+// TestGPT61TerraServiceTierAdmission checks the final native Responses provider
+// body before upstream dispatch. OpenAI sells Terra at Standard, Fast and Flex, so
+// those are forwarded as requested, an open choice is stated or forwarded, and
+// Ultrafast, which Terra does not have, is refused.
+func TestGPT61TerraServiceTierAdmission(t *testing.T) {
+	for requested, sent := range map[string]string{
+		"": `"default"`, "default": `"default"`, "auto": `"auto"`, "fast": `"fast"`, "priority": `"priority"`, "flex": `"flex"`,
+		"ultrafast": "", "scale": "",
+	} {
+		t.Run(requested, func(t *testing.T) {
+			body := `{"model":"gpt-6.1-terra","input":"hello"}`
+			if requested != "" {
+				body = `{"model":"gpt-6.1-terra","input":"hello","service_tier":"` + requested + `"}`
+			}
+			payload, err := admittedResponseBody(t, channeltype.OpenAI, "gpt-6.1-terra", body)
+			if sent == "" {
+				require.ErrorContains(t, err, "no price for model gpt-6.1-terra")
+				require.True(t, adaptor.IsUnbillableRequestControl(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, sent, string(payload["service_tier"]))
 		})
 	}
-	for _, raw := range [][]byte{
-		[]byte(`{"model":"gpt-6.1-terra","input":"hello"}`),
-		[]byte(`{"model":"gpt-6.1-terra","input":"hello","service_tier":"default"}`),
+}
+
+// TestGPT61TerraForwardsTwelveHourCache ensures the 12-hour cache lifetime, which
+// has its own price, reaches OpenAI unchanged from every position it may take.
+func TestGPT61TerraForwardsTwelveHourCache(t *testing.T) {
+	for key, body := range map[string]string{
+		"prompt_cache_options": `{"model":"gpt-6.1-terra","input":"hello","prompt_cache_options":{"ttl":"12h"}}`,
+		"input":                `{"model":"gpt-6.1-terra","input":[{"role":"user","content":[{"type":"input_text","text":"hello","prompt_cache_breakpoint":{"ttl":"12h"}}]}]}`,
+		"tools":                `{"model":"gpt-6.1-terra","input":"hello","tools":[{"type":"function","name":"search","description":"Look up a string","parameters":{"type":"object","properties":{}},"prompt_cache_breakpoint":{"ttl":"12h"}}]}`,
 	} {
-		var request openai.ResponseAPIRequest
-		require.NoError(t, json.Unmarshal(raw, &request))
-		wire, _, _, err := normalizeResponseAPIRawBody(raw, &request, channeltype.OpenAI)
-		require.NoError(t, err)
-		var payload map[string]json.RawMessage
-		require.NoError(t, json.Unmarshal(wire, &payload))
-		require.Equal(t, `"default"`, string(payload["service_tier"]))
+		payload, err := admittedResponseBody(t, channeltype.OpenAI, "gpt-6.1-terra", body)
+		require.NoError(t, err, key)
+		require.Contains(t, string(payload[key]), `"ttl":"12h"`, key)
 	}
-}
-
-// TestGPT61TerraRejectsUnmeteredTwelveHourCache ensures Standard-only Terra
-// requests cannot forward a more expensive cache lifetime without a meter.
-func TestGPT61TerraRejectsUnmeteredTwelveHourCache(t *testing.T) {
-	for _, raw := range [][]byte{
-		[]byte(`{"model":"gpt-6.1-terra","input":"hello","prompt_cache_options":{"ttl":"12h"}}`),
-		[]byte(`{"model":"gpt-6.1-terra","input":[{"role":"user","content":[{"type":"input_text","text":"hello","prompt_cache_breakpoint":{"ttl":"12h"}}]}]}`),
-		[]byte(`{"model":"gpt-6.1-terra","input":"hello","tools":[{"type":"function","name":"search","description":"Look up a string","parameters":{"type":"object","properties":{}},"prompt_cache_breakpoint":{"ttl":"12h"}}]}`),
-	} {
-		var request openai.ResponseAPIRequest
-		require.NoError(t, json.Unmarshal(raw, &request))
-		_, _, _, err := normalizeResponseAPIRawBody(raw, &request, channeltype.OpenAI)
-		require.ErrorContains(t, err, "12h")
-	}
-}
-
-// TestGPT61TerraStandardPolicyPreservesOtherModels asserts non-Terra models
-// keep their established service tier and cache passthrough behavior.
-func TestGPT61TerraStandardPolicyPreservesOtherModels(t *testing.T) {
-	raw := []byte(`{"model":"gpt-6-luna","input":"hello","service_tier":"fast"}`)
-	var request openai.ResponseAPIRequest
-	require.NoError(t, json.Unmarshal(raw, &request))
-	wire, _, _, err := normalizeResponseAPIRawBody(raw, &request, channeltype.OpenAI)
-	require.NoError(t, err)
-	var payload map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(wire, &payload))
-	require.Equal(t, `"fast"`, string(payload["service_tier"]))
-}
-
-// TestGPT61TerraWebSocketFailsClosed checks that an admitted HTTP upgrade for
-// Terra cannot bypass Standard-only HTTP billing through WS response.create.
-func TestGPT61TerraWebSocketFailsClosed(t *testing.T) {
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses?model=gpt-6.1-terra", nil)
-	c.Request.Header.Set("Upgrade", "websocket")
-	c.Request.Header.Set("Connection", "Upgrade")
-	info := &metalib.Meta{
-		ChannelType:     channeltype.OpenAI,
-		ActualModelName: "gpt-6.1-terra",
-		BaseURL:         "https://api.openai.com",
-		Mode:            relaymode.ResponseAPI,
-	}
-	handled, err := maybeHandleResponseAPIWebSocket(c, info)
-	require.True(t, handled)
-	require.NotNil(t, err)
-	require.Equal(t, http.StatusBadRequest, err.StatusCode)
-	require.Equal(t, "response_websocket_model_billing_not_supported", err.Code)
 }

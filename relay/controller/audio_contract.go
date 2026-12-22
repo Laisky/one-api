@@ -279,6 +279,15 @@ func quoteAudioInput(mode int, text string, seconds, tokensPerSecond, modelRatio
 		quota, err := decimalQuotaProduct(float64(quantity), modelRatio, group)
 		return quota, unit + " (configured legacy unit ratio)", err
 	}
+	return quoteAudioSeconds(seconds, tokensPerSecond, modelRatio, group, cfg, ratioOverride)
+}
+
+// quoteAudioSeconds prices a duration, of an uploaded recording or of generated
+// speech. Parameters: seconds is the duration, tokensPerSecond and modelRatio convert
+// it when cfg has no duration price, group is the final multiplier, and ratioOverride
+// marks an operator's flat ratio, which replaces the prices of cfg. Returns: the quota
+// rounded up once, the billing unit, or an error for an invalid duration or tariff.
+func quoteAudioSeconds(seconds, tokensPerSecond, modelRatio, group float64, cfg *adaptor.AudioPricingConfig, ratioOverride bool) (int64, string, error) {
 	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
 		return 0, "seconds", errors.New("audio duration must be finite and positive")
 	}

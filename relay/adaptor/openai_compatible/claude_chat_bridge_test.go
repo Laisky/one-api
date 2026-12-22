@@ -411,9 +411,15 @@ func TestConvertClaudeToolsAndSystemToChat(t *testing.T) {
 	tools := ConvertClaudeToolsToChat([]relaymodel.ClaudeTool{
 		{Name: "lookup"},
 		{Name: "search", InputSchema: map[string]any{"type": "object"}},
-		{Type: "web_search_20250305", Name: "web_search"},
+		{Type: "web_search_20250305", Name: "web_search", MaxUses: new(int64(3)), AllowedDomains: []string{"example.com"}, UserLocation: &relaymodel.UserLocation{Type: "approximate", City: new("Paris")}},
+		{Type: "bash_20250124", Name: "bash"},
+		{Type: "custom", Name: "typed"},
 	})
-	require.Len(t, tools, 3)
+	require.Len(t, tools, 5)
+	require.Equal(t, relaymodel.Tool{Type: "web_search", DeclaredType: "web_search_20250305", MaxUses: new(int64(3)), Filters: &relaymodel.WebSearchFilters{AllowedDomains: []string{"example.com"}},
+		UserLocation: &relaymodel.UserLocation{Type: "approximate", City: new("Paris")}}, tools[2], "the search keeps its settings under the name other formats use")
+	require.Equal(t, relaymodel.Tool{Type: "bash_20250124", DeclaredType: "bash_20250124"}, tools[3])
+	require.Equal(t, "typed", tools[4].Function.Name, "a custom tool without a schema stays a function")
 	require.Equal(t, map[string]any{}, tools[0].Function.Parameters)
 	require.Equal(t, map[string]any{"type": "object"}, tools[1].Function.Parameters)
 	require.Nil(t, tools[2].Function)

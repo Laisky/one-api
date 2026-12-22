@@ -234,6 +234,9 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	}
 	fullTextResponse := ResponseCoze2OpenAI(c, &cozeResponse)
 	fullTextResponse.Model = modelName
+	for _, choice := range fullTextResponse.Choices {
+		fullTextResponse.Usage = *openai.ResponseText2Usage(choice.Message.StringContent(), modelName, promptTokens)
+	}
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil

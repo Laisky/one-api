@@ -1,9 +1,9 @@
 package aws
 
 import (
+	"context"
 	"encoding/json"
 	"io"
-	"net/http"
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/tracing"
@@ -19,6 +19,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor/aws/internal/streamfinalizer"
+	"github.com/Laisky/one-api/relay/adaptor/aws/internal/streamusage"
 	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -278,33 +279,20 @@ func Handler(c *gin.Context, awsCli *bedrockruntime.Client, modelName string) (*
 	}
 
 	// Use Converse API to get actual token counts
-	awsResp, err := awsCli.Converse(gmw.Ctx(c), converseReq)
+	utils.MarkInvocation(c)
+	awsResp, err := awsCli.Converse(gmw.Ctx(c), converseReq, utils.NoInferenceRetry)
 	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "Converse")), nil
+		return utils.InvocationError(c, errors.Wrap(err, "Converse")), nil
 	}
 
 	// Convert Converse response to OpenAI format
 	openaiResp := convertConverseResponseToOpenAI(c, awsResp, modelName)
 
-	// Convert usage to relaymodel.Usage for billing
-	var usage relaymodel.Usage
-	if awsResp.Usage != nil {
-		if awsResp.Usage.InputTokens != nil {
-			usage.PromptTokens = int(*awsResp.Usage.InputTokens)
-		}
-		if awsResp.Usage.OutputTokens != nil {
-			usage.CompletionTokens = int(*awsResp.Usage.OutputTokens)
-		}
-		if awsResp.Usage.TotalTokens != nil {
-			usage.TotalTokens = int(*awsResp.Usage.TotalTokens)
-		} else {
-			// Calculate total if not provided
-			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-		}
-	}
+	// The client sees the same usage that is billed.
+	usage := utils.ConverseUsage(c, converseReq, awsResp)
+	openaiResp.Usage = *usage
 
-	c.JSON(http.StatusOK, openaiResp)
-	return nil, &usage
+	return utils.DeliverJSON(c, openaiResp, usage)
 }
 
 // StreamHandler handles streaming Writer model requests using AWS Bedrock Converse Stream API.
@@ -330,9 +318,10 @@ func StreamHandler(c *gin.Context, awsCli *bedrockruntime.Client) (*relaymodel.E
 		return utils.WrapErr(errors.Wrap(err, "convert to converse request")), nil
 	}
 
-	awsResp, err := awsCli.ConverseStream(gmw.Ctx(c), converseReq)
+	utils.MarkInvocation(c)
+	awsResp, err := awsCli.ConverseStream(gmw.Ctx(c), converseReq, utils.NoInferenceRetry)
 	if err != nil {
-		return utils.WrapErr(errors.Wrap(err, "ConverseStream")), nil
+		return utils.InvocationError(c, errors.Wrap(err, "ConverseStream")), nil
 	}
 	stream := awsResp.GetStream()
 	defer stream.Close()
@@ -341,6 +330,7 @@ func StreamHandler(c *gin.Context, awsCli *bedrockruntime.Client) (*relaymodel.E
 	common.SetEventStreamHeaders(c)
 
 	var usage relaymodel.Usage
+	observer := streamusage.New(c, &usage)
 	var id string
 	finalizer := streamfinalizer.NewFinalizer(
 		c.GetString(ctxkey.RequestModel),
@@ -358,17 +348,32 @@ func StreamHandler(c *gin.Context, awsCli *bedrockruntime.Client) (*relaymodel.E
 				lg.Error("error unmarshalling final stream response", zap.Error(err))
 				return false
 			}
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, &chunk); err != nil {
-				lg.Error("error rendering final stream response", zap.Error(err))
-				return false
-			}
-			return true
+			// The observer retains a render failure and reports it once the stream ends.
+			return observer.Render(c, &chunk) == nil
 		},
 	)
 
-	c.Stream(func(w io.Writer) bool {
-		event, ok := <-stream.Events()
+	// Gin checks CloseNotify only between callbacks. A callback waiting for
+	// an SDK event must also select cancellation so idle providers are closed.
+	streamContext := gmw.Ctx(c)
+	clientClosed := c.Writer.CloseNotify()
+	disconnected := c.Stream(func(w io.Writer) bool {
+		var event types.ConverseStreamOutput
+		var ok bool
+		select {
+		case <-streamContext.Done():
+			observer.Fail(streamContext.Err())
+			return false
+		case <-clientClosed:
+			observer.Fail(context.Canceled)
+			return false
+		case event, ok = <-stream.Events():
+		}
 		if !ok {
+			observer.Fail(stream.Err())
+			if !observer.Complete() {
+				return false
+			}
 			if !finalizer.FinalizeOnClose() {
 				return false
 			}
@@ -406,9 +411,8 @@ func StreamHandler(c *gin.Context, awsCli *bedrockruntime.Client) (*relaymodel.E
 								},
 							},
 						}
-						if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-							lg.Error("error rendering stream response", zap.Error(err))
-							return true
+						if err := observer.Render(c, response); err != nil {
+							return false // the observer retains and reports the failure
 						}
 					}
 				}
@@ -416,9 +420,13 @@ func StreamHandler(c *gin.Context, awsCli *bedrockruntime.Client) (*relaymodel.E
 			return true
 
 		case *types.ConverseStreamOutputMemberMessageStop:
+			observer.RecordStop()
 			return finalizer.RecordStop(convertStopReason(string(v.Value.StopReason)))
 
 		case *types.ConverseStreamOutputMemberMetadata:
+			if !observer.RecordMetadata(v.Value.Usage) {
+				return false
+			}
 			return finalizer.RecordMetadata(v.Value.Usage)
 
 		default:
@@ -427,5 +435,5 @@ func StreamHandler(c *gin.Context, awsCli *bedrockruntime.Client) (*relaymodel.E
 		}
 	})
 
-	return nil, &usage
+	return observer.Finish(disconnected, stream.Err())
 }

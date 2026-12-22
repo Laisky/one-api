@@ -35,9 +35,9 @@ func moonshotaiModels() map[string]adaptor.ModelConfig {
 			Description:                 "Moonshot Kimi K2 Thinking reasoning MoE model with 262K context on SiliconFlow.",
 		},
 		"moonshotai/Kimi-K2.5": {
-			Ratio:                       nativeRate(3.15),
-			CompletionRatio:             5,
-			CachedInputRatio:            nativeRate(0.49),
+			Ratio:                       nativeRate(5.39), // routed to Kimi-K2.6
+			CompletionRatio:             28.0 / 5.39,
+			CachedInputRatio:            nativeRate(1.4),
 			ContextLength:               262144,
 			MaxOutputTokens:             262144,
 			InputModalities:             []string{"text", "image"},
@@ -48,7 +48,7 @@ func moonshotaiModels() map[string]adaptor.ModelConfig {
 			DefaultReasoningEffort:      "medium",
 			Quantization:                "fp8",
 			HuggingFaceID:               "moonshotai/Kimi-K2.5",
-			Description:                 "Moonshot Kimi K2.5 native multimodal MoE (1T/32B) agentic model with 256K context and switchable thinking modes on SiliconFlow.",
+			Description:                 "Moonshot Kimi K2.5 native multimodal MoE (1T/32B) agentic model with 256K context and switchable thinking modes on SiliconFlow. SiliconFlow routes this name to Kimi-K2.6 since 2026-06-11.",
 		},
 		"moonshotai/Kimi-K2.6": {
 			Ratio:                       nativeRate(5.39),

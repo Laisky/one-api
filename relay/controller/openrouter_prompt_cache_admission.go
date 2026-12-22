@@ -25,16 +25,12 @@ func inspectOpenRouterPromptCacheWrites(payload any) (bool, error) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return false, errors.Wrap(err, "decode OpenRouter cache request")
 	}
-	intent, err := openai.InspectPromptCacheWriteIntentRoot(root)
+	intent, err := promptCacheWriteIntent(root)
 	if err != nil {
 		return false, err
 	}
-	if messages, ok := root["messages"]; ok {
-		chat, err := openai.InspectPromptCacheWriteIntentRoot(map[string]json.RawMessage{"input": messages})
-		if err != nil {
-			return false, err
-		}
-		intent.Breakpoints += chat.Breakpoints
+	if intent.Extended {
+		return false, errors.WithStack(openai.ErrExtendedLifetimeUnsupported())
 	}
 	if input, ok := root["input"]; ok {
 		// The structural Anthropic scanner normally reads Chat messages.

@@ -438,7 +438,8 @@ func coerceNonNegativeInt(value any) int {
 	return 0
 }
 
-// ToModelUsage converts ResponseAPIUsage to model.Usage for compatibility.
+// ToModelUsage converts ResponseAPIUsage to model.Usage for compatibility. Tokens
+// that the provider counted only in the total are added to the counter they belong to.
 func (r *ResponseAPIUsage) ToModelUsage() *model.Usage {
 	if r == nil {
 		return nil
@@ -455,8 +456,54 @@ func (r *ResponseAPIUsage) ToModelUsage() *model.Usage {
 	}
 	usage.PromptTokensDetails = r.InputTokensDetails.toModel()
 	usage.CompletionTokensDetails = r.OutputTokensDetails.toModel()
+	usage.RestateFromTotal()
 	usage.NormalizeCacheWriteTokens()
 	return usage
+}
+
+// restatedBody returns the provider's JSON for the client with r's counters in
+// OpenAI semantics. Parameters: raw is the Responses object or event that carried r.
+// Returns: raw itself when the provider already counts that way.
+func (r *ResponseAPIUsage) restatedBody(raw []byte) []byte {
+	usage := r.ToModelUsage()
+	if usage == nil || (usage.PromptTokens == r.InputTokens && usage.CompletionTokens == r.OutputTokens) {
+		return raw
+	}
+	return model.RewriteUsageCounters(raw, usage)
+}
+
+// SettlementReceipt converts the usage of one finished Responses API response to
+// a receipt that is priced on its own, so every turn of a WebSocket session keeps
+// its own processing tier, context tier and cache-write lifetimes. Append it to
+// model.Usage.SettlementReceipts as is: merging turns would add their prompts and
+// select a costlier context tier. Parameters: reported is the service_tier of the
+// response and requested the one stated in the request, which prices the turn
+// when the provider reports none. Returns: the receipt, empty for nil usage.
+func (r *ResponseAPIUsage) SettlementReceipt(reported, requested string) model.UsageReceipt {
+	usage := r.ToModelUsage()
+	if usage == nil {
+		return model.UsageReceipt{}
+	}
+	tier := strings.TrimSpace(reported)
+	if tier == "" {
+		tier = strings.TrimSpace(requested)
+	}
+	receipt := model.UsageReceipt{
+		PromptTokens: max(usage.PromptTokens, 0), CompletionTokens: max(usage.CompletionTokens, 0),
+		CacheWrite5mTokens: max(usage.CacheWrite5mTokens, 0), CacheWrite1hTokens: max(usage.CacheWrite1hTokens, 0),
+		CacheWrite12hTokens: max(usage.CacheWrite12hTokens, 0), ServiceTier: tier,
+	}
+	if usage.PromptTokensDetails != nil {
+		receipt.CachedTokens = max(usage.PromptTokensDetails.CachedTokens, 0)
+	}
+	usage.PromptCache = model.PromptCacheIncluded
+	if usage.PromptIncludesCacheBuckets("") {
+		// Receipts count uncached input only. An inconsistent provider receipt
+		// keeps its whole input, so it is never under-billed.
+		receipt.PromptTokens = max(receipt.PromptTokens-receipt.CachedTokens-receipt.CacheWrite5mTokens-
+			receipt.CacheWrite1hTokens-receipt.CacheWrite12hTokens, 0)
+	}
+	return receipt
 }
 
 // FromModelUsage converts model.Usage to ResponseAPIUsage for compatibility.

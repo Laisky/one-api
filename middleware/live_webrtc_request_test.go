@@ -104,7 +104,7 @@ func TestGetRequestModelLiveWebRTCSessionCreateRejects(t *testing.T) {
 }
 
 // TestLiveWebRTCSessionCreateScope verifies that only a POST on exactly
-// /v1/live/sessions reads the body model: the WebSocket handshake keeps its
+// /v1/live/sessions or /v1/live/connections reads the body model: the WebSocket handshake keeps its
 // optional query model and no model check, and other Live paths are untouched.
 // Parameters: t is the test handle.
 func TestLiveWebRTCSessionCreateScope(t *testing.T) {
@@ -118,7 +118,9 @@ func TestLiveWebRTCSessionCreateScope(t *testing.T) {
 		{http.MethodPut, "/v1/live/sessions"},
 		{http.MethodPost, "/v1/live/sessions/"},
 		{http.MethodPost, "/v1/live/sessions/sess_123/fork"},
-		{http.MethodPost, "/v1/live/connections"},
+		{http.MethodGet, "/v1/live/connections"},
+		{http.MethodPost, "/v1/live/connections/conn_123"},
+		{http.MethodPost, "/v1/live/webhooks/018f0000-0000-7000-8000-000000009703"},
 	}
 	for _, tc := range cases {
 		label := tc.method + " " + tc.path

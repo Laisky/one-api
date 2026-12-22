@@ -71,6 +71,7 @@ func terminalWSEvent(t *testing.T, eventType, status, id string, output int) []b
 func startTerminalWSFixture(t *testing.T, firstEvents [][]byte, closeAfterEvents, continueSession bool, secondEvents ...[][]byte) *terminalWSFixture {
 	t.Helper()
 	xaiVideoSetup(t, terminalWSBalance, false)
+	limitWSDrain(t, 200*time.Millisecond)
 	canonicalAdmissionConfiguration(t)
 	require.Equal(t, "sqlite", model.DB.Dialector.Name())
 	oldEstimate := config.PreconsumeTokenForBackgroundRequest

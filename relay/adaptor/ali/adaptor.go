@@ -92,6 +92,8 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		return aliEmbeddingRequest, nil
 	default:
 		aliRequest := ConvertRequest(*request)
+		search := RequestedSearch(c, request.Model, request)
+		aliRequest.Parameters.EnableSearch, aliRequest.Parameters.SearchOptions = search.On, search.Options
 		return aliRequest, nil
 	}
 }
@@ -330,7 +332,7 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	return defaultPricing.GetCompletionRatio(modelName)
 }
 
-// DefaultToolingConfig returns Alibaba's tool policy defaults (none documented publicly as of 2025-11-12).
+// DefaultToolingConfig returns Alibaba's published prices of built-in tools.
 func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 	return AliToolingDefaults
 }

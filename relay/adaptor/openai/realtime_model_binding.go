@@ -36,7 +36,7 @@ func enforceRealtimeSessionUpdate(frame []byte, boundModel, originModel string, 
 	case "session.update":
 	case "transcription_session.update":
 		if !transcription {
-			return frame, errors.Wrap(ErrModelSwitchDenied, "cannot change a conversation into a transcription session")
+			return frame, errors.Wrap(ErrModelSwitchDenied, "cannot change a conversation into a transcription session; connect with ?intent=transcription")
 		}
 	default:
 		return frame, nil
@@ -53,7 +53,7 @@ func enforceRealtimeSessionUpdate(frame []byte, boundModel, originModel string, 
 				expected = "transcription"
 			}
 			if err := json.Unmarshal(value, &requested); err != nil || requested != expected {
-				return frame, errors.Wrap(ErrModelSwitchDenied, "session type does not match the handshake")
+				return frame, errors.Wrap(ErrModelSwitchDenied, "session type does not match the handshake; open a transcription session with ?intent=transcription")
 			}
 		}
 	}

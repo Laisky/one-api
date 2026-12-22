@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"maps"
 
@@ -39,7 +40,7 @@ func hasBillableUsage(usage *relaymodel.Usage) bool {
 		return false
 	}
 	if usage.PromptTokens > 0 || usage.CompletionTokens > 0 || usage.ToolsCost > 0 ||
-		usage.CacheWrite5mTokens > 0 || usage.CacheWrite1hTokens > 0 || usage.CacheWrite12hTokens > 0 || usage.CacheWriteTokens > 0 || usage.Realtime != nil {
+		usage.CacheWrite5mTokens > 0 || usage.CacheWrite1hTokens > 0 || usage.CacheWrite12hTokens > 0 || usage.CacheWriteTokens > 0 || usage.PromptAudioSeconds > 0 || usage.Realtime != nil {
 		return true
 	}
 	if d := usage.PromptTokensDetails; d != nil {
@@ -113,13 +114,21 @@ func recordZeroCostAfterFailure(c *gin.Context, userID int, requestID string) er
 
 // reportedCostFloorMetadata records that settlement charged the provider's
 // reported cost because it exceeded the catalog price (OpenRouter's
-// usage.cost), so an auditor can tell the charge from a catalog price.
-// Parameters: metadata is the consume-log metadata (not mutated), usage the
-// settled receipt and result its computed price. It returns metadata
-// unchanged unless the floor applied.
+// usage.cost), so an auditor can tell the charge from a catalog price. It also
+// records the processing tier, multiplier and 12-hour cache writes that priced
+// the request, and labels a price the receipt does not confirm. Parameters: metadata
+// is the consume-log metadata (not mutated), usage the settled receipt and result its
+// computed price. It returns metadata unchanged for a standard request charged at the
+// catalog price.
 func reportedCostFloorMetadata(metadata model.LogMetadata, usage *relaymodel.Usage, result quotautil.ComputeResult) model.LogMetadata {
-	if usage == nil || !result.ReportedCostFloor {
+	if usage == nil {
 		return metadata
+	}
+	metadata = model.AppendProcessingMetadata(metadata, model.ProcessingLogDetail{
+		ServiceTier: result.ServiceTier, Multiplier: result.ProcessingMultiplier, CacheWrite12hTokens: usage.CacheWrite12hTokens,
+	})
+	if !result.ReportedCostFloor {
+		return UpperBoundMetadata(metadata, cmp.Or(result.UpperBoundReason, usage.BillingUpperBoundReason))
 	}
 	out := cloneLogMetadata(metadata)
 	out["billing_source"] = "provider_reported_cost"

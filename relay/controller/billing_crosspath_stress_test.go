@@ -70,8 +70,9 @@ func TestBilling_CrossPathConcurrency_ExactAccounting(t *testing.T) {
 	// (production uses MySQL/Postgres which handle the write concurrency natively).
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err)
+	previousMaxOpen := sqlDB.Stats().MaxOpenConnections
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { sqlDB.SetMaxOpenConns(config.SQLMaxOpenConns) })
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(previousMaxOpen) })
 	require.NoError(t, model.DB.Exec("PRAGMA busy_timeout = 30000").Error)
 
 	const (

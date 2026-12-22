@@ -60,18 +60,6 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 		)
 	}
 
-	// WebSocket response.create frames bypass native HTTP's Standard
-	// service-tier and cache-lifetime guard. Until frame-level price contracts
-	// and actual-tier receipts are qualified, models whose billing policy is
-	// HTTP-only must use HTTP. Other model handshakes are unchanged.
-	if policy, declared := openai.NativeModelBillingPolicy(meta.ChannelType, meta.ActualModelName); declared && !policy.PermitsWebSocket() {
-		return true, openai.ErrorWrapper(
-			errors.Errorf("%s WebSocket billing is not qualified; use HTTP Responses", meta.ActualModelName),
-			"response_websocket_model_billing_not_supported",
-			http.StatusBadRequest,
-		)
-	}
-
 	// Refuse handshakes that did not pin a model. Without a bound model the
 	// per-event WS guard skips enforcement (the guard's backward-compat
 	// branch), which would let a client send response.create events with
@@ -128,15 +116,29 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	// The observer captures immutable policy and synchronized work counters.
 	// Both proxy legs drain before the request goroutine touches gin.Context.
 	meter := newDeepSeekWSConservativeMeter(c)
-	tierFunding := newResponseWSTierFunding(c, meta, preConsumedQuota)
+	hostedTools := newResponseWSHostedTools(c, meta)
+	turns := newResponseWSTurns(c, meta, preConsumedQuota)
 	var frameFunded atomic.Int64
 	bizErrResult, usage, observedResponses := openai.ResponseAPIWebSocketHandlerWithAdmission(
-		c, meta, responseWebSocketToolAdmission(c, meta, &frameFunded, tierFunding), openai.ResponseAPIWebSocketObservers{
+		c, meta, responseWebSocketToolAdmission(c, meta, &frameFunded, turns), openai.ResponseAPIWebSocketObservers{
 			OnForwardedCreate: meter.onForwardedCreate,
 			OnUpstreamEvent: func(frame []byte) {
 				meter.onUpstreamEvent(frame)
-				tierFunding.observe(frame)
+				hostedTools.observe(frame)
+				turns.observe(frame)
 			},
+			// The provider can answer before OnForwardedCreate runs, so the turn and
+			// its tools are recorded before the frame is sent.
+			PrepareCreate: func(frame []byte) ([]byte, string, error) {
+				outbound, tier, err := turns.prepare(frame)
+				if err == nil {
+					hostedTools.declare(outbound)
+				}
+				return outbound, tier, err
+			},
+			OnTurnOutcome: turns.settle,
+			Drain: openai.ResponseAPIWebSocketDrain{Limit: responseWSDrainLimit, Stop: responseWSDrainStop,
+				Grace: responseWSDrainGrace()},
 		},
 	)
 	// Both proxy goroutines have drained. Include every incremental atomic
@@ -161,7 +163,15 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	if usage == nil {
 		usage = &relaymodel.Usage{}
 	}
+	if turns.unused() {
+		// The caller sent no create, or the provider answered every one with an error
+		// before starting a response. Nothing was used, as for a refused HTTP request.
+		scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "ws_without_provider_work")
+		return true, nil
+	}
 	meter.settle(c, meta, &usage)
+	hostedTools.settle(c, usage)
+	turns.finish(usage)
 
 	lg.Debug("response api websocket completed with usage",
 		zap.Int("prompt_tokens", usage.PromptTokens),
@@ -189,7 +199,7 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	// receipts instead use post-billing to finalize the estimated charge and its
 	// provenance in the consume log and request-cost record.
 	//
-	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.ToolsCost == 0 && usage.BillingEstimateReason == "" {
+	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.ToolsCost == 0 && usage.BillingEstimateReason == "" && len(usage.SettlementReceipts) == 0 {
 		lg.Warn("response api websocket returned zero usage, keeping pre-consumed quota as-is",
 			zap.Int64("pre_consumed_quota", preConsumedQuota),
 			zap.String("model", meta.ActualModelName),
@@ -296,7 +306,7 @@ func scheduleWebSocketPostBilling(
 		logMessage:          "CRITICAL BILLING TIMEOUT (websocket)",
 		includeElapsedField: false,
 	}, func(ctx context.Context) {
-		quota := postConsumeResponseAPIQuota(ctx, usage, meta,
+		quota := postConsumeResponseAPIQuota(withSettlementFloor(ctx, usage), usage, meta,
 			&openai.ResponseAPIRequest{Model: meta.ActualModelName},
 			preConsumedQuota, modelRatio, channelModelRatio, groupRatio,
 			channelModelConfigs, channelCompletionRatio)

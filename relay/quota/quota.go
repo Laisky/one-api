@@ -2,6 +2,7 @@ package quota
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	modelcfg "github.com/Laisky/one-api/model"
@@ -22,6 +23,26 @@ type ComputeInput struct {
 	ChannelCompletionRatio map[string]float64
 	PricingAdaptor         adaptor.Adaptor
 	RequestTime            time.Time
+	// ServiceTier is the processing tier to price when Usage reports none:
+	// the requested tier at admission, or a session's tier at settlement.
+	ServiceTier string
+	// ResidencyMultiplier scales every price for a regional processing surcharge
+	// the channel or request selects. Zero means no surcharge.
+	ResidencyMultiplier float64
+	// ModelResidency returns the surcharge factor of another model that a receipt
+	// names, such as a session's transcription model. Nil applies
+	// ResidencyMultiplier to every receipt.
+	ModelResidency func(modelName string) float64
+	// RequestAudio is the audio the request exchanged. Receipt tokens without a
+	// modality can then be audio and pay its price.
+	RequestAudio relaymodel.RequestAudio
+
+	// residency is the surcharge already folded into GroupRatio, zero before
+	// withResidency, and configuredGroup is the group ratio without it.
+	residency, configuredGroup float64
+	// part marks one receipt of a request. The provider-reported cost then bounds the
+	// sum of all receipts, not each of them.
+	part bool
 }
 
 // ComputeResult captures the outcome of a quota calculation, including
@@ -36,25 +57,43 @@ type ComputeResult struct {
 	// UnpricedModality reports a native Live receipt with usage in a modality
 	// its tariff cannot price; settlement keeps the funded estimate for it.
 	UnpricedModality bool
+	// FallbackPriced reports a Realtime receipt without a price of its own that was
+	// charged at the rates of the session's model. Admission treats such usage as
+	// unpriced; settlement charges it.
+	FallbackPriced bool
 	// BillingIssues marks unresolved Realtime receipts; never silently treat them as fully settled.
 	BillingIssues []string
 	// UpperBoundReason labels a charge that priced receipt tokens the provider
-	// did not attribute to a modality at the highest applicable modality price.
-	UpperBoundReason    string
-	TotalQuota          int64
-	PromptTokens        int
-	CompletionTokens    int
-	CachedPromptTokens  int
-	UsedModelRatio      float64
-	UsedCompletionRatio float64
+	// did not attribute to a modality at the highest applicable modality price, or
+	// a processing tier at a price the provider does not confirm.
+	UpperBoundReason string
+	// ServiceTier is the processing tier whose price was charged, empty for the
+	// standard one; ProcessingMultiplier is the factor that tier, inference speed
+	// and location applied to the standard token rates.
+	ServiceTier          string
+	ProcessingMultiplier float64
+	TotalQuota           int64
+	PromptTokens         int
+	CompletionTokens     int
+	CachedPromptTokens   int
+	UsedModelRatio       float64
+	UsedCompletionRatio  float64
 }
 
 // Compute calculates the quota required for the provided usage snapshot.
 // It mirrors the logic used in controller helper functions so streaming
 // billing and final reconciliation share the same pricing semantics.
 func Compute(input ComputeInput) ComputeResult {
-	result, _ := computeWithEmbeddingTariff(input)
-	return result
+	nested := input.residency != 0
+	input = input.withResidency()
+	result, ok := computeUsageReceipts(input)
+	if !ok {
+		result, _ = computeWithEmbeddingTariff(input)
+	}
+	if nested {
+		return result
+	}
+	return input.surcharged(result)
 }
 
 // computeWithEmbeddingTariff returns the quota calculation and its exact
@@ -84,9 +123,8 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 	usedCompletionRatio := prices.completion
 
 	cachedPrompt := 0
-	cachedPromptRaw := 0
 	if usage.PromptTokensDetails != nil {
-		cachedPromptRaw = max(usage.PromptTokensDetails.CachedTokens, 0)
+		cachedPrompt = max(usage.PromptTokensDetails.CachedTokens, 0)
 	}
 	nonCachedPrompt := max(promptTokens, 0)
 	nonCachedCompletion := completionTokens
@@ -107,54 +145,15 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 		cachedInputPrice = eff.CachedInputRatio * input.GroupRatio
 	}
 
-	write5m := usage.CacheWrite5mTokens
-	write1h := usage.CacheWrite1hTokens
-	if write5m < 0 {
-		write5m = 0
-	}
-	if write1h < 0 {
-		write1h = 0
-	}
-
-	// Anthropic-semantics receipts report prompt tokens as uncached input only,
-	// with cache reads and writes in separate buckets; those buckets must not be
-	// clamped or subtracted from the prompt. The receipt's declared semantics
-	// decide, shared with the Claude usage presentation (PromptIncludesCacheBuckets).
-	promptExcludesCacheBuckets := !usage.PromptIncludesCacheBuckets(input.ModelName)
-	if promptExcludesCacheBuckets {
-		cachedPrompt = cachedPromptRaw
-	} else {
-		cachedPrompt = min(cachedPromptRaw, promptTokens)
-		nonCachedPrompt = promptTokens - cachedPrompt
-		if write5m+write1h > nonCachedPrompt {
-			writeExcess := write5m + write1h - nonCachedPrompt
-			if write1h >= writeExcess {
-				write1h -= writeExcess
-			} else {
-				writeExcess -= write1h
-				write1h = 0
-				if write5m >= writeExcess {
-					write5m -= writeExcess
-				} else {
-					write5m = 0
-				}
-			}
-			nonCachedPrompt = 0
-		} else {
-			nonCachedPrompt -= write5m + write1h
-		}
-	}
+	write5m := max(usage.CacheWrite5mTokens, 0)
+	write1h := max(usage.CacheWrite1hTokens, 0)
+	write12h := max(usage.CacheWrite12hTokens, 0)
 
 	write5mPrice := normalInputPrice
 	if eff.CacheWrite5mRatio < 0 {
 		write5mPrice = 0
 	} else if eff.CacheWrite5mRatio > 0 {
 		write5mPrice = eff.CacheWrite5mRatio * input.GroupRatio
-	}
-	// A write in a tier without a published write price stays an unpriced
-	// estimate, but never below the publisher's documented generic write rule.
-	if multiplier, unpriced := unpricedCacheWriteInputMultiplier(input, resolvedModelCfg); unpriced {
-		write5mPrice = max(write5mPrice, normalInputPrice*multiplier)
 	}
 
 	write1hPrice := normalInputPrice
@@ -164,23 +163,54 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 		write1hPrice = eff.CacheWrite1hRatio * input.GroupRatio
 	}
 
-	promptCost := float64(nonCachedPrompt) * normalInputPrice
+	write12hPrice, write12hUnpriced := cacheWrite12hPrice(eff, normalInputPrice, input.GroupRatio)
+
+	// Anthropic-semantics receipts report prompt tokens as uncached input only,
+	// with cache reads and writes in separate buckets; those buckets must not be
+	// clamped or subtracted from the prompt. The receipt's declared semantics
+	// decide, shared with the Claude usage presentation (PromptIncludesCacheBuckets).
 	upperBoundReason := ""
+	promptExcludesCacheBuckets := !usage.PromptIncludesCacheBuckets(input.ModelName)
+	if !promptExcludesCacheBuckets {
+		var contradictory bool
+		nonCachedPrompt, contradictory = fitCacheBuckets(promptTokens, cacheBucket{&write12h, write12hPrice},
+			cacheBucket{&write1h, write1hPrice}, cacheBucket{&write5m, write5mPrice}, cacheBucket{&cachedPrompt, cachedInputPrice})
+		if contradictory && normalInputPrice > 0 {
+			upperBoundReason = ContradictoryCacheBucketsReason
+		}
+	}
+
+	promptCost := float64(nonCachedPrompt) * normalInputPrice
+	embeddingPriced := false
 	if hasResolvedModelCfg {
 		// The applicable tier selects the embedding block (pricing.EffectivePricing.Embedding).
+		// The block's own prices are standard ones, unlike the scaled token rates.
 		if multimodalPromptCost, upperBound, ok := computeEmbeddingPromptCost(nonCachedPrompt, usage.PromptTokensDetails,
-			eff.Embedding, input.GroupRatio, normalInputPrice, usage.EmbeddingMedia.Modalities()); ok {
-			promptCost = multimodalPromptCost
+			eff.Embedding, input.GroupRatio*prices.processing, normalInputPrice, usage.EmbeddingMedia.Modalities()); ok {
+			promptCost, embeddingPriced = multimodalPromptCost, true
 			if upperBound {
 				upperBoundReason = EmbeddingUpperBoundReason
 			}
 		}
 	}
 
-	audioSurcharge, audioUnpriced := nativeGoogleAudioSurcharge(usage, resolvedModelCfg, normalInputPrice, cachedInputPrice, cachedPrompt)
+	if upperBoundReason == "" && normalInputPrice > 0 && serviceTierUnconfirmed(input, resolvedModelCfg) {
+		upperBoundReason = serviceTierUpperBoundReason
+	}
+
+	pricedPrompt := max(promptTokens, 0)
+	if promptExcludesCacheBuckets {
+		pricedPrompt += cachedPrompt
+	}
+	audioSurcharge, audioReason := audioTokenSurcharge(input,
+		textTokenPrices{input: normalInputPrice, cached: cachedInputPrice, output: normalOutputPrice, scale: input.GroupRatio * prices.processing},
+		pricedPrompt, cachedPrompt, embeddingPriced || eff.Embedding != nil)
+	if audioReason != "" {
+		upperBoundReason = strings.TrimPrefix(upperBoundReason+";"+audioReason, ";")
+	}
 	cost := promptCost + audioSurcharge + float64(cachedPrompt)*cachedInputPrice +
 		float64(nonCachedCompletion)*normalOutputPrice +
-		float64(write5m)*write5mPrice + float64(write1h)*write1hPrice
+		float64(write5m)*write5mPrice + float64(write1h)*write1hPrice + float64(write12h)*write12hPrice
 
 	totalQuota := int64(math.Ceil(cost)) + usage.ToolsCost
 	if (usedModelRatio*input.GroupRatio) != 0 && totalQuota <= 0 {
@@ -200,10 +230,10 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 	return ComputeResult{
 		ReportedCostFloor: reportedCostFloor,
 		// Preserve unsupported provider-priced usage as an auditable estimate.
-		// Native HTTP forbids 12h retention and unpriced service tiers at admission,
-		// but an unexpected provider receipt must not be settled as Standard.
-		UnpricedUsage: audioUnpriced || usage.CacheWrite12hTokens > 0 || durationOnly ||
-			hasUnpricedOpenAIReceipt(input, resolvedModelCfg),
+		// Admission forbids 12h retention and service tiers without a price, but
+		// an unexpected provider receipt must not be settled as Standard.
+		UnpricedUsage: (write12h > 0 && write12hUnpriced) || durationOnly ||
+			hasUnpricedOpenAIReceipt(input, resolvedModelCfg) || hasUnpricedProcessing(input, resolvedModelCfg),
 		BillingIssues:       billingIssues,
 		UpperBoundReason:    upperBoundReason,
 		TotalQuota:          totalQuota,
@@ -212,7 +242,28 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 		CachedPromptTokens:  cachedPrompt,
 		UsedModelRatio:      usedModelRatio,
 		UsedCompletionRatio: usedCompletionRatio,
+		ServiceTier:         prices.serviceTier, ProcessingMultiplier: prices.processing,
 	}, eff.Embedding
+}
+
+// unpricedCacheWrite12hInputMultiplier estimates a 12-hour cache write of a model
+// without a published price at OpenAI's documented generic rule, 2.5 times the
+// uncached input rate.
+const unpricedCacheWrite12hInputMultiplier = 2.5
+
+// cacheWrite12hPrice returns the group-adjusted price per token of a 12-hour
+// cache write. Parameters: eff is the selected tariff, normalInput the
+// group-adjusted input price and group the group ratio. Returns: the price and
+// whether it is only an estimate because the tariff states none.
+func cacheWrite12hPrice(eff pricing.EffectivePricing, normalInput, group float64) (float64, bool) {
+	switch {
+	case eff.CacheWrite12hRatio < 0:
+		return 0, false
+	case eff.CacheWrite12hRatio > 0:
+		return eff.CacheWrite12hRatio * group, false
+	default:
+		return normalInput * unpricedCacheWrite12hInputMultiplier, true
+	}
 }
 
 // hasModelRatioFlatOverride reports whether overrides contains a true legacy flat model-ratio override.

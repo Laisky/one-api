@@ -127,7 +127,7 @@ type legacyClaudeFixture struct {
 	// settlement bills; otherwise usage is estimated by the adaptor.
 	receiptUsage bool
 	// reservationOnly reports a provider that returns no usage at all, so
-	// settlement retains the admission reservation.
+	// settlement charges at least the admission reservation.
 	reservationOnly bool
 	// noChatStreamControl, when set, explains why the Chat Completions
 	// controller cannot relay this provider's stream for the billing control.

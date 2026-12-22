@@ -12,9 +12,12 @@ import (
 
 // TestNativeResponseWireBoundaryRejectsUnmeteredTools verifies that hosted
 // tools cannot escape billing validation simply because their type is unknown.
+// Hosted tools with a price are admitted by the channel's tool policy instead;
+// TestHostedToolHTTPCharges and TestHostedToolHTTPRefusals pin their charges and
+// refusals.
 func TestNativeResponseWireBoundaryRejectsUnmeteredTools(t *testing.T) {
 	t.Parallel()
-	for _, toolType := range []string{"image_generation", "code_interpreter", "file_search", "computer", "computer_use_preview", "mcp", "future_paid_tool"} {
+	for _, toolType := range []string{"future_paid_tool", "code_interpreter_v2", "web_search_preview_next"} {
 		t.Run(toolType, func(t *testing.T) {
 			t.Parallel()
 			raw, err := json.Marshal(map[string]any{
@@ -34,10 +37,31 @@ func TestNativeResponseWireBoundaryRejectsUnmeteredTools(t *testing.T) {
 	}
 }
 
+// TestNativeResponseWireBoundaryKeepsHostedToolSettings verifies that a priced
+// hosted tool reaches the provider with every setting its charge depends on.
+func TestNativeResponseWireBoundaryKeepsHostedToolSettings(t *testing.T) {
+	t.Parallel()
+	const tools = `[{"type":"code_interpreter","container":{"type":"auto","memory_limit":"4g"}},{"type":"file_search","vector_store_ids":["vs_1"]},` +
+		`{"type":"image_generation","model":"gpt-image-2.6-sunburst","quality":"low","size":"1024x1024"},{"type":"shell","environment":{"type":"container_auto","memory_limit":"16g"}}]`
+	raw := []byte(`{"model":"gpt-4o","input":"hello","tools":` + tools + `}`)
+	var request openai.ResponseAPIRequest
+	require.NoError(t, json.Unmarshal(raw, &request))
+	wire, _, _, err := normalizeResponseAPIRawBody(raw, &request, channeltype.OpenAI)
+	require.NoError(t, err)
+	var root struct {
+		Tools json.RawMessage `json:"tools"`
+	}
+	require.NoError(t, json.Unmarshal(wire, &root))
+	require.JSONEq(t, tools, string(root.Tools))
+}
+
 // TestNativeResponseWireBoundaryFiltersUnknownRoots verifies that raw extension
 // fields cannot bypass the controlled passthrough policy and that a conversation
 // selector, which only the owner-scoped gateway store can resolve, never reaches
-// the provider.
+// the provider. max_tool_calls was once the example of an unknown field here, from
+// the time when the gateway could not meter hosted tools. It is OpenAI's documented
+// limit on built-in tool calls, so dropping it made callers pay for more calls than
+// they allowed; it must be forwarded.
 func TestNativeResponseWireBoundaryFiltersUnknownRoots(t *testing.T) {
 	t.Parallel()
 	raw := []byte(`{"model":"gpt-4o","input":"hello","conversation":"conv_test","max_tool_calls":100,"vendor_extra":true}`)
@@ -48,7 +72,7 @@ func TestNativeResponseWireBoundaryFiltersUnknownRoots(t *testing.T) {
 	require.True(t, changed)
 	var root map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(wire, &root))
-	require.NotContains(t, root, "max_tool_calls")
+	require.JSONEq(t, "100", string(root["max_tool_calls"]))
 	require.NotContains(t, root, "vendor_extra")
 	require.NotContains(t, root, "conversation")
 	require.JSONEq(t, `"hello"`, string(root["input"]))

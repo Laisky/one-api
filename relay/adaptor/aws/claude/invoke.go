@@ -82,21 +82,23 @@ func Handler(c *gin.Context, client *bedrockruntime.Client, modelName string) (r
 	logger.Debug("received AWS Claude Invoke response", zap.Int("body_bytes", len(response.Body)))
 	var envelope struct {
 		Type  string          `json:"type"`
+		Model string          `json:"model"`
 		Usage json.RawMessage `json:"usage"`
 		Error anthropic.Error `json:"error"`
 	}
 	if err := decodeInvokeJSON(response.Body, &envelope); err != nil {
 		return invokeError(err), nil
 	}
-	var receipt invokeUsageReceipt
-	if err := receipt.apply(envelope.Usage); err != nil {
+	receipt := anthropic.NewUsageReceipt(c)
+	receipt.SetModel(envelope.Model)
+	if err := receipt.Apply(envelope.Usage); err != nil {
 		return invokeError(err), nil
 	}
-	usage = receipt.snapshot()
+	usage = receipt.Snapshot()
 	if envelope.Type != "message" || envelope.Error.Type != "" {
 		return invokeError(errors.New("Claude Invoke returned an error or invalid message envelope")), usage
 	}
-	if receipt.input == nil || receipt.output == nil {
+	if !receipt.Complete() {
 		return invokeError(errors.New("Claude Invoke response has no complete token receipt")), usage
 	}
 	var encoded []byte

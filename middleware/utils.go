@@ -162,9 +162,14 @@ func shouldLogAsWarning(statusCode int, err error) bool {
 	}
 }
 
-// liveSessionsPath is the GPT-Live session endpoint: GET upgrades to the
-// WebSocket transport and POST creates a WebRTC session.
-const liveSessionsPath = "/v1/live/sessions"
+const (
+	// liveSessionsPath is the GPT-Live session endpoint: GET upgrades to the
+	// WebSocket transport and POST creates a WebRTC session.
+	liveSessionsPath = "/v1/live/sessions"
+	// liveConnectionsPath creates an Instant Connect ticket, whose body names the
+	// session settings the same way.
+	liveConnectionsPath = "/v1/live/connections"
+)
 
 // liveWebRTCSessionBody is the part of a GPT-Live WebRTC session-creation body
 // that authorization and routing read. The session object is kept raw so its
@@ -180,20 +185,31 @@ type liveWebRTCSessionModel struct {
 }
 
 // isLiveWebRTCSessionCreate reports whether the request creates a GPT-Live
-// WebRTC session (POST /v1/live/sessions). The router does not redirect or
-// serve a trailing slash, so the path must match exactly.
+// WebRTC session (POST /v1/live/sessions) or a ticket for one
+// (POST /v1/live/connections). The router does not redirect or serve a trailing
+// slash, so the path must match exactly.
 //
 // Parameters:
 //   - c: current gin context.
 //
 // Returns:
-//   - bool: true for a POST on exactly /v1/live/sessions.
+//   - bool: true for a POST on exactly one of the two paths.
 func isLiveWebRTCSessionCreate(c *gin.Context) bool {
 	if c == nil || c.Request == nil || c.Request.URL == nil {
 		return false
 	}
 
-	return c.Request.Method == http.MethodPost && c.Request.URL.Path == liveSessionsPath
+	return c.Request.Method == http.MethodPost &&
+		(c.Request.URL.Path == liveSessionsPath || c.Request.URL.Path == liveConnectionsPath)
+}
+
+// isRealtimeCall reports whether a request creates or addresses a Realtime call, which
+// carries its media over WebRTC or SIP. Parameters: c is the request context. Returns: true
+// for every path below /v1/realtime/calls and for a WebSocket that names a call_id.
+func isRealtimeCall(c *gin.Context) bool {
+	path := c.Request.URL.Path
+	return path == "/v1/realtime/calls" || strings.HasPrefix(path, "/v1/realtime/calls/") ||
+		(path == "/v1/realtime" && c.Query("call_id") != "")
 }
 
 // getLiveWebRTCSessionModel reads session.model from a GPT-Live WebRTC
@@ -204,7 +220,7 @@ func isLiveWebRTCSessionCreate(c *gin.Context) bool {
 // check a different model than the one the provider creates.
 //
 // Parameters:
-//   - c: current gin context of a POST /v1/live/sessions request.
+//   - c: current gin context of a request matched by isLiveWebRTCSessionCreate.
 //
 // Returns:
 //   - string: the session model, never empty on success.
@@ -216,7 +232,7 @@ func getLiveWebRTCSessionModel(c *gin.Context) (string, error) {
 		return "", errors.Wrap(err, "read live session request body")
 	}
 	if !common.IsJSONRequestBody(c, requestBody) {
-		return "", errors.New("POST /v1/live/sessions requires a JSON body such as " +
+		return "", errors.New("POST " + c.Request.URL.Path + " requires a JSON body such as " +
 			`{"session":{"model":"..."},"transport":{"type":"webrtc","sdp":"..."}}`)
 	}
 
@@ -225,9 +241,13 @@ func getLiveWebRTCSessionModel(c *gin.Context) (string, error) {
 		return "", errors.Wrap(err, "parse live session request body")
 	}
 
+	missing := "POST " + c.Request.URL.Path + " must specify session.model"
 	session := bytes.TrimSpace(body.Session)
 	if len(session) == 0 || bytes.Equal(session, []byte("null")) {
-		return "", errors.New("POST /v1/live/sessions must specify session.model")
+		if c.Request.URL.Path == liveConnectionsPath {
+			missing += ": without session settings a server would start the session, which this gateway cannot meter"
+		}
+		return "", errors.New(missing)
 	}
 	var fields liveWebRTCSessionModel
 	if err := json.Unmarshal(session, &fields); err != nil {
@@ -239,7 +259,7 @@ func getLiveWebRTCSessionModel(c *gin.Context) (string, error) {
 
 	switch trimmed := strings.TrimSpace(fields.Model); {
 	case trimmed == "":
-		return "", errors.New("POST /v1/live/sessions must specify session.model")
+		return "", errors.New(missing)
 	case trimmed != fields.Model:
 		// Never authorize, route or bill a different name than the body forwards.
 		return "", errors.New("session.model must not contain leading or trailing whitespace")
@@ -253,9 +273,14 @@ func getLiveWebRTCSessionModel(c *gin.Context) (string, error) {
 // session creation and from the JSON/form body otherwise, applying
 // per-endpoint defaults. Parameters: c is the request context. Returns: the
 // requested model (possibly empty) and an error when the body cannot be parsed,
-// a required Realtime query model is missing, or a WebRTC session-creation body
-// lacks a usable session.model.
+// a required Realtime query model is missing, a Decisions body names no model, or
+// a WebRTC session-creation body lacks a usable session.model.
 func getRequestModel(c *gin.Context) (string, error) {
+	// A Realtime call names its model in a form part that its handler reads, and an
+	// existing call is bound to one. The handlers check the token allow-list.
+	if isRealtimeCall(c) {
+		return "", nil
+	}
 	// Realtime WS uses model in query string
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/realtime") {
 		m := c.Query("model")
@@ -305,6 +330,10 @@ func getRequestModel(c *gin.Context) (string, error) {
 		strings.HasPrefix(c.Request.URL.Path, "/v1/audio/translations"):
 		if modelRequest.Model == "" {
 			modelRequest.Model = "whisper-1"
+		}
+	case relaymode.GetByPath(c.Request.URL.Path) == relaymode.Decisions:
+		if modelRequest.Model == "" {
+			return "", errors.New("POST /v1/decisions must specify model")
 		}
 	}
 

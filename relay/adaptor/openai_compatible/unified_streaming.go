@@ -127,7 +127,7 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 			if tracker != nil {
 				return ErrorWrapper(err, "read_stream_failed", http.StatusInternalServerError), tracker.UsageSnapshot()
 			}
-			return ErrorWrapper(err, "read_stream_failed", http.StatusInternalServerError), streamCtx.usage
+			return ErrorWrapper(err, "read_stream_failed", http.StatusInternalServerError), streamCtx.interruptedUsage(receiptComplete, promptTokens, modelName)
 		}
 
 		if line.Oversized {
@@ -314,14 +314,12 @@ func UnifiedStreamProcessing(c *gin.Context, resp *http.Response, promptTokens i
 		// Explicit input/output counters, including zero, remain measured.
 		finalUsage = streamCtx.usage
 	} else {
-		finalUsage = streamCtx.CalculateUsage(promptTokens, modelName)
+		finalUsage = streamCtx.interruptedUsage(false, promptTokens, modelName)
 	}
 	// A complete receipt may predate later output. Use the owned chronology
 	// for terminal rendering, matching the usage preserved for settlement.
 	if tracker != nil && streamCtx.usage != nil {
 		finalUsage = tracker.UsageSnapshot()
-	} else if tracker != nil && missingUsage {
-		finalUsage.BillingEstimateReason = "stream_usage_missing_counters"
 	}
 	// Normalize the final owned snapshot, including provider cache fields,
 	// before terminal rendering and controller settlement consume it.

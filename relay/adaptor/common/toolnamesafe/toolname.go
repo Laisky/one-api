@@ -92,9 +92,9 @@ func ReserveClaudeToolNames(c *gin.Context, tools []model.ClaudeTool) {
 // client. It returns the number of rewritten identifiers.
 //
 // The function mutates the following locations in-place when needed:
-//   - request.Tools[i].Function.Name
-//   - request.ToolChoice (object form: {"type":"function","function":{"name":...}})
-//   - request.Messages[i].ToolCalls[j].Function.Name
+//   - request.Tools[i].Function.Name and .Custom.Name
+//   - request.ToolChoice (object form of a function, a custom tool or allowed_tools)
+//   - request.Messages[i].ToolCalls[j].Function.Name and .Custom.Name
 //   - request.Messages[i].Name (legacy `function`-role name field)
 //
 // SanitizeRequestToolNames is safe to call multiple times; it merges into any
@@ -123,35 +123,25 @@ func SanitizeRequestToolNames(c *gin.Context, request *model.GeneralOpenAIReques
 		return sanitized
 	}
 
-	// tools[].function.name
+	// tools[].function.name and tools[].custom.name
 	for i := range request.Tools {
-		fn := request.Tools[i].Function
-		if fn == nil {
-			continue
-		}
-		fn.Name = register(fn.Name)
-	}
-
-	// tool_choice when expressed as an object with a target function name.
-	if mp, ok := request.ToolChoice.(map[string]any); ok {
-		if fnAny, ok := mp["function"]; ok {
-			if fnMap, ok := fnAny.(map[string]any); ok {
-				if name, ok := fnMap["name"].(string); ok && name != "" {
-					fnMap["name"] = register(name)
-				}
-			}
+		for _, name := range toolNames(&request.Tools[i]) {
+			*name = register(*name)
 		}
 	}
 
-	// messages[].tool_calls[].function.name and legacy messages[].name on role=function/tool.
+	// tool_choice when expressed as an object with target tool names.
+	if choice, ok := request.ToolChoice.(map[string]any); ok {
+		renameToolChoice(choice, register)
+	}
+
+	// messages[].tool_calls[] names and legacy messages[].name on role=function/tool.
 	for i := range request.Messages {
 		msg := &request.Messages[i]
 		for j := range msg.ToolCalls {
-			fn := msg.ToolCalls[j].Function
-			if fn == nil {
-				continue
+			for _, name := range toolNames(&msg.ToolCalls[j]) {
+				*name = register(*name)
 			}
-			fn.Name = register(fn.Name)
 		}
 		if msg.Name != nil && *msg.Name != "" {
 			renamed := register(*msg.Name)
@@ -165,9 +155,47 @@ func SanitizeRequestToolNames(c *gin.Context, request *model.GeneralOpenAIReques
 	return rewrites
 }
 
+// toolNames returns the places that hold the name of a function or custom tool.
+// Parameters: tool is a tool definition or call. Returns: pointers into tool.
+func toolNames(tool *model.Tool) []*string {
+	var names []*string
+	if tool.Function != nil {
+		names = append(names, &tool.Function.Name)
+	}
+	if tool.Custom != nil {
+		names = append(names, &tool.Custom.Name)
+	}
+	return names
+}
+
+// renameToolChoice renames the function and custom tools an object tool_choice
+// refers to, including those listed by allowed_tools, in Chat's nested form and with
+// the fields beside the type. Parameters: choice is the decoded object, which is
+// changed in place, and rename returns the new name.
+func renameToolChoice(choice map[string]any, rename func(string) string) {
+	kind, _ := choice["type"].(string)
+	switch kind {
+	case "", "function", "tool", "custom":
+		if name, ok := choice["name"].(string); ok {
+			choice["name"] = rename(name)
+		}
+	}
+	for _, field := range []string{"function", "custom", "allowed_tools"} {
+		if nested, ok := choice[field].(map[string]any); ok {
+			renameToolChoice(nested, rename)
+		}
+	}
+	tools, _ := choice["tools"].([]any)
+	for _, tool := range tools {
+		if target, ok := tool.(map[string]any); ok {
+			renameToolChoice(target, rename)
+		}
+	}
+}
+
 // RestoreToolCallNames walks a slice of tool-call entries (as found on
 // `choices[].message.tool_calls` or streamed deltas) and restores any
-// previously-sanitized function names from the per-request map. It returns
+// previously-sanitized function and custom tool names from the per-request map. It returns
 // true when at least one identifier was rewritten back to its original form,
 // allowing callers that emit raw upstream JSON to detect when they must
 // re-marshal a chunk before forwarding.
@@ -181,13 +209,11 @@ func RestoreToolCallNames(c *gin.Context, toolCalls []model.Tool) bool {
 	}
 	changed := false
 	for i := range toolCalls {
-		fn := toolCalls[i].Function
-		if fn == nil || fn.Name == "" {
-			continue
-		}
-		if orig, found := mp[fn.Name]; found && orig != fn.Name {
-			fn.Name = orig
-			changed = true
+		for _, name := range toolNames(&toolCalls[i]) {
+			if original, found := mp[*name]; found && original != *name {
+				*name = original
+				changed = true
+			}
 		}
 	}
 	return changed

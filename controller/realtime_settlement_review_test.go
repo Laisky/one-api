@@ -18,7 +18,10 @@ import (
 // preparation called by postConsumeRealtimeQuota, including refund controls.
 func TestReviewSettlementPreservesEvidence(t *testing.T) {
 	const pending = `{"type":"response.created","response":{"id":"pending"}}`
-	const valid = `{"type":"response.done","response":{"id":"paid","usage":{"input_tokens":10,"output_tokens":0}}}`
+	const valid = `{"type":"response.done","response":{"id":"paid","usage":{"input_tokens":10,"output_tokens":0,"input_token_details":{"text_tokens":10}}}}`
+	// A receipt that does not say which tokens were speech is charged as speech, which
+	// costs eight times the text price here.
+	const unattributed = `{"type":"response.done","response":{"id":"paid","usage":{"input_tokens":10,"output_tokens":0}}}`
 	const missing = `{"type":"response.done","response":{"id":"paid","usage":null}}`
 	for _, tc := range []struct {
 		name, model string
@@ -32,9 +35,10 @@ func TestReviewSettlementPreservesEvidence(t *testing.T) {
 		{"missing_final", "gpt-realtime", []string{pending}, 1, 1234, true},
 		{"missing_usage", "gpt-realtime", []string{missing}, 1, 1234, true},
 		{"known_below_reservation_and_gap", "gpt-realtime", []string{valid, pending}, 1, 1234, true},
-		{"known_above_reservation_and_gap", "gpt-realtime", []string{`{"type":"response.done","response":{"id":"large","usage":{"input_tokens":1000,"output_tokens":0}}}`, pending}, 1, 2000, true},
+		{"known_above_reservation_and_gap", "gpt-realtime", []string{`{"type":"response.done","response":{"id":"large","usage":{"input_tokens":1000,"output_tokens":0,"input_token_details":{"text_tokens":1000}}}}`, pending}, 1, 2000, true},
 		{"corrected_receipt", "gpt-realtime", []string{missing, valid}, 1, 20, false},
 		{"normal_short_session", "gpt-realtime", []string{valid}, 1, 20, false},
+		{"unattributed_tokens", "gpt-realtime", []string{unattributed}, 1, 160, false},
 		{"free_group_with_gap", "gpt-realtime", []string{valid, pending}, 0, 0, false},
 		{"unpriceable_model", "unknown-review-model", []string{valid}, 1, 1234, true},
 		{"duration_only", "gpt-realtime", []string{

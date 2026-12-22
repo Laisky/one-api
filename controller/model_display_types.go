@@ -33,19 +33,28 @@ type ChannelModelsDisplayInfo struct {
 // one time window while it is the first match. Prices are USD per million
 // tokens unless a field says otherwise.
 type ModelDisplayTariff struct {
-	InputPrice        float64                  `json:"input_price"`                    // Price per 1M input tokens in USD
-	CachedInputPrice  float64                  `json:"cached_input_price"`             // Price per 1M cached input tokens in USD (falls back to input price when unspecified)
-	CacheWrite5mPrice float64                  `json:"cache_write_5m_price,omitempty"` // Price per 1M tokens for 5-minute cache write
-	CacheWrite1hPrice float64                  `json:"cache_write_1h_price,omitempty"` // Price per 1M tokens for 1-hour cache write
-	OutputPrice       float64                  `json:"output_price"`                   // Price per 1M output tokens in USD
-	ImagePrice        float64                  `json:"image_price,omitempty"`          // USD per image (image models only)
-	Tiers             []ModelDisplayTier       `json:"tiers,omitempty"`                // Tiered pricing (volume-based)
-	VideoPricing      *VideoDisplayPricing     `json:"video_pricing,omitempty"`        // Video generation pricing
-	AudioPricing      *AudioDisplayPricing     `json:"audio_pricing,omitempty"`        // Audio prompt/completion pricing
-	ImagePricing      *ImageDisplayPricing     `json:"image_pricing,omitempty"`        // Detailed image pricing with size/quality multipliers
-	EmbeddingPricing  *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`    // Embedding pricing by modality
-	PerCallPricing    *PerCallDisplayPricing   `json:"per_call_pricing,omitempty"`     // Flat per-invocation pricing (mutually exclusive with token pricing)
-	PerPagePricing    *PerPageDisplayPricing   `json:"per_page_pricing,omitempty"`     // Flat per-processed-page pricing (mutually exclusive with token and per-call pricing)
+	InputPrice         float64                  `json:"input_price"`                     // Price per 1M input tokens in USD
+	CachedInputPrice   float64                  `json:"cached_input_price"`              // Price per 1M cached input tokens in USD (falls back to input price when unspecified)
+	CacheWrite5mPrice  float64                  `json:"cache_write_5m_price,omitempty"`  // Price per 1M tokens for 5-minute cache write
+	CacheWrite1hPrice  float64                  `json:"cache_write_1h_price,omitempty"`  // Price per 1M tokens for 1-hour cache write
+	CacheWrite12hPrice float64                  `json:"cache_write_12h_price,omitempty"` // Price per 1M tokens for 12-hour cache write
+	OutputPrice        float64                  `json:"output_price"`                    // Price per 1M output tokens in USD
+	ImagePrice         float64                  `json:"image_price,omitempty"`           // USD per image (image models only)
+	Tiers              []ModelDisplayTier       `json:"tiers,omitempty"`                 // Tiered pricing (volume-based)
+	VideoPricing       *VideoDisplayPricing     `json:"video_pricing,omitempty"`         // Video generation pricing
+	AudioPricing       *AudioDisplayPricing     `json:"audio_pricing,omitempty"`         // Audio prompt/completion pricing
+	ImagePricing       *ImageDisplayPricing     `json:"image_pricing,omitempty"`         // Detailed image pricing with size/quality multipliers
+	EmbeddingPricing   *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`     // Embedding pricing by modality
+	PerCallPricing     *PerCallDisplayPricing   `json:"per_call_pricing,omitempty"`      // Flat per-invocation pricing (mutually exclusive with token pricing)
+	PerPagePricing     *PerPageDisplayPricing   `json:"per_page_pricing,omitempty"`      // Flat per-processed-page pricing (mutually exclusive with token and per-call pricing)
+	// ServiceTiers lists the provider's processing tiers with their own prices.
+	ServiceTiers []ServiceTierDisplay `json:"service_tiers,omitempty"`
+	// ResidencyMultiplier is the regional endpoint surcharge that every price here
+	// already includes; it is absent without a surcharge.
+	ResidencyMultiplier float64 `json:"residency_multiplier,omitempty"`
+	// GeoMultipliers are factors over every token price for inference locations
+	// a request can select; the prices here do not include them.
+	GeoMultipliers map[string]float64 `json:"geo_multipliers,omitempty"`
 	// Live pricing may derive a text-output price only from a same-model bound.
 	TextOutputUpperBoundBasis string `json:"text_output_upper_bound_basis,omitempty"`
 	// An inactive Live window may not support an otherwise-listed model.
@@ -103,18 +112,19 @@ type ClockRangeDisplay struct {
 
 // TimeWindowOverlayDisplay represents the displayable pricing fields overridden by a window.
 type TimeWindowOverlayDisplay struct {
-	InputPrice        float64                  `json:"input_price,omitempty"`
-	CachedInputPrice  float64                  `json:"cached_input_price,omitempty"`
-	CacheWrite5mPrice float64                  `json:"cache_write_5m_price,omitempty"`
-	CacheWrite1hPrice float64                  `json:"cache_write_1h_price,omitempty"`
-	OutputPrice       float64                  `json:"output_price,omitempty"`
-	Tiers             []ModelDisplayTier       `json:"tiers,omitempty"`
-	VideoPricing      *VideoDisplayPricing     `json:"video_pricing,omitempty"`
-	AudioPricing      *AudioDisplayPricing     `json:"audio_pricing,omitempty"`
-	ImagePricing      *ImageDisplayPricing     `json:"image_pricing,omitempty"`
-	EmbeddingPricing  *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`
-	PerCallPricing    *PerCallDisplayPricing   `json:"per_call_pricing,omitempty"`
-	PerPagePricing    *PerPageDisplayPricing   `json:"per_page_pricing,omitempty"`
+	InputPrice         float64                  `json:"input_price,omitempty"`
+	CachedInputPrice   float64                  `json:"cached_input_price,omitempty"`
+	CacheWrite5mPrice  float64                  `json:"cache_write_5m_price,omitempty"`
+	CacheWrite1hPrice  float64                  `json:"cache_write_1h_price,omitempty"`
+	CacheWrite12hPrice float64                  `json:"cache_write_12h_price,omitempty"`
+	OutputPrice        float64                  `json:"output_price,omitempty"`
+	Tiers              []ModelDisplayTier       `json:"tiers,omitempty"`
+	VideoPricing       *VideoDisplayPricing     `json:"video_pricing,omitempty"`
+	AudioPricing       *AudioDisplayPricing     `json:"audio_pricing,omitempty"`
+	ImagePricing       *ImageDisplayPricing     `json:"image_pricing,omitempty"`
+	EmbeddingPricing   *EmbeddingDisplayPricing `json:"embedding_pricing,omitempty"`
+	PerCallPricing     *PerCallDisplayPricing   `json:"per_call_pricing,omitempty"`
+	PerPagePricing     *PerPageDisplayPricing   `json:"per_page_pricing,omitempty"`
 }
 
 // ModelDisplayTier represents a single tier in volume-based pricing
@@ -124,6 +134,7 @@ type ModelDisplayTier struct {
 	CachedInputPrice     float64 `json:"cached_input_price,omitempty"`     // Cached input price for this tier
 	CacheWrite5mPrice    float64 `json:"cache_write_5m_price,omitempty"`   // 5-min cache write price for this tier
 	CacheWrite1hPrice    float64 `json:"cache_write_1h_price,omitempty"`   // 1-hour cache write price for this tier
+	CacheWrite12hPrice   float64 `json:"cache_write_12h_price,omitempty"`  // 12-hour cache write price for this tier
 	InputTokenThreshold  int     `json:"input_token_threshold"`            // Minimum input tokens to reach this tier
 	OutputTokenThreshold int     `json:"output_token_threshold,omitempty"` // Minimum output tokens to reach this tier
 	// EmbeddingPricing is the complete embedding (modality) price block
@@ -232,6 +243,9 @@ func buildDisplayTiers(cfg adaptorpkg.ModelConfig, convertRatioToPrice func(floa
 		if eff.CacheWrite1hRatio != 0 {
 			dt.CacheWrite1hPrice = convertRatioToPrice(eff.CacheWrite1hRatio)
 		}
+		if eff.CacheWrite12hRatio != 0 {
+			dt.CacheWrite12hPrice = convertRatioToPrice(eff.CacheWrite12hRatio)
+		}
 		// Billing selects the embedding block the applicable tiers merge
 		// (relaypricing.EffectivePricing.Embedding), so the row carries it.
 		dt.EmbeddingPricing = buildEmbeddingDisplayPricing(eff.Embedding, convertRatioToPrice)
@@ -240,19 +254,22 @@ func buildDisplayTiers(cfg adaptorpkg.ModelConfig, convertRatioToPrice func(floa
 	return display
 }
 
-// displayTierBase extracts the token scalars, tiers and embedding block a tier
-// display is priced from.
+// displayTierBase extracts the token scalars, tiers, processing-tier factors and
+// embedding block a tier display is priced from.
 // Parameters: cfg is a resolved model config whose tiers are already in billing order.
-// Returns: a config carrying only the scalar ratios, tiers and embedding block.
+// Returns: a config carrying only those token prices.
 func displayTierBase(cfg adaptorpkg.ModelConfig) adaptorpkg.ModelConfig {
 	return adaptorpkg.ModelConfig{
-		Ratio:             cfg.Ratio,
-		CompletionRatio:   cfg.CompletionRatio,
-		CachedInputRatio:  cfg.CachedInputRatio,
-		CacheWrite5mRatio: cfg.CacheWrite5mRatio,
-		CacheWrite1hRatio: cfg.CacheWrite1hRatio,
-		Tiers:             cfg.Tiers,
-		Embedding:         cfg.Embedding,
+		Ratio:              cfg.Ratio,
+		CompletionRatio:    cfg.CompletionRatio,
+		CachedInputRatio:   cfg.CachedInputRatio,
+		CacheWrite5mRatio:  cfg.CacheWrite5mRatio,
+		CacheWrite1hRatio:  cfg.CacheWrite1hRatio,
+		CacheWrite12hRatio: cfg.CacheWrite12hRatio,
+		ServiceTiers:       cfg.ServiceTiers,
+		GeoMultipliers:     cfg.GeoMultipliers,
+		Tiers:              cfg.Tiers,
+		Embedding:          cfg.Embedding,
 	}
 }
 
@@ -379,6 +396,9 @@ func buildTimeWindowOverlayDisplay(overlay adaptorpkg.ModelConfig, base adaptorp
 	if overlay.CacheWrite1hRatio != 0 {
 		display.CacheWrite1hPrice = convertRatioToPrice(overlay.CacheWrite1hRatio)
 	}
+	if overlay.CacheWrite12hRatio != 0 {
+		display.CacheWrite12hPrice = convertRatioToPrice(overlay.CacheWrite12hRatio)
+	}
 	if overlay.Ratio != 0 || overlay.CompletionRatio != 0 {
 		completionRatio := base.CompletionRatio
 		if overlay.CompletionRatio != 0 {
@@ -461,12 +481,14 @@ func buildTimeWindowDisplays(windows []adaptorpkg.TimeWindow, base adaptorpkg.Mo
 // Returns: an adaptor-shaped config for display rendering only.
 func convertLocalDisplayConfig(cfg model.ModelConfigLocal) adaptorpkg.ModelConfig {
 	converted := adaptorpkg.ModelConfig{
-		Ratio:             cfg.Ratio,
-		CompletionRatio:   cfg.CompletionRatio,
-		CachedInputRatio:  cfg.CachedInputRatio,
-		CacheWrite5mRatio: cfg.CacheWrite5mRatio,
-		CacheWrite1hRatio: cfg.CacheWrite1hRatio,
-		MaxTokens:         cfg.MaxTokens,
+		Ratio:              cfg.Ratio,
+		CompletionRatio:    cfg.CompletionRatio,
+		CachedInputRatio:   cfg.CachedInputRatio,
+		CacheWrite5mRatio:  cfg.CacheWrite5mRatio,
+		CacheWrite1hRatio:  cfg.CacheWrite1hRatio,
+		CacheWrite12hRatio: cfg.CacheWrite12hRatio,
+		ServiceTiers:       relaypricing.ConvertLocalServiceTiers(cfg.ServiceTiers),
+		MaxTokens:          cfg.MaxTokens,
 	}
 	if len(cfg.Tiers) > 0 {
 		converted.Tiers = make([]adaptorpkg.ModelRatioTier, 0, len(cfg.Tiers))
@@ -477,6 +499,7 @@ func convertLocalDisplayConfig(cfg model.ModelConfigLocal) adaptorpkg.ModelConfi
 				CachedInputRatio:     tier.CachedInputRatio,
 				CacheWrite5mRatio:    tier.CacheWrite5mRatio,
 				CacheWrite1hRatio:    tier.CacheWrite1hRatio,
+				CacheWrite12hRatio:   tier.CacheWrite12hRatio,
 				InputTokenThreshold:  tier.InputTokenThreshold,
 				OutputTokenThreshold: tier.OutputTokenThreshold,
 			})

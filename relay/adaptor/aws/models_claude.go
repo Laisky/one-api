@@ -22,7 +22,7 @@ import (
 // - https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-6.html
 // - https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json
 //   (publication 2026-12-21T19:31:48Z: Claude 5.6 Global SKUs equal first-party prices;
-//   regional us./in. profile SKUs are 10% higher and need channel overrides)
+//   regional us./in. profile SKUs are 10% higher, see Adaptor.ResidencyMultiplier)
 
 // awsClaudeModelPricing contains complete Bedrock claude model defaults.
 //
@@ -367,7 +367,7 @@ var awsClaudeModelPricing = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: []string{"max_tokens", "stop"},
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "medium",
-		Description:                 "Claude Opus 5.5 on Amazon Bedrock; always-on adaptive thinking, 1M context and 128K output. Standard global inference $4/$20 input/output per million tokens, $0.20 cache reads, $5/$8 5-minute/1-hour cache writes. Regional or contracted prices require operator overrides. Native structured outputs are not supported on this Bedrock model card.",
+		Description:                 "Claude Opus 5.5 on Amazon Bedrock; always-on adaptive thinking, 1M context and 128K output. Standard global inference $4/$20 input/output per million tokens, $0.20 cache reads, $5/$8 5-minute/1-hour cache writes. Regional profiles cost 10% more, which the gateway applies from the inference profile; contracted prices require operator overrides. Native structured outputs are not supported on this Bedrock model card.",
 	},
 	"claude-sonnet-5-5": {
 		Ratio:                       2 * ratio.MilliTokensUsd,
@@ -395,7 +395,7 @@ var awsClaudeModelPricing = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: []string{"max_tokens", "stop"},
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "medium",
-		Description:                 "Claude Opus 5.6 on Amazon Bedrock (bedrock-runtime only): always-on adaptive thinking, 1M context and 128K output. No in-Region invocation; the gateway uses the global (or us.) inference profile. Global Standard $4/$20 input/output per million tokens, $0.20 cache reads, $5/$8 5-minute/1-hour cache writes; regional profiles cost 10% more and need operator overrides. Requires the aws_review data-retention mode unless approved for zero data retention. tool_choice accepts only auto or none; no count-tokens endpoint.",
+		Description:                 "Claude Opus 5.6 on Amazon Bedrock (bedrock-runtime only): always-on adaptive thinking, 1M context and 128K output. No in-Region invocation; the gateway uses the global (or us.) inference profile. Global Standard $4/$20 input/output per million tokens, $0.20 cache reads, $5/$8 5-minute/1-hour cache writes; regional profiles cost 10% more, which the gateway applies from the inference profile. Requires the aws_review data-retention mode unless approved for zero data retention. tool_choice accepts only auto or none; no count-tokens endpoint.",
 	},
 	"claude-sonnet-5-6": {
 		Ratio: 2 * ratio.MilliTokensUsd, CompletionRatio: 5,
@@ -407,7 +407,7 @@ var awsClaudeModelPricing = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: []string{"max_tokens", "stop"},
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "medium",
-		Description:                 "Claude Sonnet 5.6 on Amazon Bedrock (bedrock-runtime only): always-on adaptive thinking (default medium), 1M context and 128K output. No in-Region invocation; the gateway uses the global (or us.) inference profile. Global Standard $2/$10 input/output per million tokens, $0.10 cache reads, $2.50/$4 5-minute/1-hour cache writes; regional profiles (us., in.) cost 10% more and need operator overrides. tool_choice accepts only auto or none; no count-tokens endpoint.",
+		Description:                 "Claude Sonnet 5.6 on Amazon Bedrock (bedrock-runtime only): always-on adaptive thinking (default medium), 1M context and 128K output. No in-Region invocation; the gateway uses the global (or us.) inference profile. Global Standard $2/$10 input/output per million tokens, $0.10 cache reads, $2.50/$4 5-minute/1-hour cache writes; regional profiles (us., in.) cost 10% more, which the gateway applies from the inference profile. tool_choice accepts only auto or none; no count-tokens endpoint.",
 	},
 }
 

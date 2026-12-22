@@ -44,7 +44,7 @@ func TestExternalErrorsCarryOrigin(t *testing.T) {
 	cases := []struct {
 		name, body, code, frame string
 		readErr, closeErr       error
-		invoke                  func(*gin.Context, *http.Response) (*model.ErrorWithStatusCode, *model.Usage)
+		invoke                  func(*gin.Context, *http.Response, int, string) (*model.ErrorWithStatusCode, *model.Usage)
 	}{
 		{"handler read", "", "read_response_body_failed", "Handler", failure, nil, Handler},
 		{"handler close", "{}", "close_response_body_failed", "Handler", nil, failure, Handler},
@@ -56,7 +56,7 @@ func TestExternalErrorsCarryOrigin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
-			result, _ := tc.invoke(c, &http.Response{Body: originBody{reader: strings.NewReader(tc.body), readErr: tc.readErr, closeErr: tc.closeErr}, Header: make(http.Header)})
+			result, _ := tc.invoke(c, &http.Response{Body: originBody{reader: strings.NewReader(tc.body), readErr: tc.readErr, closeErr: tc.closeErr}, Header: make(http.Header)}, 3, "fixture")
 			require.NotNil(t, result)
 			require.Equal(t, tc.code, result.Code)
 			require.Equal(t, http.StatusInternalServerError, result.StatusCode)
@@ -79,7 +79,7 @@ func TestStreamReadAndCloseFailure(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
 	gmw.SetLogger(c, lg)
-	result, usage := StreamHandler(c, &http.Response{Body: originBody{readErr: readErr, closeErr: closeErr}, Header: make(http.Header)})
+	result, usage := StreamHandler(c, &http.Response{Body: originBody{readErr: readErr, closeErr: closeErr}, Header: make(http.Header)}, 3, "fixture")
 	require.NotNil(t, result)
 	require.Nil(t, usage)
 	require.Equal(t, "close_response_body_failed", result.Code)
@@ -106,11 +106,11 @@ func TestHandlerWriteFailureCarriesOrigin(t *testing.T) {
 	failure := errors.New("synthetic write failure")
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
-	resultOK, usageOK := Handler(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}"))})
+	resultOK, usageOK := Handler(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}"))}, 3, "fixture")
 	require.Nil(t, resultOK)
 	require.NotNil(t, usageOK)
 	c.Writer = failingResponseWriter{ResponseWriter: c.Writer, err: failure}
-	result, usage := Handler(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}"))})
+	result, usage := Handler(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}"))}, 3, "fixture")
 	require.Equal(t, usageOK, usage)
 	require.NotNil(t, result)
 	require.Equal(t, "write_response_body_failed", result.Code)

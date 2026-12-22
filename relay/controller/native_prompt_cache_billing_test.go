@@ -22,7 +22,7 @@ import (
 
 // Quota ratios used below (ratio.MilliTokensUsd = 0.5 quota per token per $1/M):
 //   - gpt-6-cyber short context: input $20 (10), 30m write $25 (12.5), output $100 (50).
-//   - gpt-6-cyber above 272,000 input: input $40 (20), output $150 (75), write unpublished.
+//   - gpt-6-cyber above 272,000 input: input $40 (20), 30m write $50 (25), 12h write $100 (50), output $150 (75).
 //   - gpt-6.1-terra short context: input $1 (0.5), 30m write $1.25 (0.625), output $5 (2.5).
 //   - gpt-6.2-astra short context: input $8 (4), 30m write $10 (5), output $40 (20).
 //   - gpt-6.2-sol short context: input $2 (1), 30m write $2.5 (1.25), output $10 (5).
@@ -37,7 +37,8 @@ type implicitCacheObservation struct {
 
 // implicitCacheUpstream models OpenAI's GPT-5.6+ prompt-cache contract: caching
 // is on by default, so a request writes its prefix unless it selects
-// prompt_cache_options.mode=explicit without any explicit breakpoint. It
+// prompt_cache_options.mode=explicit without any explicit breakpoint, and the
+// request ttl selects the lifetime it reports. It
 // answers every request with receipt input/output counters. Parameters: t owns
 // cleanup, modelName is echoed, input/output are the receipt counters, and
 // calls counts requests. Returns: the server and the channel of observations.
@@ -57,17 +58,22 @@ func implicitCacheUpstream(t *testing.T, modelName string, input, output int, ca
 			observation.userQuota = user.Quota
 		}
 		observations <- observation
-		mode := ""
+		mode, ttl := "", ""
 		if options, ok := observation.body["prompt_cache_options"].(map[string]any); ok {
 			mode, _ = options["mode"].(string)
+			ttl, _ = options["ttl"].(string)
 		}
 		writes := input
 		if mode == "explicit" && !strings.Contains(string(raw), `"prompt_cache_breakpoint"`) {
 			writes = 0
 		}
+		short, extended := writes, 0
+		if ttl == "12h" {
+			short, extended = 0, writes
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"id":"resp_implicit_cache","object":"response","model":%q,"status":"completed","service_tier":"default","output":[{"type":"message","id":"msg_implicit","role":"assistant","content":[{"type":"output_text","text":"ack"}]}],"usage":{"input_tokens":%d,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":%d,"cache_write_tokens_details":{"ttl_30m_tokens":%d,"ttl_12h_tokens":0}},"output_tokens":%d,"total_tokens":%d}}`,
-			modelName, input, writes, writes, output, input+output)
+		_, _ = fmt.Fprintf(w, `{"id":"resp_implicit_cache","object":"response","model":%q,"status":"completed","service_tier":"default","output":[{"type":"message","id":"msg_implicit","role":"assistant","content":[{"type":"output_text","text":"ack"}]}],"usage":{"input_tokens":%d,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":%d,"cache_write_tokens_details":{"ttl_30m_tokens":%d,"ttl_12h_tokens":%d}},"output_tokens":%d,"total_tokens":%d}}`,
+			modelName, input, writes, short, extended, output, input+output)
 	}))
 	t.Cleanup(server.Close)
 	return server, observations
@@ -209,13 +215,10 @@ func TestNativePromptCacheImplicitWriteReservation(t *testing.T) {
 	}
 }
 
-// TestNativePromptCacheLongContextPinsExplicitMode proves a Cyber request
-// above 272,000 input tokens is sent with prompt_cache_options.mode=explicit.
-// OpenAI publishes no long-context Cyber cache-write price, and its implicit
-// caching wrote such prompts on every request, so each receipt settled the
-// whole reservation as an unpriced estimate (2.2x the exact charge in this
-// fixture). Pinned, the receipt has no write and settles exactly.
-func TestNativePromptCacheLongContextPinsExplicitMode(t *testing.T) {
+// TestNativePromptCacheLongContextWriteBilled proves a Cyber request above
+// 272,000 input tokens keeps OpenAI's implicit caching and is held and settled at
+// the published long-context write price ($50 per million tokens).
+func TestNativePromptCacheLongContextWriteBilled(t *testing.T) {
 	for _, protocol := range []string{"chat", "responses", "responses_fallback", "messages"} {
 		t.Run(protocol, func(t *testing.T) {
 			const balance = int64(100_000_000)
@@ -229,26 +232,28 @@ func TestNativePromptCacheLongContextPinsExplicitMode(t *testing.T) {
 			require.Greater(t, result.promptTokens, 272_000, "fixture must reach the long-context tier")
 			observation := <-observations
 			require.NoError(t, observation.err)
-			options, _ := observation.body["prompt_cache_options"].(map[string]any)
-			require.Equal(t, map[string]any{"mode": "explicit"}, options, "unpriced long-context writes must be disabled upstream")
+			require.NotContains(t, observation.body, "prompt_cache_options", "a priced write must keep caching enabled")
 			require.Equal(t, "default", observation.body["service_tier"])
-			requireExactSettlement(t, result, receiptInput*20+receiptOutput*75)
+			require.GreaterOrEqual(t, balance-observation.userQuota, int64(result.promptTokens)*25+128*75, "the hold covers the whole prompt as a write")
+			requireExactSettlement(t, result, receiptInput*25+receiptOutput*75)
 		})
 	}
 }
 
 // TestNativePromptCacheLongContextClientControls proves explicit client cache
-// writes in the unpriced tier are refused before dispatch, while a client that
-// already disables caching is admitted unchanged and billed exactly.
+// controls above 272,000 input tokens reach OpenAI unchanged and are held and
+// billed at the published long-context prices, and that a client that disables
+// caching is not charged for a write.
 func TestNativePromptCacheLongContextClientControls(t *testing.T) {
 	for _, tc := range []struct {
 		name, root, part string
-		refused          bool
+		options          map[string]any
+		inputRate        int64
 	}{
-		{name: "explicit_breakpoint", part: `,"prompt_cache_breakpoint":{"mode":"explicit"}`, refused: true},
-		{name: "explicit_implicit_mode", root: `"prompt_cache_options":{"mode":"implicit"},`, refused: true},
-		{name: "prewarm", root: `"prompt_cache_options":{"mode":"explicit","prewarm":true},`, refused: true},
-		{name: "client_disables_caching", root: `"prompt_cache_options":{"mode":"explicit","ttl":"30m"},`},
+		{name: "explicit_breakpoint", part: `,"prompt_cache_breakpoint":{"mode":"explicit"}`, inputRate: 25},
+		{name: "explicit_implicit_mode", root: `"prompt_cache_options":{"mode":"implicit"},`, options: map[string]any{"mode": "implicit"}, inputRate: 25},
+		{name: "extended_lifetime", root: `"prompt_cache_options":{"ttl":"12h"},`, options: map[string]any{"ttl": "12h"}, inputRate: 50},
+		{name: "client_disables_caching", root: `"prompt_cache_options":{"mode":"explicit","ttl":"30m"},`, options: map[string]any{"mode": "explicit", "ttl": "30m"}, inputRate: 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const balance = int64(100_000_000)
@@ -258,19 +263,16 @@ func TestNativePromptCacheLongContextClientControls(t *testing.T) {
 			_, body := cyberCacheRequest("responses", 285_000, tc.part)
 			body = strings.Replace(body, `{"model":"alias",`, `{"model":"alias",`+tc.root, 1)
 			result := relayNativeCacheRequest(t, "gpt-6-cyber", "responses", "/v1/responses", body, upstream, balance, nil)
-			if tc.refused {
-				require.True(t, result.failed, "an explicit unpriced cache write must be refused before dispatch")
-				require.Equal(t, http.StatusBadRequest, result.status)
-				require.Contains(t, result.message, "no cache-write price")
-				require.Zero(t, calls.Load())
-				require.Zero(t, result.charged)
-				require.Zero(t, result.tokenCharged)
-				return
-			}
+			require.False(t, result.failed, result.message)
 			observation := <-observations
 			require.NoError(t, observation.err)
-			require.Equal(t, map[string]any{"mode": "explicit", "ttl": "30m"}, observation.body["prompt_cache_options"])
-			requireExactSettlement(t, result, 290_000*20+10*75)
+			if tc.options == nil {
+				require.NotContains(t, observation.body, "prompt_cache_options")
+			} else {
+				require.Equal(t, tc.options, observation.body["prompt_cache_options"])
+			}
+			require.GreaterOrEqual(t, balance-observation.userQuota, int64(result.promptTokens)*tc.inputRate+128*75)
+			requireExactSettlement(t, result, 290_000*tc.inputRate+10*75)
 		})
 	}
 }
@@ -287,15 +289,15 @@ func TestNativePromptCacheLongContextOperatorTier(t *testing.T) {
 	// A tier-only override: a positive scalar Ratio would be a flat channel
 	// override that keeps its input rate across tiers.
 	local := &model.ModelConfigLocal{
-		Tiers: []model.ModelRatioTierLocal{{Ratio: 20, CompletionRatio: 3.75, CachedInputRatio: 2, CacheWrite5mRatio: 25, InputTokenThreshold: 272_001}}}
+		Tiers: []model.ModelRatioTierLocal{{Ratio: 20, CompletionRatio: 3.75, CachedInputRatio: 2, CacheWrite5mRatio: 30, InputTokenThreshold: 272_001}}}
 	result := relayNativeCacheRequest(t, "gpt-6-cyber", "responses", "/v1/responses", body, upstream, balance, local)
 	observation := <-observations
 	require.NoError(t, observation.err)
 	_, pinned := observation.body["prompt_cache_options"]
 	require.False(t, pinned, "a qualified operator write tier must keep caching enabled")
 	reserved := balance - observation.userQuota
-	require.GreaterOrEqual(t, reserved, int64(result.promptTokens)*25+128*75, "the hold covers operator-priced writes")
-	requireExactSettlement(t, result, 290_000*25+10*75)
+	require.GreaterOrEqual(t, reserved, int64(result.promptTokens)*30+128*75, "the hold covers operator-priced writes")
+	requireExactSettlement(t, result, 290_000*30+10*75)
 }
 
 // TestNativePromptCacheOptionsForwarded proves a client's sanitized
@@ -315,7 +317,9 @@ func TestNativePromptCacheOptionsForwarded(t *testing.T) {
 		{name: "default_mode_ttl_only", model: "gpt-6-cyber", options: `{"ttl":"30m"}`,
 			forwarded: map[string]any{"ttl": "30m"}, exact: 2_000*25/2 + 10*50},
 		{name: "diagnostics_only_dropped", model: "gpt-6-cyber", options: `{"comparison_response_id":"resp_x"}`, exact: 2_000*25/2 + 10*50},
-		{name: "twelve_hour_refused", model: "gpt-6-cyber", options: `{"ttl":"12h"}`, status: http.StatusBadRequest},
+		{name: "twelve_hour_priced", model: "gpt-6-cyber", options: `{"ttl":" 12H "}`,
+			forwarded: map[string]any{"ttl": "12h"}, exact: 2_000*25 + 10*50},
+		{name: "unknown_lifetime_refused", model: "gpt-6-cyber", options: `{"ttl":"24h"}`, status: http.StatusBadRequest},
 		{name: "unknown_mode_refused", model: "gpt-6-cyber", options: `{"mode":"always"}`, status: http.StatusBadRequest},
 		{name: "unmetered_model_stripped", model: "gpt-4o-mini", options: `{"mode":"explicit"}`},
 	} {

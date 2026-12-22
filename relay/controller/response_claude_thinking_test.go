@@ -232,7 +232,7 @@ func TestStreamBridgeRendersWholeClaudeMessageInOrder(t *testing.T) {
 	for _, item := range completed.Output {
 		kinds = append(kinds, item.Type)
 	}
-	require.Equal(t, []string{"message", "reasoning", "reasoning", "function_call", "reasoning", "function_call"}, kinds)
+	require.Equal(t, []string{"reasoning", "reasoning", "message", "function_call", "reasoning", "function_call"}, kinds)
 }
 
 // TestClaudeThinkingReplayPolicy verifies only Claude-converting upstreams keep

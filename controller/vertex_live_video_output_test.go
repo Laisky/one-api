@@ -40,7 +40,7 @@ const vertexLive38ChannelJSON = `{%q: {"ratio": 0.375, "completion_ratio": 6,
 // channel pricing persisted from operator JSON. With video.output_token_ratio
 // the session settles exactly and completely; without it gemini-3.8-live
 // inherits Vertex's published avatar price, while an operator-priced model
-// keeps the legacy charge and incomplete-billing flag. It accepts t and
+// charges the dearest output rate and keeps the incomplete-billing flag. It accepts t and
 // returns no values.
 func TestVertexLiveVideoOutputDurableSettlement(t *testing.T) {
 	const receipt = `{"serverContent":{"modelTurn":{},"turnComplete":true},"usageMetadata":{` +
@@ -56,8 +56,8 @@ func TestVertexLiveVideoOutputDurableSettlement(t *testing.T) {
 		{"priced", "gemini-3.8-live", `, "video": {"output_token_ratio": 1.3333333333333333}`, true, 1438},
 		// The entry omits the field; Vertex's bundled avatar price applies.
 		{"inherited", "gemini-3.8-live", "", true, 1438},
-		// Legacy: the 1000 avatar tokens at the $4.50 text-output rate = 3187.5.
-		{"legacy", "operator-configured-live-id", "", false, 3188},
+		// No price: the 1000 avatar tokens at the $12.00 audio-output rate = 6937.5.
+		{"unpriced", "operator-configured-live-id", "", false, 6938},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupTokenAuthListModelsEnv(t)

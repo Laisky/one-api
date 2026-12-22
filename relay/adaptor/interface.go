@@ -39,6 +39,15 @@ type ModelConfig struct {
 	// CacheWrite1hRatio specifies price per input token written to a 1-hour cache window.
 	// If zero, falls back to normal input Ratio. Negative means free (not expected in production).
 	CacheWrite1hRatio float64 `json:"cache_write_1h_ratio,omitempty"`
+	// CacheWrite12hRatio specifies price per input token written to a 12-hour cache window.
+	// Zero means the lifetime has no published price, never that it is free.
+	CacheWrite12hRatio float64 `json:"cache_write_12h_ratio,omitempty"`
+	// ServiceTiers prices provider processing tiers (canonical names, see
+	// CanonicalServiceTier) relative to this standard tariff.
+	ServiceTiers map[string]ServiceTierPricing `json:"service_tiers,omitempty"`
+	// GeoMultipliers scales every token rate for a provider-reported inference
+	// location, such as {"us": 1.1}. An unlisted location has no surcharge.
+	GeoMultipliers map[string]float64 `json:"geo_multipliers,omitempty"`
 	// Tiers contains tiered pricing data. If present, the first tier is the base
 	// Ratio/CompletionRatio/Cached* fields in this struct. Elements must be sorted
 	// by input and output thresholds and represent the 2nd+ tiers.
@@ -130,6 +139,8 @@ func (cfg ModelConfig) Clone() ModelConfig {
 	if cfg.Embedding != nil {
 		clone.Embedding = cfg.Embedding.Clone()
 	}
+	clone.ServiceTiers = maps.Clone(cfg.ServiceTiers)
+	clone.GeoMultipliers = maps.Clone(cfg.GeoMultipliers)
 	if cfg.PerCall != nil {
 		clone.PerCall = cfg.PerCall.Clone()
 	}
@@ -413,6 +424,9 @@ type ModelRatioTier struct {
 	// Cache-write prices for this tier (optional)
 	CacheWrite5mRatio float64 `json:"cache_write_5m_ratio,omitempty"`
 	CacheWrite1hRatio float64 `json:"cache_write_1h_ratio,omitempty"`
+	// CacheWrite12hRatio prices 12-hour cache writes in this tier; zero keeps
+	// the base price's multiple of the input price at this tier's input price.
+	CacheWrite12hRatio float64 `json:"cache_write_12h_ratio,omitempty"`
 
 	// The minimum input‑token count at which this tier becomes applicable
 	InputTokenThreshold int `json:"input_token_threshold"`

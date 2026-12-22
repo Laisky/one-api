@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
 	"github.com/Laisky/zap"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/common/metrics"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // billingOpsTimeout is the maximum time allowed for all database operations
@@ -24,6 +24,28 @@ const billingOpsTimeout = 60 * time.Second
 
 // postConsumeQuotaWithLogFn lets tests capture the generated log entry without hitting the DB.
 var postConsumeQuotaWithLogFn = PostConsumeQuotaWithLog
+
+// settlementHandoff is what PostConsumeQuotaDetailed and PostConsumeQuotaWithLog
+// tell each other through the context. It keeps the signature that all other callers
+// use while a deferred settlement still takes the tool log rows with it.
+type settlementHandoff struct {
+	// tools is the tool usage whose rows are written after the consume log.
+	tools *model.ToolUsageSummary
+	// skipRequestCost is set for traffic that never has a request-cost row.
+	skipRequestCost bool
+	// deferred is set when recovery owns the settlement and all of its log rows.
+	deferred bool
+}
+
+// settlementHandoffKey is the context key of a *settlementHandoff.
+type settlementHandoffKey struct{}
+
+// writesNoRequestCost reports whether traffic of the given user API format has no
+// request-cost row: realtime sessions are billed per event and never write one.
+func writesNoRequestCost(userAPIFormat string) bool {
+	return userAPIFormat == relaymode.String(relaymode.Realtime) ||
+		userAPIFormat == relaymode.String(relaymode.RealtimeTranslation)
+}
 
 // withIdentity returns a logger that is guaranteed to carry the user/token/channel
 // identity of the billed request.
@@ -68,27 +90,18 @@ func derefString(value *string) string {
 
 // PostConsumeQuotaWithLog settles quota for completed work, refreshes the user
 // cache, and records or reconciles a consume log and aggregates. Settlement may
-// create debt. Invalid arguments or a failed durable balance update are logged
-// and leave the consume log unfinished; this function does not return an error.
+// create debt. This function does not return an error: invalid arguments and a
+// charge that can never be made are logged and leave the consume log unfinished. A
+// charge that the database refused for the moment is saved, and the recovery worker
+// later makes it and does all of the bookkeeping; see model.SettleQuotaWithRecovery.
 // The caller must provide a populated log entry and may identify a provisional
 // log to reconcile.
 func PostConsumeQuotaWithLog(ctx context.Context, tokenId int, quotaDelta int64, totalQuota int64, logEntry *model.Log, provisionalLogId ...int) {
-	_ = postConsumeQuotaWithSettlement(ctx, tokenId, quotaDelta, totalQuota, logEntry, func(ctx context.Context) (bool, error) {
-		if err := model.SettleConsumedTokenQuota(ctx, tokenId, logEntry.UserId, quotaDelta); err != nil {
-			return false, errors.Wrap(err, "settle consumed token quota")
-		}
-		return true, nil
-	}, provisionalLogId...)
-}
-
-// postConsumeQuotaWithSettlement reports the durable wallet outcome. A false
-// applied result is an idempotent replay; do not repeat aggregate or log writes.
-func postConsumeQuotaWithSettlement(ctx context.Context, tokenId int, quotaDelta int64, totalQuota int64, logEntry *model.Log, settle func(context.Context) (bool, error), provisionalLogId ...int) error {
 	if ctx == nil || logEntry == nil {
 		lg := logger.FromContext(ctx)
 		lg.Error("PostConsumeQuotaWithLog: invalid args", zap.Bool("ctx_nil", ctx == nil), zap.Bool("log_nil", logEntry == nil))
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_with_log", 0, 0, "")
-		return errors.New("invalid quota settlement arguments")
+		return
 	}
 
 	// Billing operations are critical and must complete even after the HTTP
@@ -108,27 +121,42 @@ func postConsumeQuotaWithSettlement(ctx context.Context, tokenId int, quotaDelta
 	if tokenId <= 0 {
 		lg.Error("PostConsumeQuotaWithLog: invalid tokenId", zap.Int("arg_token_id", tokenId))
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_with_log", logEntry.UserId, logEntry.ChannelId, logEntry.ModelName)
-		return errors.New("invalid quota settlement arguments")
+		return
 	}
 	if logEntry.UserId <= 0 || logEntry.ChannelId <= 0 {
 		lg.Error("PostConsumeQuotaWithLog: invalid user/channel", zap.Int("arg_user_id", logEntry.UserId), zap.Int("arg_channel_id", logEntry.ChannelId))
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_with_log", logEntry.UserId, logEntry.ChannelId, logEntry.ModelName)
-		return errors.New("invalid quota settlement arguments")
+		return
 	}
 	if logEntry.ModelName == "" {
 		lg.Error("PostConsumeQuotaWithLog: modelName is empty")
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_with_log", logEntry.UserId, logEntry.ChannelId, logEntry.ModelName)
-		return errors.New("invalid quota settlement arguments")
+		return
 	}
 
 	if totalQuota < 0 || quotaDelta > totalQuota {
 		lg.Error("invalid billing arithmetic; balance not changed", zap.Int64("total_quota", totalQuota), zap.Int64("quota_delta", quotaDelta))
 		metrics.Recorder().RecordBillingError("calculation_error", "post_consume_with_log", logEntry.UserId, logEntry.ChannelId, logEntry.ModelName)
-		return errors.New("invalid quota settlement arguments")
+		return
+	}
+
+	// Force quota onto log entry for consistency
+	logEntry.Quota = int(totalQuota)
+	var provLogID int
+	if len(provisionalLogId) > 0 {
+		provLogID = provisionalLogId[0]
+	}
+	handoff, _ := ctx.Value(settlementHandoffKey{}).(*settlementHandoff)
+	if handoff == nil {
+		handoff = &settlementHandoff{}
 	}
 
 	// Consume remaining quota
-	applied, err := settle(ctx)
+	deferred, err := model.SettleQuotaWithRecovery(ctx, model.QuotaDebit{
+		UserID: logEntry.UserId, TokenID: tokenId, ChannelID: logEntry.ChannelId,
+		Amount: quotaDelta, TotalQuota: totalQuota, RequestID: logEntry.RequestId,
+		ProvisionalLogID: provLogID, CountUsage: totalQuota > 0, SkipRequestCost: handoff.skipRequestCost,
+	}, logEntry, handoff.tools)
 	if err != nil {
 		lg.Error("CRITICAL: upstream request was sent but billing failed - unbilled request detected",
 			zap.Error(err),
@@ -139,11 +167,18 @@ func postConsumeQuotaWithSettlement(ctx context.Context, tokenId int, quotaDelta
 		// Keep any provisional log unresolved. A planned charge is not a debit,
 		// and publishing a successful consume log would hide the missing balance write.
 		metrics.Recorder().RecordBillingOperation(billingStartTime, "post_consume_with_log", false, logEntry.UserId, logEntry.ChannelId, logEntry.ModelName, float64(totalQuota))
-		return errors.Wrap(err, "durable quota settlement")
+		return
 	}
-	if !applied {
-		return nil
+	if deferred {
+		// Recovery owns the charge and every log row. The provisional log stays
+		// provisional until the money has moved.
+		handoff.deferred = true
+		metrics.Recorder().RecordBillingError("database_error", "settlement_deferred", logEntry.UserId, logEntry.ChannelId, logEntry.ModelName)
+		metrics.Recorder().RecordBillingOperation(billingStartTime, "post_consume_with_log", false, logEntry.UserId, logEntry.ChannelId, logEntry.ModelName, float64(totalQuota))
+		return
 	}
+	ctx, cancelBookkeeping := model.QuotaBookkeepingContext(ctx)
+	defer cancelBookkeeping()
 	if err := model.CacheUpdateUserQuota(ctx, logEntry.UserId); err != nil {
 		lg.Warn("user quota cache update failed - billing completed successfully",
 			zap.Error(err),
@@ -154,15 +189,8 @@ func postConsumeQuotaWithSettlement(ctx context.Context, tokenId int, quotaDelta
 		billingSuccess = false
 	}
 
-	// Force quota onto log entry for consistency
-	logEntry.Quota = int(totalQuota)
-
 	// If a provisional log entry was created at pre-consume time, reconcile it
 	// with the final billing data instead of creating a new log entry.
-	var provLogID int
-	if len(provisionalLogId) > 0 {
-		provLogID = provisionalLogId[0]
-	}
 	if provLogID > 0 {
 		if err := model.ReconcileConsumeLogDetailed(ctx, provLogID, model.ConsumeLogReconcileDetail{
 			FinalQuota:         totalQuota,
@@ -196,7 +224,6 @@ func postConsumeQuotaWithSettlement(ctx context.Context, tokenId int, quotaDelta
 	} // totalQuota == 0: do nothing (free request)
 
 	metrics.Recorder().RecordBillingOperation(billingStartTime, "post_consume_with_log", billingSuccess, logEntry.UserId, logEntry.ChannelId, logEntry.ModelName, float64(totalQuota))
-	return nil
 }
 
 func ReturnPreConsumedQuota(ctx context.Context, preConsumedQuota int64, tokenId int) {
@@ -288,42 +315,6 @@ func stringPtrIfNotEmpty(value string) *string {
 // This function properly logs individual prompt and completion tokens with additional metadata
 // SAFETY: This function validates all inputs to prevent billing errors
 func PostConsumeQuotaDetailed(detail QuotaConsumeDetail) {
-	_ = postConsumeQuotaDetailed(detail, func(ctx context.Context, tokenID int, delta, total int64, entry *model.Log, provisional ...int) error {
-		postConsumeQuotaWithLogFn(ctx, tokenID, delta, total, entry, provisional...)
-		return nil
-	})
-}
-
-// PostLiveSessionConsumeQuotaDetailed settles a durable live session using
-// its transactionally fenced receipt, returning the actual wallet outcome.
-// A failed wallet/aggregate transaction remains recoverable. The final log
-// is journaled atomically with that receipt and independently delivered.
-func PostLiveSessionConsumeQuotaDetailed(detail QuotaConsumeDetail, id, owner, state string) error {
-	return errors.Wrap(postConsumeQuotaDetailed(detail, func(ctx context.Context, tokenID int, delta, total int64, entry *model.Log, provisional ...int) error {
-		if total < 0 || delta > total {
-			return errors.New("invalid live quota settlement arguments")
-		}
-		start := time.Now()
-		applied, err := model.SettleLiveSessionQuota(ctx, id, owner, tokenID, entry.UserId, total, state, entry)
-		if err != nil {
-			metrics.Recorder().RecordBillingError("database_error", "post_consume_token_quota_with_log", entry.UserId, entry.ChannelId, entry.ModelName)
-			metrics.Recorder().RecordBillingOperation(start, "post_consume_with_log", false, entry.UserId, entry.ChannelId, entry.ModelName, float64(total))
-			return errors.Wrap(err, "post durable live session settlement")
-		}
-		if applied {
-			metrics.Recorder().RecordBillingOperation(start, "post_consume_with_log", true, entry.UserId, entry.ChannelId, entry.ModelName, float64(total))
-		}
-		// An exact replay may still need to finish the log journal. Do not
-		// increment aggregates or perform any other wallet adjustment again.
-		if err := model.DeliverLiveSessionLog(ctx, id); err != nil {
-			logger.FromContext(ctx).Warn("live session final log remains pending for recovery", zap.Error(err))
-			metrics.Recorder().RecordBillingError("database_error", "deliver_live_session_log", entry.UserId, entry.ChannelId, entry.ModelName)
-		}
-		return nil
-	}), "bill live session")
-}
-
-func postConsumeQuotaDetailed(detail QuotaConsumeDetail, post func(context.Context, int, int64, int64, *model.Log, ...int) error) error {
 
 	// Input validation for safety
 	lg := withIdentity(detail.Ctx, logger.FromContext(detail.Ctx), identity.Set{
@@ -334,34 +325,34 @@ func postConsumeQuotaDetailed(detail QuotaConsumeDetail, post func(context.Conte
 	if detail.Ctx == nil {
 		lg.Error("PostConsumeQuotaDetailed: context is nil")
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_detailed", detail.UserId, detail.ChannelId, detail.ModelName)
-		return errors.New("invalid detailed quota settlement arguments")
+		return
 	}
 	if detail.TokenId <= 0 {
 		lg.Error("PostConsumeQuotaDetailed: invalid tokenId", zap.Int("arg_token_id", detail.TokenId))
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_detailed", detail.UserId, detail.ChannelId, detail.ModelName)
-		return errors.New("invalid detailed quota settlement arguments")
+		return
 	}
 	if detail.UserId <= 0 {
 		lg.Error("PostConsumeQuotaDetailed: invalid userId", zap.Int("arg_user_id", detail.UserId))
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_detailed", detail.UserId, detail.ChannelId, detail.ModelName)
-		return errors.New("invalid detailed quota settlement arguments")
+		return
 	}
 	if detail.ChannelId <= 0 {
 		lg.Error("PostConsumeQuotaDetailed: invalid channelId", zap.Int("arg_channel_id", detail.ChannelId))
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_detailed", detail.UserId, detail.ChannelId, detail.ModelName)
-		return errors.New("invalid detailed quota settlement arguments")
+		return
 	}
 	if detail.PromptTokens < 0 || detail.CompletionTokens < 0 {
 		lg.Error("PostConsumeQuotaDetailed: negative token counts",
 			zap.Int("prompt_tokens", detail.PromptTokens),
 			zap.Int("completion_tokens", detail.CompletionTokens))
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_detailed", detail.UserId, detail.ChannelId, detail.ModelName)
-		return errors.New("invalid detailed quota settlement arguments")
+		return
 	}
 	if detail.ModelName == "" {
 		lg.Error("PostConsumeQuotaDetailed: modelName is empty")
 		metrics.Recorder().RecordBillingError("validation_error", "post_consume_detailed", detail.UserId, detail.ChannelId, detail.ModelName)
-		return errors.New("invalid detailed quota settlement arguments")
+		return
 	}
 
 	var logContent string
@@ -430,17 +421,17 @@ func postConsumeQuotaDetailed(detail QuotaConsumeDetail, post func(context.Conte
 		zap.String("trace_id", detail.TraceId),
 	)
 
-	if err := post(detail.Ctx, detail.TokenId, detail.QuotaDelta, detail.TotalQuota, entry, detail.ProvisionalLogId); err != nil {
-		return errors.Wrap(err, "post detailed quota settlement")
-	}
+	handoff := &settlementHandoff{tools: detail.ToolUsageSummary, skipRequestCost: writesNoRequestCost(detail.UserAPIFormat)}
+	postConsumeQuotaWithLogFn(context.WithValue(detail.Ctx, settlementHandoffKey{}, handoff),
+		detail.TokenId, detail.QuotaDelta, detail.TotalQuota, entry, detail.ProvisionalLogId)
 
 	// Emit tool invocation log rows so dashboard tool charts (which aggregate
 	// strictly on type=LogTypeTool) reflect built-in tool usage. The originating
-	// model consume row remains as-is; tool rows are siblings of it.
-	if detail.ToolUsageSummary != nil {
+	// model consume row remains as-is; tool rows are siblings of it. A deferred
+	// settlement carries them along, and recovery writes them with the consume log.
+	if detail.ToolUsageSummary != nil && !handoff.deferred {
 		model.RecordToolLogs(detail.Ctx, entry, detail.ToolUsageSummary)
 	}
-	return nil
 }
 
 // Removed PostConsumeQuotaDetailedWithTraceID; use QuotaConsumeDetail.TraceId instead

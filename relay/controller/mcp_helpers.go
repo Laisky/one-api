@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"strings"
@@ -98,16 +99,28 @@ func buildToolResultMessage(callID string, result *mcp.CallToolResult) (relaymod
 // mergeServiceTier combines the actual service tiers of two tool-round
 // receipts. Parameters: left is the accumulated receipt and right the next
 // round. It returns the tier to report and whether the merged receipt's tier is
-// unverified: either operand already was, or the rounds ran on different tiers,
-// which one tier field cannot represent. Matching ignores case and whitespace.
+// unverified: either operand already was, the rounds ran on different tiers,
+// which one tier field cannot represent, or one round ran as standard and the
+// other named no tier, so a requested paid tier still applies to it. Different
+// tiers name a round's paid tier rather than standard processing. Matching ignores
+// case and whitespace.
 func mergeServiceTier(left, right relaymodel.Usage) (string, bool) {
 	unverified := left.ServiceTierUnverified || right.ServiceTierUnverified
 	leftTier, rightTier := strings.TrimSpace(left.ServiceTier), strings.TrimSpace(right.ServiceTier)
+	// hidesUnstated reports whether naming only stated would price silent's tokens as standard.
+	hidesUnstated := func(stated string, silent relaymodel.Usage) bool {
+		return stated != "" && adaptor.CanonicalServiceTier(stated) == adaptor.ServiceTierStandard &&
+			(silent.PromptTokens > 0 || silent.CompletionTokens > 0)
+	}
 	switch {
 	case leftTier == "":
-		return right.ServiceTier, unverified
-	case rightTier == "" || strings.EqualFold(leftTier, rightTier):
+		return right.ServiceTier, unverified || hidesUnstated(rightTier, left)
+	case rightTier == "":
+		return left.ServiceTier, unverified || hidesUnstated(leftTier, right)
+	case strings.EqualFold(leftTier, rightTier):
 		return left.ServiceTier, unverified
+	case adaptor.CanonicalServiceTier(leftTier) == adaptor.ServiceTierStandard:
+		return right.ServiceTier, true
 	default:
 		return left.ServiceTier, true
 	}
@@ -147,6 +160,8 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 		{"cache_write", &merged.CacheWriteTokens, left.CacheWriteTokens, right.CacheWriteTokens},
 		{"cache_write_5m", &merged.CacheWrite5mTokens, left.CacheWrite5mTokens, right.CacheWrite5mTokens},
 		{"cache_write_1h", &merged.CacheWrite1hTokens, left.CacheWrite1hTokens, right.CacheWrite1hTokens},
+		{"cache_write_12h", &merged.CacheWrite12hTokens, left.CacheWrite12hTokens, right.CacheWrite12hTokens},
+		{"candidate_image", &merged.CandidateImageTokens, left.CandidateImageTokens, right.CandidateImageTokens},
 	} {
 		sum, err := checkedMCPUsageSum(field.left, field.right, field.name)
 		if err != nil {
@@ -161,6 +176,8 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 		return nil, errors.New("MCP tool cost is negative or overflows")
 	}
 	merged.ToolsCost = left.ToolsCost + right.ToolsCost
+	mergeRoundAudioSeconds(&merged, &left, &right)
+	mergeRoundCosts(&merged, &left, &right)
 	if left.BillingEstimateQuotaFloor < 0 || right.BillingEstimateQuotaFloor < 0 {
 		return nil, errors.New("MCP billing estimate floor is negative")
 	}
@@ -170,7 +187,12 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 	} else {
 		merged.BillingEstimateReason = right.BillingEstimateReason
 	}
+	merged.BillingUpperBoundReason = cmp.Or(left.BillingUpperBoundReason, right.BillingUpperBoundReason)
+	merged.OutputEstimate = max(left.OutputEstimate, right.OutputEstimate)
 	merged.ServiceTier, merged.ServiceTierUnverified = mergeServiceTier(left, right)
+	if err := mergeRoundProcessing(&merged, &left, &right); err != nil {
+		return nil, err
+	}
 	cachedLeft, cachedRight := 0, 0
 	details := left.PromptTokensDetails
 	if details == nil {
@@ -193,10 +215,17 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 	if details != nil {
 		owned := *details
 		owned.CachedTokens = cached
+		if err := mergeRoundPromptModalities(&owned, left.PromptTokensDetails, right.PromptTokensDetails); err != nil {
+			return nil, err
+		}
 		if merged.NativeGoogleAudio != nil {
 			owned.AudioTokens = merged.NativeGoogleAudio.Tokens
 		}
 		merged.PromptTokensDetails = &owned
+	}
+	merged.CompletionTokensDetails, err = mergeRoundOutputModalities(left.CompletionTokensDetails, right.CompletionTokensDetails)
+	if err != nil {
+		return nil, err
 	}
 	if base == nil {
 		return &merged, nil
@@ -235,13 +264,24 @@ func fundMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, promptTo
 		rate := modelRatio * group
 		promptRate := quotautil.FlatAdmissionPromptRate(rate, group, cfg)
 		completion := pricing.ResolveCompletionRatioAt(modelName, configs, completionRatios, provider, meta.StartTime)
+		input := quotautil.ComputeInput{
+			Usage:     requestedProcessingUsage(prepared, &relaymodel.Usage{PromptTokens: promptTokens}),
+			ModelName: modelName, ModelRatio: modelRatio, GroupRatio: group,
+			ChannelModelRatio: inputRatios, ChannelCompletionRatio: completionRatios,
+			ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: meta.StartTime,
+			ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
+			RequestAudio: meta.RequestAudio,
+		}
+		promptRate = rawCacheWrites(prepared).flatPromptRate(input, promptRate)
 		quote, err = estimateMCPRoundPreConsumeQuota(promptTokens, maxOutput, count, rate, promptRate, completion)
-		if measured := measuredGooglePrompt(c, meta, promptTokens); err == nil && measured != nil {
-			quote = withMediaPromptQuota(quote, quotautil.ComputeInput{
-				Usage: measured, ModelName: modelName, ModelRatio: modelRatio, GroupRatio: group,
-				ChannelModelRatio: inputRatios, ChannelCompletionRatio: completionRatios,
-				ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: meta.StartTime,
-			})
+		if err == nil {
+			quote = scaleProcessingQuote(quote, quotautil.ProcessingAdmissionFactor(input))
+		}
+		if measured := measuredGooglePrompt(c, meta, promptTokens); measured != nil {
+			input.Usage = measured
+		}
+		if err == nil {
+			quote = saturatingQuotaAdd(quote, quotautil.AdmissionAudioQuota(input, saturatingOutputLimit(maxOutput, count)))
 		}
 		total = quote
 	}
@@ -301,6 +341,26 @@ func updateMCPRequestCostProvisional(c *gin.Context, meta *metalib.Meta, quota i
 	}
 }
 
+// mcpComputeInput returns the settlement input of usage at the request's tariff.
+// Parameters: meta provides request metadata, usage is one round's or the accumulated
+// usage, and the others are the tariff the request is billed at.
+func mcpComputeInput(meta *metalib.Meta, usage *relaymodel.Usage, modelName string, modelRatio float64, channelModelRatio map[string]float64, groupRatio float64, channelModelConfigs map[string]model.ModelConfigLocal, channelCompletionRatio map[string]float64, pricingAdaptor adaptor.Adaptor) quotautil.ComputeInput {
+	return quotautil.ComputeInput{
+		Usage:                  usage,
+		ModelName:              modelName,
+		ModelRatio:             modelRatio,
+		ChannelModelRatio:      channelModelRatio,
+		GroupRatio:             groupRatio,
+		ChannelModelConfigs:    channelModelConfigs,
+		ChannelCompletionRatio: channelCompletionRatio,
+		PricingAdaptor:         pricingAdaptor,
+		RequestTime:            meta.StartTime,
+		ServiceTier:            meta.ServiceTier,
+		ResidencyMultiplier:    adaptor.ResidencyMultiplier(pricingAdaptor, meta),
+		RequestAudio:           meta.RequestAudio,
+	}
+}
+
 // updateMCPRequestCostEstimate updates request cost based on accumulated usage after each round.
 // Parameters: c is the Gin context, meta provides request metadata, usage is the accumulated usage, modelName/modelRatio/groupRatio/channelCompletionRatio/pricingAdaptor drive pricing.
 // Returns: none.
@@ -313,17 +373,7 @@ func updateMCPRequestCostEstimate(c *gin.Context, meta *metalib.Meta, usage *rel
 		return
 	}
 	quotaId := c.GetInt(ctxkey.Id)
-	computeResult := quotautil.Compute(quotautil.ComputeInput{
-		Usage:                  usage,
-		ModelName:              modelName,
-		ModelRatio:             modelRatio,
-		ChannelModelRatio:      channelModelRatio,
-		GroupRatio:             groupRatio,
-		ChannelModelConfigs:    channelModelConfigs,
-		ChannelCompletionRatio: channelCompletionRatio,
-		PricingAdaptor:         pricingAdaptor,
-		RequestTime:            meta.StartTime,
-	})
+	computeResult := quotautil.Compute(mcpComputeInput(meta, usage, modelName, modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, pricingAdaptor))
 	quota := computeResult.TotalQuota
 	if quota < 0 {
 		quota = 0
@@ -351,9 +401,10 @@ func applyMCPToolCostDelta(usage *relaymodel.Usage, previousCost int64, summary 
 		return usage
 	}
 	if usage == nil {
-		return &relaymodel.Usage{ToolsCost: costDelta}
+		return &relaymodel.Usage{ToolsCost: costDelta, UnreportedCostQuota: costDelta}
 	}
 	usage.ToolsCost += costDelta
+	usage.UnreportedCostQuota += costDelta
 	if usage.TotalTokens == 0 && (usage.PromptTokens != 0 || usage.CompletionTokens != 0) {
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
@@ -471,32 +522,6 @@ func mergeToolUsageSummaries(existing *model.ToolUsageSummary, addition *model.T
 	return existing
 }
 
-// normalizeMCPToolChoiceForResponse coerces response tool_choice to function for MCP aliases.
-func normalizeMCPToolChoiceForResponse(choice any, mcpNames map[string]struct{}) any {
-	if choice == nil || len(mcpNames) == 0 {
-		return choice
-	}
-	mapChoice, ok := choice.(map[string]any)
-	if !ok {
-		return choice
-	}
-	typeVal, _ := mapChoice["type"].(string)
-	name, _ := mapChoice["name"].(string)
-	if name == "" {
-		name = strings.TrimSpace(typeVal)
-	}
-	if name == "" {
-		return choice
-	}
-	if _, exists := mcpNames[strings.ToLower(name)]; !exists {
-		return choice
-	}
-	return map[string]any{
-		"type": "function",
-		"name": name,
-	}
-}
-
 // quoteMCPTierRoundQuota prices a prepared dispatch and the aggregate settlement
 // allowance. Parameters: c and meta supply effective pricing; promptTokens,
 // maxOutput, and count bound this dispatch; payload is its exact provider body;
@@ -509,30 +534,38 @@ func quoteMCPTierRoundQuota(c *gin.Context, meta *metalib.Meta, modelName string
 	channelModelRatio, channelCompletionRatio := getChannelRatios(c)
 	configs := getChannelModelConfigs(c)
 	provider := resolvePricingAdaptor(meta)
-	write5m, write1h, err := tierAdmissionCacheWritesForDispatch(c, meta, modelName, json.RawMessage(payload), promptTokens, configs, provider)
+	cache, err := decideTierAdmissionCacheWrites(meta, modelName, json.RawMessage(payload))
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "inspect prepared MCP cache controls")
 	}
 	modelRatio := pricing.ResolveModelRatioAt(modelName, configs, channelModelRatio, provider, meta.StartTime)
 	input := quotautil.ComputeInput{
-		Usage: &relaymodel.Usage{PromptTokens: promptTokens}, ModelName: modelName,
+		Usage: requestedProcessingUsage(payload, &relaymodel.Usage{PromptTokens: promptTokens}), ModelName: modelName,
 		ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio, GroupRatio: c.GetFloat64(ctxkey.ChannelRatio),
 		ChannelModelConfigs: configs, ChannelCompletionRatio: channelCompletionRatio,
 		PricingAdaptor: provider, RequestTime: meta.StartTime,
+		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
+		RequestAudio: meta.RequestAudio,
 	}
 	if measured := measuredGooglePrompt(c, meta, promptTokens); measured != nil {
 		input.Usage = measured
 	}
-	options := promptCacheContractFor(meta, modelName).admissionOptions(write5m, write1h, count)
+	options := promptCacheContractFor(meta, modelName).quoteOptions(cache, count)
 	roundQuote, _, err := quotautil.EstimateTierAdmission(input, maxOutput, 0, options)
 	if err != nil || accumulated == nil {
 		return roundQuote, roundQuote, errors.Wrap(err, "quote prepared MCP tier round")
 	}
 	if accumulated.PromptTokens < 0 || accumulated.CompletionTokens < 0 || accumulated.ToolsCost < 0 ||
-		accumulated.CacheWrite5mTokens < 0 || accumulated.CacheWrite1hTokens < 0 ||
+		accumulated.CacheWrite5mTokens < 0 || accumulated.CacheWrite1hTokens < 0 || accumulated.CacheWrite12hTokens < 0 ||
 		(accumulated.PromptTokensDetails != nil && accumulated.PromptTokensDetails.CachedTokens < 0) ||
 		promptTokens > math.MaxInt-accumulated.PromptTokens {
 		return 0, 0, errors.WithStack(errors.New("invalid accumulated MCP tier usage"))
+	}
+	if len(accumulated.SettlementReceipts) > 0 {
+		// The finished rounds have their own prices, tool costs included.
+		settled := input
+		settled.Usage = accumulated
+		return roundQuote, saturatingQuotaAdd(quotautil.Compute(settled).TotalQuota, roundQuote), nil
 	}
 	// Validate separate cache-bucket sums before the shared tier selector adds
 	// them. This also bounds settlement's arithmetic for malformed receipts.
@@ -541,7 +574,7 @@ func quoteMCPTierRoundQuota(c *gin.Context, meta *metalib.Meta, modelName string
 	if accumulated.PromptTokensDetails != nil {
 		cached = accumulated.PromptTokensDetails.CachedTokens
 	}
-	for _, bucket := range []int{cached, accumulated.CacheWrite5mTokens, accumulated.CacheWrite1hTokens} {
+	for _, bucket := range []int{cached, accumulated.CacheWrite5mTokens, accumulated.CacheWrite1hTokens, accumulated.CacheWrite12hTokens} {
 		if bucket > math.MaxInt-promptBound {
 			return 0, 0, errors.WithStack(errors.New("accumulated MCP prompt exceeds integer range"))
 		}
@@ -569,6 +602,8 @@ func quoteMCPTierRoundQuota(c *gin.Context, meta *metalib.Meta, modelName string
 	}
 	usage := *accumulated
 	usage.PromptTokens += promptTokens
+	usage.Speed = relaymodel.CostlierProcessing(usage.Speed, &input.Usage.Speed)
+	usage.InferenceGeo = relaymodel.CostlierProcessing(usage.InferenceGeo, &input.Usage.InferenceGeo)
 	usage.NativeGoogleAudio, err = mergeNativeGoogleAudio(usage.NativeGoogleAudio, input.Usage.NativeGoogleAudio)
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "aggregate native audio allowance")

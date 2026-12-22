@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -13,6 +14,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -160,8 +163,9 @@ func ConvertClaudeRequest(c *gin.Context, claudeRequest model.ClaudeRequest) (*R
 	}
 
 	// Convert system prompt
-	var systemPrompt string
+	var system any
 	if claudeRequest.System != nil {
+		var systemPrompt string
 		switch system := claudeRequest.System.(type) {
 		case string:
 			systemPrompt = system
@@ -179,6 +183,9 @@ func ConvertClaudeRequest(c *gin.Context, claudeRequest model.ClaudeRequest) (*R
 			}
 			systemPrompt = strings.Join(systemParts, "\n")
 		}
+		if systemPrompt != "" {
+			system = systemPrompt
+		}
 	}
 
 	// Build the request
@@ -186,7 +193,7 @@ func ConvertClaudeRequest(c *gin.Context, claudeRequest model.ClaudeRequest) (*R
 		Model:         claudeRequest.Model,
 		MaxTokens:     claudeRequest.MaxTokens,
 		Messages:      claudeMessages,
-		System:        systemPrompt,
+		System:        system,
 		Temperature:   claudeRequest.Temperature,
 		TopP:          claudeRequest.TopP,
 		Stream:        claudeRequest.Stream != nil && *claudeRequest.Stream,
@@ -216,30 +223,58 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 		return nil, controlsErr
 	}
 	compatibilityModel := CompatibilityModel(c, textRequest.Model)
+	policy := requestProcessingPolicy(c)
+	processing, controlsErr := policy.convertedControls(c, compatibilityModel, textRequest.ExtraBody)
+	if controlsErr != nil {
+		return nil, controlsErr
+	}
 	var requestCtx context.Context
 	if c != nil && c.Request != nil {
 		requestCtx = c.Request.Context()
 	}
 	mediaBudget := newRequestMediaBudget(requestCtx, maxRequestMediaBytes)
+	mediaBudget.urlDocuments = policy.urlDocuments
 
 	claudeTools := make([]Tool, 0, len(textRequest.Tools))
 
+	forwardsSearch, typedTools := convertedWebSearchTool(c) != nil, TypedToolsAdmitted(c)
+	findsTools := c != nil && c.GetBool(ctxkey.ClaudeToolSearchEnabled)
 	for _, tool := range textRequest.Tools {
+		if forwardsSearch && openai.IsHostedWebSearch(tool.Type) {
+			continue // appendConvertedWebSearchTool declares it below
+		}
+		if definition := TypedToolDefinition(tool); typedTools && definition != nil {
+			typed, err := convertTypedTool(tool, definition)
+			if err != nil {
+				return nil, err
+			}
+			claudeTools = append(claudeTools, typed)
+			continue
+		}
 		// Add nil check for Function pointer
 		if tool.Function == nil {
-			return nil, errors.New("tool function is nil")
+			return nil, errors.WithStack(adaptor.UnsupportedTool(tool.CallerType()))
 		}
 
 		schema, err := claudeInputSchema(tool.Function.Parameters)
 		if err != nil {
 			return nil, err
 		}
-		claudeTools = append(claudeTools, Tool{
-			Strict:      tool.Function.Strict,
-			Name:        tool.Function.Name,
-			Description: tool.Function.Description,
-			InputSchema: schema,
-		})
+		cacheControl, err := cacheControlObject(tool.CacheControl)
+		if err != nil {
+			return nil, errors.Wrap(err, "convert tool definition")
+		}
+		converted := Tool{
+			Strict:       tool.Function.Strict,
+			Name:         tool.Function.Name,
+			Description:  tool.Function.Description,
+			InputSchema:  schema,
+			CacheControl: cacheControl,
+		}
+		if findsTools {
+			converted.DeferLoading = tool.DeferLoading // without a search the tool would be lost
+		}
+		claudeTools = append(claudeTools, converted)
 	}
 	claudeTools = appendConvertedWebSearchTool(c, claudeTools)
 
@@ -253,6 +288,11 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 		Tools:        claudeTools,
 		Thinking:     textRequest.Thinking,
 		OutputConfig: textRequest.OutputConfig,
+		InferenceGeo: processing.inferenceGeo,
+	}
+	if processing.speed == claudeFastSpeed {
+		// Standard speed is the default, which models without the control accept too.
+		claudeRequest.Speed = processing.speed
 	}
 
 	if claudeRequest.MaxTokens == 0 {
@@ -294,6 +334,7 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 	if err != nil {
 		return nil, err
 	}
+	claudeRequest.ToolChoice = limitParallelToolUse(claudeRequest.ToolChoice, textRequest.ParallelTooCalls)
 	claudeRequest.StopSequences, err = convertClaudeStop(textRequest.Stop)
 	if err != nil {
 		return nil, err
@@ -307,12 +348,13 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 
 	systemMessageCount := 0
 	emptySystemMessageCount := 0
-	systemPrompts := make([]string, 0)
+	var system systemPrompt
 
 	// toolRunCarriedMedia records that the current run of tool messages placed
 	// images inside its tool_result blocks, so the synthetic user message that
 	// re-delivers those images for Chat upstreams must not be sent again.
 	toolRunCarriedMedia := false
+	toolsets := declaredToolsets(textRequest.Tools)
 	for _, message := range textRequest.Messages {
 		if message.ToolResultMediaCarrier && toolRunCarriedMedia {
 			logger.Debug("skip tool result media carrier already folded into tool_result blocks",
@@ -327,30 +369,40 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 		if message.Role == "system" {
 			systemMessageCount++
 
-			systemContent := strings.TrimSpace(message.StringContent())
-			if systemContent == "" {
+			added, err := system.add(message)
+			if err != nil {
+				return nil, err
+			}
+			if !added {
 				emptySystemMessageCount++
 				logger.Debug("skip empty system message during Anthropic conversion",
 					zap.Int("system_message_index", systemMessageCount-1),
 				)
-				continue
 			}
-
-			systemPrompts = append(systemPrompts, systemContent)
 			continue
+		}
+
+		// Every part is mapped to a Claude block or refused, never dropped.
+		parts, partsErr := message.ClaudeContentParts()
+		if partsErr != nil {
+			return nil, errors.Wrapf(partsErr, "validation failed: message %d", len(claudeRequest.Messages))
 		}
 
 		if message.Role == "tool" {
 			toolResultContent := message.StringContent()
 			if toolResultContent == "" {
-				for _, part := range message.ParseContent() {
+				for _, part := range parts.Content {
 					if part.Type == model.ContentTypeText && part.Text != nil {
 						toolResultContent += *part.Text
 					}
 				}
 			}
 
-			mediaBlocks, mediaErr := convertToolResultMediaBlocks(mediaBudget, message.ToolResultParts)
+			resultParts := message.ToolResultParts
+			if len(resultParts) == 0 {
+				resultParts = parts.Content
+			}
+			mediaBlocks, mediaErr := convertToolResultMediaBlocks(mediaBudget, resultParts)
 			if mediaErr != nil {
 				return nil, errors.Wrap(mediaErr, "convert tool result media")
 			}
@@ -369,12 +421,14 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 			}
 
 			toolResult := Content{
-				Type:      "tool_result",
-				Content:   toolResultContent,
-				ToolUseId: message.ToolCallId,
+				Type:         "tool_result",
+				Content:      toolResultContent,
+				ToolUseId:    message.ToolCallId,
+				ToolsetName:  toolsets.calls[message.ToolCallId],
+				CacheControl: toolResultCacheControl(resultParts),
 			}
 			if len(mediaBlocks) > 0 {
-				// Ordered text and image blocks replace the text-only content.
+				// Ordered text, image and document blocks replace the text-only content.
 				toolResult.Content = ""
 				toolResult.ContentBlocks = mediaBlocks
 				toolRunCarriedMedia = true
@@ -388,6 +442,19 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 
 		claudeMessage := Message{
 			Role: message.Role,
+		}
+		if original := serverToolTurn(c, message.ToolCalls); original != nil {
+			// Its thinking blocks are complete, and its calls need their toolset below.
+			if _, err := toolsets.callBlocks(message.ToolCalls); err != nil {
+				return nil, err
+			}
+			claudeMessage.Content = original
+			claudeRequest.Messages = append(claudeRequest.Messages, claudeMessage)
+			continue
+		}
+		message.ClaudeThinkingBlocks = append(slices.Clip(message.ClaudeThinkingBlocks), parts.ThinkingBlocks...)
+		if parts.Reasoning != "" && message.Reasoning == nil && message.ReasoningContent == nil && message.Thinking == nil {
+			message.Reasoning = &parts.Reasoning
 		}
 		// Blocks decoded from gateway envelopes are exact provider state and take
 		// precedence over the signature cache and the <think> text fallback.
@@ -480,23 +547,11 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 				claudeMessage.Content = append(claudeMessage.Content, content)
 			}
 
-			// Add tool calls
-			for i := range message.ToolCalls {
-				inputParam := make(map[string]any)
-				rawArguments, err := message.ToolCalls[i].Function.ArgumentsJSON()
-				if err != nil {
-					return nil, errors.Wrapf(err, "read tool call arguments for tool %s", message.ToolCalls[i].FunctionName())
-				}
-				if err := decodeClaudeJSON([]byte(rawArguments), &inputParam); err != nil {
-					return nil, errors.Wrapf(err, "unmarshal tool call arguments for tool %s", message.ToolCalls[i].FunctionName())
-				}
-				claudeMessage.Content = append(claudeMessage.Content, Content{
-					Type:  "tool_use",
-					Id:    message.ToolCalls[i].Id,
-					Name:  message.ToolCalls[i].FunctionName(),
-					Input: inputParam,
-				})
+			calls, err := toolsets.callBlocks(message.ToolCalls)
+			if err != nil {
+				return nil, err
 			}
+			claudeMessage.Content = append(claudeMessage.Content, calls...)
 
 			claudeMessage.Content = insertClaudeThinkingBlocks(claudeMessage.Content, replayBlocks)
 
@@ -508,7 +563,6 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 			claudeRequest.Messages = append(claudeRequest.Messages, claudeMessage)
 			continue
 		}
-		var contents []Content
 
 		// Store reasoning content for later processing
 		var reasoningContent string
@@ -527,54 +581,18 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 			}
 		}
 
-		openaiContent := message.ParseContent()
-		for _, part := range openaiContent {
-			var content Content
-			switch part.Type {
-			case model.ContentTypeText:
-				content.Type = "text"
-				if part.Text != nil && *part.Text != "" {
-					// Only add text content if it's not empty
-					content.Text = *part.Text
-					contents = append(contents, content)
-				}
-			case model.ContentTypeImageURL:
-				if part.ImageURL == nil || part.ImageURL.Url == "" {
-					return nil, errors.New("validation failed: image_url part has no url")
-				}
-				// User images share the tool-result budget: both count toward
-				// Claude's request size limit, and cancellation stops either.
-				mimeType, data, err := mediaBudget.load(part.ImageURL.Url)
-				if err != nil {
-					return nil, errors.Wrapf(err, "load image in message %d", len(claudeRequest.Messages))
-				}
-				content.Type = "image"
-				content.Source = &ImageSource{
-					Type:      "base64",
-					MediaType: mimeType,
-					Data:      data,
-				}
-				contents = append(contents, content)
-			}
+		// User images share the tool-result budget: both count toward Claude's
+		// request size limit, and cancellation stops either.
+		contents, err := mediaBudget.blocks(parts.Content)
+		if err != nil {
+			return nil, errors.Wrapf(err, "convert message %d", len(claudeRequest.Messages))
 		}
 
-		// Add tool calls for non-string content messages
-		for i := range message.ToolCalls {
-			inputParam := make(map[string]any)
-			rawArguments, err := message.ToolCalls[i].Function.ArgumentsJSON()
-			if err != nil {
-				return nil, errors.Wrapf(err, "read tool call arguments for tool %s", message.ToolCalls[i].FunctionName())
-			}
-			if err := decodeClaudeJSON([]byte(rawArguments), &inputParam); err != nil {
-				return nil, errors.Wrapf(err, "unmarshal tool call arguments for tool %s", message.ToolCalls[i].FunctionName())
-			}
-			contents = append(contents, Content{
-				Type:  "tool_use",
-				Id:    message.ToolCalls[i].Id,
-				Name:  message.ToolCalls[i].FunctionName(),
-				Input: inputParam,
-			})
+		calls, err := toolsets.callBlocks(message.ToolCalls)
+		if err != nil {
+			return nil, err
 		}
+		contents = append(contents, calls...)
 
 		// Process thinking content after content parsing
 		if needsThinkingProcessing && reasoningContent != "" {
@@ -656,14 +674,13 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 		claudeRequest.Messages = append(claudeRequest.Messages, claudeMessage)
 	}
 
-	if len(systemPrompts) > 0 {
-		claudeRequest.System = strings.Join(systemPrompts, "\n\n")
-	}
+	claudeRequest.System = system.value()
+	claudeRequest.cacheConversation(processing.cacheControl, policy.automaticCaching)
 
 	if systemMessageCount > 0 {
 		logger.Debug("processed system messages for Anthropic conversion",
 			zap.Int("system_messages_total", systemMessageCount),
-			zap.Int("system_messages_merged", len(systemPrompts)),
+			zap.Int("system_messages_merged", len(system.texts)),
 			zap.Int("system_messages_empty", emptySystemMessageCount),
 		)
 	}

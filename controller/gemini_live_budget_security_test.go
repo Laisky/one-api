@@ -109,7 +109,7 @@ func TestSecurityGeminiLiveLowBalanceInputBurst(t *testing.T) {
 				require.Equal(t, true, rows[0].Metadata["realtime_budget_exhausted"])
 				reserved, ok := rows[0].Metadata["realtime_budget_reserved"].(float64)
 				require.True(t, ok)
-				require.Greater(t, reserved, float64(charged), "headroom for turns that never started is refunded")
+				require.GreaterOrEqual(t, reserved, float64(charged), "the turn that the forwarded text asked for costs at most what was reserved for it")
 			}
 			requireLiveBudgetWarning(t, env)
 		})

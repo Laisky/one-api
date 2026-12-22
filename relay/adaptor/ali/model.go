@@ -1,6 +1,8 @@
 package ali
 
 import (
+	"encoding/json"
+
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -16,15 +18,17 @@ type Input struct {
 }
 
 type Parameters struct {
-	TopP              *float64     `json:"top_p,omitempty"`
-	TopK              *int         `json:"top_k,omitempty"`
-	Seed              uint64       `json:"seed,omitempty"`
-	EnableSearch      bool         `json:"enable_search,omitempty"`
-	IncrementalOutput bool         `json:"incremental_output,omitempty"`
-	MaxTokens         int          `json:"max_tokens,omitempty"`
-	Temperature       *float64     `json:"temperature,omitempty"`
-	ResultFormat      string       `json:"result_format,omitempty"`
-	Tools             []model.Tool `json:"tools,omitempty"`
+	TopP         *float64 `json:"top_p,omitempty"`
+	TopK         *int     `json:"top_k,omitempty"`
+	Seed         uint64   `json:"seed,omitempty"`
+	EnableSearch bool     `json:"enable_search,omitempty"`
+	// SearchOptions sets how the search runs, as the caller wrote it.
+	SearchOptions     json.RawMessage `json:"search_options,omitempty"`
+	IncrementalOutput bool            `json:"incremental_output,omitempty"`
+	MaxTokens         int             `json:"max_tokens,omitempty"`
+	Temperature       *float64        `json:"temperature,omitempty"`
+	ResultFormat      string          `json:"result_format,omitempty"`
+	Tools             []model.Tool    `json:"tools,omitempty"`
 }
 
 type ChatRequest struct {

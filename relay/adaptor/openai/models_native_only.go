@@ -30,18 +30,62 @@ var nativeOnlyModelIDs = map[string]struct{}{
 	"gpt-live-1.2": {},
 	"gpt-live-1.1": {},
 	"gpt-live-1":   {},
+	// Approval-gated configurations of OpenAI's own Responses and Moderations
+	// APIs; Azure lists none of them (2026-12-22).
+	"gpt-6.3-astra-healthcare":    {},
+	"gpt-6.2-astra-healthcare":    {},
+	"gpt-6.2-sol-healthcare":      {},
+	"gpt-6-astra-healthcare":      {},
+	"gpt-6.1-sol-healthcare":      {},
+	"gpt-6.1-terra-healthcare":    {},
+	"gpt-6-luna-healthcare":       {},
+	"gpt-6.3-astra-law":           {},
+	"gpt-6.2-astra-law":           {},
+	"gpt-6-astra-law":             {},
+	"gpt-6-rosalind":              {},
+	"gpt-rosalind-research":       {},
+	"gpt-rosalind-discovery":      {},
+	"gpt-5.5-cyber-preview":       {},
+	"omni-moderation-csam-latest": {},
 }
 
-// genericOperatorTariffModelIDs is the set of launch IDs whose first-party
-// tariff is deliberately excluded from generic compatible channels. Keep the
-// legacy shared tariffs unchanged for existing compatible deployments.
-var genericOperatorTariffModelIDs = map[string]struct{}{
-	gpt63Astra:      {},
-	"gpt-6.2-cyber": {},
+// sharedCatalogOperatorTariffIDs lists launch models whose first-party tariff
+// never enters the shared catalog: a channel type that inherits that catalog
+// serves them only at an operator-configured price. Older native-only IDs such as
+// gpt-6-cyber keep their historical shared fallback.
+var sharedCatalogOperatorTariffIDs = map[string]struct{}{
+	gpt63Astra:                    {},
+	"gpt-6.2-cyber":               {},
+	"gpt-6.3-astra-healthcare":    {},
+	"gpt-6.2-astra-healthcare":    {},
+	"gpt-6.2-sol-healthcare":      {},
+	"gpt-6-astra-healthcare":      {},
+	"gpt-6.1-sol-healthcare":      {},
+	"gpt-6.1-terra-healthcare":    {},
+	"gpt-6-luna-healthcare":       {},
+	"gpt-6.3-astra-law":           {},
+	"gpt-6.2-astra-law":           {},
+	"gpt-6-astra-law":             {},
+	"gpt-6-rosalind":              {},
+	"gpt-rosalind-research":       {},
+	"gpt-rosalind-discovery":      {},
+	"gpt-5.5-cyber-preview":       {},
+	"omni-moderation-csam-latest": {},
 }
 
-// sharedModelRatios preserves the historical fallback catalog without adding
-// unverified first-party tariffs to channel types lacking a published price.
+// isSharedCatalogOperatorTariffModel reports whether modelName is priced only by
+// the operator on channel types inheriting the shared catalog. Parameters:
+// modelName is a requested or mapped model ID, matched ignoring case and
+// surrounding whitespace.
+// Returns: true for the IDs in sharedCatalogOperatorTariffIDs.
+func isSharedCatalogOperatorTariffModel(modelName string) bool {
+	_, ok := sharedCatalogOperatorTariffIDs[normalizedModelName(modelName)]
+	return ok
+}
+
+// sharedModelRatios preserves the historical fallback catalog without adding the
+// first-party launch tariffs of sharedCatalogOperatorTariffIDs to channel types
+// lacking a published price.
 var sharedModelRatios = buildSharedModelRatios()
 
 // sharedModelList is the discovery list for generic OpenAI-compatible channels.
@@ -51,7 +95,7 @@ var sharedModelList = adaptor.GetModelListFromPricing(sharedModelRatios)
 // qualified only for the native API on launch.
 func buildSharedModelRatios() map[string]adaptor.ModelConfig {
 	configs := maps.Clone(ModelRatios)
-	for name := range genericOperatorTariffModelIDs {
+	for name := range sharedCatalogOperatorTariffIDs {
 		delete(configs, name)
 	}
 	// GPT-Live is served only by the native OpenAI channel's /v1/live/sessions

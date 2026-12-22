@@ -2,127 +2,110 @@ package realtime
 
 import (
 	"encoding/json"
+	"math"
 	"sort"
 
 	"github.com/Laisky/errors/v2"
 )
 
-// openAILiveState is the durable form of an unfinished OpenAILiveLedger. It
-// holds only billing evidence (counts, model names and opaque response keys),
-// never transcripts, audio or credentials.
+// openAILiveState is the durable evidence of an unfinished OpenAILiveLedger. It
+// holds only counts, model names and opaque provider keys, never transcripts,
+// audio, SDP or credentials.
 type openAILiveState struct {
-	Records          []Record                             `json:"records,omitempty"`
-	Issues           []string                             `json:"issues,omitempty"`
-	InputTokens      int64                                `json:"input_tokens"`
-	OutputTokens     int64                                `json:"output_tokens"`
-	Seen             []string                             `json:"seen,omitempty"`
-	Pending          []string                             `json:"pending,omitempty"`
-	Gap              bool                                 `json:"gap,omitempty"`
-	Seconds          float64                              `json:"seconds,omitempty"`
-	Active           float64                              `json:"active,omitempty"`
-	Paused           float64                              `json:"paused,omitempty"`
-	Split            bool                                 `json:"split,omitempty"`
-	Snapshot         bool                                 `json:"snapshot,omitempty"`
-	Started          bool                                 `json:"started,omitempty"`
-	Rejected         bool                                 `json:"rejected,omitempty"`
-	BackendModel     string                               `json:"backend_model,omitempty"`
-	BackendMaxOutput int64                                `json:"backend_max_output,omitempty"`
-	PendingBackend   map[string]OpenAILiveBackendSettings `json:"pending_backend,omitempty"`
-	Stopped          bool                                 `json:"stopped,omitempty"`
-	Video            bool                                 `json:"video,omitempty"`
-	Closed           bool                                 `json:"closed,omitempty"`
+	Records    []Record                  `json:"records,omitempty"`
+	Decisions  []Record                  `json:"decisions,omitempty"`
+	Issues     []string                  `json:"issues,omitempty"`
+	Seen       []string                  `json:"seen,omitempty"`
+	Recent     []string                  `json:"recent,omitempty"`
+	Calls      map[string]*liveCallState `json:"calls,omitempty"`
+	Backend    OpenAILiveCall            `json:"backend"`
+	Seconds    float64                   `json:"seconds,omitempty"`
+	Paused     float64                   `json:"paused,omitempty"`
+	SessionID  string                    `json:"session_id,omitempty"`
+	ExpiresAt  int64                     `json:"expires_at,omitempty"`
+	Unobserved int                       `json:"unobserved,omitempty"`
+	// Delegations is ordered from the oldest to the newest link.
+	Delegations []liveDelegation `json:"delegations,omitempty"`
+	// Orphan counts the hosted tools of calls that could not be identified.
+	Orphan *liveCallState `json:"orphan,omitempty"`
+	// Deciding is documented on DeclareDecisions.
+	Deciding            bool              `json:"deciding,omitempty"`
+	LargestDecision     int64             `json:"largest_decision,omitempty"`
+	UnobservedDecisions int               `json:"unobserved_decisions,omitempty"`
+	Snapshot            bool              `json:"snapshot,omitempty"`
+	Started             bool              `json:"started,omitempty"`
+	Rejected            bool              `json:"rejected,omitempty"`
+	Closed              bool              `json:"closed,omitempty"`
+	Video               bool              `json:"video,omitempty"`
+	Carried             int64             `json:"carried,omitempty"`
+	ToolPrices          map[string]string `json:"tool_prices,omitempty"`
 }
 
-// ExportState serializes the unfinished ledger for adoption by another
-// gateway instance. Parameters: none. Returns: the JSON state or an error for
-// a finished ledger, whose duration record is already appended.
+// ExportState serializes the ledger for adoption by another monitor.
+// Parameters: none. Returns: the JSON state, which RestoreOpenAILiveLedger
+// always accepts.
 func (l *OpenAILiveLedger) ExportState() ([]byte, error) {
-	if l.finished {
-		return nil, errors.New("cannot export a finished GPT-Live ledger")
-	}
-	state := openAILiveState{Records: l.Ledger.Records, Issues: l.Ledger.Issues, InputTokens: l.Ledger.InputTokens,
-		OutputTokens: l.Ledger.OutputTokens, Gap: l.Ledger.unkeyedUsageGap, Seconds: l.seconds, Active: l.active,
-		Paused: l.paused, Split: l.split, Snapshot: l.snapshot, Started: l.started, Rejected: l.rejected,
-		BackendModel: l.backendModel, BackendMaxOutput: l.backendMaxOutput, PendingBackend: l.pendingBackend,
-		Video: l.video, Closed: l.closed, Stopped: l.Ledger.stopped}
-	for key := range l.Ledger.seen {
+	state := l.state
+	state.Seen = make([]string, 0, len(l.seen))
+	for key := range l.seen {
 		state.Seen = append(state.Seen, key)
 	}
-	for key := range l.Ledger.pendingResponses {
-		state.Pending = append(state.Pending, key)
-	}
 	sort.Strings(state.Seen)
-	sort.Strings(state.Pending)
+	state.Calls = l.calls
 	out, err := json.Marshal(state)
 	return out, errors.Wrap(err, "encode GPT-Live ledger state")
 }
 
-// RestoreOpenAILiveLedger rebuilds an unfinished ledger from ExportState.
-// Parameters: raw is the exported JSON (empty means a fresh ledger). Returns:
-// the ledger, or an error for invalid or oversized state, which the caller
-// must settle conservatively rather than as an empty session.
+// RestoreOpenAILiveLedger rebuilds a ledger from ExportState. Parameters: raw is
+// the exported JSON; empty means a fresh ledger. Returns: the ledger, or an
+// error for invalid or oversized state, which the caller must settle
+// conservatively rather than as an empty session.
 func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 	l := NewOpenAILiveLedger()
 	if len(raw) == 0 {
 		return l, nil
 	}
-	var state openAILiveState
-	if err := json.Unmarshal(raw, &state); err != nil {
+	if err := json.Unmarshal(raw, &l.state); err != nil {
 		return nil, errors.Wrap(err, "decode GPT-Live ledger state")
 	}
-	if len(state.Records) > MaxRecords || len(state.Seen) > MaxRecords || len(state.Pending) > MaxPendingResponses ||
-		len(state.Issues) > MaxIssues || len(state.BackendModel) > MaxModelBytes || len(state.PendingBackend) > MaxPendingResponses {
+	state := &l.state
+	if len(state.Seen)+len(state.Decisions) > maxLiveRestored || len(state.Records) > len(state.Seen) ||
+		len(state.Calls) > MaxPendingResponses || len(state.Recent) > maxLiveRecentEvents ||
+		len(state.Issues) > MaxIssues || len(state.Backend.Model) > MaxModelBytes ||
+		state.Unobserved < 0 || state.Unobserved > MaxPendingResponses || state.Carried < 0 ||
+		state.UnobservedDecisions < 0 || state.UnobservedDecisions > maxLiveUnobservedDecisions ||
+		state.LargestDecision < 0 || len(state.Delegations) > maxLiveDelegations {
 		return nil, errors.WithStack(ErrLedgerLimit)
 	}
-	for _, record := range state.Records {
-		if err := l.Ledger.appendRecord(record); err != nil {
-			return nil, errors.Wrap(err, "restore GPT-Live backend record")
+	var input, output int64
+	for _, record := range append(append([]Record(nil), state.Records...), state.Decisions...) {
+		if err := record.Tokens.Validate(); err != nil {
+			return nil, errors.Wrap(err, "restore GPT-Live record")
 		}
-	}
-	if l.Ledger.InputTokens != state.InputTokens || l.Ledger.OutputTokens != state.OutputTokens {
-		return nil, errors.Wrap(ErrInvalidUsage, "restored GPT-Live token totals do not match records")
-	}
-	for _, values := range [][]float64{{state.Seconds, state.Active, state.Paused}} {
-		for _, v := range values {
-			if !validLiveSeconds(v) {
-				return nil, errors.Wrap(ErrInvalidUsage, "restored GPT-Live usage is invalid")
-			}
+		if record.Tokens.Input > math.MaxInt64-input || record.Tokens.Output > math.MaxInt64-output {
+			return nil, errors.Wrap(ErrQuotaOverflow, "restored GPT-Live token totals")
 		}
+		input, output = input+record.Tokens.Input, output+record.Tokens.Output
+	}
+	if !validLiveSeconds(state.Seconds) || !validLiveSeconds(state.Paused) || state.Paused > state.Seconds {
+		return nil, errors.Wrap(ErrInvalidUsage, "restored GPT-Live usage is invalid")
 	}
 	for _, key := range state.Seen {
-		if len(key) > MaxIdentifierBytes+len("live:") {
-			return nil, errors.WithStack(ErrLedgerLimit)
+		l.seen[key] = struct{}{}
+	}
+	for _, id := range state.Recent {
+		l.recent[id] = struct{}{}
+	}
+	for id, call := range state.Calls {
+		if call == nil {
+			return nil, errors.Wrap(ErrInvalidUsage, "restored GPT-Live call is empty")
 		}
-		l.Ledger.seen[key] = struct{}{}
+		call.repair()
+		l.calls[id] = call
 	}
-	for _, key := range state.Pending {
-		if len(key) > MaxIdentifierBytes+len("live:") {
-			return nil, errors.WithStack(ErrLedgerLimit)
-		}
-		l.Ledger.pendingResponses[key] = struct{}{}
+	if state.Orphan != nil {
+		state.Orphan.repair()
 	}
-	for key, settings := range state.PendingBackend {
-		if _, pending := l.Ledger.pendingResponses[key]; !pending || len(settings.Model) > MaxModelBytes || settings.MaxOutput < 0 {
-			return nil, errors.WithStack(ErrInvalidUsage)
-		}
-	}
-	l.pendingBackend = state.PendingBackend
-	l.backendMaxOutput = state.BackendMaxOutput
-	if l.backendMaxOutput < 0 {
-		return nil, errors.WithStack(ErrInvalidUsage)
-	}
-	l.Ledger.stopped = state.Stopped || len(state.Records) >= MaxRecords-1 || len(state.Seen) >= MaxRecords || len(state.Pending) >= MaxPendingResponses
-	l.Ledger.Issues = append([]string(nil), state.Issues...)
-	l.Ledger.unkeyedUsageGap = state.Gap
-	l.seconds, l.active, l.paused, l.split, l.snapshot = state.Seconds, state.Active, state.Paused, state.Split, state.Snapshot
-	l.started, l.rejected, l.backendModel, l.video = state.Started, state.Rejected, state.BackendModel, state.Video
-	l.closed = state.Closed
+	state.Seen, state.Calls = nil, nil
 	return l, nil
 }
-
-// PendingBackend returns the number of started backend calls without a
-// receipt. Parameters: none. Returns: the count.
-func (l *OpenAILiveLedger) PendingBackend() int { return len(l.Ledger.pendingResponses) }
-
-// FinalDuration returns the final provider duration receipt, if confirmed.
-func (l *OpenAILiveLedger) FinalDuration() (Record, bool) { return l.durationRecord(), l.closed }

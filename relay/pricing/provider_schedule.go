@@ -1,6 +1,7 @@
 package pricing
 
 import (
+	"maps"
 	"time"
 
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -64,11 +65,15 @@ func InheritProviderSchedule(entry, provider adaptor.ModelConfig) adaptor.ModelC
 // floor the window's inherited block (floorInheritedEmbeddingTiers).
 func inheritedWindowOverlay(entry, overlay adaptor.ModelConfig, inheritEmbedding bool) adaptor.ModelConfig {
 	inherited := adaptor.ModelConfig{
-		Ratio:             overlay.Ratio,
-		CompletionRatio:   inheritedTierPrice(entry.CompletionRatio, overlay.CompletionRatio, true),
-		CachedInputRatio:  inheritedTierPrice(entry.CachedInputRatio, overlay.CachedInputRatio, false),
-		CacheWrite5mRatio: inheritedTierPrice(entry.CacheWrite5mRatio, overlay.CacheWrite5mRatio, true),
-		CacheWrite1hRatio: inheritedTierPrice(entry.CacheWrite1hRatio, overlay.CacheWrite1hRatio, true),
+		Ratio:              overlay.Ratio,
+		CompletionRatio:    inheritedTierPrice(entry.CompletionRatio, overlay.CompletionRatio, true),
+		CachedInputRatio:   inheritedTierPrice(entry.CachedInputRatio, overlay.CachedInputRatio, false),
+		CacheWrite5mRatio:  inheritedTierPrice(entry.CacheWrite5mRatio, overlay.CacheWrite5mRatio, true),
+		CacheWrite1hRatio:  inheritedTierPrice(entry.CacheWrite1hRatio, overlay.CacheWrite1hRatio, true),
+		CacheWrite12hRatio: inheritedTierPrice(entry.CacheWrite12hRatio, overlay.CacheWrite12hRatio, true),
+	}
+	if len(entry.ServiceTiers) == 0 {
+		inherited.ServiceTiers = maps.Clone(overlay.ServiceTiers)
 	}
 	if inheritEmbedding && overlay.Embedding != nil {
 		inherited.Embedding = overlay.Embedding.Clone()
@@ -176,6 +181,7 @@ func InheritProviderTiers(entry, provider adaptor.ModelConfig) adaptor.ModelConf
 		tier.CachedInputRatio = inheritedTierPrice(entry.CachedInputRatio, tier.CachedInputRatio, false)
 		tier.CacheWrite5mRatio = inheritedTierPrice(entry.CacheWrite5mRatio, tier.CacheWrite5mRatio, true)
 		tier.CacheWrite1hRatio = inheritedTierPrice(entry.CacheWrite1hRatio, tier.CacheWrite1hRatio, true)
+		tier.CacheWrite12hRatio = inheritedTierPrice(entry.CacheWrite12hRatio, tier.CacheWrite12hRatio, true)
 		tiers = append(tiers, tier)
 	}
 	entry.Tiers = tiers
@@ -214,24 +220,48 @@ func inheritedTierPrice(entry, provider float64, keepOmitted bool) float64 {
 // Every entry, whatever its base ratio, bills a cache-write price it omits by
 // the provider's write rule (providerCacheWriteFloor): no lower than the
 // provider's write/input multiplier applied to the input price in force.
+// Processing-tier and location multipliers scale whatever price is in force, so
+// an entry that omits them inherits the provider's (inheritProcessingMultipliers).
 // Parameters: cfg is the converted entry with its windows unapplied,
 // modelName and provider select the provider schedule, at is the request time
 // and apply merges the active window (full or ratio-only). Returns: the
 // request-time entry. A nil provider means a request-free layer-1 check,
 // which never inherits, and an operator-tariff-only model never borrows a
-// provider schedule.
+// provider schedule: it takes only the multiples the provider publishes for it
+// (adaptor.OperatorTariffMultiples), which scale the operator's own price.
 func resolveChannelEntry(cfg adaptor.ModelConfig, modelName string, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) adaptor.ModelConfig {
-	if provider != nil && providerTariffEligible(provider, modelName) {
-		if published, found := providerPublishedConfig(modelName, provider); found {
-			writes := providerCacheWriteFloor(cfg, published, modelName)
-			cfg = writes.applyOwnSchedule(cfg)
-			if schedule, inherits := providerSchedule(published); inherits && cfg.Ratio == 0 {
-				cfg = InheritProviderSchedule(cfg, schedule)
-			}
-			cfg = writes.applyBase(cfg)
+	if provider == nil {
+		return apply(cfg, at)
+	}
+	if !providerTariffEligible(provider, modelName) {
+		return apply(inheritProcessingMultipliers(cfg, adaptor.ModelConfig{ServiceTiers: adaptor.OperatorTariffMultiples(provider, modelName)}), at)
+	}
+	if published, found := providerPublishedConfig(modelName, provider); found {
+		writes := providerCacheWriteFloor(cfg, published)
+		cfg = writes.applyOwnSchedule(cfg)
+		if schedule, inherits := providerSchedule(published); inherits && cfg.Ratio == 0 {
+			cfg = InheritProviderSchedule(cfg, schedule)
 		}
+		cfg = writes.applyBase(cfg)
+		cfg = inheritProcessingMultipliers(cfg, published)
 	}
 	return apply(cfg, at)
+}
+
+// inheritProcessingMultipliers gives an entry that states no processing-tier
+// (or inference-location) multipliers the provider's published ones, which then
+// apply to the entry's own price: the provider charges the operator more for that
+// processing whatever the operator's standard price is. Parameters: entry is the
+// channel entry and published the provider's configuration. Returns: the entry
+// with independent copies of the inherited maps.
+func inheritProcessingMultipliers(entry, published adaptor.ModelConfig) adaptor.ModelConfig {
+	if len(entry.ServiceTiers) == 0 {
+		entry.ServiceTiers = maps.Clone(published.ServiceTiers)
+	}
+	if len(entry.GeoMultipliers) == 0 {
+		entry.GeoMultipliers = maps.Clone(published.GeoMultipliers)
+	}
+	return entry
 }
 
 // providerPublishedConfig returns the unwindowed token configuration layers 2

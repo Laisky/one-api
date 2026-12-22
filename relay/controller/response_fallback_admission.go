@@ -35,7 +35,7 @@ func prepareResponseFallbackInput(ctx context.Context, c *gin.Context, meta *met
 		return nil, nil, openai.ErrorWrapper(err, "response_fallback_input_too_large", http.StatusRequestEntityTooLarge)
 	}
 
-	if err := responseFallbackFidelityError(request.Input, true, isNativeGoogleChannel(meta)); err != nil {
+	if err := responseFallbackFidelityError(request.Input, true, responseFallbackConversionOptions(meta)); err != nil {
 		return nil, nil, err
 	}
 
@@ -59,7 +59,7 @@ func prepareResponseFallbackInput(ctx context.Context, c *gin.Context, meta *met
 	if err := openai.ValidateResponseAPIFallbackInput(hydrated.Input); err != nil {
 		return nil, nil, openai.ErrorWrapper(err, "response_fallback_input_too_large", http.StatusRequestEntityTooLarge)
 	}
-	if err := responseFallbackFidelityError(hydrated.Input, false, isNativeGoogleChannel(meta)); err != nil {
+	if err := responseFallbackFidelityError(hydrated.Input, false, responseFallbackConversionOptions(meta)); err != nil {
 		return nil, nil, err
 	}
 	// Hydration returns a clone; snapshot the original incremental request only
@@ -69,8 +69,9 @@ func prepareResponseFallbackInput(ctx context.Context, c *gin.Context, meta *met
 }
 
 // responseFallbackFidelityError maps shared semantic admission errors without exposing input values.
-func responseFallbackFidelityError(input []any, allowReferences bool, nativeMedia ...bool) *relaymodel.ErrorWithStatusCode {
-	err := openai.ValidateResponseAPIFallbackFidelity(input, allowReferences, nativeMedia...)
+// options are the capabilities the converter will use for the resolved upstream.
+func responseFallbackFidelityError(input []any, allowReferences bool, options openai.ResponseFallbackConversionOptions) *relaymodel.ErrorWithStatusCode {
+	err := openai.ValidateResponseAPIFallbackFidelityWithOptions(input, allowReferences, options)
 	if err == nil {
 		return nil
 	}

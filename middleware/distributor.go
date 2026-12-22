@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -245,50 +246,40 @@ func channelSupportsResponseWebSocket(channel *model.Channel, relayMode int, isR
 // Distribute returns the middleware that selects the upstream channel for a relay
 // request (an admin-pinned channel, a Responses affinity binding, or the shared
 // priority/endpoint selection) and binds its context. A model-less GPT-Live
-// WebSocket handshake is the one request that continues without a channel: it
-// is flagged with ctxkey.LiveDeferredChannelSelection and its handler selects the
-// channel via SelectLiveSessionChannel after reading session.start. GPT-Live
-// WebRTC session creation (POST /v1/live/sessions) carries its model in the body
-// and takes the normal selection path, limited to channels serving the live
-// endpoint.
+// WebSocket handshake, pinned or not, is the one request that continues without
+// a channel: it is flagged with ctxkey.LiveDeferredChannelSelection and its
+// handler selects the channel via SelectLiveSessionChannel after reading
+// session.start. GPT-Live WebRTC session creation (POST /v1/live/sessions) and
+// its Instant Connect tickets (POST /v1/live/connections) carry their model in
+// the body and take the normal selection path, limited to channels serving the
+// live endpoint.
 // Returns: the gin handler.
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		lg := gmw.GetLogger(c)
 		userId := c.GetInt(ctxkey.Id)
-		ctx := gmw.Ctx(c)
-		var userGroup string
-		if userObj, exists := c.Get(ctxkey.UserObj); exists {
-			if u, ok := userObj.(*model.User); ok {
-				userGroup = u.Group
-			}
-		}
-		if userGroup == "" {
-			var err error
-			userGroup, err = model.CacheGetUserGroup(ctx, userId)
-			if err != nil {
-				lg.Warn("failed to load user group, continuing with available group", zap.Int("user_id", userId), zap.String("error", errMessage(err)))
-			}
-		}
-		c.Set(ctxkey.Group, userGroup)
+		userGroup := bindUserGroup(c)
 
 		// Get relay mode for endpoint validation
 		relayMode := relaymode.GetByPath(c.Request.URL.Path)
 
-		requestModel := c.GetString(ctxkey.RequestModel)
-		if relayMode == relaymode.Live && strings.TrimSpace(requestModel) == "" {
+		// A Live request without a model cannot be routed yet, pinned or not: binding
+		// a pinned channel here would leave no routed model for the handler to match
+		// against session.start. SelectLiveSessionChannel validates the pin later.
+		if relayMode == relaymode.Live && strings.TrimSpace(c.GetString(ctxkey.RequestModel)) == "" {
 			if isLiveWebRTCSessionCreate(c) {
 				// TokenAuth already rejects a WebRTC session-creation body without
 				// session.model; refuse here too rather than defer selection, which
 				// only a WebSocket upgrade can complete.
 				AbortWithError(c, http.StatusBadRequest,
-					errkind.InvalidRequestErr(errors.New("POST /v1/live/sessions must specify session.model")))
+					errkind.InvalidRequestErr(errors.New("POST "+c.Request.URL.Path+" must specify session.model")))
 				return
 			}
 			deferLiveChannelSelection(c)
 			return
 		}
 
+		var requestModel string
 		var channel *model.Channel
 		channelId := c.GetInt(ctxkey.SpecificChannelId)
 		if channelId != 0 {
@@ -305,6 +296,7 @@ func Distribute() func(c *gin.Context) {
 					errkind.ConfigErr(errors.New("The channel has been disabled")))
 				return
 			}
+			requestModel = c.GetString(ctxkey.RequestModel)
 			if requestModel != "" && !channel.SupportsModel(requestModel) {
 				// The channel was pinned by the caller (API key suffix), so the
 				// model/channel mismatch is a property of the request itself.
@@ -329,6 +321,7 @@ func Distribute() func(c *gin.Context) {
 				return
 			}
 		} else {
+			requestModel = c.GetString(ctxkey.RequestModel)
 			isResponseWSHandshake := isResponseAPIWebSocketHandshake(c, relayMode)
 			if requestModel == "" && isResponseWSHandshake {
 				if hintedModel := strings.TrimSpace(c.Query("model")); hintedModel != "" {
@@ -353,7 +346,7 @@ func Distribute() func(c *gin.Context) {
 				c.Set(ctxkey.ResponseStateAffinityChannelId, pinned.Id)
 			} else {
 				var err error
-				channel, err = selectChannelForRequest(c, userGroup, requestModel, relayMode, isResponseWSHandshake)
+				channel, err = selectChannelForRequest(c, userGroup, requestModel, relayMode, isResponseWSHandshake, nil)
 				if err != nil {
 					// The helper marks "no channel serves this model for this group"
 					// as an operator configuration condition, not a server fault.
@@ -387,12 +380,13 @@ func Distribute() func(c *gin.Context) {
 //     WebSocket handshake, which selects by group and endpoint instead.
 //   - relayMode: resolved relay mode, used for endpoint filtering.
 //   - isResponseWSHandshake: whether the request is a Response API WebSocket handshake.
+//   - tried: channel ids that must not be selected again; nil excludes none.
 //
 // Returns:
 //   - *model.Channel: the selected channel.
 //   - error: an errkind.ConfigErr "No available channels for Model %s under
 //     Group %s" when no tier yields an eligible channel.
-func selectChannelForRequest(c *gin.Context, userGroup, requestModel string, relayMode int, isResponseWSHandshake bool) (*model.Channel, error) {
+func selectChannelForRequest(c *gin.Context, userGroup, requestModel string, relayMode int, isResponseWSHandshake bool, tried map[int]bool) (*model.Channel, error) {
 	lg := gmw.GetLogger(c)
 	selectTier := func(ignoreFirstPriority bool, exclude map[int]bool) (*model.Channel, error) {
 		if requestModel == "" && isResponseWSHandshake {
@@ -426,7 +420,8 @@ func selectChannelForRequest(c *gin.Context, userGroup, requestModel string, rel
 		}
 	}
 
-	exclude := make(map[int]bool)
+	exclude := make(map[int]bool, len(tried))
+	maps.Copy(exclude, tried)
 	channel, err := selectTier(false, exclude)
 	if err == nil {
 		return channel, nil

@@ -99,19 +99,19 @@ func goDetachedBillingWork(spawnCtx context.Context, name string, fn func(ctx co
 // is a non-cancelled detached context (detachForBilling), so a client disconnect can never
 // abort billing — only this deadline can. When the deadline fires, `ctx` is cancelled, so a
 // `work` DB write that honors ctx is aborted, and the "CRITICAL BILLING TIMEOUT" audit +
-// RecordBillingTimeout metric fire so the aborted attempt stays visible (recovery is the
-// dead-letter-queue TODO below). This is deliberate: a stuck billing DB must never leak a
-// goroutine/connection or extend graceful drain indefinitely. post-consume only RECONCILES
-// the already pre-consumed estimate to the actual quota, so an aborted attempt leaves the
-// user on the pre-consumed estimate (already charged at request start) — an un-reconciled
-// estimate, never an un-charged request.
+// RecordBillingTimeout metric fire so the slow attempt stays visible. This is deliberate: a
+// stuck billing DB must never leak a goroutine/connection or extend graceful drain
+// indefinitely. The charge itself is not lost with the attempt: post-consume settles through
+// model.SettleQuotaWithRecovery, which retries for a few seconds on its own deadlines and
+// then saves the difference between the reservation and the real charge for the recovery
+// worker. Until that worker has applied it, the user stays on the pre-consumed estimate.
 //
 // LIFECYCLE: the tracked graceful.GoCritical closure joins the inner `work` goroutine
 // (`<-done` on BOTH select branches) before it returns, so the billing goroutine stays
 // tracked by graceful.Drain even after the timeout fires — graceful shutdown will not exit
-// out from under an in-flight billing write. Because `work`'s ctx is already cancelled when
-// the timeout branch runs, the join returns promptly and cannot extend drain past the
-// deadline (a driver that honors context cancellation aborts the query at once).
+// out from under an in-flight billing write. `work`'s ctx is already cancelled when the
+// timeout branch runs, and the settlement that detaches from it is bounded by its own
+// deadlines, so the join cannot extend the drain indefinitely.
 func runPostBillingWithTimeout(
 	spawnCtx context.Context,
 	name string,
@@ -156,10 +156,10 @@ func runPostBillingWithTimeout(
 				lg.Error(info.logMessage, fields...)
 
 				metrics.Recorder().RecordBillingTimeout(info.userID, info.channelID, info.model, estimatedQuota, elapsedTime)
-				// TODO: Implement dead letter queue or retry mechanism for failed billing
 			}
 			// Join the inner goroutine so it remains tracked by graceful.Drain. work's ctx is
-			// already cancelled here, so this returns as soon as work unwinds.
+			// already cancelled here, so this returns as soon as work unwinds, which includes
+			// the short retries and the save of a settlement that did not succeed.
 			<-done
 		}
 	})

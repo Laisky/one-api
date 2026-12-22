@@ -2,6 +2,7 @@ package model
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"strings"
@@ -35,6 +36,8 @@ type ResponseUsageAccumulator struct {
 	jsonDeltas                          []responseUsageJSONDelta
 	jsonPartKeys                        map[string]*responseUsageJSONPart
 	jsonCaptureBytes, jsonOverflowBytes int
+	// finishedItems holds digests of the output items counted from their done events.
+	finishedItems map[[sha256.Size]byte]struct{}
 	// receiptScan follows a JSON body or SSE data line past the capture
 	// window, retaining only its receipt members (response_usage_scanner.go).
 	receiptScan *responseReceiptScanner
@@ -42,6 +45,9 @@ type ResponseUsageAccumulator struct {
 	// and no later Responses terminal event superseded; its actual service
 	// tier is then unknown (Usage.ServiceTierUnverified).
 	envelopeLost bool
+	// reasoningSeen records that the answer showed reasoning text itself, not
+	// only a Responses summary of it.
+	reasoningSeen bool
 }
 
 // NewResponseUsageAccumulator creates a bounded observer. eventStream enables
@@ -242,15 +248,27 @@ func (a *ResponseUsageAccumulator) Finish(promptTokens int, countText func(strin
 		usage.PromptTokens = max(usage.PromptTokens, promptTokens)
 	}
 	usage.CompletionTokens = a.output
+	if a.inputSeen && a.outputSeen && !a.incomplete && !a.claude {
+		usage.TotalTokens = a.total
+		usage.RestateFromTotal()
+	}
 	if !a.outputSeen || a.incomplete {
 		text, size := a.completionEvidence()
-		if countText == nil {
-			usage.CompletionTokens = max(usage.CompletionTokens, responseUsageEstimate(size))
-		} else {
-			usage.CompletionTokens = max(usage.CompletionTokens, max(0, countText(text))+responseUsageEstimate(size-len(text)))
+		usage.OutputEstimate = LocalOutputEstimate(a.reasoningSeen)
+		counted := responseUsageEstimate(size)
+		if countText != nil {
+			counted = max(0, countText(text)) + responseUsageEstimate(size-len(text))
 		}
+		if a.output > 0 && a.output >= counted && !a.claude {
+			// The last cumulative count covers everything observed. Anthropic's
+			// message_start count does not: it is a placeholder.
+			usage.OutputEstimate = OutputReported
+		}
+		usage.CompletionTokens = max(usage.CompletionTokens, counted)
 		if a.total > usage.PromptTokens {
-			usage.CompletionTokens = max(usage.CompletionTokens, a.total-usage.PromptTokens)
+			if remainder := a.total - usage.PromptTokens; remainder >= usage.CompletionTokens {
+				usage.CompletionTokens, usage.OutputEstimate = remainder, OutputReported
+			}
 		}
 		if a.limited && size == 0 {
 			usage.CompletionTokens = max(usage.CompletionTokens, responseUsageEstimate(a.totalBytes))
@@ -447,6 +465,9 @@ func (a *ResponseUsageAccumulator) consumeUsage(raw json.RawMessage, claude, pro
 	a.usage.CacheWrite5mTokens = max(a.usage.CacheWrite5mTokens, canonical.CacheWrite5mTokens)
 	a.usage.CacheWrite1hTokens = max(a.usage.CacheWrite1hTokens, canonical.CacheWrite1hTokens)
 	a.usage.CacheWrite12hTokens = max(a.usage.CacheWrite12hTokens, canonical.CacheWrite12hTokens)
+	if canonical.PromptAudioSeconds > 0 {
+		a.usage.PromptAudioSeconds = canonical.PromptAudioSeconds
+	}
 	if canonical.ServiceTier != "" {
 		a.usage.ServiceTier = canonical.ServiceTier
 	}

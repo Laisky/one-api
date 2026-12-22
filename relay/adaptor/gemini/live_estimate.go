@@ -41,7 +41,7 @@ const (
 )
 
 // estimateLiveClientFrame bounds the input tokens of one validated native client
-// operation. Parameters: data is a frame accepted by validateLiveClientFrame.
+// operation. Parameters: data is a frame from prepareLiveClientFrame.
 // Returns: modality-specific input tokens, or an error wrapping
 // realtime.ErrUnpriceableInput when the work cannot be bounded locally.
 func estimateLiveClientFrame(data []byte) (realtime.Estimate, error) {
@@ -200,6 +200,14 @@ func estimateLiveContent(data []byte) (realtime.Estimate, error) {
 		if err := walk.content(liveField(setup, "systemInstruction", "system_instruction")); err != nil {
 			return realtime.Estimate{}, err
 		}
+		if err := walk.avatar(setup["avatarConfig"]); err != nil {
+			return realtime.Estimate{}, err
+		}
+	}
+	if update, ok := root["contextUpdate"].(map[string]any); ok {
+		if err := walk.content(update["systemInstruction"]); err != nil {
+			return realtime.Estimate{}, err
+		}
 	}
 	if client, ok := root["clientContent"].(map[string]any); ok {
 		turns, _ := client["turns"].([]any)
@@ -254,6 +262,24 @@ func (w *liveMediaWalk) content(value any) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// avatar visits the portrait that a customized avatar is made from. Parameters: value is
+// the decoded avatarConfig. Returns: an error for an image without readable dimensions.
+func (w *liveMediaWalk) avatar(value any) error {
+	config, _ := value.(map[string]any)
+	custom, _ := config["customizedAvatar"].(map[string]any)
+	data, _ := custom["imageData"].(string)
+	if data == "" {
+		return nil
+	}
+	tokens, err := imageTokens(data)
+	if err != nil {
+		return err
+	}
+	w.media = w.media.Add(realtime.Estimate{Image: tokens})
+	w.mediaBytes += int64(len(data))
 	return nil
 }
 
@@ -313,13 +339,20 @@ func (w *liveMediaWalk) part(value any, content bool) error {
 // frame. Parameters: data is validated provider JSON. Returns: output tokens of
 // model text, thoughts, audio, transcription and function calls in the frame.
 // Hidden thinking is not on the wire; per-turn allowances and receipts cover it.
-func estimateLiveServerOutput(data []byte) realtime.Estimate {
+func estimateLiveServerOutput(data []byte) realtime.Estimate { return liveServerOutput(data, false) }
+
+// liveServerOutput is estimateLiveServerOutput for a session whose video may be measured
+// elsewhere. Parameters: data is validated provider JSON and measured leaves out video,
+// which liveAvatarStream then accounts for. Returns: as there.
+func liveServerOutput(data []byte, measured bool) realtime.Estimate {
 	var event struct {
 		Content *struct {
 			Model *struct {
 				Parts []struct {
-					Text   string    `json:"text"`
-					Inline *liveBlob `json:"inlineData"`
+					Text   string          `json:"text"`
+					Inline *liveBlob       `json:"inlineData"`
+					Code   json.RawMessage `json:"executableCode"`
+					Result json.RawMessage `json:"codeExecutionResult"`
 				} `json:"parts"`
 			} `json:"modelTurn"`
 			Output *struct {
@@ -341,10 +374,15 @@ func estimateLiveServerOutput(data []byte) realtime.Estimate {
 	}
 	if event.Content.Model != nil {
 		for _, part := range event.Content.Model.Parts {
-			total.OutputText += int64(len(part.Text))
+			// The program is output, and its result is read again as input.
+			total.OutputText += int64(len(part.Text) + len(part.Code) + len(part.Result))
 			if part.Inline != nil {
 				rate := int64(liveOutputSampleRate)
-				if _, params, err := mime.ParseMediaType(part.Inline.mime()); err == nil {
+				kind, params, err := mime.ParseMediaType(part.Inline.mime())
+				if measured && err == nil && strings.HasPrefix(kind, "video/") {
+					continue
+				}
+				if err == nil {
 					if value, err := strconv.ParseInt(params["rate"], 10, 64); err == nil && value > 0 {
 						rate = value
 					}

@@ -2,7 +2,7 @@ package streaming
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/base64"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -60,37 +60,35 @@ func (t *QuotaTracker) ObserveMessages(messages []relaymodel.Message, usage *rel
 	if count == nil {
 		return errors.New("streaming tokenizer is not configured")
 	}
-	delta := 0
+	delta, speech, reasoningSeen := 0, 0, false
 	for _, message := range messages {
-		delta += count(observedText(message), t.params.ModelName)
+		if message.Audio != nil {
+			delta += count(message.Audio.Transcript, t.params.ModelName)
+			speech += base64.RawStdEncoding.DecodedLen(len(strings.TrimRight(message.Audio.Data, "=")))
+		}
+		delta += count(observedText(message)+string(message.Refusal), t.params.ModelName)
 		seen := map[string]bool{}
 		for _, part := range []*string{message.ReasoningContent, message.Reasoning, message.Thinking} {
 			if part != nil && !seen[*part] {
 				seen[*part] = true
+				reasoningSeen = reasoningSeen || *part != ""
 				delta += count(*part, t.params.ModelName)
 			}
 		}
 		for _, tool := range message.ToolCalls {
-			if tool.Function != nil {
-				var text string
-				switch value := tool.Function.Arguments.(type) {
-				case string:
-					text = value
-				case nil:
-				default:
-					raw, err := json.Marshal(value)
-					if err != nil {
-						return err
-					}
-					text = string(raw)
-				}
-				delta += count(text, t.params.ModelName)
+			if tool.Function != nil || tool.Custom != nil {
+				delta += count(tool.CallText(), t.params.ModelName)
 			}
 		}
 	}
 	// Partial receipts cannot suppress output in their own frame. Retain both
 	// observations even when enforcement fails, for final controller settlement.
-	recordErr := t.RecordCompletionTokens(delta)
+	if reasoningSeen {
+		t.mu.Lock()
+		t.reasoningSeen = true
+		t.mu.Unlock()
+	}
+	recordErr := t.recordOutput(delta, speech)
 	if usage != nil {
 		t.UpdateFinalUsage(usage)
 		if recordErr == nil {
@@ -98,6 +96,23 @@ func (t *QuotaTracker) ObserveMessages(messages []relaymodel.Message, usage *rel
 		}
 	}
 	return recordErr
+}
+
+const (
+	// speechBytesPerSecond is the data rate of raw speech, 16-bit mono PCM at 24 kHz
+	// (https://developers.openai.com/api/docs/guides/text-to-speech). Chat
+	// Completions streams speech only in that form.
+	speechBytesPerSecond = 24000 * 2
+	// speechTokensPerSecond is OpenAI's rate of assistant audio, one token per 50 ms
+	// (https://developers.openai.com/api/docs/guides/realtime-costs).
+	speechTokensPerSecond = 20
+)
+
+// speechTokens estimates the output tokens of streamed speech. Parameter size is
+// the number of decoded audio bytes. Returns: the tokens, rounded up.
+func speechTokens(size int) int {
+	const bytesPerToken = speechBytesPerSecond / speechTokensPerSecond
+	return (size + bytesPerToken - 1) / bytesPerToken
 }
 
 // observedText extracts only textual typed parts while retaining existing string and wire-format semantics.

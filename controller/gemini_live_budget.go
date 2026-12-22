@@ -14,9 +14,11 @@ import (
 
 	"github.com/Laisky/one-api/common/relayctx"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/geminiOpenaiCompatible"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/realtime"
+	"github.com/Laisky/one-api/relay/tooling"
 )
 
 // liveSpendTopUpTimeout bounds one durable reservation increment, so a stalled
@@ -30,6 +32,8 @@ type realtimeReservation struct {
 	Reserved      int64
 	EstimateFloor int64
 	Metadata      model.LogMetadata
+	// Tools lists the charged tools that the provider ran, for the tool log.
+	Tools *model.ToolUsageSummary
 }
 
 // liveSpendGate is the controller-owned realtime.SpendGate of one Gemini Live
@@ -55,6 +59,15 @@ type liveSpendGate struct {
 	// unpriceable records that work was refused because its modality has no
 	// price; the settlement metadata reports it.
 	unpriceable bool
+	// trailing records that only microphone audio was open at the end, whose bound then
+	// replaces the initial reservation.
+	trailing bool
+	// tools admits and prices the tools that Google runs itself, per grounded prompt
+	// or per query. The rest describes those of the finished session.
+	tools              *tooling.GroundingTools
+	toolUse            *model.ToolUsageSummary
+	toolCounts         map[string]int64
+	perPrompt, uncited bool
 }
 
 // newLiveSpendGate prepares the budget for an admitted session. Parameters: c
@@ -73,6 +86,7 @@ func newLiveSpendGate(c *gin.Context, m *meta.Meta, pricing quota.ComputeInput, 
 		return nil, errors.Wrap(err, "prepare Gemini Live budget")
 	}
 	g.funding = funding
+	g.tools, g.perPrompt = newLiveGrounding(g.ctx, c, m, pricing), geminiOpenaiCompatible.GeminiGroundsPerPrompt(pricing.ModelName)
 	return g, nil
 }
 
@@ -100,11 +114,15 @@ func (g *liveSpendGate) priceRecord(record realtime.Record, group float64) (int6
 // e is the pending or observed token estimate. Returns: quota, or a pricing
 // error that prevents forwarding the unpriced work.
 func (g *liveSpendGate) priceEstimate(e realtime.Estimate) (int64, error) {
-	cost, err := g.funding.Estimate(e, g.pricing.GroupRatio)
+	cost, err := g.funding.Estimate(e, g.pricing.BilledGroupRatio())
 	if err != nil {
 		return 0, errors.Wrap(err, "price Gemini Live work")
 	}
-	return cost, nil
+	tools, err := g.priceTools(e.Tools)
+	if err != nil {
+		return 0, err
+	}
+	return min(cost, liveQuotaLimit) + tools, nil
 }
 
 // Commit adds one authoritative receipt to observed spend. Parameters: record
@@ -112,6 +130,11 @@ func (g *liveSpendGate) priceEstimate(e realtime.Estimate) (int64, error) {
 // overstate the session total that settlement rounds once.
 func (g *liveSpendGate) Commit(record realtime.Record) {
 	cost, unpriced := g.priceRecord(record, g.pricing.GroupRatio)
+	tools, err := g.priceTools(realtime.HostedUsesOf(record.Tools))
+	if err != nil {
+		g.lg.Error("Gemini Live tools ran without a price", zap.Error(err))
+	}
+	cost = min(cost, liveQuotaLimit) + tools
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if unpriced {
@@ -189,15 +212,34 @@ func (g *liveSpendGate) Finish(evidence realtime.Estimate) {
 	g.evidence = cost
 }
 
+// FinishTrailingAudio implements realtime.TrailingAudioGate. Parameters: evidence is the
+// audio that no turn answered and the bound of one turn that could have begun to. Returns:
+// none; a bound that cannot be priced keeps the whole reservation like any other evidence.
+func (g *liveSpendGate) FinishTrailingAudio(evidence realtime.Estimate) {
+	g.mu.Lock()
+	g.trailing = true
+	g.mu.Unlock()
+	g.Finish(evidence)
+}
+
 // settlement returns the funding state for the final ledger. Parameters: none.
 // Returns: the total reservation and the estimate floor for missing receipts:
 // at least the admission reservation and the priced evidence, but never more
-// than the prepaid reservation, so estimates never create debt.
+// than the prepaid reservation, so estimates never create debt. When only
+// microphone audio was open, the evidence bounds it and the admission
+// reservation is no longer a floor.
 func (g *liveSpendGate) settlement() realtimeReservation {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	floor := min(max(g.initial, min(g.committed+g.evidence, math.MaxInt64/2)), g.reserved)
+	known := min(g.committed+g.evidence, math.MaxInt64/2)
+	floor := min(max(g.initial, known), g.reserved)
 	metadata := model.LogMetadata{"realtime_budget_reserved": g.reserved, "realtime_budget_top_ups": g.topUps}
+	if g.trailing {
+		floor = min(known, g.reserved)
+		if g.evidence > 0 {
+			metadata["billing_estimated"], metadata["billing_estimate_reason"] = true, realtime.ReasonTrailingAudio
+		}
+	}
 	if g.exhausted {
 		metadata["realtime_budget_exhausted"] = true
 		if g.unfunded > 0 {
@@ -207,5 +249,6 @@ func (g *liveSpendGate) settlement() realtimeReservation {
 	if g.unpriceable {
 		metadata["realtime_budget_refused_unpriced_modality"] = true
 	}
-	return realtimeReservation{Reserved: g.reserved, EstimateFloor: floor, Metadata: metadata}
+	g.toolMetadataLocked(metadata)
+	return realtimeReservation{Reserved: g.reserved, EstimateFloor: floor, Metadata: metadata, Tools: g.toolUse}
 }

@@ -4,7 +4,7 @@ import "github.com/Laisky/one-api/dto"
 
 // ToResponse builds the external boundary DTO for a channel. It replaces the
 // retired Channel.MarshalJSON whitelist: the internal integer id never crosses
-// the API.
+// the API, and the write-only webhook secret is reported as a flag.
 //
 // Parameters: none (pointer receiver).
 //
@@ -16,6 +16,7 @@ func (channel *Channel) ToResponse() dto.ChannelResponse {
 	if channel == nil {
 		return dto.ChannelResponse{}
 	}
+	config, _ := withoutLiveWebhookSecret(channel.Config)
 	return dto.ChannelResponse{
 		UUID:                   channel.UUID,
 		Type:                   channel.Type,
@@ -37,7 +38,8 @@ func (channel *Channel) ToResponse() dto.ChannelResponse {
 		UsedQuota:              channel.UsedQuota,
 		ModelMapping:           channel.ModelMapping,
 		Priority:               channel.Priority,
-		Config:                 channel.Config,
+		Config:                 config,
+		LiveWebhookSecretSet:   channel.hasLiveWebhookSecret(),
 		SystemPrompt:           channel.SystemPrompt,
 		RateLimit:              channel.RateLimit,
 		TestingModel:           canonicalChannelTestingModel(channel.TestingModel),

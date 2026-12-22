@@ -1,7 +1,9 @@
 package model
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -47,11 +49,7 @@ func (a *ResponseUsageAccumulator) consumeOutput(root map[string]json.RawMessage
 	var output []map[string]json.RawMessage
 	if json.Unmarshal(root["output"], &output) == nil {
 		for outputIndex, item := range output {
-			a.consumeResponseBlocks(item, outputIndex, snapshot)
-			if responseUsageString(item["type"]) == "function_call" {
-				a.appendText(responseUsageString(item["name"]), snapshot)
-				a.appendText(responseUsageJSONText(item["arguments"]), snapshot)
-			}
+			a.consumeOutputItem(item, outputIndex, snapshot)
 		}
 	}
 	kind := responseUsageString(root["type"])
@@ -62,6 +60,7 @@ func (a *ResponseUsageAccumulator) consumeOutput(root map[string]json.RawMessage
 			for _, key := range []string{"text", "thinking", "partial_json"} {
 				a.appendText(responseUsageString(delta[key]), false)
 			}
+			a.reasoningSeen = a.reasoningSeen || responseUsageString(delta["thinking"]) != ""
 		}
 	case "content_block_start":
 		var block map[string]json.RawMessage
@@ -94,8 +93,65 @@ func (a *ResponseUsageAccumulator) consumeOutput(root map[string]json.RawMessage
 		}
 		fields := ResponseOutputJSONDoneFields{JSON: root["json"], PartJSON: part.JSON, PartText: part.Text, Output: root["output"], Text: responseUsageString(root["text"]), Delta: root["delta"]}
 		a.observeJSONText(root, string(ExtractResponseOutputJSONDone(fields)), true)
-	case "response.output_text.delta", "response.function_call_arguments.delta", "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
+	case "response.output_item.done":
+		a.consumeFinishedItem(root)
+	case "response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.custom_tool_call_input.delta",
+		"response.mcp_call_arguments.delta", "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 		a.appendText(responseUsageString(root["delta"]), false)
+		a.reasoningSeen = a.reasoningSeen || kind == "response.reasoning_text.delta"
+	}
+}
+
+// consumeOutputItem extracts the text of one Responses output item. Parameters: item
+// is the item, outputIndex its position, and snapshot distinguishes complete output
+// from deltas.
+func (a *ResponseUsageAccumulator) consumeOutputItem(item map[string]json.RawMessage, outputIndex int, snapshot bool) {
+	a.consumeResponseBlocks(item, outputIndex, snapshot)
+	a.consumeBlocks(item["summary"], snapshot)
+	switch responseUsageString(item["type"]) {
+	case "function_call":
+		a.appendText(responseUsageString(item["name"]), snapshot)
+		a.appendText(responseUsageJSONText(item["arguments"]), snapshot)
+	case "custom_tool_call":
+		a.appendText(responseUsageString(item["name"]), snapshot)
+		a.appendText(responseUsageString(item["input"]), snapshot)
+	case "mcp_call":
+		a.appendText(responseUsageString(item["name"]), snapshot)
+		a.appendText(responseUsageJSONText(item["arguments"]), snapshot)
+		a.consumeMCPResult(item, snapshot)
+	}
+}
+
+// consumeMCPResult counts the result of a call that the provider made to an MCP
+// server, which is part of the answer. Parameters: item is the call and snapshot
+// distinguishes complete output from deltas.
+func (a *ResponseUsageAccumulator) consumeMCPResult(item map[string]json.RawMessage, snapshot bool) {
+	a.appendText(responseUsageJSONText(item["output"]), snapshot)
+	a.appendText(responseUsageJSONText(item["error"]), snapshot)
+}
+
+// consumeFinishedItem counts a finished output item once, for a stream that breaks
+// off before the final response repeats it. No delta carries an MCP result, so it
+// adds to the deltas too. Parameters: root is the output_item.done event.
+func (a *ResponseUsageAccumulator) consumeFinishedItem(root map[string]json.RawMessage) {
+	var item map[string]json.RawMessage
+	if json.Unmarshal(root["item"], &item) != nil {
+		return
+	}
+	position, _ := a.counter(root, "output_index")
+	name := sha256.Sum256([]byte(strconv.Itoa(position) + ":" + responseUsageString(item["id"])))
+	if _, repeated := a.finishedItems[name]; repeated {
+		return
+	}
+	if len(a.finishedItems) < responseUsageJSONPartLimit {
+		if a.finishedItems == nil {
+			a.finishedItems = map[[sha256.Size]byte]struct{}{}
+		}
+		a.finishedItems[name] = struct{}{}
+	}
+	a.consumeOutputItem(item, position, true)
+	if responseUsageString(item["type"]) == "mcp_call" {
+		a.consumeMCPResult(item, false)
 	}
 }
 
@@ -114,6 +170,7 @@ func (a *ResponseUsageAccumulator) consumeChatContent(message map[string]json.Ra
 	seen := map[string]struct{}{}
 	for _, key := range []string{"reasoning_content", "reasoning", "thinking"} {
 		if text := responseUsageString(message[key]); text != "" {
+			a.reasoningSeen = true
 			if _, exists := seen[text]; exists {
 				continue
 			}
@@ -125,11 +182,14 @@ func (a *ResponseUsageAccumulator) consumeChatContent(message map[string]json.Ra
 	}
 	var calls []struct {
 		Function map[string]json.RawMessage `json:"function"`
+		Custom   map[string]json.RawMessage `json:"custom"`
 	}
 	if json.Unmarshal(message["tool_calls"], &calls) == nil {
 		for _, call := range calls {
 			a.appendText(responseUsageString(call.Function["name"]), snapshot)
 			a.appendText(responseUsageJSONText(call.Function["arguments"]), snapshot)
+			a.appendText(responseUsageString(call.Custom["name"]), snapshot)
+			a.appendText(responseUsageString(call.Custom["input"]), snapshot)
 		}
 	}
 	var function map[string]json.RawMessage
@@ -157,7 +217,9 @@ func (a *ResponseUsageAccumulator) consumeBlock(block map[string]json.RawMessage
 	} else {
 		a.appendText(responseUsageString(block["text"]), snapshot)
 	}
+	a.appendText(responseUsageString(block["refusal"]), snapshot)
 	a.appendText(responseUsageString(block["thinking"]), snapshot)
+	a.reasoningSeen = a.reasoningSeen || responseUsageString(block["thinking"]) != "" || responseUsageString(block["type"]) == "reasoning_text"
 	if responseUsageString(block["type"]) == "tool_use" {
 		a.appendText(responseUsageString(block["name"]), snapshot)
 		if input := string(block["input"]); input != "{}" && input != "null" {

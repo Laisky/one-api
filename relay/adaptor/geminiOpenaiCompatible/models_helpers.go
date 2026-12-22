@@ -251,6 +251,8 @@ var geminiWebSearchModels = map[string]struct{}{
 	"gemini-robotics-er-2-streaming-preview": {},
 	"gemini-3.8-live":                        {},
 	"gemini-3.8-live-extended-thinking":      {},
+	"gemini-live-1":                          {},
+	"gemini-4-live":                          {},
 	"gemini-4-argon":                         {},
 	"gemini-4-carbon":                        {},
 	"gemini-4-hydrogen":                      {},
@@ -259,18 +261,21 @@ var geminiWebSearchModels = map[string]struct{}{
 }
 
 var (
-	geminiToolingDefaults   = buildGeminiToolingDefaults(geminiWebSearchUsdPerCall)
-	gemini3xToolingDefaults = buildGeminiToolingDefaults(gemini3xWebSearchUsdPerCall)
+	geminiToolingDefaults   = buildGeminiToolingDefaults(geminiWebSearchUsdPerCall, geminiMapsUsdPerCall)
+	gemini3xToolingDefaults = buildGeminiToolingDefaults(gemini3xWebSearchUsdPerCall, gemini3xMapsUsdPerCall)
 )
 
-// buildGeminiToolingDefaults attaches channel-level web search pricing derived from Google documentation.
-func buildGeminiToolingDefaults(webSearchUsdPerCall float64) adaptor.ChannelToolConfig {
+// buildGeminiToolingDefaults attaches channel-level grounding prices derived from Google
+// documentation. Parameters: webSearchUsdPerCall and mapsUsdPerCall are the prices of one
+// use. Returns: the tooling defaults.
+func buildGeminiToolingDefaults(webSearchUsdPerCall, mapsUsdPerCall float64) adaptor.ChannelToolConfig {
 	if len(geminiWebSearchModels) == 0 {
 		return adaptor.ChannelToolConfig{}
 	}
 	return adaptor.ChannelToolConfig{
 		Pricing: map[string]adaptor.ToolPricingConfig{
-			"web_search": {UsdPerCall: webSearchUsdPerCall},
+			"web_search":            {UsdPerCall: webSearchUsdPerCall},
+			"google_maps_grounding": {UsdPerCall: mapsUsdPerCall},
 		},
 	}
 }
@@ -289,7 +294,7 @@ func GeminiToolingDefaultsForModel(model string) adaptor.ChannelToolConfig {
 	if IsGeminiNanoBanana21Model(model) {
 		return adaptor.ChannelToolConfig{}
 	}
-	if GeminiVersionAtLeast(model, 3.0) {
+	if GeminiGroundsPerQuery(model) {
 		return gemini3xToolingDefaults
 	}
 	return geminiToolingDefaults

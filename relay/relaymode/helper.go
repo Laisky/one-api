@@ -8,6 +8,10 @@ func GetByPath(path string) int {
 	switch {
 	case path == "/v1/systemone":
 		return SystemOne
+	case path == "/v1/decisions":
+		return Decisions
+	case path == "/v1/realtime/translations", strings.HasPrefix(path, "/v1/realtime/translations/"):
+		return RealtimeTranslation
 	case strings.HasPrefix(path, "/v1/realtime"):
 		return Realtime
 	case path == "/v1/live", strings.HasPrefix(path, "/v1/live/"):

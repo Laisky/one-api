@@ -51,6 +51,58 @@ func newClaudeNativeLoopWire(c *gin.Context) (*claudeNativeLoopWire, error) {
 	return wire, nil
 }
 
+// adopt makes the request as the loop starts it the baseline of later edits. The
+// gateway may have folded messages into its typed view, so the caller's own bytes
+// stand for all of them. A caller tool the gateway runs is replaced by the function
+// it names, which keeps the caller's cache breakpoint. Parameters: request is the
+// first turn and registry marks the replaced tools by index. Returns: an error when
+// the tools or messages cannot be encoded.
+func (w *claudeNativeLoopWire) adopt(request *ClaudeMessagesRequest, registry *claudeToolSearchMCPRegistry) error {
+	w.original.Messages = request.Messages
+	messages, err := json.Marshal(request.Messages)
+	if err != nil {
+		return errors.Wrap(err, "encode native Claude MCP messages")
+	}
+	w.typed["messages"] = messages
+	if len(registry.toolNameByIndex) == 0 {
+		return nil
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(w.root["tools"], &tools); err != nil {
+		return errors.Wrap(err, "decode original Claude MCP tools")
+	}
+	for index := range registry.toolNameByIndex {
+		if index >= len(tools) || index >= len(w.original.Tools) || index >= len(request.Tools) {
+			return errors.Errorf("MCP tool %d is not declared by the request", index)
+		}
+		var declared, function map[string]json.RawMessage
+		if err := json.Unmarshal(tools[index], &declared); err != nil {
+			return errors.Wrapf(err, "decode Claude MCP tool %d", index)
+		}
+		encoded, err := json.Marshal(request.Tools[index])
+		if err != nil {
+			return errors.Wrapf(err, "encode Claude MCP function %d", index)
+		}
+		if err := json.Unmarshal(encoded, &function); err != nil {
+			return errors.Wrapf(err, "decode Claude MCP function %d", index)
+		}
+		if control, ok := declared["cache_control"]; ok {
+			function["cache_control"] = control
+		}
+		if tools[index], err = encodeClaudeRawJSONObject(function); err != nil {
+			return errors.Wrapf(err, "encode Claude MCP tool %d", index)
+		}
+		w.original.Tools[index] = request.Tools[index]
+	}
+	if w.root["tools"], err = encodeClaudeRawJSONArray(tools); err != nil {
+		return errors.Wrap(err, "encode Claude MCP tools")
+	}
+	if w.typed["tools"], err = json.Marshal(w.original.Tools); err != nil {
+		return errors.Wrap(err, "encode Claude MCP tool snapshot")
+	}
+	return nil
+}
+
 // prepare retains unchanged root/tool/message fields while applying current typed changes.
 // Parameters: request is the current loop turn. Returns: the exact bounded native bytes to quote/send.
 func (w *claudeNativeLoopWire) prepare(request *ClaudeMessagesRequest) ([]byte, error) {
@@ -129,6 +181,22 @@ func mergeClaudeLoopMessages(raw json.RawMessage, previous, current []relaymodel
 		}
 	}
 	result := make([]json.RawMessage, 0, len(current))
+	if len(original) != len(previous) && len(current) >= len(previous) {
+		// The typed view folded some messages, so indexes do not match. The loop
+		// only appends turns: send the caller's messages and the new ones.
+		before, err := json.Marshal(previous)
+		if err != nil {
+			return nil, errors.Wrap(err, "encode folded Claude MCP messages")
+		}
+		kept, err := json.Marshal(current[:len(previous)])
+		if err != nil {
+			return nil, errors.Wrap(err, "encode retained Claude MCP messages")
+		}
+		if bytes.Equal(before, kept) {
+			result, current, previous = append(result, original...), current[len(previous):], nil
+		}
+		original = nil
+	}
 	for index, message := range current {
 		encoded, err := json.Marshal(message)
 		if err != nil {

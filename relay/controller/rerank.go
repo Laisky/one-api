@@ -64,7 +64,7 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// operator free-search contract (per_call {}) prices each call at zero.
 	modelRatio, perCallBilling := resolveRerankUnitRate(rerankRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
 	modelConfig, _ := pricing.ResolveModelConfig(rerankRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
+	groupRatio := billedGroupFor(c, meta).Ratio
 
 	promptTokens := countRerankPromptTokens(ctx, rerankRequest)
 	if meta.ChannelType == channeltype.Jina {

@@ -95,6 +95,7 @@ func cloneChannelForDuplicate(source *model.Channel) *model.Channel {
 	duplicate.UsedQuota = 0
 	duplicate.HiddenModelsProvided = false
 	duplicate.NullableFieldsProvided = nil
+	duplicate.RemoveLiveWebhookSecret()
 	prepareChannelForCreate(&duplicate)
 	return &duplicate
 }

@@ -37,7 +37,12 @@ type responseWSTierFunding struct {
 	modelRatio       float64
 	groupRatio       float64
 	provider         adaptor.Adaptor
+	tariff           adaptor.ModelConfig // effective model tariff at the handshake
 	enabled          bool
+
+	// uncapped prices the last quoted create for a given output. It is nil when the
+	// client capped the output, and otherwise the quote assumed the model's maximum.
+	uncapped func(output int) int64
 
 	quoted   int64 // total per-create tier allowance admitted on this socket
 	reserved int64 // handshake tier allowance plus incremental tier holds
@@ -59,6 +64,7 @@ func newResponseWSTierFunding(c *gin.Context, meta *metalib.Meta, handshakeHold 
 		modelRatio:       pricing.ResolveModelRatioAt(meta.ActualModelName, configs, ratios, provider, meta.StartTime),
 		groupRatio:       group,
 		provider:         provider,
+		tariff:           cfg,
 		enabled:          known && promptCacheContractFor(meta, meta.ActualModelName).completeAdmission(cfg) && group != 0,
 		reserved:         handshakeHold,
 	}
@@ -166,6 +172,7 @@ func (s *responseWSTierFunding) additionalQuote(ctx context.Context, frame []byt
 	if s == nil || !s.enabled {
 		return 0, 0, nil
 	}
+	s.uncapped = nil
 	var event struct {
 		Type string `json:"type"`
 	}
@@ -215,23 +222,37 @@ func (s *responseWSTierFunding) additionalQuote(ctx context.Context, frame []byt
 	if request.MaxOutputTokens != nil {
 		maxOutput = *request.MaxOutputTokens
 	}
-	// WebSocket frames are forwarded unchanged, so a required explicit-mode pin
-	// cannot be applied and the frame is refused instead (nil request context).
-	write5m, write1h, err := tierAdmissionCacheWritesForDispatch(nil, &s.meta, request.Model, json.RawMessage(frame), prompt, s.configs, s.provider)
+	tier, err := openai.ResolveResponseServiceTier(s.meta.ChannelType, request.Model, s.tariff, request.ServiceTier)
+	if err != nil {
+		return 0, 0, errors.Wrap(err, "admit WebSocket service tier")
+	}
+	cache, err := decideTierAdmissionCacheWrites(&s.meta, request.Model, json.RawMessage(frame))
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "inspect WebSocket tiered cache controls")
 	}
-	quote, _, err := quotautil.EstimateTierAdmission(quotautil.ComputeInput{
+	input := quotautil.ComputeInput{
 		Usage: &relaymodel.Usage{PromptTokens: prompt}, ModelName: request.Model,
 		ModelRatio: s.modelRatio, ChannelModelRatio: s.modelRatios, GroupRatio: s.groupRatio,
 		ChannelModelConfigs: s.configs, ChannelCompletionRatio: s.completionRatios,
 		PricingAdaptor: s.provider, RequestTime: s.meta.StartTime,
-	}, maxOutput, 0, promptCacheContractFor(&s.meta, request.Model).admissionOptions(write5m, write1h, 0))
+		ServiceTier: tier, ResidencyMultiplier: adaptor.ResidencyMultiplier(s.provider, &s.meta),
+	}
+	options := promptCacheContractFor(&s.meta, request.Model).quoteOptions(cache, 0)
+	quote, _, err := quotautil.EstimateTierAdmission(input, maxOutput, 0, options)
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "quote WebSocket inherited tier allowance")
 	}
 	if quote < 0 || quote > math.MaxInt64-s.quoted {
 		return 0, 0, errors.New("WebSocket tiered allowance overflows")
+	}
+	if maxOutput == 0 {
+		s.uncapped = func(output int) int64 {
+			plausible, _, quoteErr := quotautil.EstimateTierAdmission(input, output, 0, options)
+			if quoteErr != nil {
+				return quote
+			}
+			return min(plausible, quote)
+		}
 	}
 	want := s.quoted + quote
 	if want > s.reserved {
@@ -240,8 +261,11 @@ func (s *responseWSTierFunding) additionalQuote(ctx context.Context, frame []byt
 	return 0, quote, nil
 }
 
+// accepted records a dispatched response in the connection's allowance.
+// Parameters: quote is the response's conservative price and added the quota newly
+// reserved for it. A nil receiver tracks nothing; there is no return value.
 func (s *responseWSTierFunding) accepted(quote, added int64) {
-	if s == nil || !s.enabled {
+	if s == nil {
 		return
 	}
 	s.quoted += quote

@@ -14,6 +14,7 @@ import (
 	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
@@ -63,8 +64,9 @@ func TestAudioRejectedAmbiguousTranscription(t *testing.T) {
 	}
 }
 
-// TestAudioRejectedSuccessEnvelope verifies false-success HTTP responses never
-// charge users: empty audio, HTML and JSON error/missing-data receipts refund.
+// TestAudioRejectedSuccessEnvelope verifies that a response with status 200 is
+// finished provider work even if the client cannot use it: empty audio, HTML and JSON
+// error or missing-data receipts pay for the request and are labelled.
 func TestAudioRejectedSuccessEnvelope(t *testing.T) {
 	for _, tc := range []struct{ contentType, body string }{
 		{"audio/mpeg", ""}, {"text/html", "<html>error</html>"},
@@ -86,7 +88,11 @@ func TestAudioRejectedSuccessEnvelope(t *testing.T) {
 		server.Close()
 		require.NotNil(t, apiErr)
 		drainCriticalTasks(t)
-		require.Equal(t, balance, reloadUserQuota(t))
-		require.Zero(t, requestCostQuota(t, id))
+		require.Equal(t, balance-38, reloadUserQuota(t), "5 characters at $15 per million")
+		require.EqualValues(t, 38, requestCostQuota(t, id))
+		require.True(t, c.GetBool(adaptor.AudioReceiptAcceptedKey), "paid work must not be replayed")
+		var entry model.Log
+		require.NoError(t, model.LOG_DB.Where("request_id = ?", id).First(&entry).Error)
+		require.Equal(t, audioResponseRejectedReason, entry.Metadata["billing_estimate_reason"])
 	}
 }

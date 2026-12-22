@@ -9,7 +9,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
@@ -20,7 +19,6 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -31,6 +29,7 @@ import (
 	"github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
+	quotautil "github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -174,12 +173,13 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	}
 
 	// get channel-specific pricing if available
-	var channelModelRatio map[string]float64
+	var channelModelRatio, channelCompletionRatio map[string]float64
 	var channelModelConfigs map[string]model.ModelConfigLocal
 	if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
 		if channel, ok := channelModel.(*model.Channel); ok {
 			// Get from unified ModelConfigs only (after migration)
 			channelModelRatio = channel.GetModelRatioFromConfigsWithContext(ctx)
+			channelCompletionRatio = channel.GetCompletionRatioFromConfigsWithContext(ctx)
 			channelModelConfigs = channel.GetModelPriceConfigsWithContext(ctx)
 		}
 	}
@@ -192,40 +192,39 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		pricingAdaptor = &azure.SpeechAdaptor{}
 	}
 	modelRatio := pricing.ResolveModelRatioAt(pricingModel, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
+	billed := billedGroupFor(c, meta)
+	groupRatio := billed.Ratio
 
-	audioPricingCfg, hasAudioPricing := pricing.ResolveAudioPricing(pricingModel, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	tokensPerSecond := pricing.DefaultAudioPromptTokensPerSecond
-	if hasAudioPricing && audioPricingCfg != nil && audioPricingCfg.PromptTokensPerSecond > 0 {
-		tokensPerSecond = audioPricingCfg.PromptTokensPerSecond
-	}
-	seconds := float64(0)
-	if relayMode == relaymode.AudioTranscription || relayMode == relaymode.AudioTranslation {
+	plan := newAudioPlan(relayMode, quotautil.ComputeInput{ModelName: pricingModel, ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio,
+		GroupRatio: billed.Group, ResidencyMultiplier: billed.Residency, ChannelModelConfigs: channelModelConfigs, ChannelCompletionRatio: channelCompletionRatio,
+		PricingAdaptor: pricingAdaptor, RequestTime: meta.StartTime}, groupRatio)
+	plan.azure = speech
+	switch {
+	case relayMode == relaymode.AudioTranscription || relayMode == relaymode.AudioTranslation:
 		measured, err := countAudioTokens(c, 1)
 		if err != nil {
 			return openai.ErrorWrapper(err, "invalid_audio_duration", http.StatusBadRequest)
 		}
-		seconds = measured
-	} else if relayMode != relaymode.AudioSpeech {
+		plan.loadTranscription(c.Request, measured)
+	case relayMode != relaymode.AudioSpeech:
 		return openai.ErrorWrapper(errors.New("unexpected audio relay mode"), "unexpected_relay_mode", http.StatusBadRequest)
+	case speech == nil:
+		if err := plan.loadSpeech(wireBody); err != nil {
+			return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
+		}
 	}
-	// The same rule pricing.ResolveTariff reports as AudioRatioOverride.
-	ratioOverride := pricing.AudioRatioOverride(pricingModel, channelModelConfigs)
-	var quota int64
-	var unit string
-	if speech != nil {
-		quota, err = quoteAzureSpeech(*speech, audioPricingCfg, groupRatio)
-		unit = "Azure Speech billable characters"
-		if err != nil {
+	quoted, err := plan.quote()
+	if err != nil {
+		if speech != nil {
 			// A local tariff refusal: no provider call, no retry slot spent.
 			return openai.ErrorWrapper(adaptor.RequestPricingNotConfigured(err), "azure_speech_tariff_required", http.StatusServiceUnavailable)
 		}
-	} else {
-		quota, unit, err = quoteAudioInput(relayMode, ttsRequest.Input, seconds, tokensPerSecond, modelRatio, groupRatio, audioPricingCfg, ratioOverride)
-		if err != nil {
-			return openai.ErrorWrapper(err, "invalid_audio_pricing", http.StatusBadRequest)
+		if adaptor.IsRequestPricingNotConfigured(err) {
+			return openai.ErrorWrapper(err, "audio_pricing_not_configured", http.StatusServiceUnavailable)
 		}
+		return openai.ErrorWrapper(err, "invalid_audio_pricing", http.StatusBadRequest)
 	}
+	quota := quoted.quota
 	preConsumedQuota, reserveErr := reservePaidRequestQuota(c, meta, quota, "audio_preconsume")
 	if reserveErr != nil {
 		return reserveErr
@@ -240,24 +239,18 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	}
 	provLogID := c.GetInt(ctxkey.ProvisionalLogId)
 	lg := gmw.GetLogger(c)
-	succeed := false
+	// Until the provider answers 200 the attempt failed: retained tells whether it may
+	// have worked anyway, and failure why.
+	succeed, retained, failure := false, false, "audio_request_failed"
 	defer func() {
 		if succeed {
 			return
 		}
-		if provLogID > 0 {
-			if err := model.ReconcileConsumeLog(detachForBilling(c), provLogID, 0, "audio request failed, refunded", 0, 0, 0, nil); err != nil {
-				lg.Warn("reconcile failed audio consume log", zap.Error(err))
-			}
+		owed := int64(0)
+		if retained {
+			owed = preConsumedQuota
 		}
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userId, c.GetString(ctxkey.RequestId), 0); err != nil {
-			lg.Warn("reconcile failed audio request cost", zap.Error(err))
-		}
-		markBillingReconciled(c)
-		if preConsumedQuota > 0 {
-			// we need to roll back the pre-consumed quota under lifecycle tracking
-			goAudioRollbackPreConsumed(c, tokenId, preConsumedQuota)
-		}
+		failAudioAttempt(c, tokenId, preConsumedQuota, owed, failure)
 	}()
 
 	baseURL := channeltype.ChannelBaseURLs[channelType]
@@ -337,20 +330,20 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 	httpClient := client.HTTPClient
-	speechWritten := func() bool { return false }
 	if speech != nil {
 		speechClient := *httpClient
 		speechClient.CheckRedirect = rejectAzureSpeechRedirect
 		httpClient = &speechClient
-		req, speechWritten = traceAzureSpeechWrite(req)
 	}
+	req, written := traceAudioWrite(req)
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		transportErr, reached := audioTransportFailure(c, channelId, err, written())
+		retained, failure = reached, "do_request_failed"
 		if speech != nil {
-			return azureSpeechTransportError(c, err, speechWritten())
+			return azureSpeechTransportError(c, err, reached)
 		}
-		// Let ErrorWrapper handle the logging to avoid duplicate logging
-		return openai.ErrorWrapper(errors.Wrapf(adaptor.SanitizeRequestURLError(err), "upstream audio request failed for channel %d", channelId), "do_request_failed", http.StatusInternalServerError)
+		return transportErr
 	}
 
 	defer func() {
@@ -369,6 +362,13 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		// Only an explicit client error proves that the provider refused the work.
+		retained = resp.StatusCode < http.StatusBadRequest || resp.StatusCode >= http.StatusInternalServerError
+		if speech != nil && resp.StatusCode < http.StatusBadRequest {
+			retained = false // an unfollowed redirect is a definitive answer
+		}
+		failure = upstreamHTTPErrorReason
+		recordUpstreamClientRejection(c, resp.StatusCode)
 		if speech != nil {
 			if resp.StatusCode >= 400 && resp.StatusCode <= 599 {
 				return openai.UpstreamErrorWrapper(errors.New("Azure Speech rejected the synthesis request"), "azure_speech_upstream_error", resp.StatusCode)
@@ -378,17 +378,13 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		return RelayErrorHandler(resp)
 	}
 	responseErr := normalizeAudioResponse(resp, relayMode, channelType, ttsRequest.ResponseFormat)
-	if responseErr != nil && speech == nil {
-		return openai.ErrorWrapper(responseErr, "invalid_audio_response", http.StatusBadGateway)
-	}
-	// Azure bills a successfully processed request even if no audio is
-	// produced. Once it acknowledges synthesis, settle before returning a
-	// response validation or client-write error. Never replay that receipt.
-
+	// A 200 is finished provider work, whether or not its body is usable: settle it
+	// before returning a response validation or client-write error, and never replay
+	// it. Azure Speech likewise bills a processed request that produced no audio.
 	succeed = true
 	c.Set(adaptor.AudioReceiptAcceptedKey, true)
 	markBillingReconciled(c)
-	quotaDelta := quota - preConsumedQuota
+	meter := newAudioResponseMeter(plan, resp.Header.Get("Content-Type"), ttsRequest.ResponseFormat)
 
 	// Capture trace ID from gin context now; the background context will not carry gin
 	var traceID string
@@ -397,37 +393,37 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	}
 
 	defer func() {
-		bgctx, cancel := context.WithTimeout(detachForBilling(c), time.Minute)
-		defer cancel()
-
 		// Build a full log entry with IDs from gin.Context
-		logContent := fmt.Sprintf("audio input unit %s, model rate %.8g, group rate %.8g", unit, modelRatio, groupRatio)
 		entry := &model.Log{
-			UserId:           userId,
-			UserUUID:         model.StringPtrIfNotEmpty(meta.UserUUID),
-			ChannelId:        channelId,
-			ChannelUUID:      model.StringPtrIfNotEmpty(meta.ChannelUUID),
-			PromptTokens:     0, // Input units are not model tokens; the exact tariff is in Content.
-			CompletionTokens: 0,
-			ModelName:        originalAudioModel,
-			TokenName:        tokenName,
-			TokenUUID:        model.StringPtrIfNotEmpty(meta.TokenUUID),
-			Content:          logContent,
-			RequestId:        c.GetString(ctxkey.RequestId),
-			TraceId:          traceID,
-			ElapsedTime:      helper.CalcElapsedTime(meta.StartTime), // capture request latency in ms
+			UserId:      userId,
+			UserUUID:    model.StringPtrIfNotEmpty(meta.UserUUID),
+			ChannelId:   channelId,
+			ChannelUUID: model.StringPtrIfNotEmpty(meta.ChannelUUID),
+			// Token counts are the provider's; other units and estimates are in Content.
+			ModelName:   originalAudioModel,
+			TokenName:   tokenName,
+			TokenUUID:   model.StringPtrIfNotEmpty(meta.TokenUUID),
+			RequestId:   c.GetString(ctxkey.RequestId),
+			TraceId:     traceID,
+			ElapsedTime: helper.CalcElapsedTime(meta.StartTime), // capture request latency in ms
+			Metadata:    billed.metadata(nil),
 		}
-		graceful.GoCritical(bgctx, "audioPostConsumeWithLog", func(cctx context.Context) {
-			billing.PostConsumeQuotaWithLog(cctx, tokenId, quotaDelta, quota, entry, provLogID)
+		rejected := responseErr != nil && speech == nil
+		goDetachedBillingWork(detachForBilling(c), "audioPostConsumeWithLog", func(bctx context.Context) {
+			charge := settleAudioWork(bctx, plan, meter, rejected, preConsumedQuota, entry)
+			entry.Content = billed.audit(fmt.Sprintf("audio input unit %s, model rate %.8g, group rate %.8g", charge.unit, modelRatio, billed.Group))
+			billing.PostConsumeQuotaWithLog(bctx, tokenId, charge.quota-preConsumedQuota, charge.quota, entry, provLogID)
+			// Replace the provisional cost with the final one.
+			if err := model.UpdateUserRequestCostQuotaByRequestID(userId, entry.RequestId, charge.quota); err != nil {
+				lg.Error("update user request cost failed", zap.Error(err))
+			}
 		})
-
-		// Reconcile user request cost to final quota (override provisional value)
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userId, c.GetString(ctxkey.RequestId), quota); err != nil {
-			lg.Error("update user request cost failed", zap.Error(err))
-		}
 	}()
 
 	if responseErr != nil {
+		// The body may still state what the provider counted. A read error leaves the
+		// estimate, and the client gets the validation error either way.
+		_, _ = io.Copy(meter, io.LimitReader(resp.Body, audioMeterMaxText))
 		return openai.ErrorWrapper(responseErr, "invalid_audio_response", http.StatusBadGateway)
 	}
 	if speech != nil {
@@ -441,8 +437,7 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	}
 	c.Writer.WriteHeader(resp.StatusCode)
 
-	_, err = io.Copy(c.Writer, resp.Body)
-	if err != nil {
+	if err := relayAudioBody(c.Writer, resp.Body, meter); err != nil {
 		return openai.ErrorWrapper(err, "copy_response_body_failed", http.StatusInternalServerError)
 	}
 	return nil

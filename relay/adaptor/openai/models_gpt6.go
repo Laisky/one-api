@@ -26,20 +26,17 @@ var gpt6AstraLongContextTier = adaptor.ModelRatioTier{
 }
 
 // gpt6CyberLongContextTier is GPT-6 Cyber's full-request tier above 272K input
-// tokens. OpenAI publishes its input, output and cache-read prices but no
-// long-context cache-write price, so the field is deliberately omitted and
-// modelBillingPolicies marks such cache writes unpriced instead of letting the
-// tier resolver settle the inherited short-context rate.
+// tokens. OpenAI has published its cache-write prices since the 2026-12-22 review.
 // https://developers.openai.com/api/docs/pricing.md
 var gpt6CyberLongContextTier = adaptor.ModelRatioTier{
 	Ratio:               40 * ratio.MilliTokensUsd,
 	CompletionRatio:     150.0 / 40.0,
 	CachedInputRatio:    4 * ratio.MilliTokensUsd,
+	CacheWrite5mRatio:   50 * ratio.MilliTokensUsd,
 	InputTokenThreshold: 272_001,
 }
 
 // gpt62CyberLongContextTier is GPT-6.2 Cyber's tier above 272K input tokens.
-// Unlike GPT-6 Cyber, OpenAI publishes a long-context 30m cache-write price.
 // The model card does not say whether the tier covers the whole request; the
 // pricing page states that long-context rates apply to all input and output
 // tokens of such a request, so the full request is billed at these rates.
@@ -88,16 +85,18 @@ var gpt6ModelRatios = map[string]adaptor.ModelConfig{
 			CacheWrite5mRatio:   20.0 * ratio.MilliTokensUsd,
 			InputTokenThreshold: 272_001,
 		}},
+		// Audio is billed as input tokens at the text rate, 20 tokens per second.
+		Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 1, CompletionRatio: 1, PromptTokensPerSecond: audioInputTokensPerSecond},
 		ContextLength:               1_050_000,
 		MaxOutputTokens:             128_000,
-		InputModalities:             []string{"text", "image"},
+		InputModalities:             []string{"text", "image", "audio"},
 		OutputModalities:            []string{"text"},
 		SupportedFeatures:           []string{"reasoning", "streaming", "tools", "structured_outputs", "web_search", "prompt_caching"},
 		SupportedSamplingParameters: reasoningSamplingParameters(),
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "medium",
 		Description: "GPT-6.3 Astra: reasoning for coding, visual design, and professional work. Maximum input is 922,000 tokens; tools require Responses. " +
-			"Standard HTTP pricing with 30m cache writes; inputs over 272K use the full-request long-context tier. Audio input, video tools, persistent reasoning, 12h caching, and non-Standard service tiers are not supported by this gateway path.",
+			"Audio input is billed at 20 input tokens per second. Inputs over 272K use the full-request long-context tier. Fast is priced at 2x; 30m and 12h cache writes at 1.25x and 2.5x input.",
 	},
 	"gpt-6.2-astra": {
 		Ratio:             8.0 * ratio.MilliTokensUsd,
@@ -120,7 +119,7 @@ var gpt6ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "medium",
 		Description: "GPT-6.2 Astra: reasoning for complex coding and professional work. Maximum input is 922,000 tokens; tools require Responses. " +
-			"Standard HTTP pricing with 30m cache writes; inputs over 272K use the full-request long-context tier. 12h caching and other service tiers are not supported by this tariff.",
+			"Inputs over 272K use the full-request long-context tier. Fast is priced at 2x and Ultrafast at 3x (6x from March 2027); 30m and 12h cache writes at 1.25x and 2.5x input.",
 	},
 	"gpt-6.2-sol": {
 		Ratio:             2.0 * ratio.MilliTokensUsd,
@@ -143,7 +142,7 @@ var gpt6ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "medium",
 		Description: "GPT-6.2 Sol: reasoning for everyday coding and agent workflows. Maximum input is 922,000 tokens; tools require Responses. " +
-			"Standard HTTP pricing with 30m cache writes; inputs over 272K use the full-request long-context tier. 12h caching and other service tiers are not supported by this tariff.",
+			"Inputs over 272K use the full-request long-context tier. Fast is priced at 2x and Ultrafast at 3x (6x from March 2027); 30m and 12h cache writes at 1.25x and 2.5x input.",
 	},
 	"gpt-6-astra": {
 		Ratio:                       10.0 * ratio.MilliTokensUsd,
@@ -262,7 +261,7 @@ var gpt6ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedFeatures: []string{
 			"reasoning", "streaming", "tools", "structured_outputs", "web_search", "prompt_caching",
 		},
-		Description: "GPT-6 Cyber: reasoning for authorized security research; requires upstream Daybreak Red approval. Standard pricing; inputs over 272K use the long-context tier, where OpenAI publishes no cache-write price, so implicit prompt caching is disabled there unless the channel configures a long-context cache-write tier. 12h cache retention is not supported.",
+		Description: "GPT-6 Cyber: reasoning for authorized security research; requires upstream Daybreak Red approval. Standard speed only; inputs over 272K use the full-request long-context tier. 30m and 12h cache writes cost 1.25x and 2.5x input.",
 	},
 	"gpt-6.2-cyber": {
 		Ratio:             40 * ratio.MilliTokensUsd,
@@ -276,6 +275,6 @@ var gpt6ModelRatios = map[string]adaptor.ModelConfig{
 		OutputModalities:  []string{"text"},
 		SupportedFeatures: []string{"reasoning", "streaming", "structured_outputs", "prompt_caching"},
 		Description: "GPT-6.2 Cyber (released 2026-12-21): reasoning for authorized security research through the Responses API only. Requires Daybreak Red trusted access plus separate model approval on a named project; access_programs.cyber defaults to daybreak_red upstream. Maximum input is 922,000 tokens. " +
-			"Standard HTTP pricing with 30m cache writes; inputs over 272K use the full-request long-context tier. 12h caching and other service tiers are not supported by this tariff.",
+			"Standard speed only; inputs over 272K use the full-request long-context tier. 30m and 12h cache writes cost 1.25x and 2.5x input.",
 	},
 }

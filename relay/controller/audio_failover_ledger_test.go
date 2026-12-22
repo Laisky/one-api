@@ -135,9 +135,12 @@ func TestPR421AudioFailoverLedger(t *testing.T) {
 			drainCriticalTasks(t)
 			require.NotNil(t, firstErr)
 			require.Equal(t, http.StatusServiceUnavailable, firstErr.StatusCode)
-			require.Equal(t, balance, reloadUserQuota(t), "failed first attempt must be refunded")
+			require.Less(t, reloadUserQuota(t), balance, "an overloaded provider may have worked, so its hold stays until another channel takes over")
 			require.Zero(t, requestCostQuota(t, id))
 			ResetPerAttemptBillingForRetry(gmw.Ctx(c), c)
+			drainCriticalTasks(t)
+			require.Equal(t, balance, reloadUserQuota(t), "the failed first attempt must be refunded")
+			require.Zero(t, requestCostQuota(t, id))
 			second := &model.Channel{Type: tc.secondChannel, Name: "second-audio-provider", Key: "second-fixture-key"}
 			if tc.local != nil {
 				require.NoError(t, second.SetModelPriceConfigs(map[string]model.ModelConfigLocal{tc.secondModel: *tc.local}))

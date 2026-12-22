@@ -21,3 +21,14 @@ func TestReview607AudioReceipt(t *testing.T) {
 		require.Equal(t, known, u.NativeGoogleAudio.CachedKnown)
 	}
 }
+
+// TestImpossibleAudioReceipt keeps the difference between a breakdown with audio that
+// does not add up, whose prompt has an unknown modality, and one without audio.
+func TestImpossibleAudioReceipt(t *testing.T) {
+	for modality, unknown := range map[string]bool{"AUDIO": true, "TEXT": false} {
+		u := geminiUsageMetadataToOpenAIUsage(&UsageMetadata{PromptTokenCount: 100, CandidatesTokenCount: 2, TotalTokenCount: 102,
+			PromptTokensDetails: []PromptTokensDetails{{Modality: modality, TokenCount: 101}}})
+		require.Equal(t, 100, u.PromptTokens)
+		require.Equal(t, unknown, u.NativeGoogleAudio != nil && u.NativeGoogleAudio.Unknown)
+	}
+}

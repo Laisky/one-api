@@ -37,6 +37,7 @@ var responsesEventRequiredFields = map[string][]string{
 	"response.content_part.done":             {"item_id", "output_index", "content_index", "part"},
 	"response.output_text.delta":             {"item_id", "output_index", "content_index", "delta", "logprobs"},
 	"response.output_text.done":              {"item_id", "output_index", "content_index", "text", "logprobs"},
+	"response.output_text.annotation.added":  {"item_id", "output_index", "content_index", "annotation_index", "annotation"},
 	"response.reasoning_summary_part.added":  {"item_id", "output_index", "summary_index", "part"},
 	"response.reasoning_summary_part.done":   {"item_id", "output_index", "summary_index", "part"},
 	"response.reasoning_summary_text.delta":  {"item_id", "output_index", "summary_index", "delta"},
@@ -57,7 +58,7 @@ var responsesEventRequiredFields = map[string][]string{
 // shared event field must have when present.
 var (
 	responsesStringFields = map[string]bool{"item_id": true, "text": true, "arguments": true, "input": true, "message": true}
-	responsesIndexFields  = map[string]bool{"output_index": true, "content_index": true, "summary_index": true, "sequence_number": true}
+	responsesIndexFields  = map[string]bool{"output_index": true, "content_index": true, "summary_index": true, "annotation_index": true, "sequence_number": true}
 )
 
 // responsesWireItem tracks one streamed output item for structural checks.
@@ -65,6 +66,9 @@ type responsesWireItem struct {
 	kind, id, callID string
 	done             bool
 	parts, summaries int
+	// annotations lists the citations announced for each content part.
+	annotations map[int][]json.RawMessage
+	textDone    map[int]bool
 	// deltas accumulates streamed text per delta channel ("text:0",
 	// "summary:0", "arguments", "input") so done events can be compared.
 	deltas map[string]*strings.Builder
@@ -191,6 +195,25 @@ func (s *responsesWireStream) apply(t *testing.T, kind string, event map[string]
 		require.Equal(t, tracked.parts, responsesWireIndex(t, event, "content_index", where), "%s: content_index must address the next part", where)
 		requireResponsesContentConformance(t, event["part"], where)
 		tracked.parts++
+	case "response.output_text.annotation.added":
+		tracked := s.openByItemID(t, event, "message", where)
+		index := responsesWireIndex(t, event, "content_index", where)
+		require.Less(t, index, tracked.parts, "%s: content_index must address an added part", where)
+		require.False(t, tracked.textDone[index], "%s: a citation comes before the text is done", where)
+		require.Equal(t, len(tracked.annotations[index]), responsesWireIndex(t, event, "annotation_index", where), "%s: annotation_index counts the part's annotations", where)
+		var annotation map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(event["annotation"], &annotation), "%s: annotation", where)
+		require.Equal(t, "url_citation", responsesWireString(t, annotation, "type", where), "%s: annotation type", where)
+		responsesWireString(t, annotation, "url", where)
+		responsesWireString(t, annotation, "title", where)
+		streamed, _ := tracked.streamed(fmt.Sprintf("text:%d", index))
+		start, end := responsesWireIndex(t, annotation, "start_index", where), responsesWireIndex(t, annotation, "end_index", where)
+		require.LessOrEqual(t, start, end, "%s: citation span", where)
+		require.LessOrEqual(t, end, len([]rune(streamed)), "%s: a citation comes after the text it covers", where)
+		if tracked.annotations == nil {
+			tracked.annotations = make(map[int][]json.RawMessage)
+		}
+		tracked.annotations[index] = append(tracked.annotations[index], event["annotation"])
 	case "response.content_part.done", "response.output_text.delta", "response.output_text.done":
 		tracked := s.openByItemID(t, event, "message", where)
 		index := responsesWireIndex(t, event, "content_index", where)
@@ -199,10 +222,22 @@ func (s *responsesWireStream) apply(t *testing.T, kind string, event map[string]
 		switch kind {
 		case "response.content_part.done":
 			requireResponsesContentConformance(t, event["part"], where)
+			var part struct {
+				Annotations []json.RawMessage `json:"annotations"`
+			}
+			require.NoError(t, json.Unmarshal(event["part"], &part), "%s: part", where)
+			require.Len(t, part.Annotations, len(tracked.annotations[index]), "%s: the done part lists the announced citations", where)
+			for i, announced := range tracked.annotations[index] {
+				require.JSONEq(t, string(announced), string(part.Annotations[i]), "%s: annotation %d", where, i)
+			}
 		case "response.output_text.delta":
 			tracked.accumulate(channel, responsesWireString(t, event, "delta", where))
 		default:
 			tracked.requireDoneMatchesDeltas(t, channel, responsesWireString(t, event, "text", where), where, false)
+			if tracked.textDone == nil {
+				tracked.textDone = make(map[int]bool)
+			}
+			tracked.textDone[index] = true
 		}
 	case "response.reasoning_summary_part.added":
 		tracked := s.openByItemID(t, event, "reasoning", where)

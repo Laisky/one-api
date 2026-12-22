@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -28,11 +27,12 @@ type responseWSToolFrame struct {
 	Input json.RawMessage          `json:"input"`
 }
 
-// responseWebSocketToolAdmission combines tiered context and DeepSeek native
-// tool holds into ONE atomic pre-dispatch debit. It snapshots the request's
+// responseWebSocketToolAdmission combines each turn's allowance and DeepSeek native
+// tool holds into ONE atomic pre-dispatch debit, and refuses frames whose hosted
+// tools the channel does not permit or cannot price. It snapshots the request's
 // authenticated pricing/identity, then runs only on the client-reader goroutine.
-// The optional tier funding argument preserves the old tool-only call contract.
-func responseWebSocketToolAdmission(c *gin.Context, meta *metalib.Meta, funded *atomic.Int64, tierFunding ...*responseWSTierFunding) openai.ResponseAPIWebSocketAdmission {
+// The optional turn accounting argument preserves the old tool-only call contract.
+func responseWebSocketToolAdmission(c *gin.Context, meta *metalib.Meta, funded *atomic.Int64, turnFunding ...*responseWSTurns) openai.ResponseAPIWebSocketAdmission {
 	policyMeta := metalib.Meta{
 		ChannelType:     meta.ChannelType,
 		ActualModelName: meta.ActualModelName,
@@ -41,40 +41,31 @@ func responseWebSocketToolAdmission(c *gin.Context, meta *metalib.Meta, funded *
 		Mode:            meta.Mode,
 	}
 	provider := resolvePricingAdaptor(meta)
-	var channel *model.Channel
-	if raw, ok := c.Get(ctxkey.ChannelModel); ok {
-		if record, ok := raw.(*model.Channel); ok && record != nil {
-			channel = &model.Channel{Id: record.Id, Type: record.Type, Config: record.Config}
-		}
-	}
+	hosted := responseWSToolPolicy(c, meta)
+	channel := hosted.Channel
 	userID, tokenID := meta.UserId, meta.TokenId
 	var totalFunded int64
-	var tier *responseWSTierFunding
-	if len(tierFunding) > 0 {
-		tier = tierFunding[0]
+	var turns *responseWSTurns
+	if len(turnFunding) > 0 {
+		turns = turnFunding[0]
 	}
 
 	return func(ctx context.Context, frame []byte, upstreamURL string) error {
 		// Quoting has no side effects. A malformed/unpriceable frame or invalid
 		// tool declaration must not retain an unrelated partial reservation.
+		current := policyMeta
+		current.BaseURL = upstreamURL
+		deepSeek := deepseekcompat.UsesDeepSeekToolReceiptContract(&current)
 		var tierAdded, turnQuote int64
-		if tier != nil {
+		if turns != nil {
 			var err error
-			tierAdded, turnQuote, err = tier.additionalQuote(ctx, frame)
-			if err != nil {
-				status := http.StatusBadRequest
-				code := "invalid_response_tier_quote"
-				if errors.Is(err, errResponseContinuationStoreUnavailable) {
-					status, code = http.StatusServiceUnavailable, codeStateStoreUnavailable
-				}
-				return &openai.ResponseAPIWSAdmissionFundingError{Code: code, StatusCode: status, Cause: err}
+			if tierAdded, turnQuote, err = turns.quote(ctx, frame, deepSeek); err != nil {
+				return responseWSTurnRefusal(err)
 			}
 		}
 
 		var toolAdded int64
-		current := policyMeta
-		current.BaseURL = upstreamURL
-		if deepseekcompat.UsesDeepSeekToolReceiptContract(&current) {
+		if deepSeek {
 			var request responseWSToolFrame
 			if err := common.ValidateUnambiguousJSONRootKeys(frame, request); err != nil {
 				return errors.Wrap(err, "validate response websocket tool keys")
@@ -120,6 +111,8 @@ func responseWebSocketToolAdmission(c *gin.Context, meta *metalib.Meta, funded *
 				}
 				toolAdded += cost
 			}
+		} else if err := admitResponseWSTools(ctx, hosted, current.ActualModelName, frame); err != nil {
+			return err
 		}
 
 		if tierAdded < 0 || toolAdded < 0 || tierAdded > math.MaxInt64-toolAdded {
@@ -159,8 +152,8 @@ func responseWebSocketToolAdmission(c *gin.Context, meta *metalib.Meta, funded *
 		}
 		// No reservation state is committed until all validation succeeds,
 		// even if the handshake already provided enough quota for this turn.
-		if tier != nil {
-			tier.accepted(turnQuote, tierAdded)
+		if turns != nil {
+			turns.accept(turnQuote, tierAdded)
 		}
 		return nil
 	}

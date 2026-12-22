@@ -138,7 +138,7 @@ func TestGeminiLatestLifecyclePreservesLegacyPricing(t *testing.T) {
 			config, ok := ModelRatios[tt.model]
 			require.True(t, ok)
 			require.Contains(t, ModelList, tt.model)
-			require.Contains(t, config.Description, "earliest shutdown November 17, 2026")
+			require.Contains(t, config.Description, "January 30, 2027")
 			require.Contains(t, config.Description, tt.replacement)
 			require.InDelta(t, tt.inputUsd, config.Ratio/ratio.MilliTokensUsd, 1e-12)
 			require.InDelta(t, tt.outputUsd, config.Ratio*config.CompletionRatio/ratio.MilliTokensUsd, 1e-12)

@@ -1,7 +1,6 @@
 package openai_compatible
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -79,11 +78,13 @@ import (
 type StreamingContext struct {
 	responseTextBuilder strings.Builder
 	toolArgsTextBuilder strings.Builder
-	usage               *model.Usage
-	thinkingProcessor   *ThinkingProcessor
-	chunksProcessed     int
-	doneRendered        bool
-	logger              *log.LoggerT
+	// reasoningText accumulates the reasoning fields, which cost output tokens too.
+	reasoningText     strings.Builder
+	usage             *model.Usage
+	thinkingProcessor *ThinkingProcessor
+	chunksProcessed   int
+	doneRendered      bool
+	logger            *log.LoggerT
 }
 
 // NewStreamingContext initializes a new streaming context with optimized buffer management
@@ -344,6 +345,8 @@ func (sc *StreamingContext) ProcessStreamChunk(streamResponse *ChatCompletionsSt
 	for i, choice := range streamResponse.Choices {
 		deltaContent := choice.Delta.StringContent()
 		sc.responseTextBuilder.WriteString(deltaContent)
+		sc.reasoningText.WriteString(choice.Delta.ReasoningText())
+		sc.responseTextBuilder.WriteString(string(choice.Delta.Refusal))
 
 		// Apply thinking processing if enabled
 		if sc.thinkingProcessor != nil && deltaContent != "" {
@@ -360,16 +363,7 @@ func (sc *StreamingContext) ProcessStreamChunk(streamResponse *ChatCompletionsSt
 		// Process tool calls with efficient string building
 		if len(choice.Delta.ToolCalls) > 0 {
 			for _, tc := range choice.Delta.ToolCalls {
-				if tc.Function != nil && tc.Function.Arguments != nil {
-					switch v := tc.Function.Arguments.(type) {
-					case string:
-						sc.toolArgsTextBuilder.WriteString(v)
-					default:
-						if b, e := json.Marshal(v); e == nil {
-							sc.toolArgsTextBuilder.Write(b)
-						}
-					}
-				}
+				sc.toolArgsTextBuilder.WriteString(tc.CallText())
 			}
 		}
 	}
@@ -476,55 +470,20 @@ func (sc *StreamingContext) ProcessStreamChunk(streamResponse *ChatCompletionsSt
 //   - Updates internal usage reference for potential reuse
 func (sc *StreamingContext) CalculateUsage(promptTokens int, modelName string) *model.Usage {
 	responseText := sc.responseTextBuilder.String()
-	toolArgsText := sc.toolArgsTextBuilder.String()
-
-	if sc.usage == nil {
-		// No usage provided by upstream: compute from text
-		sc.logger.Warn("no usage provided by upstream, computing token count using CountTokenText fallback",
-			zap.String("model", modelName),
-			zap.Int("response_text_len", len(responseText)),
-			zap.Int("tool_args_len", len(toolArgsText)))
-		computed := CountTokenText(responseText, modelName) + CountTokenText(toolArgsText, modelName)
-		sc.usage = &model.Usage{
-			PromptTokens:     promptTokens,
-			CompletionTokens: computed,
-			TotalTokens:      promptTokens + computed,
-		}
-		sc.logger.Debug("computed usage for stream (no upstream usage)",
-			zap.Int("prompt_tokens", sc.usage.PromptTokens),
-			zap.Int("completion_tokens", sc.usage.CompletionTokens),
-			zap.Int("total_tokens", sc.usage.TotalTokens),
-			zap.Int("response_text_len", len(responseText)),
-			zap.Int("tool_args_len", len(toolArgsText)))
-	} else {
-		// Upstream provided some usage; fill missing parts
-		if sc.usage.PromptTokens == 0 {
-			sc.usage.PromptTokens = promptTokens
-		}
-		if sc.usage.CompletionTokens == 0 {
-			sc.logger.Warn("no completion tokens provided by upstream, computing using CountTokenText fallback",
-				zap.String("model", modelName),
-				zap.Int("response_text_len", len(responseText)),
-				zap.Int("tool_args_len", len(toolArgsText)))
-			sc.usage.CompletionTokens = CountTokenText(responseText, modelName) + CountTokenText(toolArgsText, modelName)
-		}
-		if sc.usage.TotalTokens == 0 {
-			sc.usage.TotalTokens = sc.usage.PromptTokens + sc.usage.CompletionTokens
-		}
-		sc.logger.Debug("finalized usage for stream (with upstream usage)",
-			zap.Int("prompt_tokens", sc.usage.PromptTokens),
-			zap.Int("completion_tokens", sc.usage.CompletionTokens),
-			zap.Int("total_tokens", sc.usage.TotalTokens),
-			zap.Int("response_text_len", len(responseText)),
-			zap.Int("tool_args_len", len(toolArgsText)))
+	reported := model.Usage{}
+	if sc.usage != nil {
+		reported = *sc.usage
 	}
-
-	// Promote any top-level cached_tokens (e.g. StepFun) into the nested
-	// prompt_tokens_details.cached_tokens field so downstream billing applies
-	// the cache-hit ratio. No-op for OpenAI-shaped responses.
-	sc.usage.NormalizeCachedTokens()
-	sc.usage.NormalizeCacheWriteTokens()
-
+	visible := VisibleOutput{Reasoning: sc.reasoningText.Len() > 0 || strings.Contains(responseText, "<think>")}
+	if reported.CompletionTokens == 0 {
+		visible.Tokens = CountTokenText(responseText, modelName) + CountTokenText(sc.toolArgsTextBuilder.String(), modelName) +
+			CountTokenText(sc.reasoningText.String(), modelName)
+	}
+	usage := CompleteUsage(sc.logger, reported, promptTokens, visible, modelName)
+	if usage.BillingEstimateReason != "" {
+		usage.BillingEstimateReason = "stream_usage_missing_counters"
+	}
+	sc.usage = &usage
 	return sc.usage
 }
 
@@ -636,4 +595,20 @@ func (sc *StreamingContext) ValidateStreamCompletion(modelName string, contentTy
 			"empty_stream_response", http.StatusInternalServerError), false
 	}
 	return nil, true
+}
+
+// interruptedUsage returns the usage of a stream that ended without a receipt for
+// all of its output. Whatever arrived is paid work, so it is never dropped.
+// Parameters: complete states whether the last receipt covers everything received,
+// promptTokens is the admitted prompt and modelName selects the tokenizer. Returns:
+// the measured receipt, a labeled estimate, or nil when nothing was received.
+func (sc *StreamingContext) interruptedUsage(complete bool, promptTokens int, modelName string) *model.Usage {
+	if sc.chunksProcessed == 0 || (complete && sc.usage != nil) {
+		return sc.usage
+	}
+	usage := sc.CalculateUsage(promptTokens, modelName)
+	if usage.BillingEstimateReason == "" {
+		usage.BillingEstimateReason = "stream_usage_missing_counters"
+	}
+	return usage
 }

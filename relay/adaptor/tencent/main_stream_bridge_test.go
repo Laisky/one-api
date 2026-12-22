@@ -12,6 +12,7 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor/internal/streambridgetest"
+	"github.com/Laisky/one-api/relay/model"
 )
 
 // tencentStreamBody returns an io.ReadCloser that streams the given content
@@ -62,9 +63,11 @@ func TestStreamHandler_RoutesThroughRewriter(t *testing.T) {
 
 	resp := newTencentStreamResp([]string{"Hello", " world"})
 
-	errResp, text := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, "hunyuan-pro", 7)
 	require.Nil(t, errResp)
-	require.Equal(t, "Hello world", text)
+	// This stream reports no token counts, so its text is counted.
+	require.Equal(t, 7, usage.PromptTokens)
+	require.Positive(t, usage.CompletionTokens)
 
 	require.Equal(t, "Hello world", rw.JoinedDeltas())
 	require.Equal(t, 1, rw.DoneCount)
@@ -85,13 +88,41 @@ func TestStreamHandler_EmitsChatCompletionChunks(t *testing.T) {
 
 	resp := newTencentStreamResp([]string{"Hello", " world"})
 
-	errResp, text := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, "hunyuan-pro", 7)
 	require.Nil(t, errResp)
-	require.Equal(t, "Hello world", text)
+	// This stream reports no token counts, so its text is counted.
+	require.Equal(t, 7, usage.PromptTokens)
+	require.Positive(t, usage.CompletionTokens)
 
 	body := rec.Body.String()
 	require.Contains(t, body, `"object":"chat.completion.chunk"`)
 	require.Contains(t, body, `"content":"Hello"`)
 	require.Contains(t, body, `"content":" world"`)
 	require.Contains(t, body, "data: [DONE]")
+}
+
+// TestStreamHandlerChargesReportedTokens verifies that the token counts Tencent repeats in
+// each event are the bill: the last ones count, also when a later event leaves them out or
+// the stream is cut, and they replace the estimate from the text.
+func TestStreamHandlerChargesReportedTokens(t *testing.T) {
+	event := func(text, finish, usage string) string {
+		return `data: {"Choices":[{"Delta":{"Role":"assistant","Content":"` + text + `"},"FinishReason":"` + finish + `"}]` + usage + "}\n\n"
+	}
+	first := `,"Usage":{"PromptTokens":1000,"CompletionTokens":40,"TotalTokens":1040}`
+	last := `,"Usage":{"PromptTokens":1000,"CompletionTokens":100,"TotalTokens":1100}`
+	for name, tc := range map[string]struct {
+		body string
+		want model.Usage
+	}{
+		"complete":           {event("a", "", first) + event("b", "stop", last), model.Usage{PromptTokens: 1000, CompletionTokens: 100, TotalTokens: 1100}},
+		"last_event_without": {event("a", "", first) + event("b", "stop", ""), model.Usage{PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040}},
+		"cut":                {event("a", "", first), model.Usage{PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newTencentStreamCtx(t)
+			errResp, usage := StreamHandler(c, &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, "hunyuan-pro", 7)
+			require.Nil(t, errResp)
+			require.Equal(t, tc.want, *usage)
+		})
+	}
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
+	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -146,7 +147,7 @@ func streamResponseTencent2OpenAI(c *gin.Context, TencentResponse *ChatResponse)
 		Id:      tracing.GenerateChatCompletionID(c),
 		Object:  "chat.completion.chunk",
 		Created: helper.GetTimestamp(),
-		Model:   "tencent-hunyuan",
+		Model:   openai_compatible.ResponseModelName(c, "tencent-hunyuan"),
 		Choices: make([]openai.ChatCompletionsStreamResponseChoice, 0, 1),
 	}
 	if len(TencentResponse.Choices) > 0 {
@@ -160,8 +161,15 @@ func streamResponseTencent2OpenAI(c *gin.Context, TencentResponse *ChatResponse)
 	return &response
 }
 
-func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, string) {
+// StreamHandler converts a Tencent chat stream to Chat Completions chunks. Tencent repeats
+// the running token counts in every event, so the last ones are the bill; only a count that
+// the provider left out is estimated from the text. Parameters: c is the request context,
+// resp the provider stream, and modelName and promptTokens describe the request for that
+// estimate.
+// Returns: a relay error or nil, and the usage to charge.
+func StreamHandler(c *gin.Context, resp *http.Response, modelName string, promptTokens int) (*model.ErrorWithStatusCode, *model.Usage) {
 	var responseText string
+	var reported Usage
 	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
 
 	common.SetEventStreamHeaders(c)
@@ -188,6 +196,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			}
 
 			providerEnded = providerEnded || (len(tencentResponse.Choices) > 0 && tencentResponse.Choices[0].FinishReason != "")
+			reported = tencentResponse.Usage.latest(reported)
 			response := streamResponseTencent2OpenAI(c, &tencentResponse)
 			if len(response.Choices) != 0 {
 				responseText += conv.AsString(response.Choices[0].Delta.Content)
@@ -213,6 +222,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		}
 
 		providerEnded = providerEnded || (len(tencentResponse.Choices) > 0 && tencentResponse.Choices[0].FinishReason != "")
+		reported = tencentResponse.Usage.latest(reported)
 		response := streamResponseTencent2OpenAI(c, &tencentResponse)
 		if len(response.Choices) != 0 {
 			responseText += conv.AsString(response.Choices[0].Delta.Content)
@@ -233,17 +243,32 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		openai_compatible.MarkStreamInterrupted(c)
 	}
 
-	openai_compatible.FinalizeStreamWithBridge(c, nil)
+	receipt := model.Usage{PromptTokens: reported.PromptTokens, CompletionTokens: reported.CompletionTokens, TotalTokens: reported.TotalTokens}
+	usage := openai.CompleteTextUsage(c, receipt, responseText, false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
+	openai_compatible.FinalizeStreamWithBridge(c, usage)
 
 	err := resp.Body.Close()
 	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), ""
+		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), usage
 	}
 
-	return nil, responseText
+	return nil, usage
 }
 
-func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
+// latest merges the token counts of one stream event with the earlier ones. Parameters:
+// earlier are the counts so far. Returns: the higher count of each kind, because the
+// counts only grow and an event may leave them out.
+func (u Usage) latest(earlier Usage) Usage {
+	merged := Usage{PromptTokens: max(u.PromptTokens, earlier.PromptTokens), CompletionTokens: max(u.CompletionTokens, earlier.CompletionTokens)}
+	merged.TotalTokens = max(u.TotalTokens, earlier.TotalTokens, merged.PromptTokens+merged.CompletionTokens)
+	return merged
+}
+
+// Handler renders a buffered Hunyuan answer as a chat completion. Parameters: c is
+// the request context, resp the provider response, and modelName and promptTokens
+// describe the request for the estimate of a missing count. Returns: any error and the
+// usage.
+func Handler(c *gin.Context, resp *http.Response, modelName string, promptTokens int) (*model.ErrorWithStatusCode, *model.Usage) {
 	var TencentResponse ChatResponse
 	var responseP ChatResponseP
 	responseBody, err := io.ReadAll(resp.Body)
@@ -270,7 +295,11 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 		}, nil
 	}
 	fullTextResponse := responseTencent2OpenAI(&TencentResponse)
-	fullTextResponse.Model = "hunyuan"
+	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "hunyuan")
+	if len(fullTextResponse.Choices) > 0 {
+		text := fullTextResponse.Choices[0].Message.StringContent()
+		fullTextResponse.Usage = *openai.CompleteTextUsage(c, fullTextResponse.Usage, text, false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
+	}
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil

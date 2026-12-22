@@ -238,7 +238,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	metaInfo := meta.GetByContext(c)
 	if metaInfo != nil && (relayMode == relaymode.ChatCompletions || relayMode == relaymode.ClaudeMessages) {
 		metaInfo.EnsureActualModelName(request.Model)
-		if err := validateAstraChatAudio(metaInfo.ChannelType, metaInfo.ActualModelName, request.Messages); err != nil {
+		if err := validateChatAudioInput(metaInfo.ChannelType, metaInfo.ActualModelName, request.Messages); err != nil {
 			return nil, errors.Wrap(err, "validate native OpenAI Chat input")
 		}
 	}
@@ -263,6 +263,10 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 			zap.String("model", request.Model),
 			zap.Int("rewritten_count", rewrites),
 		)
+	}
+
+	if err := a.admitRequestServiceTier(c, metaInfo, relayMode, &request.ServiceTier); err != nil {
+		return nil, errors.Wrap(err, "admit request service tier")
 	}
 
 	if relayMode == relaymode.ResponseAPI {
@@ -291,6 +295,11 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 			)
 		}
 		responseAPIRequest := ConvertChatCompletionToResponseAPI(request)
+		if metaInfo.ChannelType == channeltype.OpenAI {
+			if err := lowerChatAudioInput(metaInfo.ActualModelName, responseAPIRequest.Input); err != nil {
+				return nil, errors.Wrap(err, "convert Chat audio input")
+			}
+		}
 		c.Set(ctxkey.ConvertedRequest, responseAPIRequest)
 		metaInfo.RequestURLPath = "/v1/responses"
 		meta.Set2Context(c, metaInfo)
@@ -298,6 +307,9 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		return responseAPIRequest, nil
 	}
 
+	if err := lowerOpenRouterSearch(metaInfo, request); err != nil {
+		return nil, errors.WithStack(err)
+	}
 	logConvertedRequest(c, metaInfo, relayMode, request)
 	return request, nil
 }
@@ -367,15 +379,6 @@ func (a *Adaptor) applyRequestTransformations(meta *meta.Meta, request *model.Ge
 	if meta != nil {
 		channelType = meta.ChannelType
 	}
-	// Models whose catalog prices only some service tiers pin the supported
-	// tier rather than allowing the upstream project's auto/Fast tier to incur a
-	// higher bill than the quota reserved by this gateway.
-	if policy, restricted := NativeModelBillingPolicy(channelType, actualModel); restricted && policy.RestrictsServiceTier() {
-		if request.ServiceTier != nil && !policy.SupportsServiceTier(*request.ServiceTier) {
-			return adaptor.UnbillableRequestControl(errors.Errorf("%s Standard billing does not support service_tier %q", actualModel, *request.ServiceTier))
-		}
-		request.ServiceTier = stringRef(policy.PinnedServiceTier())
-	}
 	supportsReasoning := isModelSupportedReasoning(actualModel)
 	isGemini4Compatible := channelType == channeltype.GeminiOpenAICompatible && geminiOpenaiCompatible.IsGemini4Model(normalizedModelName(actualModel))
 
@@ -431,21 +434,25 @@ func (a *Adaptor) applyRequestTransformations(meta *meta.Meta, request *model.Ge
 	}
 
 	modelName := actualModel
-	if isDeepResearchModel(modelName) {
+	// Only OpenAI knows this tool. Other Chat providers would refuse it or run a paid
+	// search beside the one the caller asked for.
+	takesSearchTool := meta.ChannelType == channeltype.OpenAI || meta.ChannelType == channeltype.Azure ||
+		meta.Mode == relaymode.ResponseAPI || shouldForceResponseAPI(meta)
+	if takesSearchTool && (isDeepResearchModel(modelName) || request.WebSearchOptions != nil) {
 		ensureWebSearchTool(request)
 	}
 
-	if request.WebSearchOptions != nil {
-		ensureWebSearchTool(request)
-	}
-
-	if request.ToolChoice != nil {
-		normalized, _ := NormalizeToolChoice(request.ToolChoice)
-		if meta != nil && (meta.ChannelType == channeltype.OpenAI || meta.ChannelType == channeltype.Azure) {
-			flattened, _ := NormalizeToolChoiceForResponse(normalized)
-			normalized = flattened
+	// The Responses conversion maps a forced hosted search itself; as a function
+	// choice it would name no function.
+	if request.ToolChoice != nil && !(shouldForceResponseAPI(meta) && choosesHostedSearch(request.ToolChoice)) {
+		// OpenAI and Azure serve some models through Chat, which needs its own form.
+		if shouldForceResponseAPI(meta) || (meta != nil && meta.Mode == relaymode.ResponseAPI) {
+			request.ToolChoice, _ = NormalizeToolChoiceForResponse(request.ToolChoice)
+		} else if nested, ok := chatToolChoice(request.ToolChoice); ok {
+			request.ToolChoice = nested
+		} else {
+			request.ToolChoice, _ = NormalizeToolChoice(request.ToolChoice)
 		}
-		request.ToolChoice = normalized
 	}
 
 	// Lossless native-schema provenance follows the actual schema through MCP
@@ -564,6 +571,12 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 			}
 		}
 	}
+	if metaInfo != nil {
+		metaInfo.EnsureActualModelName(openaiRequest.Model)
+	}
+	if err := a.admitRequestServiceTier(c, metaInfo, relaymode.ClaudeMessages, &openaiRequest.ServiceTier); err != nil {
+		return nil, errors.Wrap(err, "admit converted Claude service tier")
+	}
 	if shouldForceResponseAPI(metaInfo) {
 		if err := a.applyRequestTransformations(metaInfo, openaiRequest); err != nil {
 			return nil, errors.Wrap(err, "apply request transformations for Claude conversion")
@@ -574,5 +587,8 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 		return responseAPIRequest, nil
 	}
 
+	if err := lowerOpenRouterSearch(metaInfo, openaiRequest); err != nil {
+		return nil, errors.WithStack(err)
+	}
 	return openaiRequest, nil
 }

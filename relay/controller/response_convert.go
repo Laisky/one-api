@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
@@ -232,7 +233,7 @@ func buildResponseOutput(lg glog.Logger, choices []openai_compatible.TextRespons
 			}
 			// The catalog restores namespaced, custom and tool_search identities
 			// that fallback flattened into ordinary Chat function tools.
-			item := catalog.ResponseFallbackToolCallItem(callID, name, arguments)
+			item := fallbackToolCallItem(catalog, callID, name, tool.ToolsetName, arguments)
 			item.ExtraContent = tool.ExtraContent
 			output = append(output, item)
 		}
@@ -293,16 +294,31 @@ func ensureResponseAPICallID(originalID string) string {
 	return "call_" + trimmed
 }
 
-// convertMessageContent converts a Chat Completion message content to Response API output content
+// convertMessageContent converts the content and the refusal of a Chat Completion
+// message to Response API output content. Parameters: msg is the message. Returns:
+// its parts, none for a message without text.
 func convertMessageContent(msg relaymodel.Message) []openai.OutputContent {
+	contents := convertMessageText(msg)
+	if msg.Refusal != "" {
+		contents = append(contents, openai.OutputContent{Type: refusalPartType, Refusal: string(msg.Refusal)})
+	}
+	return contents
+}
+
+// convertMessageText converts the content field alone for convertMessageContent and
+// returns its parts.
+func convertMessageText(msg relaymodel.Message) []openai.OutputContent {
 	var contents []openai.OutputContent
 	if msg.IsStringContent() {
-		text := strings.TrimSpace(msg.StringContent())
+		whole := msg.StringContent()
+		text := strings.TrimSpace(whole)
 		if msg.ExtraContent != nil {
-			text = msg.StringContent()
+			text = whole
 		}
 		if text != "" || msg.ExtraContent != nil {
-			contents = append(contents, openai.OutputContent{Type: "output_text", Text: text, ExtraContent: msg.ExtraContent})
+			start := utf8.RuneCountInString(whole[:strings.Index(whole, text)])
+			contents = append(contents, openai.OutputContent{Type: "output_text", Text: text, ExtraContent: msg.ExtraContent,
+				Annotations: openai.ResponseURLCitations(msg.Annotations, start, utf8.RuneCountInString(text))})
 		}
 		return contents
 	}

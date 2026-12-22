@@ -531,7 +531,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 
 	err := resp.Body.Close()
 	if err != nil {
-		return openai.ErrorWrapper(errors.Wrap(err, "close_response_body_failed"), "close_response_body_failed", http.StatusInternalServerError), "", nil
+		return openai.ErrorWrapper(errors.Wrap(err, "close_response_body_failed"), "close_response_body_failed", http.StatusInternalServerError), responseText, usage
 	}
 
 	if streamErr != nil {
@@ -623,13 +623,8 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		usage = *geminiUsageMetadataToOpenAIUsage(geminiResponse.UsageMetadata)
 	} else {
 		// Fall back to manual calculation if usageMetadata is unavailable or zero
-		completionTokens := openai.CountTokenText(geminiResponse.GetResponseText(), modelName)
-		usage = model.Usage{
-			BillingEstimateReason: "gemini_response_missing_usage_receipt",
-			PromptTokens:          promptTokens,
-			CompletionTokens:      completionTokens,
-			TotalTokens:           promptTokens + completionTokens,
-		}
+		usage = *openai.ResponseText2Usage(generatedText(fullTextResponse.Choices), modelName, promptTokens)
+		usage.BillingEstimateReason = "gemini_response_missing_usage_receipt"
 	}
 
 	fullTextResponse.Usage = usage
@@ -644,6 +639,22 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &usage
 	}
 	return nil, &usage
+}
+
+// generatedText joins everything an answer shows for a local token count: text,
+// thought summaries and tool calls. Parameters: choices are the converted choices.
+// Returns: the text to count.
+func generatedText(choices []openai.TextResponseChoice) string {
+	var text strings.Builder
+	for i := range choices {
+		message := &choices[i].Message
+		text.WriteString(message.StringContent())
+		text.WriteString(message.ReasoningText())
+		for index := range message.ToolCalls {
+			text.WriteString(message.ToolCalls[index].CallText())
+		}
+	}
+	return text.String()
 }
 
 // EmbeddingHandler processes embedding responses from the Gemini API and converts them to OpenAI-compatible format.

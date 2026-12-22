@@ -14,29 +14,42 @@ import (
 	"github.com/Laisky/errors/v2"
 )
 
-// Receipt contains validated upstream work, including work accepted before a disconnect.
-// Missing input usage remains unpriced; only missing audio usage is estimated from received PCM.
+// Receipt states what a response with status 200 proves about Google's work,
+// including work accepted before a disconnect and work without usable audio.
 type Receipt struct {
-	PromptTokens    int
-	OutputTokens    int
-	CachedTokens    int
-	AudioBytes      int
-	Accepted        bool
+	// PromptTokens, OutputTokens and CachedTokens are the billed counts as far as the
+	// response reports them. OutputTokens includes thinking and, without a final
+	// count, the audio that arrived.
+	PromptTokens int
+	OutputTokens int
+	CachedTokens int
+	AudioBytes   int
+	// Accepted tells that usable audio arrived.
+	Accepted bool
+	// UsageComplete tells that the counts are the final ones of the provider.
 	UsageComplete   bool
 	EstimatedOutput bool
+	// PromptUnknown and OutputUnknown mark a count that the response neither reports
+	// nor lets the gateway measure.
+	PromptUnknown bool
+	OutputUnknown bool
+	// Unbilled marks an answer that the Gemini API does not charge for. Its counts may
+	// still be set, for a provider with other rules.
+	// https://ai.google.dev/gemini-api/docs/billing#am-i-charged-for-failed-requests
+	Unbilled bool
 	// Truncated marks a valid terminal MAX_TOKENS response, not a failed receipt.
 	Truncated bool
-	// EncodingFailed requests a customer refund for a gateway codec failure before
-	// delivery. Accepted remains true to prevent replay of paid upstream work.
-	// Caller cancellation and downstream write errors never set this flag.
+	// EncodingFailed tells that the gateway could not convert the finished audio. The
+	// provider's work is charged and must not be replayed.
 	EncodingFailed bool
 }
 
 // usageSnapshot contains cumulative token counters, never per-chunk increments.
 type usageSnapshot struct {
-	Prompt *int `json:"promptTokenCount"`
-	Output *int `json:"candidatesTokenCount"`
-	Cached *int `json:"cachedContentTokenCount"`
+	Prompt   *int `json:"promptTokenCount"`
+	Output   *int `json:"candidatesTokenCount"`
+	Thoughts *int `json:"thoughtsTokenCount"`
+	Cached   *int `json:"cachedContentTokenCount"`
 }
 
 // envelope models only the native fields needed for a speech receipt.
@@ -63,40 +76,92 @@ type envelope struct {
 
 // decoder accumulates bounded audio and authoritative cumulative usage for one request.
 type decoder struct {
-	plan       *Plan
-	receipt    Receipt
-	havePrompt bool
-	haveOutput bool
-	terminal   bool
-	finalUsage bool
-	deliver    func([]byte) error
+	plan    *Plan
+	receipt Receipt
+	// candidates and thoughts are the two parts of the output count.
+	candidates, thoughts int
+	havePrompt           bool
+	haveOutput           bool
+	terminal             bool
+	finalUsage           bool
+	// started tells that a chunk arrived; stopped that Google ended the generation
+	// without a regular finish; unusable that a complete event holds no valid speech.
+	started, stopped, unusable bool
+	deliver                    func([]byte) error
 }
 
-// updateUsage validates one cumulative snapshot before replacing previous counters.
+// updateUsage records one cumulative snapshot. Parameter u may be nil. Counters are
+// kept at their highest reported value and an impossible cache count is ignored,
+// because the snapshot also prices a response that is refused. Returns: an error for
+// a snapshot that is out of bounds or regresses, whose counts are not final.
 func (d *decoder) updateUsage(u *usageSnapshot) error {
 	if u == nil {
 		return nil
 	}
-	prompt, output, cached := d.receipt.PromptTokens, d.receipt.OutputTokens, d.receipt.CachedTokens
-	if u.Prompt != nil {
-		prompt = *u.Prompt
+	valid := true
+	count := func(current int, reported *int, limit int) int {
+		if reported == nil {
+			return current
+		}
+		valid = valid && *reported >= current && *reported <= limit
+		return max(current, *reported)
 	}
-	if u.Output != nil {
-		output = *u.Output
-	}
+	r := &d.receipt
+	r.PromptTokens = count(r.PromptTokens, u.Prompt, MaxInputTokens)
+	d.candidates = count(d.candidates, u.Output, d.plan.OutputLimit)
+	d.thoughts = count(d.thoughts, u.Thoughts, d.plan.OutputLimit)
+	r.OutputTokens = d.candidates + d.thoughts
+	valid = valid && r.OutputTokens <= d.plan.OutputLimit
 	if u.Cached != nil {
-		cached = *u.Cached
+		possible := *u.Cached >= 0 && *u.Cached <= r.PromptTokens
+		valid = valid && possible && *u.Cached >= r.CachedTokens
+		r.CachedTokens = 0
+		if possible {
+			r.CachedTokens = *u.Cached
+		}
 	}
-	if prompt < 0 || prompt > MaxInputTokens || output < 0 || output > d.plan.OutputLimit || cached < 0 || cached > prompt || cached < d.receipt.CachedTokens || prompt < d.receipt.PromptTokens || output < d.receipt.OutputTokens {
+	d.havePrompt = d.havePrompt || u.Prompt != nil && *u.Prompt >= 0
+	d.haveOutput = d.haveOutput || u.Output != nil && *u.Output >= 0
+	if !valid {
 		return errors.New("invalid or regressing Gemini speech usage")
 	}
-	d.receipt.PromptTokens, d.receipt.OutputTokens, d.receipt.CachedTokens = prompt, output, cached
-	d.havePrompt = d.havePrompt || u.Prompt != nil
-	d.haveOutput = d.haveOutput || u.Output != nil
 	return nil
 }
 
-// consume validates one native event and accounts audio before attempting downstream delivery.
+// stop records an answer that Google ended without a regular finish. Parameters:
+// usage is the snapshot of the stopping event, whose output Google does not bill, and
+// inputBilled tells that the input is billed even if no chunk arrived before. It
+// returns nothing.
+func (d *decoder) stop(usage *usageSnapshot, inputBilled bool) {
+	d.stopped = true
+	if usage != nil {
+		// The client gets the stop itself, not a complaint about its counters.
+		_ = d.updateUsage(&usageSnapshot{Prompt: usage.Prompt, Cached: usage.Cached})
+	}
+	d.receipt.Unbilled = !inputBilled && !d.started
+}
+
+// checkCandidates validates the shape of one event. Parameter value is the event.
+// Returns: an error for an event that is not a single speech candidate.
+func checkCandidates(value *envelope) error {
+	if len(value.Candidates) > 1 {
+		return errors.New("speech requires exactly one upstream candidate")
+	}
+	for _, candidate := range value.Candidates {
+		if candidate.Index != 0 {
+			return errors.New("unexpected speech candidate index")
+		}
+		if len(candidate.Content.Parts) > 4096 {
+			return errors.New("too many speech response parts")
+		}
+	}
+	return nil
+}
+
+// consume validates one native event and accounts audio before attempting downstream
+// delivery. Parameter body is the event. The usage of an event is recorded before its
+// content is judged, because Google bills a refused answer by it. Returns: an error
+// for an answer that is not speech or could not be delivered.
 func (d *decoder) consume(body []byte) error {
 	var value envelope
 	if err := json.Unmarshal(body, &value); err != nil {
@@ -106,60 +171,31 @@ func (d *decoder) consume(body []byte) error {
 		return errors.New("empty Gemini speech receipt")
 	}
 	if len(value.Error) > 0 && !bytes.Equal(value.Error, []byte("null")) {
+		d.stop(value.Usage, false)
 		return errors.New("Gemini rejected speech generation")
 	}
 	if value.PromptFeedback.BlockReason != "" && value.PromptFeedback.BlockReason != "BLOCK_REASON_UNSPECIFIED" {
+		d.stop(value.Usage, false)
 		return errors.New("Gemini blocked speech generation")
 	}
-	if len(value.Candidates) > 1 {
-		return errors.New("speech requires exactly one upstream candidate")
-	}
 	for _, candidate := range value.Candidates {
-		if candidate.Index != 0 {
-			return errors.New("unexpected speech candidate index")
-		}
 		switch candidate.FinishReason {
-		case "", "FINISH_REASON_UNSPECIFIED", "STOP", "MAX_TOKENS":
+		case "", "FINISH_REASON_UNSPECIFIED", "STOP", "MAX_TOKENS", "CONTINUATION":
 		default:
+			d.stop(value.Usage, candidate.FinishReason == "SAFETY")
 			return errors.New("Gemini did not accept speech generation")
-		}
-		if len(candidate.Content.Parts) > 4096 {
-			return errors.New("too many speech response parts")
 		}
 	}
 	usageErr := d.updateUsage(value.Usage)
-	for _, candidate := range value.Candidates {
-		for _, part := range candidate.Content.Parts {
-			if part.Text != "" {
-				return errors.New("speech model returned text instead of audio")
-			}
-			if part.InlineData == nil {
-				continue
-			}
-			if d.terminal {
-				return errors.New("audio received after terminal speech event")
-			}
-			raw := part.InlineData
-			if len(raw.Data) > ((MaxAudioBytes+4098)/3)*4 {
-				return errors.New("speech audio part exceeds size limit")
-			}
-			data, err := base64.StdEncoding.Strict().DecodeString(raw.Data)
-			if err != nil {
-				return errors.New("invalid base64 speech audio")
-			}
-			pcm, err := decodeAudio(data, raw.MIME)
-			if err != nil {
-				return err
-			}
-			if len(pcm) > MaxAudioBytes-d.receipt.AudioBytes || len(pcm) > d.plan.OutputLimit*1920-d.receipt.AudioBytes {
-				return errors.New("speech audio exceeds requested output budget")
-			}
-			d.receipt.AudioBytes += len(pcm)
-			d.receipt.Accepted = true
-			if err := d.deliver(pcm); err != nil {
-				return errors.Wrap(err, "deliver speech audio")
-			}
+	d.started = d.started || len(value.Candidates) > 0
+	contentErr := checkCandidates(&value)
+	if contentErr == nil {
+		var err error
+		if contentErr, err = d.consumeAudio(&value); err != nil {
+			return errors.WithStack(err)
 		}
+	}
+	for _, candidate := range value.Candidates {
 		if candidate.FinishReason == "STOP" || candidate.FinishReason == "MAX_TOKENS" {
 			// A token limit terminates valid audio; keep it for buffered codecs and
 			// continue reading any trailing authoritative usage event.
@@ -173,17 +209,68 @@ func (d *decoder) consume(body []byte) error {
 	if d.terminal && value.Usage != nil && value.Usage.Prompt != nil && value.Usage.Output != nil {
 		d.finalUsage = true
 	}
-	return nil
+	d.unusable = contentErr != nil
+	return contentErr
 }
 
-// result returns authoritative final usage or an explicitly incomplete estimated receipt.
+// consumeAudio decodes and delivers the audio of one event. Parameter value is the
+// event, with at most one candidate. Returns: the reason that its content is not
+// valid speech, and an error that ends the response before its final usage: a failed
+// delivery or audio after the end.
+func (d *decoder) consumeAudio(value *envelope) (contentErr, err error) {
+	for _, candidate := range value.Candidates {
+		for _, part := range candidate.Content.Parts {
+			if part.Text != "" {
+				return errors.New("speech model returned text instead of audio"), nil
+			}
+			if part.InlineData == nil {
+				continue
+			}
+			if d.terminal {
+				return nil, errors.New("audio received after terminal speech event")
+			}
+			raw := part.InlineData
+			if len(raw.Data) > ((MaxAudioBytes+4098)/3)*4 {
+				return errors.New("speech audio part exceeds size limit"), nil
+			}
+			data, err := base64.StdEncoding.Strict().DecodeString(raw.Data)
+			if err != nil {
+				return errors.New("invalid base64 speech audio"), nil
+			}
+			pcm, err := decodeAudio(data, raw.MIME)
+			if err != nil {
+				return err, nil
+			}
+			previous := d.receipt.AudioBytes
+			d.receipt.AudioBytes += len(pcm)
+			if len(pcm) > MaxAudioBytes-previous || len(pcm) > d.plan.OutputLimit*pcmBytesPerToken-previous {
+				return errors.New("speech audio exceeds requested output budget"), nil
+			}
+			d.receipt.Accepted = true
+			if err := d.deliver(pcm); err != nil {
+				return nil, errors.Wrap(err, "deliver speech audio")
+			}
+		}
+	}
+	return nil, nil
+}
+
+// result returns the receipt so far. Parameter completed tells that the response was
+// read to its end. Returns: final counts, or an explicitly incomplete receipt whose
+// output covers the audio that arrived.
 func (d *decoder) result(completed bool) Receipt {
 	out := d.receipt
-	out.UsageComplete = completed && d.terminal && d.finalUsage && d.havePrompt && d.haveOutput && out.PromptTokens > 0 && out.OutputTokens > 0
-	if !out.UsageComplete {
-		// One audio token per 1,920 PCM bytes at 24 kHz, PCM16, 25 tokens/second.
-		out.OutputTokens = max(out.OutputTokens, (out.AudioBytes+1919)/1920)
-		out.EstimatedOutput = out.Accepted
+	measured := out.AudioBytes > 0
+	if d.stopped {
+		out.UsageComplete = d.havePrompt && (d.haveOutput || !measured)
+	} else {
+		out.UsageComplete = completed && d.finalUsage && out.PromptTokens > 0 && (out.OutputTokens > 0 || !measured)
+		out.OutputUnknown = !d.haveOutput && !measured
+	}
+	out.PromptUnknown = !d.havePrompt
+	if !out.UsageComplete && measured {
+		out.OutputTokens = max(out.OutputTokens, (out.AudioBytes+pcmBytesPerToken-1)/pcmBytesPerToken)
+		out.EstimatedOutput = true
 	}
 	return out
 }
@@ -236,7 +323,9 @@ func readEvents(body io.Reader, consume func([]byte) error) error {
 
 // Forward converts a native response into standard binary audio or speech SSE events.
 // PCM at speed 1 is delivered incrementally. Container/codec conversions are bounded
-// and buffered. The returned receipt survives upstream errors and downstream disconnects.
+// and buffered. The returned receipt survives upstream errors and downstream
+// disconnects, and it is read from every response, including one that the client does
+// not get because of its Content-Type.
 func (p *Plan) Forward(ctx context.Context, resp *http.Response, w http.ResponseWriter, onReceipt func(Receipt)) (Receipt, error) {
 	emitter := &speechEmitter{writer: w, plan: p}
 	var pcm bytes.Buffer
@@ -257,18 +346,21 @@ func (p *Plan) Forward(ctx context.Context, resp *http.Response, w http.Response
 	}
 	var err error
 	contentType, _, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if parseErr != nil {
-		return Receipt{}, errors.New("invalid Gemini speech response Content-Type")
+	var typeErr error
+	switch {
+	case parseErr != nil:
+		typeErr = errors.New("invalid Gemini speech response Content-Type")
+	case p.UpstreamStream && contentType != "text/event-stream":
+		typeErr = errors.New("Gemini speech streaming response is not SSE")
+	case !p.UpstreamStream && contentType != "application/json":
+		typeErr = errors.New("Gemini speech response is not JSON")
 	}
-	if p.Stream {
-		if contentType != "text/event-stream" {
-			return Receipt{}, errors.New("Gemini speech streaming response is not SSE")
-		}
+	if typeErr != nil {
+		d.deliver = func([]byte) error { return nil }
+	}
+	if contentType == "text/event-stream" {
 		err = readEvents(resp.Body, d.consume)
 	} else {
-		if contentType != "application/json" {
-			return Receipt{}, errors.New("Gemini speech response is not JSON")
-		}
 		var body []byte
 		body, err = io.ReadAll(io.LimitReader(resp.Body, maxWireBytes+1))
 		if err == nil && len(body) > maxWireBytes {
@@ -281,7 +373,13 @@ func (p *Plan) Forward(ctx context.Context, resp *http.Response, w http.Response
 	if err == nil && (!d.terminal || !d.receipt.Accepted) {
 		err = errors.New("Gemini speech ended without a complete audio receipt")
 	}
-	result := d.result(err == nil)
+	result := d.result(err == nil || d.unusable)
+	if !d.started && p.UpstreamStream && ctx.Err() != nil {
+		result.Unbilled = true // a stream that the client left before its first chunk
+	}
+	if typeErr != nil {
+		err = typeErr
+	}
 	if err == nil && !incremental {
 		var audio []byte
 		audio, err = p.encode(ctx, pcm.Bytes())
@@ -290,8 +388,8 @@ func (p *Plan) Forward(ctx context.Context, resp *http.Response, w http.Response
 				// A caller disconnect does not cancel already accepted provider work.
 				err = errors.WithStack(ctxErr)
 			} else {
-				// No audio has been emitted on this buffered path. The gateway
-				// absorbs conversion failures rather than billing an unusable result.
+				// No audio has been emitted on this buffered path, but the provider
+				// has finished its work.
 				result.EncodingFailed = true
 			}
 		} else {

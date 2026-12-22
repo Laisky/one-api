@@ -14,6 +14,19 @@ var VertexAIToolingDefaults = adaptor.ChannelToolConfig{
 	},
 }
 
+// VertexAIQueryToolingDefaults holds the grounding prices since Gemini 3, which are per
+// query instead of per grounded prompt (read 2026-12-22): $14 per 1,000 queries of Google
+// Search, Web Grounding for Enterprise and Google Maps. Grounding with own data did not
+// change. Source: https://cloud.google.com/vertex-ai/generative-ai/pricing
+var VertexAIQueryToolingDefaults = adaptor.ChannelToolConfig{
+	Pricing: map[string]adaptor.ToolPricingConfig{
+		"google_search_grounding":  {UsdPerCall: 0.014},
+		"web_grounding_enterprise": {UsdPerCall: 0.014},
+		"grounding_with_your_data": {UsdPerCall: 0.0025},
+		"google_maps_grounding":    {UsdPerCall: 0.014},
+	},
+}
+
 // VertexAIClaudeToolingDefaults extends the Vertex defaults for Claude partner
 // models (verified 2026-10-05). Vertex offers only Anthropic's basic web search
 // ("Web Search Request $10 per 1000 searches"); web fetch, code execution and

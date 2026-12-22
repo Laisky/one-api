@@ -243,6 +243,7 @@ type CompletionsStreamResponse struct {
 		Text         string `json:"text"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
+	Usage *model.Usage `json:"usage,omitempty"`
 }
 
 // ImageUsage is the usage info for image request

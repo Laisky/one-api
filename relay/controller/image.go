@@ -126,8 +126,8 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 	// IMPORTANT: Use APIType here (adaptor family), not ChannelType. ChannelType IDs do not map to adaptor switch.
 	pricingAdaptor := adaptor
 	modelRatio := pricing.ResolveModelRatioAt(imageModel, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	// groupRatio := billingratio.GetGroupRatio(meta.Group)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
+	billed := billedGroupFor(c, meta)
+	groupRatio := billed.Ratio
 
 	// Channel override for size/quality tier multiplier (optional)
 	if override, ok := getChannelImageTierOverride(channelModelRatio, imageModel, imageRequest.Size, imageRequest.Quality); ok {
@@ -302,27 +302,22 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		if perImageBilling {
 			quotaDelta = imagePostConsumeDelta(imageModel, usedQuota, preConsumedQuota)
 		}
-		err := model.SettleConsumedTokenQuota(bgCtx, meta.TokenId, meta.UserId, quotaDelta)
-		if err != nil {
-			// Keep the provisional audit rather than claim an unpaid receipt settled.
-			// The existing safety net retains possibly accepted work for recovery.
-			lg.Error("CRITICAL BILLING AUDIT: image receipt settlement failed",
-				zap.String("request_id", requestId), zap.Int("user_id", meta.UserId),
-				zap.Int("token_id", meta.TokenId), zap.Int64("observed_quota", usedQuota),
-				zap.Int64("held_quota", preConsumedQuota), zap.Error(err))
-			return
+		if estimateReason == "" && megapixelCharge != nil {
+			estimateReason = megapixelCharge.EstimateReason
 		}
-		markBillingReconciled(c)
-		err = model.CacheUpdateUserQuota(bgCtx, meta.UserId)
-		if err != nil {
-			lg.Error("error update user quota cache", zap.Error(err))
-		}
-		if usedQuota >= 0 {
-			if estimateReason == "" && megapixelCharge != nil {
-				estimateReason = megapixelCharge.EstimateReason
-			}
-			tokenName := c.GetString(ctxkey.TokenName)
-			logContent := formatImageBillingLog(imageBillingLogParams{
+		channelId := c.GetInt(ctxkey.ChannelId)
+		entry := &model.Log{
+			UserId:           meta.UserId,
+			UserUUID:         model.StringPtrIfNotEmpty(meta.UserUUID),
+			ChannelId:        meta.ChannelId,
+			ChannelUUID:      model.StringPtrIfNotEmpty(meta.ChannelUUID),
+			PromptTokens:     promptTokens,
+			CompletionTokens: completionTokens,
+			ModelName:        visibleModelName,
+			TokenName:        c.GetString(ctxkey.TokenName),
+			TokenUUID:        model.StringPtrIfNotEmpty(meta.TokenUUID),
+			Quota:            int(usedQuota),
+			Content: formatImageBillingLog(imageBillingLogParams{
 				OriginModel:     visibleModelName,
 				Model:           visibleModelName,
 				PricedModel:     imageModel,
@@ -337,59 +332,57 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 				TokenQuota:      tokenQuota,
 				TokenQuotaFloat: tokenQuotaFloat,
 				TotalQuota:      usedQuota,
-				GroupRatio:      groupRatio,
+				GroupRatio:      billed.Group,
+				ResidencyRatio:  billed.Residency,
 				ModelRatio:      modelRatio,
 				EstimateReason:  estimateReason,
 				MegapixelDetail: formatImageMegapixelDetail(megapixelCharge) + togetherImage.logDetail(),
-			})
-			logMetadata := billingEstimateMetadata(nil, estimateReason)
+			}),
+			ElapsedTime: helper.CalcElapsedTime(meta.StartTime),
+			RequestId:   requestId,
+			TraceId:     traceId,
+			Metadata:    billed.metadata(billingEstimateMetadata(nil, estimateReason)),
+		}
+		// Every image request counts as one request, also when it cost nothing.
+		deferred, err := model.SettleQuotaWithRecovery(bgCtx, model.QuotaDebit{
+			UserID: meta.UserId, TokenID: meta.TokenId, ChannelID: channelId,
+			Amount: quotaDelta, TotalQuota: usedQuota, RequestID: requestId,
+			ProvisionalLogID: provLogID, CountUsage: true,
+		}, entry, nil)
+		if err != nil {
+			// Keep the provisional audit rather than claim an unpaid receipt settled.
+			// The existing safety net retains possibly accepted work for recovery.
+			lg.Error("CRITICAL BILLING AUDIT: image receipt settlement failed",
+				zap.String("request_id", requestId), zap.Int("user_id", meta.UserId),
+				zap.Int("token_id", meta.TokenId), zap.Int64("observed_quota", usedQuota),
+				zap.Int64("held_quota", preConsumedQuota), zap.Error(err))
+			return
+		}
+		markBillingReconciled(c)
+		if deferred {
+			// Recovery owns the charge, the consume log, the usage and the cost.
+			return
+		}
+		bgCtx, cancelBookkeeping := model.QuotaBookkeepingContext(bgCtx)
+		defer cancelBookkeeping()
+		err = model.CacheUpdateUserQuota(bgCtx, meta.UserId)
+		if err != nil {
+			lg.Error("error update user quota cache", zap.Error(err))
+		}
+		if usedQuota >= 0 {
 			// Reconcile provisional log if one exists, otherwise create a new log entry.
-			elapsedTime := helper.CalcElapsedTime(meta.StartTime)
 			if provLogID > 0 {
 				if err := model.ReconcileConsumeLog(bgCtx, provLogID, usedQuota,
-					logContent, promptTokens, completionTokens,
-					elapsedTime, logMetadata); err != nil {
+					entry.Content, promptTokens, completionTokens,
+					entry.ElapsedTime, entry.Metadata); err != nil {
 					lg.Error("failed to reconcile provisional log, falling back to new log entry",
 						zap.Error(err), zap.Int("provisional_log_id", provLogID))
-					model.RecordConsumeLog(bgCtx, &model.Log{
-						UserId:           meta.UserId,
-						UserUUID:         model.StringPtrIfNotEmpty(meta.UserUUID),
-						ChannelId:        meta.ChannelId,
-						ChannelUUID:      model.StringPtrIfNotEmpty(meta.ChannelUUID),
-						PromptTokens:     promptTokens,
-						CompletionTokens: completionTokens,
-						ModelName:        visibleModelName,
-						TokenName:        tokenName,
-						TokenUUID:        model.StringPtrIfNotEmpty(meta.TokenUUID),
-						Quota:            int(usedQuota),
-						Content:          logContent,
-						ElapsedTime:      elapsedTime,
-						RequestId:        requestId,
-						TraceId:          traceId,
-						Metadata:         logMetadata,
-					})
+					model.RecordConsumeLog(bgCtx, entry)
 				}
 			} else {
-				model.RecordConsumeLog(bgCtx, &model.Log{
-					UserId:           meta.UserId,
-					UserUUID:         model.StringPtrIfNotEmpty(meta.UserUUID),
-					ChannelId:        meta.ChannelId,
-					ChannelUUID:      model.StringPtrIfNotEmpty(meta.ChannelUUID),
-					PromptTokens:     promptTokens,
-					CompletionTokens: completionTokens,
-					ModelName:        visibleModelName,
-					TokenName:        tokenName,
-					TokenUUID:        model.StringPtrIfNotEmpty(meta.TokenUUID),
-					Quota:            int(usedQuota),
-					Content:          logContent,
-					ElapsedTime:      elapsedTime,
-					RequestId:        requestId,
-					TraceId:          traceId,
-					Metadata:         logMetadata,
-				})
+				model.RecordConsumeLog(bgCtx, entry)
 			}
 			model.UpdateUserUsedQuotaAndRequestCountWithContext(bgCtx, meta.UserId, usedQuota)
-			channelId := c.GetInt(ctxkey.ChannelId)
 			model.UpdateChannelUsedQuotaWithContext(bgCtx, channelId, usedQuota)
 
 			// Reconcile request cost with final usedQuota (override provisional value if any)
@@ -507,7 +500,9 @@ type imageBillingLogParams struct {
 	TokenQuotaFloat float64
 	TotalQuota      int64
 	GroupRatio      float64
-	ModelRatio      float64
+	// ResidencyRatio is the regional surcharge factor; 0 and 1 mean none.
+	ResidencyRatio float64
+	ModelRatio     float64
 	// EstimateReason labels a charge that is not an exact provider price.
 	EstimateReason string
 	// DefaultFallback reports that a strict GPT Image reservation/fallback was
@@ -546,6 +541,9 @@ func formatImageBillingLog(params imageBillingLogParams) string {
 	totalUsd := float64(params.TotalQuota) / billingratio.QuotaPerUsd
 	fmt.Fprintf(&builder, " total_usd=%.4f", totalUsd)
 	fmt.Fprintf(&builder, " group_rate=%.2f", params.GroupRatio)
+	if params.ResidencyRatio > 0 && params.ResidencyRatio != 1 {
+		fmt.Fprintf(&builder, " regional_rate=%.2f", params.ResidencyRatio)
+	}
 
 	pricedModel := params.PricedModel
 	if pricedModel == "" {

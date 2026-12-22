@@ -90,11 +90,6 @@ func TestResponsesBridgeReceiptCoverageHTTP(t *testing.T) {
 				case "partial_cache", "partial_cache_same_frame":
 					input, output, cached = 11, int64(len(later)*38/100), 4
 					rawUsage = `{"prompt_tokens":11,"cached_tokens":4}`
-					if route.name == "native_adapter" && tc.receiptKind == "partial_cache_same_frame" {
-						// Native incomplete same-frame receipts retain the existing
-						// text fallback: the controller keeps input 11, without cache buckets.
-						cached = 0
-					}
 				case "omitted_total":
 					rawUsage = `{"prompt_tokens":11,"completion_tokens":7}`
 				case "zero_total":
@@ -133,6 +128,11 @@ func TestResponsesBridgeReceiptCoverageHTTP(t *testing.T) {
 					// prices before cache normalization. Estimated settlement
 					// retains that independently quoted floor: 11 + 144 = 155.
 					expected = input + output
+					if tc.receiptKind == "partial_cache_same_frame" {
+						// The receipt arrives with the output, so nothing was funded
+						// without it: 11 input with 4 cache hits + 144 = 152.
+						expected = input - cached + cached/4 + output
+					}
 				}
 				const reservedQuote int64 = 20 + 8 + 1 // buffer + known prompt + max_output_tokens, all prices 1.
 				if tc.receiptKind == "all_zero" {
@@ -312,11 +312,6 @@ func TestResponsesBridgeReceiptCoverageHTTP(t *testing.T) {
 				}
 				if tc.receiptKind == "partial_cache_same_frame" {
 					require.Equal(t, "stream_usage_missing_counters", logs[0].Metadata["billing_estimate_reason"])
-					if details, ok := terminalUsage["input_tokens_details"].(map[string]any); ok {
-						require.Zero(t, details["cached_tokens"], "native partial fallback must not retain stale cache counters")
-					} else {
-						require.Nil(t, terminalUsage["input_tokens_details"])
-					}
 				}
 				if estimated {
 					require.NotEmpty(t, logs[0].Metadata["billing_estimate_reason"])

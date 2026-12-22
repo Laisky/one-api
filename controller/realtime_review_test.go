@@ -50,7 +50,7 @@ func TestReviewMissingFinalReceiptIsNotIdle(t *testing.T) {
 func TestReviewReceiptMetadataIsBounded(t *testing.T) {
 	ledger := realtime.NewLedger()
 	for i := 0; i < 1000; i++ {
-		frame := fmt.Sprintf(`{"type":"response.done","response":{"id":"%s%d","usage":{"input_tokens":1,"output_tokens":0}}}`, strings.Repeat("r", 120), i)
+		frame := fmt.Sprintf(`{"type":"response.done","response":{"id":"%s%d","usage":{"input_tokens":1,"output_tokens":0,"input_token_details":{"text_tokens":1}}}}`, strings.Repeat("r", 120), i)
 		require.NoError(t, ledger.Observe([]byte(frame)))
 	}
 	ledger.Finish()

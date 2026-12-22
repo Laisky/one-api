@@ -152,6 +152,7 @@ func responseStreamSnapshotText(outputs []OutputItem) string {
 	for _, item := range outputs {
 		for _, content := range item.Content {
 			text.WriteString(content.Text)
+			text.WriteString(content.Refusal)
 			if len(content.JSON) > 0 {
 				text.Write(content.JSON)
 			}
@@ -159,8 +160,14 @@ func responseStreamSnapshotText(outputs []OutputItem) string {
 		for _, content := range item.Summary {
 			text.WriteString(content.Text)
 		}
-		if item.Type == "function_call" {
+		if item.Type == "function_call" || item.Type == customToolCallType {
+			text.WriteString(item.Name)
 			text.WriteString(item.Arguments)
+			text.WriteString(item.Input)
+		}
+		if mcp := item.mcpText(); mcp != "" || item.Type == "mcp_call" {
+			text.WriteString(item.Arguments)
+			text.WriteString(mcp)
 		}
 	}
 	return text.String()

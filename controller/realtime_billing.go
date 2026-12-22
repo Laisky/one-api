@@ -3,10 +3,8 @@ package controller
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
-	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -20,7 +18,7 @@ import (
 	"github.com/Laisky/one-api/relay/billing"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
+	"github.com/Laisky/one-api/relay/quota"
 )
 
 // Billing safety helpers for the top-level controller package.
@@ -71,16 +69,17 @@ func rtBillingAuditSafetyNet(c *gin.Context) {
 }
 
 // rtReturnPreConsumedQuota refunds pre-consumed quota when the upstream
-// was NOT reached (connection error before forwarding).
+// was NOT reached (connection error before forwarding). Returns: a channel that closes
+// when the detached refund finished, nil when there was nothing to refund.
 func rtReturnPreConsumedQuota(
 	ctx context.Context,
 	c *gin.Context,
 	preConsumedQuota int64,
 	tokenID int,
 	reason string,
-) {
+) <-chan struct{} {
 	if preConsumedQuota <= 0 {
-		return
+		return nil
 	}
 
 	rtMarkBillingReconciled(c)
@@ -96,9 +95,12 @@ func rtReturnPreConsumedQuota(
 
 	// Detach gives the refund a non-cancelled, c-free context; the provisional-log
 	// reconcile above already ran synchronously on the request goroutine.
+	refunded := make(chan struct{})
 	graceful.GoCritical(relayctx.Detach(c), "realtimeRefund", func(ctx context.Context) {
+		defer close(refunded)
 		billing.ReturnPreConsumedQuota(ctx, preConsumedQuota, tokenID)
 	})
+	return refunded
 }
 
 // rtRecordProvisionalLog writes a provisional consume log entry at pre-consume time.
@@ -139,13 +141,16 @@ func optionalRequestTime(values []time.Time) time.Time {
 // estimateRealtimePreConsumeQuota computes the quota to pre-consume before a
 // realtime WebSocket session starts. Since audio is streamed live, we cannot
 // measure duration upfront. Instead we estimate based on a conservative minimum
-// session length (realtimePreConsumeSeconds) at the model's audio token rate.
+// session length, realtimePreConsumeSeconds of recorded and of synthesized audio.
 //
-// The estimate covers:
-//   - Audio input:  realtimePreConsumeSeconds * 10 tokens/s * audioInputPrice
-//   - Audio output: realtimePreConsumeSeconds * 20 tokens/s * audioOutputPrice
+// The estimate is what settlement charges for those tokens, so the hold and the
+// charge cannot disagree about the price of audio. A model without an audio price
+// reserves the upper bound that its settlement would charge.
 //
-// Falls back to text-rate estimation when no audio pricing is configured.
+// Parameters: modelName, channelModelConfigs, pricingAdaptor and the optional
+// requestTime select the tariff, modelRatio is the resolved text price and
+// groupRatio includes the regional surcharge. Returns: the quota, zero for a free
+// model or group.
 func estimateRealtimePreConsumeQuota(
 	modelName string,
 	modelRatio float64,
@@ -154,124 +159,16 @@ func estimateRealtimePreConsumeQuota(
 	pricingAdaptor adaptor.Adaptor,
 	requestTime ...time.Time,
 ) int64 {
-	at := optionalRequestTime(requestTime)
-	audioCfg, ok := pricing.ResolveAudioPricing(modelName, channelModelConfigs, pricingAdaptor, at)
-	if ok && audioCfg != nil && audioCfg.HasData() {
-		promptRatio := audioCfg.PromptRatio
-		if promptRatio <= 0 {
-			promptRatio = pricing.DefaultAudioPromptRatio
-		}
-		completionRatio := audioCfg.CompletionRatio
-		if completionRatio <= 0 {
-			completionRatio = pricing.DefaultAudioCompletionRatio
-		}
-
-		inputTokens := float64(realtimePreConsumeSeconds * realtimeAudioInputTokensPerSec)
-		outputTokens := float64(realtimePreConsumeSeconds * realtimeAudioOutputTokensPerSec)
-
-		// Audio input cost:  tokens * modelRatio * audioPromptRatio * groupRatio
-		// Audio output cost: tokens * modelRatio * audioPromptRatio * audioCompletionRatio * groupRatio
-		inputCost := inputTokens * modelRatio * promptRatio * groupRatio
-		outputCost := outputTokens * modelRatio * promptRatio * completionRatio * groupRatio
-
-		return int64(math.Ceil(inputCost + outputCost))
-	}
-
-	// Fallback: text-rate estimation (underestimates for audio, but safe)
-	estimatedTokens := float64(realtimePreConsumeSeconds * (realtimeAudioInputTokensPerSec + realtimeAudioOutputTokensPerSec))
-	textCompletionRatio := pricing.ResolveCompletionRatioAt(modelName, channelModelConfigs, nil, pricingAdaptor, at)
-	return int64(math.Ceil(estimatedTokens * modelRatio * groupRatio * (1 + textCompletionRatio) / 2))
-}
-
-// applyRealtimeAudioSurcharge adds a surcharge to usage.ToolsCost for audio
-// tokens in realtime sessions. quota.Compute bills ALL tokens at the uniform
-// text rate. Audio tokens cost significantly more (8-20x), so this function
-// computes the delta between audio pricing and text pricing, and adds it
-// as a ToolsCost surcharge.
-//
-// Formula:
-//
-//	prompt_surcharge  = audio_input_tokens  * modelRatio * groupRatio * (AudioPromptRatio - 1)
-//	output_surcharge  = audio_output_tokens * modelRatio * groupRatio * (AudioPromptRatio * AudioCompletionRatio - CompletionRatio)
-//	total_surcharge   = prompt_surcharge + output_surcharge
-//
-// The "-1" and "-CompletionRatio" terms subtract the text-rate charge that
-// Compute() already includes, so we only add the difference.
-func applyRealtimeAudioSurcharge(
-	usage *rmodel.Usage,
-	modelName string,
-	modelRatio float64,
-	groupRatio float64,
-	channelModelRatio map[string]float64,
-	channelModelConfigs map[string]model.ModelConfigLocal,
-	pricingAdaptor adaptor.Adaptor,
-	lg glog.Logger,
-	requestTime ...time.Time,
-) {
-	if usage == nil {
-		return
-	}
-
-	// Collect audio token counts from details
-	var audioInputTokens, audioOutputTokens int
-	if d := usage.PromptTokensDetails; d != nil {
-		audioInputTokens = d.AudioTokens
-	}
-	if d := usage.CompletionTokensDetails; d != nil {
-		audioOutputTokens = d.AudioTokens
-	}
-	if audioInputTokens <= 0 && audioOutputTokens <= 0 {
-		return // no audio tokens, no surcharge needed
-	}
-
-	// Resolve audio pricing
-	at := optionalRequestTime(requestTime)
-	audioCfg, ok := pricing.ResolveAudioPricing(modelName, channelModelConfigs, pricingAdaptor, at)
-	if !ok || audioCfg == nil || !audioCfg.HasData() {
-		if lg != nil {
-			lg.Warn("realtime audio surcharge: no audio pricing config found, audio tokens billed at text rate",
-				zap.String("model", modelName),
-				zap.Int("audio_input_tokens", audioInputTokens),
-				zap.Int("audio_output_tokens", audioOutputTokens))
-		}
-		return
-	}
-
-	promptRatio := audioCfg.PromptRatio
-	if promptRatio <= 0 {
-		promptRatio = pricing.DefaultAudioPromptRatio
-	}
-	completionRatio := audioCfg.CompletionRatio
-	if completionRatio <= 0 {
-		completionRatio = pricing.DefaultAudioCompletionRatio
-	}
-
-	// Get text completion ratio for the model (what Compute uses)
-	textCompletionRatio := pricing.ResolveCompletionRatioAt(modelName, channelModelConfigs, nil, pricingAdaptor, at)
-
-	// Prompt surcharge: audio is promptRatio times text, so the delta is (promptRatio - 1)
-	promptSurcharge := float64(audioInputTokens) * modelRatio * groupRatio * (promptRatio - 1)
-
-	// Output surcharge: audio output = modelRatio * promptRatio * completionRatio * groupRatio
-	//                   text  output = modelRatio * textCompletionRatio * groupRatio
-	//                   delta        = modelRatio * groupRatio * (promptRatio*completionRatio - textCompletionRatio)
-	outputSurcharge := float64(audioOutputTokens) * modelRatio * groupRatio * (promptRatio*completionRatio - textCompletionRatio)
-
-	totalSurcharge := int64(math.Ceil(promptSurcharge + outputSurcharge))
-	if totalSurcharge <= 0 {
-		return
-	}
-
-	usage.ToolsCost += totalSurcharge
-
-	if lg != nil {
-		lg.Info("realtime audio surcharge applied",
-			zap.String("model", modelName),
-			zap.Int("audio_input_tokens", audioInputTokens),
-			zap.Int("audio_output_tokens", audioOutputTokens),
-			zap.Float64("audio_prompt_ratio", promptRatio),
-			zap.Float64("audio_completion_ratio", completionRatio),
-			zap.Float64("text_completion_ratio", textCompletionRatio),
-			zap.Int64("surcharge_quota", totalSurcharge))
-	}
+	const recorded = realtimePreConsumeSeconds * realtimeAudioInputTokensPerSec
+	const spoken = realtimePreConsumeSeconds * realtimeAudioOutputTokensPerSec
+	return quota.Compute(quota.ComputeInput{
+		ModelName: modelName, ModelRatio: modelRatio, GroupRatio: groupRatio,
+		ChannelModelConfigs: channelModelConfigs, PricingAdaptor: pricingAdaptor, RequestTime: optionalRequestTime(requestTime),
+		ResidencyMultiplier: 1, // groupRatio already includes the surcharge
+		Usage: &rmodel.Usage{
+			PromptTokens: recorded, CompletionTokens: spoken, TotalTokens: recorded + spoken,
+			PromptTokensDetails:     &rmodel.UsagePromptTokensDetails{AudioTokens: recorded},
+			CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{AudioTokens: spoken},
+		},
+	}).TotalQuota
 }

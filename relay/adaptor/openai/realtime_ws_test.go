@@ -16,6 +16,7 @@ import (
 
 	rmeta "github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/providerlink"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -361,7 +362,12 @@ func TestCopyWSUpstreamToClient_ParsesUsage(t *testing.T) {
 	counted := map[string]struct{}{}
 
 	errCh := make(chan error, 1)
-	go func() { errCh <- copyWSUpstreamToClient(upstreamConn, clientConn, usage, counted) }()
+	go func() {
+		errCh <- copyMeteredRealtimeUpstream(providerlink.New(upstreamConn, providerlink.Timings{}), &realtimeClient{conn: clientConn}, func(message []byte) error {
+			maybeParseRealtimeUsage(message, usage, counted)
+			return nil
+		})
+	}()
 
 	// Collect forwarded messages
 	var msgs [][]byte

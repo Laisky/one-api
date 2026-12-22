@@ -278,11 +278,12 @@ func (channel *Channel) canonicalizeConfig() error {
 // encoding/json decodes into a ChannelConfig field appears once, under the
 // field's json name at the position of its first member, holding the value
 // LoadConfig decodes; unknown members keep their bytes and order, and text
-// that is not a JSON object is returned unchanged. The channel, and so the
-// stored row, is not modified. Returns: the canonical text, or a wrapped error
+// that is not a JSON object is returned unchanged. The write-only webhook secret
+// is omitted. The channel, and so the stored row, is not modified. Returns: the canonical text, or a wrapped error
 // when it cannot be produced without changing the decoded configuration.
 func (channel *Channel) CanonicalConfig() (string, error) {
-	canonical, err := canonicalChannelConfig(channel.Config, true)
+	visible, _ := withoutLiveWebhookSecret(channel.Config)
+	canonical, err := canonicalChannelConfig(visible, true)
 	if err != nil {
 		return "", errors.Wrapf(err, "canonical config of channel %d", channel.Id)
 	}

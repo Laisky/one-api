@@ -97,6 +97,8 @@ type liveBudgetOptions struct {
 	EntryJSON  string
 	// NoEntry leaves the channel without any model_configs entry.
 	NoEntry bool
+	// Tooling is the channel's tool whitelist and prices.
+	Tooling *model.ChannelToolingConfig
 }
 
 // newLiveBudgetEnv provisions the user/token/channel ledger and both sockets.
@@ -149,6 +151,9 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 	}
 	channel := &model.Channel{Id: env.channelID, UUID: channelUUID, Type: channelType, Name: "live-budget-channel",
 		Status: model.ChannelStatusEnabled, Group: "default", Models: modelName}
+	if opts.Tooling != nil {
+		require.NoError(t, channel.SetToolingConfig(opts.Tooling))
+	}
 	channelConfig := model.ChannelConfig{}
 	switch {
 	case opts.NoEntry:
@@ -372,8 +377,8 @@ func liveReceiptFrame(textIn, audioIn, remainder, textOut, audioOut, thoughts in
 
 // liveReceiptQuota prices one fixture receipt with the published Live rates.
 // Parameters: as liveReceiptFrame. Returns: the exact unrounded quota of that
-// receipt. The unattributed prompt remainder uses the cheapest (text) rate and
-// thinking reported outside the totals is billed only beyond the text output.
+// receipt. The unattributed prompt remainder uses the dearest (audio) rate and
+// thinking is billed besides the text output.
 func liveReceiptQuota(textIn, audioIn, remainder, textOut, audioOut, thoughts int64) float64 {
-	return float64(textIn+remainder)*0.375 + float64(audioIn)*1.5 + float64(max(textOut, thoughts))*2.25 + float64(audioOut)*6
+	return float64(textIn)*0.375 + float64(audioIn+remainder)*1.5 + float64(textOut+thoughts)*2.25 + float64(audioOut)*6
 }

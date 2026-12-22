@@ -74,7 +74,7 @@ func legacyClaudeFixtures() []legacyClaudeFixture {
 		},
 		{
 			name: "palm", channel: channeltype.PaLM, model: "chat-bison-001", key: "palm-fixture-key",
-			chatPath:            "/v1beta2/models/chat-bison-001:generateMessage",
+			chatPath: "/v1beta2/models/chat-bison-001:generateMessage", reservationOnly: true,
 			noChatStreamControl: "PaLM answers a stream request with one application/json body, which the Chat Completions controller rejects as a stream error",
 			reply: legacyReplyByPath("/v1beta2/models/chat-bison-001:generateMessage",
 				`{"candidates":[{"author":"1","content":"ack"}]}`,
@@ -142,10 +142,10 @@ func legacyClaudeFixtures() []legacyClaudeFixture {
 		},
 		{
 			name: "tencent", channel: channeltype.Tencent, model: "hunyuan-lite", key: "1|tencent-secret-id|tencent-secret-key",
-			chatPath: "/",
+			chatPath: "/", receiptUsage: true,
 			reply: legacyReplyByPath("/",
 				`{"Response":{"Choices":[{"FinishReason":"stop","Message":{"Role":"assistant","Content":"ack"}}],"Usage":{"PromptTokens":11,"CompletionTokens":2,"TotalTokens":13},"RequestId":"r1"}}`,
-				"data:{\"Choices\":[{\"Delta\":{\"Role\":\"assistant\",\"Content\":\"ack\"},\"FinishReason\":\"\"}]}\n\ndata:{\"Choices\":[{\"Delta\":{\"Content\":\"\"},\"FinishReason\":\"stop\"}]}\n\n",
+				"data:{\"Choices\":[{\"Delta\":{\"Role\":\"assistant\",\"Content\":\"ack\"},\"FinishReason\":\"\"}],\"Usage\":{\"PromptTokens\":11,\"CompletionTokens\":1,\"TotalTokens\":12}}\n\ndata:{\"Choices\":[{\"Delta\":{\"Content\":\"\"},\"FinishReason\":\"stop\"}],\"Usage\":{\"PromptTokens\":11,\"CompletionTokens\":2,\"TotalTokens\":13}}\n\n",
 				"text/event-stream"),
 			wire: func(t *testing.T, stream bool, body map[string]any) {
 				requireNoOpenAIChatFields(t, body)
@@ -173,7 +173,7 @@ func legacyClaudeFixtures() []legacyClaudeFixture {
 		},
 		{
 			name: "coze", channel: channeltype.Coze, model: "bot-fixture", key: "coze-fixture-key",
-			config: model.ChannelConfig{UserID: "coze-user"}, chatPath: "/open_api/v2/chat",
+			config: model.ChannelConfig{UserID: "coze-user"}, chatPath: "/open_api/v2/chat", reservationOnly: true,
 			reply: legacyReplyByPath("/open_api/v2/chat",
 				`{"conversation_id":"c1","code":0,"msg":"success","messages":[{"role":"assistant","type":"answer","content":"ack","content_type":"text"}]}`,
 				"data:{\"event\":\"message\",\"message\":{\"role\":\"assistant\",\"type\":\"answer\",\"content\":\"ack\",\"content_type\":\"text\"},\"is_finish\":false,\"index\":0,\"conversation_id\":\"c1\"}\n\ndata:{\"event\":\"done\"}\n\n",
@@ -210,7 +210,7 @@ func legacyReplicateFixture() legacyClaudeFixture {
 	createPath := "/v1/models/" + modelName + "/predictions"
 	return legacyClaudeFixture{
 		name: "replicate", channel: channeltype.Replicate, model: modelName, key: "replicate-fixture-key",
-		chatPath: createPath,
+		chatPath: createPath, reservationOnly: true,
 		reply: func(_ bool, r *http.Request) legacyWireReply {
 			switch r.URL.Path {
 			case createPath:

@@ -85,6 +85,11 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 		}
 	}
 
+	// Newer models serve fast inference without a beta header.
+	if requested := loadRequestedInference(c); requested.speed == claudeFastSpeed && model.SameProviderModel(requested.model, "claude-opus-5") {
+		betaHeaders = append(betaHeaders, AnthropicBetaFastMode)
+	}
+
 	mergedBeta := mergeAnthropicBetaHeaders(betaHeaders)
 	if len(mergedBeta) > 0 {
 		req.Header.Set("anthropic-beta", strings.Join(mergedBeta, ","))

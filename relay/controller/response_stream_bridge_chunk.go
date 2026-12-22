@@ -43,6 +43,12 @@ func (h *chatToResponseStreamBridge) HandleChunk(c *gin.Context, chunk *openai_c
 		if h.writeErr != nil {
 			return true, true
 		}
+		// A delta may carry a whole message. Its items are announced in the order of
+		// buildResponseOutput: the reasoning before the text, searches, the text, calls.
+		thinking := h.handleLeadingItems(c, state, choice.Delta)
+		if h.writeErr != nil {
+			return true, true
+		}
 		if choice.Delta.IsStringContent() {
 			if delta := choice.Delta.StringContent(); delta != "" || choice.Delta.ExtraContent != nil {
 				h.appendChoiceMetadataText(c, state, delta, choice.Delta.ExtraContent)
@@ -78,32 +84,14 @@ func (h *chatToResponseStreamBridge) HandleChunk(c *gin.Context, chunk *openai_c
 				}
 			}
 		}
+		h.appendChoiceAnnotations(c, state, choice.Delta.Annotations)
 		if h.writeErr != nil {
 			return true, true
 		}
 
-		if len(choice.Delta.ClaudeThinkingBlocks) > 0 {
-			// Verbatim Claude blocks supersede this delta's joined reasoning text
-			// and become one reasoning item each, ordered among the tool calls.
-			h.handleClaudeThinkingBlocks(c, state, choice.Delta.ClaudeThinkingBlocks, choice.Delta.WebSearchCalls, choice.Delta.ToolCalls)
-		} else {
-			if choice.Delta.Reasoning != nil && *choice.Delta.Reasoning != "" {
-				h.appendReasoningDelta(c, *choice.Delta.Reasoning)
-			}
-			if choice.Delta.ReasoningContent != nil && *choice.Delta.ReasoningContent != "" {
-				h.appendReasoningDelta(c, *choice.Delta.ReasoningContent)
-			}
-			if choice.Delta.Thinking != nil && *choice.Delta.Thinking != "" {
-				h.appendReasoningDelta(c, *choice.Delta.Thinking)
-			}
+		h.appendChoiceRefusal(c, state, string(choice.Delta.Refusal))
 
-			if len(choice.Delta.WebSearchCalls) > 0 {
-				h.handleWebSearchCalls(c, choice.Delta.WebSearchCalls)
-			}
-			if len(choice.Delta.ToolCalls) > 0 {
-				h.handleToolCalls(c, choice.Delta.ToolCalls)
-			}
-		}
+		h.handleThinkingAndCalls(c, state, thinking, choice.Delta.ToolCalls)
 
 		if choice.FinishReason != nil {
 			state.finishReason = *choice.FinishReason

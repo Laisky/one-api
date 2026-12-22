@@ -113,9 +113,11 @@ func TestClientCompatibilityMCPMergeRejectsOverflow(t *testing.T) {
 }
 
 // TestMergeUsageServiceTier keeps every tool round's tier evidence: rounds on
-// one tier keep it, a round without a tier inherits the other, and rounds on
+// one tier keep it, a round without a tier inherits the other (unverified when that
+// one was standard, because a requested paid tier still applies), and rounds on
 // different tiers (which one tier field cannot represent) or an unverified
-// round mark the merged receipt's tier unverified.
+// round mark the merged receipt's tier unverified. Rounds on different tiers
+// name the paid one, in either order, so its price is never lost.
 func TestMergeUsageServiceTier(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
@@ -124,10 +126,13 @@ func TestMergeUsageServiceTier(t *testing.T) {
 		wantUnverified bool
 	}{
 		{name: "same_tier", left: relaymodel.Usage{ServiceTier: "default"}, right: relaymodel.Usage{ServiceTier: " Default "}, wantTier: "default"},
-		{name: "later_round_only", right: relaymodel.Usage{ServiceTier: "default"}, wantTier: "default"},
-		{name: "earlier_round_only", left: relaymodel.Usage{ServiceTier: "default"}, wantTier: "default"},
+		{name: "later_round_only", right: relaymodel.Usage{ServiceTier: "default"}, wantTier: "default", wantUnverified: true},
+		{name: "earlier_round_only", left: relaymodel.Usage{ServiceTier: "default"}, wantTier: "default", wantUnverified: true},
+		{name: "paid_round_only", left: relaymodel.Usage{ServiceTier: "priority"}, wantTier: "priority"},
 		{name: "different_tiers", left: relaymodel.Usage{ServiceTier: "default"}, right: relaymodel.Usage{ServiceTier: "priority"},
-			wantTier: "default", wantUnverified: true},
+			wantTier: "priority", wantUnverified: true},
+		{name: "different_tiers_paid_first", left: relaymodel.Usage{ServiceTier: "priority"}, right: relaymodel.Usage{ServiceTier: "default"},
+			wantTier: "priority", wantUnverified: true},
 		{name: "unverified_round", left: relaymodel.Usage{ServiceTier: "default"},
 			right: relaymodel.Usage{ServiceTier: "default", ServiceTierUnverified: true}, wantTier: "default", wantUnverified: true},
 	} {

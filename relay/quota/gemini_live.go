@@ -1,10 +1,12 @@
 package quota
 
 import (
+	"math"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/pricing"
 	"github.com/Laisky/one-api/relay/realtime"
 )
@@ -48,9 +50,10 @@ func resolveGeminiLiveRecordRates(input ComputeInput, record realtime.Record, mo
 		rates.Image = text * tariff.VisualInput.Multiplier
 		rates.Video = rates.Image
 	}
-	// No Live model publishes a context-cache price. A cached token is never
-	// billed below fresh input of its modality; the receipt stays flagged.
-	rates.CachedText, rates.CachedAudio, rates.CachedImage, rates.CachedVideo = rates.Text, rates.Audio, rates.Image, rates.Video
+	// Without a cache price a cached token costs what fresh input of its modality
+	// costs, and the charge is labeled an upper bound.
+	cached, cachePriced := liveCachedShare(cfg, int(record.Tokens.Input), int(record.Tokens.Output))
+	rates.CachedText, rates.CachedAudio, rates.CachedImage, rates.CachedVideo = rates.Text*cached, rates.Audio*cached, rates.Image*cached, rates.Video*cached
 	t := record.Tokens
 	var missing, bounded []string
 	if t.Audio > 0 && rates.Audio == 0 {
@@ -68,29 +71,38 @@ func resolveGeminiLiveRecordRates(input ComputeInput, record realtime.Record, mo
 	if t.Image+t.Video > 0 && tariff.VisualInput.Source == LiveRateUpperBound {
 		bounded = append(bounded, LiveModalityVisualInput+"<"+tariff.VisualInput.Basis)
 	}
+	if t.CachedText+t.CachedAudio+t.CachedImage+t.CachedVideo > 0 && !cachePriced {
+		bounded = append(bounded, "cached_input<fresh_input")
+	}
 	resolved.UpperBoundReason = liveUpperBoundReason(bounded)
 	if len(missing) > 0 {
 		return rates, resolved, errors.Wrapf(errLiveModalityUnpriced, "%s for model %q", strings.Join(missing, ", "), modelName)
 	}
 	// Vertex lists "Output: video (avatar)" separately. The operator prices it
 	// with video.output_token_ratio, relative to the effective text input rate.
-	// Without that field those tokens keep their unallocated-output charge, so
-	// the receipt is never cheaper than before, but it is flagged unpriced.
-	var gaps []string
+	// Without that field those tokens are charged as unattributed output, at the
+	// dearest output rate, and the receipt is flagged unpriced.
 	if t.OutputVideo > 0 {
 		if videoRatio, ok := pricing.ResolveRealtimeVideoOutputRatio(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime); ok {
 			rates.OutputVideo = text * videoRatio
 		} else {
-			gaps = append(gaps, "video output")
+			return rates, resolved, errors.Wrap(ErrRealtimePriceUnavailable, "video output")
 		}
 	}
-	// The receipt decoder already refuses cached receipts; never borrow
-	// another provider's cache discount for one that gets here.
-	if t.CachedText > 0 || t.CachedAudio > 0 || t.CachedImage > 0 || t.CachedVideo > 0 || t.CachedUnallocated > 0 {
-		gaps = append(gaps, "Gemini Live cache")
-	}
-	if len(gaps) > 0 {
-		return rates, resolved, errors.Wrap(ErrRealtimePriceUnavailable, strings.Join(gaps, ", "))
-	}
 	return rates, resolved, nil
+}
+
+// liveCachedShare returns what cached input costs relative to fresh input. A tariff states
+// the price of cached text, and Google discounts every modality of a Live model equally:
+// gemini-live-1 charges 5% for cached text, audio, images and video
+// (https://aistudio.google.com/docs/pricing#gemini-live-1, read 2026-12-22). Parameters: cfg
+// is the pinned schedule, and input and output are the receipt's token counts. Returns: the
+// share and whether the tariff states it; without one it is 1. As everywhere else, a
+// negative cache price means that cached input is free.
+func liveCachedShare(cfg adaptor.ModelConfig, input, output int) (float64, bool) {
+	effective := pricing.ResolveEffectivePricingForUsageFromConfig(input, output, cfg)
+	if effective.CachedInputRatio == 0 || effective.InputRatio <= 0 || math.IsNaN(effective.CachedInputRatio) || math.IsInf(effective.CachedInputRatio, 0) {
+		return 1, false
+	}
+	return max(effective.CachedInputRatio, 0) / effective.InputRatio, true
 }

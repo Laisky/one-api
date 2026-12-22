@@ -456,3 +456,34 @@ func TestToolUnmarshalFlattenedFunction(t *testing.T) {
 	_, hasName := serialized["name"]
 	require.False(t, hasName)
 }
+
+// TestProviderToolKeepsSettings proves that a provider-specific definition survives a
+// round trip, that fields the gateway changes win over the caller's, and that other
+// tools are rendered from their typed fields only.
+func TestProviderToolKeepsSettings(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		in, out string
+		change  func(*Tool)
+	}{
+		"nested":        {in: `{"type":"web_search","web_search":{"enable":true}}`, out: `{"type":"web_search","web_search":{"enable":true}}`},
+		"typed_field":   {in: `{"type":"web_search","search_context_size":"low","depth":2}`, out: `{"type":"web_search","search_context_size":"low","depth":2}`},
+		"flat_name":     {in: `{"type":"retrieval","name":"docs","description":"Search."}`, out: `{"type":"retrieval","name":"docs","description":"Search."}`},
+		"function":      {in: `{"type":"builtin_function","function":{"name":"$web_search"}}`, out: `{"type":"builtin_function","function":{"name":"$web_search"}}`},
+		"cache_control": {in: `{"type":"web_search","cache_control":{"type":"ephemeral"}}`, out: `{"type":"web_search"}`},
+		"changed_type":  {in: `{"type":"web_search_preview","depth":2}`, out: `{"type":"web_search","depth":2}`, change: func(tool *Tool) { tool.Type = "web_search" }},
+		"plain":         {in: `{"type":"function","function":{"name":"f"},"depth":2}`, out: `{"type":"function","function":{"name":"f"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var tool Tool
+			require.NoError(t, json.Unmarshal([]byte(tc.in), &tool))
+			if tc.change != nil {
+				tc.change(&tool)
+			}
+			out, err := json.Marshal(tool)
+			require.NoError(t, err)
+			require.JSONEq(t, tc.out, string(out))
+		})
+	}
+}

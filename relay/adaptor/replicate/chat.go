@@ -93,13 +93,13 @@ func ChatHandler(c *gin.Context, resp *http.Response) (
 				}
 
 				// request stream url
-				responseText, err := chatStreamHandler(c, taskData.URLs.Stream)
+				responseText, err := chatStreamHandler(c, taskData.URLs.Stream, taskData.Metrics)
+				// The prediction already succeeded, so it is paid even when its
+				// output could not be read or delivered.
+				usage = chatUsage(c, taskData.Metrics, responseText, ctxMeta)
 				if err != nil {
 					return errors.Wrap(err, "chat stream handler")
 				}
-
-				usage = openai.ResponseText2Usage(responseText,
-					ctxMeta.ActualModelName, ctxMeta.PromptTokens)
 				return nil
 			}
 
@@ -129,7 +129,7 @@ func ChatHandler(c *gin.Context, resp *http.Response) (
 			}
 
 			// Calculate usage
-			usage = openai.ResponseText2Usage(responseText, ctxMeta.ActualModelName, ctxMeta.PromptTokens)
+			usage = chatUsage(c, taskData.Metrics, responseText, ctxMeta)
 			openaiResp.Usage = *usage
 
 			c.JSON(http.StatusOK, openaiResp)
@@ -140,7 +140,7 @@ func ChatHandler(c *gin.Context, resp *http.Response) (
 				continue
 			}
 
-			return replicateTaskError(err, "chat_task_failed"), nil
+			return replicateTaskError(err, "chat_task_failed"), usage
 		}
 
 		break
@@ -155,7 +155,20 @@ const (
 	done        = "[DONE]"
 )
 
-func chatStreamHandler(c *gin.Context, streamUrl string) (responseText string, err error) {
+// chatUsage returns the usage of a finished prediction. Parameters: c carries the
+// request logger, metrics is Replicate's receipt, responseText the whole output and
+// ctxMeta the request meta. Returns: the receipt, or a labeled estimate from the
+// output for the counts it lacks.
+func chatUsage(c *gin.Context, metrics ChatMetrics, responseText string, ctxMeta *meta.Meta) *model.Usage {
+	reported := model.Usage{PromptTokens: metrics.InputTokenCount, CompletionTokens: metrics.OutputTokenCount}
+	return openai.CompleteTextUsage(c, reported, responseText, false, ctxMeta)
+}
+
+// chatStreamHandler reads the output stream of a finished prediction and forwards
+// it as chat chunks. Parameters: c is the request context, streamUrl the stream of
+// the prediction and metrics its receipt, which the terminal events carry. Returns:
+// the text received so far, also beside an error.
+func chatStreamHandler(c *gin.Context, streamUrl string, metrics ChatMetrics) (responseText string, err error) {
 	// request stream endpoint
 	streamReq, err := http.NewRequestWithContext(gmw.Ctx(c), http.MethodGet, streamUrl, nil)
 	if err != nil {
@@ -214,8 +227,7 @@ func chatStreamHandler(c *gin.Context, streamUrl string) (responseText string, e
 	// events (carrying usage) when the rewrite bridge is active, otherwise the
 	// chat-completion `[DONE]` sentinel.
 	finalizeStream := func() {
-		usage := openai.ResponseText2Usage(responseText, ctxMeta.ActualModelName, ctxMeta.PromptTokens)
-		openai_compatible.FinalizeStreamWithBridge(c, usage)
+		openai_compatible.FinalizeStreamWithBridge(c, chatUsage(c, metrics, responseText, ctxMeta))
 	}
 
 	doneRendered := false
@@ -227,13 +239,13 @@ func chatStreamHandler(c *gin.Context, streamUrl string) (responseText string, e
 				break
 			}
 
-			return "", errors.Wrap(readErr, "read stream line")
+			return responseText, errors.Wrap(readErr, "read stream line")
 		}
 
 		if line.Oversized {
 			payloadBytes, readErr := io.ReadAll(line.Large)
 			if readErr != nil {
-				return "", errors.Wrap(readErr, "read oversized stream payload")
+				return responseText, errors.Wrap(readErr, "read oversized stream payload")
 			}
 
 			data := string(payloadBytes)

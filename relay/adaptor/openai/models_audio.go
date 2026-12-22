@@ -5,6 +5,25 @@ import (
 	"github.com/Laisky/one-api/relay/billing/ratio"
 )
 
+const (
+	// miniTTSTokensPerSecond estimates the audio tokens of speech whose response
+	// carries no usage. OpenAI estimated gpt-4o-mini-tts at $0.015 per minute, which
+	// is 1,250 tokens at $12.00 per 1M; its assistant audio is 20 tokens per second
+	// (https://developers.openai.com/api/docs/guides/realtime-costs).
+	miniTTSTokensPerSecond = 1250.0 / 60
+	// transcriptTokensPerSecond estimates the text tokens of a transcript without
+	// usage. With 10 audio tokens per second it reproduces the published estimates of
+	// $0.006 (gpt-4o-transcribe) and $0.003 (gpt-4o-mini-transcribe) per minute
+	// (https://developers.openai.com/api/docs/pricing).
+	transcriptTokensPerSecond = 4
+)
+
+// speechCharacterPricing returns the tariff of a speech model that OpenAI bills per
+// 1M input characters. Parameter usd is that price.
+func speechCharacterPricing(usd float64) *adaptor.AudioPricingConfig {
+	return &adaptor.AudioPricingConfig{InputUnit: "characters", InputPriceQuantity: 1e6, InputPriceUsd: usd}
+}
+
 // audioModelRatios captures pricing and metadata for OpenAI audio (TTS / STT)
 // models. These models route through dedicated /audio endpoints; modalities
 // reflect the actual request envelope (TTS = text in / audio out, STT = audio
@@ -19,6 +38,9 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 			CompletionRatio:       0,
 			PromptTokensPerSecond: 10,
 			UsdPerSecond:          0.0001,
+			// The provider's duration receipts round up to whole seconds: 3.32 s bill 4 s
+			// (https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create).
+			BillingIncrementSeconds: 1,
 		},
 		InputModalities:  []string{"audio"},
 		OutputModalities: []string{"text"},
@@ -29,6 +51,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"tts-1": {
 		Ratio:            15.0 * ratio.MilliTokensUsd,
 		CompletionRatio:  1.0, // $15.00 per 1M characters
+		Audio:            speechCharacterPricing(15),
 		InputModalities:  []string{"text"},
 		OutputModalities: []string{"audio"},
 		Description:      "TTS-1: standard-quality text-to-speech model.",
@@ -36,6 +59,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"tts-1-1106": {
 		Ratio:            15.0 * ratio.MilliTokensUsd,
 		CompletionRatio:  1.0,
+		Audio:            speechCharacterPricing(15),
 		InputModalities:  []string{"text"},
 		OutputModalities: []string{"audio"},
 		Description:      "TTS-1 snapshot from 2023-11-06.",
@@ -43,6 +67,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"tts-1-hd": {
 		Ratio:            30.0 * ratio.MilliTokensUsd,
 		CompletionRatio:  1.0, // $30.00 per 1M characters
+		Audio:            speechCharacterPricing(30),
 		InputModalities:  []string{"text"},
 		OutputModalities: []string{"audio"},
 		Description:      "TTS-1 HD: higher-fidelity text-to-speech model.",
@@ -50,6 +75,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"tts-1-hd-1106": {
 		Ratio:            30.0 * ratio.MilliTokensUsd,
 		CompletionRatio:  1.0,
+		Audio:            speechCharacterPricing(30),
 		InputModalities:  []string{"text"},
 		OutputModalities: []string{"audio"},
 		Description:      "TTS-1 HD snapshot from 2023-11-06.",
@@ -58,9 +84,9 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 		Ratio:           2.5 * ratio.MilliTokensUsd,
 		CompletionRatio: 4.0,
 		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:           6.0 / 2.5,
-			CompletionRatio:       2,
-			PromptTokensPerSecond: 10,
+			PromptRatio:               6.0 / 2.5,
+			PromptTokensPerSecond:     10,
+			CompletionTokensPerSecond: transcriptTokensPerSecond,
 		},
 		ContextLength:    16000,
 		MaxOutputTokens:  2000,
@@ -68,13 +94,28 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 		OutputModalities: []string{"text"},
 		Description:      "GPT-4o transcribe: high-quality speech-to-text successor to Whisper; response_format json or text only (use whisper-1 for srt/vtt/verbose_json).",
 	},
+	// https://developers.openai.com/api/docs/models/gpt-4o-transcribe-diarize
+	"gpt-4o-transcribe-diarize": {
+		Ratio:           2.5 * ratio.MilliTokensUsd,
+		CompletionRatio: 4.0,
+		Audio: &adaptor.AudioPricingConfig{
+			PromptRatio:               6.0 / 2.5,
+			PromptTokensPerSecond:     10,
+			CompletionTokensPerSecond: transcriptTokensPerSecond,
+		},
+		ContextLength:    16000,
+		MaxOutputTokens:  2000,
+		InputModalities:  []string{"audio"},
+		OutputModalities: []string{"text"},
+		Description:      "GPT-4o transcribe diarize: speech-to-text with speaker labels, only on /v1/audio/transcriptions; deprecated by OpenAI.",
+	},
 	"gpt-4o-mini-transcribe": {
 		Ratio:           1.25 * ratio.MilliTokensUsd,
 		CompletionRatio: 4.0,
 		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:           3.0 / 1.25,
-			CompletionRatio:       2,
-			PromptTokensPerSecond: 10,
+			PromptRatio:               3.0 / 1.25,
+			PromptTokensPerSecond:     10,
+			CompletionTokensPerSecond: transcriptTokensPerSecond,
 		},
 		ContextLength:    16000,
 		MaxOutputTokens:  2000,
@@ -85,6 +126,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"gpt-4o-mini-tts": {
 		Ratio:            0.6 * ratio.MilliTokensUsd,
 		CompletionRatio:  20.0, // $0.60 input, $12.00 output per 1M tokens
+		Audio:            &adaptor.AudioPricingConfig{CompletionTokensPerSecond: miniTTSTokensPerSecond},
 		ContextLength:    2000,
 		InputModalities:  []string{"text"},
 		OutputModalities: []string{"audio"},
@@ -93,6 +135,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"gpt-4o-mini-tts-2025-12-15": {
 		Ratio:            0.6 * ratio.MilliTokensUsd,
 		CompletionRatio:  20.0,
+		Audio:            &adaptor.AudioPricingConfig{CompletionTokensPerSecond: miniTTSTokensPerSecond},
 		ContextLength:    2000,
 		InputModalities:  []string{"text"},
 		OutputModalities: []string{"audio"},

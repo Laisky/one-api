@@ -230,6 +230,8 @@ type claudeChatStreamBridge struct {
 	interrupted bool
 	// sawContent records that a chunk carried text, reasoning or a tool call.
 	sawContent bool
+	// sawReasoning records that a chunk carried reasoning text.
+	sawReasoning bool
 	// output keeps up to claudeChatBridgeTextCap bytes of streamed text for a
 	// usage estimate; outputBytes counts every streamed byte.
 	output      strings.Builder
@@ -276,18 +278,13 @@ func (b *claudeChatStreamBridge) HandleChunk(_ *gin.Context, chunk *ChatCompleti
 func (b *claudeChatStreamBridge) recordOutput(chunk *ChatCompletionsStreamResponse) {
 	for i := range chunk.Choices {
 		delta := chunk.Choices[i].Delta
-		parts := []string{delta.StringContent()}
-		for _, reasoning := range []*string{delta.ReasoningContent, delta.Reasoning, delta.Thinking} {
-			if reasoning != nil {
-				parts = append(parts, *reasoning)
-			}
+		parts := []string{delta.StringContent(), string(delta.Refusal)}
+		if reasoning := delta.ReasoningText(); reasoning != "" {
+			parts = append(parts, reasoning)
+			b.sawReasoning = true
 		}
 		for _, call := range delta.ToolCalls {
-			if call.Function != nil {
-				if args, ok := call.Function.Arguments.(string); ok {
-					parts = append(parts, args)
-				}
-			}
+			parts = append(parts, call.CallText())
 		}
 		if len(delta.ToolCalls) > 0 {
 			b.sawContent = true
@@ -317,6 +314,7 @@ func (b *claudeChatStreamBridge) estimatedUsage() *relaymodel.Usage {
 		CompletionTokens:      completion,
 		TotalTokens:           b.promptTokens + completion,
 		BillingEstimateReason: "legacy_chat_stream_missing_usage",
+		OutputEstimate:        relaymodel.LocalOutputEstimate(b.sawReasoning),
 	}
 }
 
@@ -461,16 +459,17 @@ func ConvertClaudeMessageToChat(msg relaymodel.ClaudeMessage) []relaymodel.Messa
 }
 
 // ConvertClaudeToolsToChat converts Claude tool declarations into Chat
-// Completions tools. A server tool (a type without input_schema) becomes a
-// built-in tool of the normalized type; a client tool becomes a function whose
-// parameters are a copy of its input_schema, or an empty object when the
-// schema is absent or not an object. Parameters: tools are the Claude tools.
-// Returns: the Chat tools, nil when tools is empty.
+// Completions tools. A tool Anthropic defines (a type without input_schema)
+// becomes a built-in tool of the normalized type with its web search settings; a
+// caller-defined tool becomes a function whose parameters are a copy of its
+// input_schema, or an empty object when the schema is absent or not an object.
+// Parameters: tools are the Claude tools. Returns: the Chat tools, nil when tools
+// is empty.
 func ConvertClaudeToolsToChat(tools []relaymodel.ClaudeTool) []relaymodel.Tool {
 	var converted []relaymodel.Tool
 	for _, claudeTool := range tools {
-		if strings.TrimSpace(claudeTool.Type) != "" && claudeTool.InputSchema == nil {
-			converted = append(converted, relaymodel.Tool{Type: normalizeClaudeBuiltinToolType(claudeTool.Type)})
+		if definedByAnthropic(claudeTool) {
+			converted = append(converted, convertAnthropicTool(claudeTool))
 			continue
 		}
 		parameters, ok := claudeTool.InputSchema.(map[string]any)
@@ -487,6 +486,33 @@ func ConvertClaudeToolsToChat(tools []relaymodel.ClaudeTool) []relaymodel.Tool {
 				Parameters:  parameters,
 			},
 		})
+	}
+	return converted
+}
+
+// definedByAnthropic reports whether a declaration only names a tool whose schema
+// Anthropic defines, such as web_search_20250305 or bash_20250124. Parameters:
+// tool is the Claude tool. Returns: false for tools the caller defines.
+func definedByAnthropic(tool relaymodel.ClaudeTool) bool {
+	switch strings.ToLower(strings.TrimSpace(tool.Type)) {
+	case "", "custom", "function":
+		return false
+	default:
+		return tool.InputSchema == nil
+	}
+}
+
+// convertAnthropicTool converts one tool Anthropic defines, keeping the web search
+// settings that the other API formats have too. Parameters: tool is the Claude
+// tool. Returns: a Chat tool without a function definition.
+func convertAnthropicTool(tool relaymodel.ClaudeTool) relaymodel.Tool {
+	converted := relaymodel.Tool{Type: normalizeClaudeBuiltinToolType(tool.Type), DeclaredType: strings.TrimSpace(tool.Type), MaxUses: tool.MaxUses}
+	if converted.Type != claudeToolTypeWebSearch {
+		return converted
+	}
+	converted.UserLocation = tool.UserLocation
+	if len(tool.AllowedDomains) > 0 || len(tool.BlockedDomains) > 0 {
+		converted.Filters = &relaymodel.WebSearchFilters{AllowedDomains: tool.AllowedDomains, BlockedDomains: tool.BlockedDomains}
 	}
 	return converted
 }

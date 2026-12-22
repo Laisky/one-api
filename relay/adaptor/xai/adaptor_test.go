@@ -499,15 +499,13 @@ func TestHandleResponseAPIResponse(t *testing.T) {
 		assert.Equal(t, sse, body, "the client stream must be forwarded byte for byte")
 	})
 
-	// A stream that never reports usage still returns nil. This is not a silent
-	// free request: relay/controller/response_billing.go settles such a request at
-	// its pre-consumed estimate and reconciles the provisional log so the charge
-	// stays visible.
-	t.Run("Streaming Response API without usage returns nil", func(t *testing.T) {
+	// A stream that never reports usage is measured here and labeled, so
+	// settlement keeps the pre-consumed charge and shows that it is an estimate.
+	t.Run("Streaming Response API without usage is a labeled estimate", func(t *testing.T) {
 		t.Parallel()
 		recorder := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(recorder)
-		meta := &meta.Meta{IsStream: true}
+		meta := &meta.Meta{IsStream: true, PromptTokens: 7}
 
 		resp := &http.Response{
 			StatusCode: 200,
@@ -517,7 +515,10 @@ func TestHandleResponseAPIResponse(t *testing.T) {
 
 		usage, err := adaptor.handleResponseAPIResponse(c, resp, meta)
 		assert.Nil(t, err)
-		assert.Nil(t, usage)
+		require.NotNil(t, usage)
+		assert.Equal(t, 7, usage.PromptTokens)
+		assert.Zero(t, usage.CompletionTokens)
+		assert.Equal(t, "response_usage_missing_counters", usage.BillingEstimateReason)
 		assert.Contains(t, recorder.Body.String(), "response.created")
 	})
 }

@@ -39,7 +39,7 @@ func TestGeminiSpeechHTTP(t *testing.T) {
 	}{
 		{name: "native", status: 200, body: good, charge: 12, channel: channeltype.Gemini, balance: 10000},
 		{name: "compatible", status: 200, body: good, charge: 12, channel: channeltype.GeminiOpenAICompatible, balance: 10000},
-		{name: "trusted_reservation_skip", status: 200, body: good, charge: 12, channel: channeltype.Gemini, balance: 10000000},
+		{name: "large_balance", status: 200, body: good, charge: 12, channel: channeltype.Gemini, balance: 10000000},
 		{name: "unlimited_token", status: 200, body: good, charge: 12, channel: channeltype.Gemini, balance: 10000, unlimited: true},
 		{name: "client_disconnect", status: 200, body: good, charge: 12, channel: channeltype.Gemini, balance: 10000, writeFail: true},
 		{name: "stream", status: 200, body: good, charge: 12, channel: channeltype.Gemini, balance: 10000, stream: true},
@@ -47,7 +47,7 @@ func TestGeminiSpeechHTTP(t *testing.T) {
 		{name: "refused", status: 400, body: `{"error":{"message":"private-input"}}`, channel: channeltype.Gemini, balance: 10000},
 		{name: "rate_limited", status: http.StatusTooManyRequests, body: `{"error":{"message":"private-input"}}`, channel: channeltype.Gemini, balance: 10000},
 		{name: "provider_unavailable", status: http.StatusServiceUnavailable, body: `{"error":{"message":"private-input"}}`, channel: channeltype.Gemini, balance: 10000},
-		{name: "malformed", status: 200, body: `{"candidates":[]}`, channel: channeltype.Gemini, balance: 10000},
+		{name: "malformed", status: 200, body: `{"candidates":[]}`, charge: 47, channel: channeltype.Gemini, balance: 10000},
 		{name: "low_balance", status: 200, body: good, channel: channeltype.Gemini, balance: 1},
 		{name: "override", status: 200, body: good, charge: 40, channel: channeltype.Gemini, balance: 50000, local: &model.ModelConfigLocal{Ratio: 2, CompletionRatio: 8, CachedInputRatio: -1, Audio: &model.AudioPricingLocal{PromptRatio: 1, CompletionRatio: 6}}},
 	} {

@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -27,17 +28,52 @@ func ValidateChatBuiltinTools(c *gin.Context, request *relaymodel.GeneralOpenAIR
 		return nil
 	}
 
+	if asksForSearchByOptions(request) && lacksSearchOptions(meta) {
+		return errors.WithStack(adaptor.UnsupportedTool(searchOptionsField))
+	}
+	modelName := resolveModelName(meta, request.Model)
+	if err := AdmitHostedTools(gmw.Ctx(c), hostedToolPolicyFor(meta, channel, provider), modelName, convertedHostedTools(request, meta)); err != nil {
+		return err
+	}
+	covered, err := admitChatTools(c, request, meta, channel, provider)
+	if err != nil {
+		return err
+	}
 	requested := CollectChatBuiltins(request)
+	for _, name := range covered {
+		delete(requested, name)
+	}
 	if len(requested) == 0 {
 		return nil
 	}
 
-	modelName := resolveModelName(meta, request.Model)
 	quotes, err := BuiltinToolQuotes(gmw.Ctx(c), modelName, meta, channel, provider, requested)
 	if err == nil {
 		RecordConservativeDeepSeekTools(c, meta, quotes, nil)
 	}
 	return err
+}
+
+// convertedHostedTools returns the tool types of a Chat request that its conversion
+// to the Responses API forwards and that may run at the provider, so they need the
+// same admission as a native Responses request. Types with their own Chat
+// admission, such as web search, are left out. Parameters: request is the Chat
+// request and meta identifies the upstream. Returns: the types as the caller
+// spelled them, none when the upstream speaks Chat Completions.
+func convertedHostedTools(request *relaymodel.GeneralOpenAIRequest, meta *metalib.Meta) []string {
+	if meta == nil || !openai.ShouldForceResponseAPI(meta) {
+		return nil
+	}
+	var types []string
+	for _, tool := range request.Tools {
+		if tool.Function == nil || strings.TrimSpace(tool.Type) == "" || NormalizeBuiltinType(tool.Type) == BuiltinWebSearch {
+			continue
+		}
+		if kind, _ := ClassifyResponseTool(tool.Type); kind != ResponseToolUnmetered {
+			types = append(types, tool.Type)
+		}
+	}
+	return types
 }
 
 // PruneDisallowedResponseBuiltins removes built-in tools from the Response API request when the
@@ -106,16 +142,26 @@ func ApplyBuiltinToolCharges(c *gin.Context, usage **relaymodel.Usage, meta *met
 	}
 
 	counts := collectInvocationCounts(c)
+	receipt := reconcileHostedReceipt(c, meta, counts)
+	if finished := finishedHostedRounds(c); finished != nil {
+		receipt.Merge(*finished)
+		StartHostedToolRounds(c) // settle them once
+	}
 	conservativeEstimated := false
 	if deepseekcompat.UsesDeepSeekToolReceiptContract(meta) || conservativeDeepSeekAllowance(c) != nil {
 		conservativeEstimated = conservativeDeepSeekCounts(c, counts)
 	}
-	if len(counts) == 0 {
+	if len(counts) == 0 && receipt.Empty() {
 		return
 	}
 
 	modelName := resolveModelName(meta, meta.ActualModelName)
+	source := hostedToolPolicyFor(meta, channel, provider)
+	if plan := chatToolPlanFor(c, meta); plan != nil {
+		source = plan.source
+	}
 	policy := buildToolPolicyWithContext(gmw.Ctx(c), channel, provider, modelName)
+	policy.surcharged(source.surcharge(modelName))
 
 	ensureUsage := func() *relaymodel.Usage {
 		if usage == nil {
@@ -142,8 +188,10 @@ func ApplyBuiltinToolCharges(c *gin.Context, usage **relaymodel.Usage, meta *met
 		canonical := strings.ToLower(rawName)
 		summary.Counts[canonical] = count
 
-		if !policy.isAllowed(canonical) {
-			logger.Warn("builtin tool invocation ignored due to policy", zap.String("tool", canonical), zap.String("model", modelName))
+		// The provider has charged for a priced tool even when the whitelist
+		// excludes it, so only a tool without a price is left uncharged.
+		if !policy.hasPricing(canonical) {
+			logger.Warn("executed builtin tool has no price and was not charged", zap.String("tool", canonical), zap.String("model", modelName))
 			continue
 		}
 
@@ -177,6 +225,17 @@ func ApplyBuiltinToolCharges(c *gin.Context, usage **relaymodel.Usage, meta *met
 				totalCost += cost
 			}
 		}
+	}
+
+	if !receipt.Empty() {
+		cost := chargeHostedReceipt(gmw.Ctx(c), source, modelName, receipt, summary)
+		if usagePtr := ensureUsage(); usagePtr != nil {
+			usagePtr.ToolsCost = saturatingAdd(usagePtr.ToolsCost, cost)
+			if usagePtr.TotalTokens == 0 {
+				usagePtr.TotalTokens = usagePtr.PromptTokens + usagePtr.CompletionTokens
+			}
+		}
+		totalCost = saturatingAdd(totalCost, cost)
 	}
 
 	summary.TotalCost = totalCost
@@ -390,6 +449,12 @@ type toolPolicy struct {
 	pricing          map[string]int64
 	channelPricing   map[string]struct{}
 	providerPricing  map[string]struct{}
+	// containerSessions means code_interpreter and shell are priced per
+	// container session instead of per call. HostedToolPolicy.resolve sets it.
+	containerSessions bool
+	// imageTokens means image_generation is charged by image-model tokens and its
+	// per-call price only covers images without a token receipt.
+	imageTokens bool
 }
 
 func (p toolPolicy) hasPricing(tool string) bool {

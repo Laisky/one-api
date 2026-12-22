@@ -156,14 +156,13 @@ func (a *Adaptor) doChatResponse(c *gin.Context, resp *http.Response, meta *meta
 	} else {
 		err, responseText = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 	}
-	if responseText != nil {
-		usage = openai.ResponseText2Usage(*responseText, meta.ActualModelName, meta.PromptTokens)
-	} else {
-		usage = &model.Usage{}
+	if responseText == nil {
+		// Coze refused the request or its answer was lost. Without usage, the relay
+		// keeps the reservation or tries another channel.
+		return nil, err
 	}
-	usage.PromptTokens = meta.PromptTokens
-	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	return
+	// Coze's v2 chat API reports no usage, so the charge is always an estimate.
+	return openai.ResponseText2Usage(*responseText, meta.ActualModelName, meta.PromptTokens), err
 }
 
 func (a *Adaptor) GetModelList() []string {

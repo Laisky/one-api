@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -41,6 +42,14 @@ type ResponseAPITool struct {
 	RequireApproval any               `json:"require_approval,omitempty"`
 	AllowedTools    []string          `json:"allowed_tools,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty"`
+
+	// CacheControl is the definition's prompt-cache breakpoint as the client sent
+	// it. The Responses API has no such field, so only a Claude upstream gets it.
+	CacheControl json.RawMessage `json:"-"`
+
+	// ClaudeDefinition is the client's own JSON of a tool whose type Anthropic defines,
+	// which has settings that the Responses API does not know. MarshalJSON writes it.
+	ClaudeDefinition json.RawMessage `json:"-"`
 }
 
 func (t ResponseAPITool) MarshalJSON() ([]byte, error) {
@@ -100,6 +109,14 @@ func (t ResponseAPITool) MarshalJSON() ([]byte, error) {
 		}
 		return marshalResponseAPIToolPayload(payload)
 	default:
+		if len(t.ClaudeDefinition) > 0 {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(t.ClaudeDefinition, &fields); err != nil {
+				return nil, errors.Wrap(err, "decode Claude tool definition")
+			}
+			delete(fields, "cache_control") // see CacheControl
+			return marshalResponseAPIToolPayload(fields)
+		}
 		type alias ResponseAPITool
 		return marshalResponseAPIToolPayload(alias(t))
 	}
@@ -138,6 +155,7 @@ func (t *ResponseAPITool) UnmarshalJSON(data []byte) error {
 		RequireApproval   any                     `json:"require_approval,omitempty"`
 		AllowedTools      []string                `json:"allowed_tools,omitempty"`
 		Headers           map[string]string       `json:"headers,omitempty"`
+		CacheControl      json.RawMessage         `json:"cache_control,omitempty"`
 	}
 
 	// Every tool is its own raw/typed admission boundary, including children.
@@ -199,6 +217,11 @@ func (t *ResponseAPITool) UnmarshalJSON(data []byte) error {
 	t.RequireApproval = raw.RequireApproval
 	t.AllowedTools = raw.AllowedTools
 	t.Headers = raw.Headers
+	t.CacheControl = raw.CacheControl
+	t.ClaudeDefinition = nil
+	if IsClaudeToolType(raw.Type) {
+		t.ClaudeDefinition = bytes.Clone(data)
+	}
 	t.Function = nil
 
 	if len(raw.Function) > 0 {

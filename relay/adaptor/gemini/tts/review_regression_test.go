@@ -24,7 +24,7 @@ func TestSpeechMaxTokensDeliversBufferedAudio(t *testing.T) {
 	for _, format := range []string{"pcm", "wav", "mp3"} {
 		for _, mode := range []string{"unary", "binary_stream", "sse"} {
 			t.Run(format+"/"+mode, func(t *testing.T) {
-				plan := &Plan{Format: format, Speed: 1, OutputLimit: 2, Stream: mode != "unary", SSE: mode == "sse"}
+				plan := &Plan{Format: format, Speed: 1, OutputLimit: 2, Stream: mode != "unary", UpstreamStream: mode != "unary", SSE: mode == "sse"}
 				if format == "mp3" {
 					encoder, err := exec.LookPath("ffmpeg")
 					if err != nil {
@@ -120,7 +120,7 @@ func TestSpeechMaxTokensDoesNotBypassValidation(t *testing.T) {
 		"data: " + nativeAudio(t, []byte{1, 2}, "audio/L16", "", nil) + "\n\n",
 		"data: {\"usageMetadata\":{\"promptTokenCount\":1,\"candidatesTokenCount\":1}}\n\n",
 	} {
-		plan := &Plan{Format: "pcm", Speed: 1, OutputLimit: 2, Stream: true, SSE: true}
+		plan := &Plan{Format: "pcm", Speed: 1, OutputLimit: 2, Stream: true, UpstreamStream: true, SSE: true}
 		body := "data: " + nativeAudio(t, make([]byte, 3840), "audio/L16", "MAX_TOKENS", completeUsage()) + "\n\n" + suffix
 		w := httptest.NewRecorder()
 		receipt, err := plan.Forward(context.Background(), speechResponse(body, "text/event-stream"), w, nil)
@@ -136,7 +136,7 @@ func TestSpeechMaxTokensDoesNotBypassValidation(t *testing.T) {
 func TestSpeechEncodingFailureKeepsReceiptForCredit(t *testing.T) {
 	t.Parallel()
 	for _, stream := range []bool{false, true} {
-		plan := &Plan{Format: "mp3", Speed: 1, OutputLimit: 2, Stream: stream, SSE: stream, Encoder: filepath.Join(t.TempDir(), "missing-encoder")}
+		plan := &Plan{Format: "mp3", Speed: 1, OutputLimit: 2, Stream: stream, UpstreamStream: stream, SSE: stream, Encoder: filepath.Join(t.TempDir(), "missing-encoder")}
 		body := nativeAudio(t, make([]byte, 3840), "audio/L16", "STOP", completeUsage())
 		contentType := "application/json"
 		if stream {
@@ -180,7 +180,7 @@ func TestSpeechCancellationAndWriteFailureDoNotRequestCredit(t *testing.T) {
 	body := nativeAudio(t, make([]byte, 3840), "audio/L16", "STOP", completeUsage())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	plan := &Plan{Format: "mp3", Speed: 1, OutputLimit: 2, Stream: true, Encoder: filepath.Join(t.TempDir(), "missing-encoder")}
+	plan := &Plan{Format: "mp3", Speed: 1, OutputLimit: 2, Stream: true, UpstreamStream: true, Encoder: filepath.Join(t.TempDir(), "missing-encoder")}
 	resp := speechResponse("", "text/event-stream")
 	resp.Body = io.NopCloser(cancelAtSpeechEOF{Reader: strings.NewReader("data: " + body + "\n\n"), cancel: cancel})
 	receipt, err := plan.Forward(ctx, resp, httptest.NewRecorder(), nil)

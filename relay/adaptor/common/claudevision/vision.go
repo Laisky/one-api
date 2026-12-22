@@ -1,35 +1,27 @@
 // Package claudevision defines network-free image reservation policies.
 package claudevision
 
-import "strings"
+import "github.com/Laisky/one-api/relay/model"
 
-// HighResolutionMaxImageTokens is a reservation allowance for one high-resolution image
-// (2,576 px on the long edge), not its measured usage. Final billing must use the
-// upstream token receipt.
-// Sources:
-//   - https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide
-//   - https://platform.claude.com/docs/en/build-with-claude/vision
-const HighResolutionMaxImageTokens = 4784
+// Published maximum visual tokens of one image, verified 2026-12-21 at
+// https://platform.claude.com/docs/en/build-with-claude/vision. They are
+// reservation allowances, not measured usage: final billing uses the provider's
+// token receipt.
+const (
+	// HighResolutionMaxImageTokens applies to Claude 4.7 and later models
+	// (2,576 px on the long edge).
+	HighResolutionMaxImageTokens = 4784
+	// StandardMaxImageTokens applies to every earlier model.
+	StandardMaxImageTokens = 1568
+)
 
-// highResolutionReservationModels lists native model IDs whose migration guides
-// document the high-resolution image tier (up to 4,784 tokens per image).
-// Sources (verified 2026-12-21):
-//   - https://platform.claude.com/docs/en/models/opus-5-6/migration-guide
-//   - https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide
-var highResolutionReservationModels = map[string]struct{}{
-	"claude-sonnet-5-5": {},
-	"claude-opus-5-6":   {},
-	"claude-sonnet-5-6": {},
-}
-
-// UsesHighResolutionImageReservation reports whether name is a documented native
-// model ID that reserves HighResolutionMaxImageTokens per image. Matching ignores
-// casing and surrounding whitespace; unknown names and separately hosted model
-// namespaces retain their own policies. Parameters: name is a requested or
-// mapped model ID. Returns: true for listed models only.
+// UsesHighResolutionImageReservation reports whether name is a Claude model of
+// the high-resolution tier, "Claude 4.7 and later", in any spelling that the
+// first-party API, Bedrock, Vertex or Foundry use. Names without a release and
+// separately hosted model namespaces keep their own policies. Parameters: name is
+// a requested or mapped model ID.
 func UsesHighResolutionImageReservation(name string) bool {
-	_, ok := highResolutionReservationModels[strings.ToLower(strings.TrimSpace(name))]
-	return ok
+	return model.ClaudeVersionAtLeast(name, 4, 7)
 }
 
 // CountNativeImages counts image blocks, including images inside tool-result content.
