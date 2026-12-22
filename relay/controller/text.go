@@ -73,7 +73,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return tariffErr
 	}
 	applyThinkingQueryToChatRequest(c, textRequest, meta)
-	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+	if choiceErr := planAttemptFields(c, meta); choiceErr != nil {
 		return choiceErr
 	}
 	// set system prompt if not empty

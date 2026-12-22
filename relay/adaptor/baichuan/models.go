@@ -1,6 +1,8 @@
 package baichuan
 
 import (
+	"strings"
+
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 )
@@ -171,8 +173,20 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 // ModelList retains the existing channel discovery interface.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
-// BaichuanToolingDefaults retains this provider's separately metered tool defaults.
-var BaichuanToolingDefaults = adaptor.ChannelToolConfig{}
+// BaichuanToolingDefaults prices a search at CNY 0.03, whether a request turned it on or
+// the model ran it on its own. usage.search_count reports the number of searches.
+var BaichuanToolingDefaults = adaptor.ChannelToolConfig{
+	Pricing: map[string]adaptor.ToolPricingConfig{
+		"web_search": {UsdPerCall: 0.03 / float64(ratio.ExchangeRateRmb)},
+	},
+}
+
+// SearchesUnasked reports whether a model searches on its own and charges for it. The
+// price list says so of the medical search of these models, which no request field turns
+// off. Parameters: modelName is the provider's name of the model.
+func SearchesUnasked(modelName string) bool {
+	return strings.EqualFold(modelName, "Baichuan-M2-Plus") || strings.EqualFold(modelName, "Baichuan-M3-Plus")
+}
 
 // nativeRate converts a CNY per-million input-unit price into billing ratios.
 // It accepts the published amount and returns the existing float64 calculation,

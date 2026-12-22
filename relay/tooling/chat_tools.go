@@ -15,6 +15,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/ali"
 	"github.com/Laisky/one-api/relay/adaptor/alibailian"
+	"github.com/Laisky/one-api/relay/adaptor/baichuan"
 	"github.com/Laisky/one-api/relay/adaptor/baiduv2"
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
 	"github.com/Laisky/one-api/relay/adaptor/doubao"
@@ -68,6 +69,9 @@ const (
 	chatToolUnreported chatToolReport = iota
 	// chatToolInUsage means the usage object counts the uses, if there were any.
 	chatToolInUsage
+	// chatToolAlwaysInUsage means the usage object states the number of uses even when
+	// there were none, so that an answer without it proves nothing.
+	chatToolAlwaysInUsage
 	// chatToolInMessage means the message lists the uses.
 	chatToolInMessage
 	// chatToolInCost means the provider's reported cost of the request, which
@@ -94,6 +98,9 @@ type chatToolUse struct {
 	// inBody marks a switch in the request body, which the turns of a gateway tool
 	// loop do not forward.
 	inBody bool
+	// unasked marks a tool the model runs without being asked. No list of allowed tools
+	// can turn it off.
+	unasked bool
 	// refusal tells the caller why the provider does not run the tool on Chat and what
 	// to use instead. It is empty for other tools and unused when the operator set a price.
 	refusal string
@@ -165,7 +172,7 @@ func admitChatTools(c *gin.Context, request *relaymodel.GeneralOpenAIRequest, me
 		} else if !policy.hasPricing(use.price) {
 			return nil, UnsupportedToolError(use.spelling)
 		}
-		if _, listed := policy.allowed[use.tool]; policy.whitelistDefined && !listed {
+		if _, listed := policy.allowed[use.tool]; policy.whitelistDefined && !listed && !use.unasked {
 			return nil, errors.Errorf("tool %s is not allowed on this channel (model=%s); update the tooling whitelist or pricing", use.spelling, modelName)
 		}
 		covered = append(covered, use.tool)
@@ -202,6 +209,8 @@ func chatToolDefaults(channelType int, provider adaptor.Adaptor) (adaptor.Channe
 		return adaptor.ChannelToolConfig{}, false
 	case channeltype.AliBailian:
 		return alibailian.AlibailianToolingDefaults, true
+	case channeltype.Baichuan:
+		return baichuan.BaichuanToolingDefaults, true
 	case channeltype.BaiduV2:
 		return baiduv2.BaiduV2ToolingDefaults, true
 	case channeltype.Doubao:
@@ -210,7 +219,7 @@ func chatToolDefaults(channelType int, provider adaptor.Adaptor) (adaptor.Channe
 		return openrouter.OpenRouterToolingDefaults, true
 	case channeltype.DeepSeek:
 		return deepSeekChatTools, true
-	case channeltype.AI360, channeltype.Baichuan, channeltype.Minimax, channeltype.LingYiWanWu, channeltype.StepFun,
+	case channeltype.AI360, channeltype.Minimax, channeltype.LingYiWanWu, channeltype.StepFun,
 		channeltype.TogetherAI, channeltype.Novita, channeltype.SiliconFlow, channeltype.XunfeiV2:
 		return adaptor.ChannelToolConfig{}, true // their Chat API has functions only
 	}
@@ -342,7 +351,10 @@ func providerChatTool(meta *metalib.Meta, request *relaymodel.GeneralOpenAIReque
 				use.refusal = "Moonshot ended $web_search on Chat Completions; declare a function tool and run the search yourself, or use a web_search tool of the gateway"
 			}
 		}
-	case channeltype.XunfeiV2:
+	case channeltype.XunfeiV2, channeltype.Baichuan:
+		if meta.ChannelType == channeltype.Baichuan {
+			use.report = chatToolAlwaysInUsage
+		}
 		var definition struct {
 			WebSearch struct {
 				Enable *bool `json:"enable"`
@@ -390,13 +402,19 @@ func zhipuSearchPrice(engine string) string {
 }
 
 // chatToolSwitches finds the searches a request turns on with a field of the body
-// instead of a tool. An unknown provider may know any of the switches, so the price an
-// operator set for its search covers all of them. Parameters: c holds the caller's body,
+// instead of a tool, and those that its model runs without being asked. An unknown
+// provider may know any of the switches, so the price an operator set for its search
+// covers all of them. Parameters: c holds the caller's body,
 // request is the canonical request and meta identifies the provider. Returns: the tools
 // they stand for.
 func chatToolSwitches(c *gin.Context, request *relaymodel.GeneralOpenAIRequest, meta *metalib.Meta) []chatToolUse {
 	switch meta.ChannelType {
 	case channeltype.AliBailian, channeltype.BaiduV2, channeltype.OpenRouter:
+	case channeltype.Baichuan:
+		if baichuan.SearchesUnasked(resolveModelName(meta, request.Model)) {
+			return []chatToolUse{{spelling: BuiltinWebSearch, tool: BuiltinWebSearch, price: BuiltinWebSearch, report: chatToolAlwaysInUsage, unasked: true}}
+		}
+		return nil
 	case channeltype.Ali:
 		if search := ali.RequestedSearch(c, resolveModelName(meta, request.Model), request); search.On {
 			return []chatToolUse{aliSearch(search.Strategy)}

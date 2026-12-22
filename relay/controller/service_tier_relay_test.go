@@ -29,6 +29,8 @@ type serviceTierRelay struct {
 	extra string
 	// reported is the tier the provider's receipt names; empty omits it.
 	reported string
+	// inUsage makes the Chat receipt name that tier in its usage object.
+	inUsage bool
 	// usage is the provider's Responses usage object; empty uses 1,000 input and
 	// 100 output tokens.
 	usage   string
@@ -64,8 +66,12 @@ type serviceTierOutcome struct {
 
 // serviceTierChatBody renders the provider's Chat receipt for r.
 func serviceTierChatBody(r serviceTierRelay, tier string) string {
+	usageTier := ""
+	if r.inUsage {
+		tier, usageTier = "", tier
+	}
 	return `{"id":"chatcmpl-tier","object":"chat.completion","model":"` + r.model + `"` + tier +
-		`,"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ack"}}],"usage":{"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100}}`
+		`,"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ack"}}],"usage":{"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100` + usageTier + `}}`
 }
 
 // runServiceTierRelay relays r through the production controller path with real
@@ -113,8 +119,12 @@ func runServiceTierRelay(t *testing.T, r serviceTierRelay) serviceTierOutcome {
 			_, _ = io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":"+response+"}\n\n")
 			return
 		}
+		usageTier := ""
+		if r.inUsage {
+			tier, usageTier = "", tier
+		}
 		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-tier\",\"object\":\"chat.completion.chunk\",\"model\":%q%s,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ack\"},\"finish_reason\":\"stop\"}]}\n\n", r.model, tier)
-		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-tier\",\"object\":\"chat.completion.chunk\",\"model\":%q%s,\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":100,\"total_tokens\":1100}}\n\ndata: [DONE]\n\n", r.model, tier)
+		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-tier\",\"object\":\"chat.completion.chunk\",\"model\":%q%s,\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":100,\"total_tokens\":1100%s}}\n\ndata: [DONE]\n\n", r.model, tier, usageTier)
 	}))
 	t.Cleanup(upstream.Close)
 	previous := client.HTTPClient

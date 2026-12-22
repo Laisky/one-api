@@ -20,12 +20,16 @@ const (
 )
 
 // applyAttemptFields makes a serialized provider request state what the attempt was
-// admitted with: its web search in the provider's own field and its choice of models.
+// admitted with: its web search in the provider's own field, its content review and its
+// choice of models.
 // Parameters: meta identifies the attempt and body is the request. Returns: the request
 // to send.
 func applyAttemptFields(meta *metalib.Meta, body []byte) ([]byte, error) {
 	body, err := applySearchFields(meta, body)
 	if err != nil {
+		return nil, err
+	}
+	if body, err = applySafetyCheck(meta, body); err != nil {
 		return nil, err
 	}
 	return applyModelChoice(meta, body)

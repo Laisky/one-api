@@ -31,6 +31,7 @@ sent; the unused part is refunded at settlement.
 | Alibaba | `enable_search`, `-internet` models, on Bailian also `web_search_options` | CNY 0.003 (turbo), 0.004 (others) | `x_tools.search.count` with `include_tool_usage: true`; else one use, or ten for the agent strategies |
 | Volcengine Ark | `web_search_options` | CNY 0.02 | `usage.tool_usage.web_search` |
 | Baidu Qianfan | `web_search_options`, `web_search.enable` | CNY 0.005 | `usage.prompt_tokens_details.web_search` |
+| Baichuan | the medical search of Baichuan-M2-Plus and M3-Plus, `web_search` tool with `enable` | CNY 0.03 | `usage.search_count` |
 | Moonshot | `builtin_function` `$web_search` | none: Moonshot ended it on Chat Completions | refused without an operator price |
 | DeepSeek | `deepseek_web_search`, `deepseek_read_url` | free | — |
 | Mistral | connectors on Chat | not published for Chat | refused without an operator price |
@@ -44,6 +45,9 @@ Some providers do not read `web_search_options` as OpenAI does:
 - Alibaba Bailian has `enable_search` instead, so the gateway sends that and charges its price.
 - iFlytek Spark Pro, Max and 4.0 Ultra search on every request unless told not to. The gateway switches
   that search off for a caller who did not ask for one.
+- Baichuan-M2-Plus and Baichuan-M3-Plus search medical sources on their own and have no switch to
+  turn that off. Ten searches are reserved for each request, the reported ones are charged under the
+  tool name `web_search`, and a channel whitelist without that name does not refuse these models.
 - SiliconFlow and StepFun ignore the field, so the request is refused with `400`.
 
 An answer that breaks off before it could report the uses is charged for the most uses the request
@@ -135,6 +139,7 @@ three API formats, buffered and streamed:
   broken answers, reservations and OpenRouter.
 - `relay/controller/chat_hosted_tool_wire_test.go`: settings on the wire, converted Claude searches,
   gateway tool loops and retries.
+- `relay/controller/automatic_search_billing_test.go`: Baichuan's automatic and requested searches.
 - `relay/controller/xai_search_test.go`: xAI's tools in all three formats.
 - `relay/controller/chat_provider_fields_test.go`: members of the answer that explain a tool.
 - `relay/controller/provider_search_fields_test.go`: searches of Bailian, iFlytek, SiliconFlow and StepFun.

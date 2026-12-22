@@ -172,7 +172,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return wrapConvertRequestError(err)
 	}
 	convertedRequest = scopeReplayedReasoning(c, meta, sanitizeConvertedChatFields(convertedRequest))
-	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+	if choiceErr := planAttemptFields(c, meta); choiceErr != nil {
 		return choiceErr
 	}
 	// Preserve the original request/converted quote for the native Claude MCP

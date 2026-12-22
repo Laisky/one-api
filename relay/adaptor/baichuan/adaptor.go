@@ -79,7 +79,7 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	return a.DefaultPricingMethods.GetCompletionRatio(modelName)
 }
 
-// DefaultToolingConfig returns Baichuan's tooling defaults (none published as of 2025-11-12).
+// DefaultToolingConfig returns the price of Baichuan's search. It takes no parameters.
 func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 	return BaichuanToolingDefaults
 }

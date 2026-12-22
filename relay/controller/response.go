@@ -116,7 +116,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	meta.ActualModelName = responseAPIRequest.Model
 	metalib.Set2Context(c, meta)
 	c.Set(ctxkey.ConvertedRequest, responseAPIRequest)
-	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+	if choiceErr := planAttemptFields(c, meta); choiceErr != nil {
 		return choiceErr
 	}
 

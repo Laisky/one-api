@@ -154,8 +154,9 @@ func (c *chatToolCollector) readUsage(raw json.RawMessage) {
 		PromptUsage struct {
 			WebSearch json.RawMessage `json:"web_search"`
 		} `json:"prompt_tokens_details"` // Baidu Qianfan
-		XTools  searches `json:"x_tools"` // Alibaba, with include_tool_usage
-		Plugins searches `json:"plugins"` // Alibaba's native API
+		SearchCount json.RawMessage `json:"search_count"` // Baichuan
+		XTools      searches        `json:"x_tools"`      // Alibaba, with include_tool_usage
+		Plugins     searches        `json:"plugins"`      // Alibaba's native API
 	}
 	c.usage = true
 	if err := json.Unmarshal(raw, &usage); err != nil {
@@ -171,6 +172,7 @@ func (c *chatToolCollector) readUsage(raw json.RawMessage) {
 		}
 	}
 	c.count(BuiltinWebSearch, usage.PromptUsage.WebSearch)
+	c.count(BuiltinWebSearch, usage.SearchCount)
 	c.count(BuiltinWebSearch, json.RawMessage(usage.XTools.Search.Count))
 	c.count(BuiltinWebSearch, json.RawMessage(usage.Plugins.Search.Count))
 }

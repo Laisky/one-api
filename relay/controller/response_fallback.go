@@ -134,7 +134,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	if tariffErr := validateNativeNanoImageTariff(c, meta); tariffErr != nil {
 		return tariffErr
 	}
-	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+	if choiceErr := planAttemptFields(c, meta); choiceErr != nil {
 		return choiceErr
 	}
 

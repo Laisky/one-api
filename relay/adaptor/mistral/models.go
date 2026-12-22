@@ -59,7 +59,7 @@ var magistralReasoningEfforts = []string{"low", "medium", "high"}
 // https://docs.mistral.ai/models/leanstral-1-5
 // https://docs.mistral.ai/resources/changelogs
 // https://docs.mistral.ai/inference/conversations/reasoning
-var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
+var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 
 	// codestral models.
 	"codestral-2508": {
@@ -588,7 +588,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: []string{"temperature", "top_p", "max_tokens", "stop", "response_format", "tools", "tool_choice", "reasoning_effort"},
 		Description:                 "Mistral-hosted GLM 5.3 Flash, generally available since 2026-10-22, with text/image input, 1M context and 128K maximum output. Mistral USD/M input/cache/output: 0.15/0.03/0.50. Native low/high/max reasoning; no unsupported none value or undocumented default is advertised.",
 	},
-})
+}))
 
 // ModelList derived from ModelRatios for backward compatibility
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)

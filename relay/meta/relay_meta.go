@@ -96,6 +96,9 @@ type Meta struct {
 	// ModelChoice states the other models that this attempt lets the provider answer
 	// with, nil when the request names none. Treat it as immutable.
 	ModelChoice *ModelChoice
+	// SafetyCheck is the content review that the caller chose, as this attempt states it
+	// to the provider, nil when it states none.
+	SafetyCheck json.RawMessage
 }
 
 // ModelChoice is the part of a request that lets the provider choose among models.
@@ -173,7 +176,7 @@ func GetByContext(c *gin.Context) *Meta {
 			existingMeta.ForcedSystemPrompt = c.GetString(ctxkey.SystemPrompt)
 			// The previous channel's processing tier says nothing about this one.
 			existingMeta.ServiceTier, existingMeta.ObserveServiceTier = "", false
-			existingMeta.ModelChoice = nil
+			existingMeta.ModelChoice, existingMeta.SafetyCheck = nil, nil
 			existingMeta.ServerToolsOnResponses = false
 
 			// Update config
