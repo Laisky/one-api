@@ -316,7 +316,7 @@ func TestBillingTransportAuditIntegration(t *testing.T) {
 					} else if kind == "success" {
 						require.Equal(t, http.StatusOK, response.Code)
 						billingTransportAuditAssert(t, logs, 15, 1, false)
-					} else if kind == "after_write_close" || kind == "custom_dial_refused" {
+					} else if kind == "after_write_close" {
 						require.Equal(t, http.StatusInternalServerError, response.Code)
 						billingTransportAuditAssert(t, logs, hold, 1, true)
 					} else {

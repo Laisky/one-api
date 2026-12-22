@@ -62,15 +62,14 @@ func ConnectionNeverEstablished(err error) bool {
 // notSent reports whether a failed Client.Do provably did not deliver the request:
 // no connection was usable (dial or TLS handshake), or the body could not be written
 // completely. A connection without either write callback proves nothing, because the
-// callbacks can arrive after Client.Do has returned. Parameters: err is the failure.
+// callbacks can arrive after Client.Do has returned. Neither does a failed dial after a
+// redirect, whose first request was answered, nor one that a custom transport reports.
+// Parameters: err is the failure.
 func (o *transportObservation) notSent(err error) bool {
-	if ConnectionNeverEstablished(err) {
-		return true
-	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.native || o.writeCompleted > 0 || o.firstResponseByte > 0 {
 		return false
 	}
-	return o.gotConn == 0 || o.writeFailed > 0
+	return ConnectionNeverEstablished(err) || o.gotConn == 0 || o.writeFailed > 0
 }

@@ -2,8 +2,10 @@ package aws
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Laisky/errors/v2"
@@ -21,15 +23,15 @@ type productionDispatchTransport struct {
 	marked         bool
 	status         int
 	code           string
-	transportError bool
+	transportError error
 }
 
 // RoundTrip injects deterministic SDK errors without provider traffic.
 func (p *productionDispatchTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	p.hits++
 	p.marked = p.h.context.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)
-	if p.transportError {
-		return nil, errors.WithStack(io.ErrUnexpectedEOF)
+	if p.transportError != nil {
+		return nil, errors.WithStack(p.transportError)
 	}
 	return &http.Response{StatusCode: p.status, Header: http.Header{"Content-Type": {"application/json"}, "X-Amzn-Errortype": {p.code}}, Body: io.NopCloser(strings.NewReader(`{"message":"fixture failure"}`)), Request: r}, nil
 }
@@ -42,11 +44,12 @@ func TestClaudeProductionDispatchOwnership(t *testing.T) {
 			status    int
 			code      string
 			uncertain bool
-			transport bool
+			transport error
 		}{
-			{"service_error", 503, "ServiceUnavailableException", true, false},
-			{"transport_error", 0, "", true, true},
-			{"access_denied", 403, "AccessDeniedException", false, false},
+			{"service_error", 503, "ServiceUnavailableException", true, nil},
+			{"transport_error", 0, "", true, io.ErrUnexpectedEOF},
+			{"unreachable", 0, "", false, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}},
+			{"access_denied", 403, "AccessDeniedException", false, nil},
 		} {
 			t.Run(tc.name+map[bool]string{false: "/sync", true: "/stream"}[stream], func(t *testing.T) {
 				h := newClaudeInvokeHarness(t, stream, nil, "us-east-1")
@@ -65,7 +68,7 @@ func TestClaudeProductionDispatchOwnership(t *testing.T) {
 				require.Equal(t, 1, tr.hits, "paid SDK calls must not replay")
 				require.True(t, tr.marked, "forwarding evidence must precede SDK transport")
 				require.Equal(t, tc.uncertain, h.context.GetBool(ctxkey.UpstreamRequestPossiblyForwarded))
-				require.Equal(t, !tc.uncertain, utils.IsAdmissionRejection(failure))
+				require.Equal(t, tc.status == http.StatusForbidden, utils.IsAdmissionRejection(failure))
 			})
 		}
 	}

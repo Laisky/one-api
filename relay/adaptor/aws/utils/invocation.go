@@ -33,7 +33,11 @@ func InvocationError(c *gin.Context, err error) *relaymodel.ErrorWithStatusCode 
 	if errors.As(err, &response) && response.HTTPStatusCode() >= http.StatusBadRequest {
 		status = response.HTTPStatusCode()
 	}
-	relayadaptor.RecordRequestDelivery(c, relayadaptor.ConnectionNeverEstablished(err))
+	unsent := relayadaptor.ConnectionNeverEstablished(err)
+	relayadaptor.RecordRequestDelivery(c, unsent)
+	if unsent {
+		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
+	}
 	var apiErr smithy.APIError
 	if errors.As(err, &apiErr) {
 		// Bedrock answers 408 when a model did not finish in time and 424 when it failed
