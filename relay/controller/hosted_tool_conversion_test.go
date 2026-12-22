@@ -145,13 +145,14 @@ func TestConvertedToolRefusals(t *testing.T) {
 		model              string
 	}
 	cases := map[string]refusal{
-		"claude_client_tool":    {path: claude, tools: `[{"type":"bash_20250124","name":"bash"}]`, named: "bash_20250124"},
-		"claude_beside_search":  {path: claude, tools: `[{"type":"web_search_20250305","name":"web_search"},{"type":"web_fetch_20250910","name":"web_fetch"}]`, named: "web_fetch_20250910"},
-		"claude_undated_fetch":  {path: claude, tools: `[{"type":"web_fetch","name":"web_fetch"}]`, named: "web_fetch"},
-		"claude_mcp_toolset":    {path: claude, tools: `[{"type":"mcp_toolset","mcp_server_name":"docs","name":"docs"}]`, named: "mcp_toolset"},
-		"claude_search_gemini":  {path: claude, tools: `[{"type":"web_search_20250305","name":"web_search"}]`, named: "web_search_20250305", channel: channeltype.Gemini, model: "gemini-2.5-pro"},
+		"claude_client_tool":   {path: claude, tools: `[{"type":"bash_20250124","name":"bash"}]`, named: "bash_20250124"},
+		"claude_beside_search": {path: claude, tools: `[{"type":"web_search_20250305","name":"web_search"},{"type":"web_fetch_20250910","name":"web_fetch"}]`, named: "web_fetch_20250910"},
+		"claude_undated_fetch": {path: claude, tools: `[{"type":"web_fetch","name":"web_fetch"}]`, named: "web_fetch"},
+		"claude_mcp_toolset":   {path: claude, tools: `[{"type":"mcp_toolset","mcp_server_name":"docs","name":"docs"}]`, named: "mcp_toolset"},
+		// Google's own tools run on Gemini, see google_tools_http_test.go; these have no counterpart there.
+		"claude_bash_gemini":    {path: claude, tools: `[{"type":"bash_20250124","name":"bash"}]`, named: "bash_20250124", channel: channeltype.Gemini, model: "gemini-2.5-pro"},
 		"claude_search_ollama":  {path: claude, tools: `[{"type":"web_search_20250305","name":"web_search"}]`, named: "web_search_20250305", channel: channeltype.Ollama, model: "llama3"},
-		"chat_search_gemini":    {path: chat, tools: `[{"type":"web_search"}]`, named: "web_search", channel: channeltype.Gemini, model: "gemini-2.5-pro"},
+		"chat_files_gemini":     {path: chat, tools: `[{"type":"file_search","vector_store_ids":["vs_1"]}]`, named: "file_search", channel: channeltype.Gemini, model: "gemini-2.5-pro"},
 		"chat_search_cohere":    {path: chat, tools: `[{"type":"web_search"}]`, named: "web_search", channel: channeltype.Cohere, model: "command-r"},
 		"chat_file_search":      {path: chat, tools: `[{"type":"file_search","vector_store_ids":["vs_1"]}]`, named: "file_search"},
 		"chat_code_interpreter": {path: chat, tools: `[{"type":"web_search"},{"type":"code_interpreter","container":{"type":"auto"}}]`, named: "code_interpreter"},
