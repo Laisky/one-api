@@ -372,6 +372,7 @@ func IsGlobalPricingInitialized() bool {
 // 3. Global pricing fallback (third priority)
 // 4. Final default (lowest priority)
 func GetModelRatioWithThreeLayers(modelName string, channelOverrides map[string]float64, adaptor adaptor.Adaptor) float64 {
+	modelName = entryName(modelName, channelOverrides, adaptor)
 	// Layer 1: User custom ratio (channel-specific overrides)
 	if channelOverrides != nil {
 		if override, exists := channelOverrides[modelName]; exists {
@@ -404,6 +405,7 @@ func GetModelRatioWithThreeLayers(modelName string, channelOverrides map[string]
 
 // GetCompletionRatioWithThreeLayers implements the three-layer completion ratio fallback
 func GetCompletionRatioWithThreeLayers(modelName string, channelOverrides map[string]float64, adaptor adaptor.Adaptor) float64 {
+	modelName = entryName(modelName, channelOverrides, adaptor)
 	// Layer 1: User custom ratio (channel-specific overrides)
 	if channelOverrides != nil {
 		if override, exists := channelOverrides[modelName]; exists {
@@ -442,6 +444,7 @@ func ResolveModelRatioAt(modelName string, channelConfigs map[string]model.Model
 // resolveModelRatio implements ResolveModelRatioAt. Parameters are those of
 // ResolveModelRatioAt plus apply, the time-window step. Returns: the input ratio.
 func resolveModelRatio(modelName string, channelConfigs map[string]model.ModelConfigLocal, channelOverrides map[string]float64, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) float64 {
+	modelName = entryName(modelName, channelConfigs, provider)
 	if channelOverrides != nil {
 		if override, exists := channelOverrides[modelName]; exists {
 			if !isConfigDerivedTimeWindowRatio(modelName, channelConfigs, override) {
@@ -466,6 +469,7 @@ func ResolveCompletionRatioAt(modelName string, channelConfigs map[string]model.
 // those of ResolveCompletionRatioAt plus apply, the time-window step.
 // Returns: the completion ratio.
 func resolveCompletionRatio(modelName string, channelConfigs map[string]model.ModelConfigLocal, channelOverrides map[string]float64, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) float64 {
+	modelName = entryName(modelName, channelConfigs, provider)
 	if channelOverrides != nil {
 		if override, exists := channelOverrides[modelName]; exists {
 			if !isConfigDerivedTimeWindowCompletionRatio(modelName, channelConfigs, override) {

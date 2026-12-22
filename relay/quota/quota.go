@@ -87,6 +87,7 @@ type ComputeResult struct {
 // It mirrors the logic used in controller helper functions so streaming
 // billing and final reconciliation share the same pricing semantics.
 func Compute(input ComputeInput) ComputeResult {
+	input.ModelName = pricing.TariffModelName(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor)
 	nested := input.residency != 0
 	input = input.withResidency()
 	result, ok := computeUsageReceipts(input)

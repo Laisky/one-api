@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/openrouter"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -98,20 +99,30 @@ func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
 	return pricing.ValidateOperatorTariff(c, m, a)
 }
 
+// TariffModelName implements adaptor.TariffNamePolicy for the channel this adaptor
+// serves. Parameters: modelName is the mapped model. Returns: the listed name of an
+// OpenRouter model whose name has routing variants, and modelName otherwise.
+func (a *Adaptor) TariffModelName(modelName string) string {
+	if a.ChannelType == channeltype.OpenRouter {
+		return openrouter.TariffModelName(modelName)
+	}
+	return modelName
+}
+
 // GetDefaultModelPricing returns the pricing map for this adaptor's channel type.
 func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 	return a.pricingTable()
 }
 
 func (a *Adaptor) GetModelRatio(modelName string) float64 {
-	if price, exists := a.pricingTable()[modelName]; exists {
+	if price, exists := a.pricingTable()[a.TariffModelName(modelName)]; exists {
 		return price.Ratio
 	}
 	return a.DefaultPricingMethods.GetModelRatio(modelName)
 }
 
 func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
-	if price, exists := a.pricingTable()[modelName]; exists {
+	if price, exists := a.pricingTable()[a.TariffModelName(modelName)]; exists {
 		return price.CompletionRatio
 	}
 	return a.DefaultPricingMethods.GetCompletionRatio(modelName)

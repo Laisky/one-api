@@ -17,6 +17,26 @@ const (
 	DefaultAudioPromptTokensPerSecond = 10.0
 )
 
+// entryName returns the name under which a channel prices a model. Parameters:
+// modelName is the billed model, entries are the channel's prices by name, and provider
+// is the pricing adaptor, which may be nil. Returns: modelName when the channel has an
+// entry for it, else the name of the provider's published price.
+func entryName[T any](modelName string, entries map[string]T, provider adaptor.Adaptor) string {
+	if _, own := entries[modelName]; own {
+		return modelName
+	}
+	return adaptor.TariffModelName(provider, modelName)
+}
+
+// TariffModelName returns the name under which the prices of a channel and its provider
+// are found, which differs from the billed name only where the provider declares it
+// (adaptor.TariffNamePolicy). Parameters: modelName is the billed model, channelConfigs
+// are the channel's prices and provider is the pricing adaptor, which may be nil.
+// Returns: the name.
+func TariffModelName(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) string {
+	return entryName(modelName, channelConfigs, provider)
+}
+
 // ResolveModelConfig returns the effective model configuration by applying
 // channel overrides first, then adaptor defaults, then global fallbacks.
 // A model the provider declares operator-tariff-only resolves from channel
@@ -33,6 +53,7 @@ func ResolveModelConfig(modelName string, channelConfigs map[string]model.ModelC
 // time-window step (ApplyTimeWindow, or withoutTimeWindow for the unwindowed
 // schedule). Returns: the configuration and whether any layer knows the model.
 func resolveModelConfig(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
+	modelName = entryName(modelName, channelConfigs, provider)
 	if channelConfigs != nil {
 		if local, ok := channelConfigs[modelName]; ok {
 			return resolveChannelEntry(convertLocalModelConfig(local), modelName, provider, at, apply), true
@@ -60,6 +81,7 @@ func ResolveModelMetadata(modelName string, provider adaptor.Adaptor, at time.Ti
 // is the time-window step. Returns: a clone with apply's window step taken and
 // whether either layer knows the model.
 func resolveProviderModelConfig(modelName string, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
+	modelName = adaptor.TariffModelName(provider, modelName)
 	if provider != nil {
 		if defaults := provider.GetDefaultModelPricing(); defaults != nil {
 			if cfg, ok := defaults[modelName]; ok {
@@ -95,6 +117,7 @@ func ResolveAudioPricing(modelName string, channelConfigs map[string]model.Model
 // channelConfigs, provider and at select the tariff, and apply is the
 // time-window step. Returns: a block the caller owns and whether one exists.
 func resolveAudioPricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (*adaptor.AudioPricingConfig, bool) {
+	modelName = entryName(modelName, channelConfigs, provider)
 	if channelConfigs != nil {
 		if local, ok := channelConfigs[modelName]; ok {
 			cfg := apply(convertLocalModelConfig(local), at)
@@ -349,6 +372,7 @@ func withoutTimeWindow(cfg adaptor.ModelConfig, _ time.Time) adaptor.ModelConfig
 // configuration, and apply merges the active time window. Returns: the
 // token-billing configuration and whether any layer knows the model.
 func resolveModelConfigRatioOnly(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
+	modelName = entryName(modelName, channelConfigs, provider)
 	if channelConfigs != nil {
 		if local, ok := channelConfigs[modelName]; ok {
 			return resolveChannelEntry(convertLocalModelConfigRatioOnly(local), modelName, provider, at, apply), true

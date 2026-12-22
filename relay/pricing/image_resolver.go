@@ -22,6 +22,7 @@ func ResolveImagePricing(modelName string, channelConfigs map[string]model.Model
 // time-window step. Returns: a private configuration and whether any image
 // data exists.
 func resolveImagePricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (*adaptor.ImagePricingConfig, bool) {
+	modelName = entryName(modelName, channelConfigs, provider)
 	var lower *adaptor.ImagePricingConfig
 	eligible := providerTariffEligible(provider, modelName)
 	if eligible && provider != nil {

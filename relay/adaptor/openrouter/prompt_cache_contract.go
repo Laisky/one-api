@@ -9,7 +9,7 @@ import "strings"
 // native provider IDs and other model families. Prices remain OpenRouter's own.
 // Source: https://openrouter.ai/docs/guides/best-practices/prompt-caching
 func ImplicitPromptCacheWrites(modelName string) bool {
-	name := strings.ToLower(strings.TrimSpace(modelName))
+	name := TariffModelName(strings.ToLower(strings.TrimSpace(modelName)))
 	cfg, known := ModelRatios[name]
 	if !known || cfg.CacheWrite5mRatio <= 0 {
 		return false

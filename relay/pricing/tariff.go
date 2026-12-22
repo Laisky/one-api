@@ -60,6 +60,7 @@ type Tariff struct {
 // Returns: the resolved tariff; its blocks are private copies or shared
 // read-only catalog values the caller must not mutate.
 func ResolveTariff(q TariffQuery) Tariff {
+	q.Model = entryName(q.Model, q.Configs, q.Provider)
 	full, known := resolveModelConfig(q.Model, q.Configs, q.Provider, time.Time{}, withoutTimeWindow)
 	tariff := Tariff{
 		Token:              resolveTokenSchedule(q),
