@@ -9,13 +9,10 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/relayctx"
 	"github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/jina"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/billing"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -73,44 +70,6 @@ func preConsumeJinaQuota(c *gin.Context, m *metalib.Meta) (int64, *relaymodel.Er
 		syncUserQuotaCacheAfterPreConsume(gmw.Ctx(c), m.UserId, amount, "jina_preconsume")
 	}
 	return amount, nil
-}
-
-// JinaAttemptMayHaveCost reports whether automatic replay would risk another paid
-// inference. HTTP rejection before inference is distinguished from an ambiguous
-// timeout, broken stream, missing usage, or server error after dispatch.
-func JinaAttemptMayHaveCost(c *gin.Context) bool {
-	return c != nil && c.GetInt(ctxkey.Channel) == channeltype.Jina &&
-		c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) && !jina.RejectedBeforeInference(c)
-}
-
-// settleJinaRetainedReservation turns an unreconciled, possibly forwarded Jina
-// attempt into an explicitly estimated consume record. It never debits the hold
-// twice. All asynchronous data is snapshotted before c can be recycled.
-func settleJinaRetainedReservation(c *gin.Context) bool {
-	if !JinaAttemptMayHaveCost(c) || c.GetBool(ctxkey.BillingReconciled) {
-		return false
-	}
-	amount := c.GetInt64(ctxkey.PreConsumedQuotaAmount)
-	if amount <= 0 {
-		return false
-	}
-	markBillingReconciled(c)
-	m := metalib.GetByContext(c)
-	entry := &model.Log{UserId: m.UserId, ChannelId: m.ChannelId, ModelName: m.ActualModelName,
-		TokenName: m.TokenName, RequestId: c.GetString(ctxkey.RequestId), IsStream: m.IsStream,
-		Content:  "Conservative Jina reservation retained: upstream completion or usage could not be verified",
-		Metadata: billingEstimateMetadata(nil, "jina_unresolved_upstream_attempt")}
-	model.SetLogExternalUUIDs(entry, m.UserUUID, m.ChannelUUID, m.TokenUUID)
-	tokenID, provID, userID, requestID := m.TokenId, c.GetInt(ctxkey.ProvisionalLogId), m.UserId, entry.RequestId
-	goDetachedBillingWork(relayctx.Detach(c), "settleJinaRetainedReservation", func(ctx context.Context) {
-		billing.PostConsumeQuotaWithLog(ctx, tokenID, 0, amount, entry, provID)
-		if requestID != "" {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, amount); err != nil {
-				gmw.GetLogger(ctx).Error("record retained jina reservation failed", zap.Error(err))
-			}
-		}
-	})
-	return true
 }
 
 // exactJinaUsageQuota prices Jina receipt evidence using checked decimal

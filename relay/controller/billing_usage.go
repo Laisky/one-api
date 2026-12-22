@@ -23,12 +23,11 @@ const responseSettlementKey = "billing_response_settlement_started"
 const servedModelMetadataKey = "served_model"
 
 // BillingAllowsRetry reports whether another upstream attempt can be made
-// without replaying committed output, a response submitted for settlement or an
-// uncertain paid Jina call. It does not certify that settlement has committed. A
+// without replaying committed output or a response submitted for settlement. It does not certify that settlement has committed. A
 // caller whose Responses WebSocket is connected but not served has received nothing.
 func BillingAllowsRetry(c *gin.Context) bool {
 	return c != nil && (c.Writer == nil || !c.Writer.Written() || openai.HeldResponseWSClient(c) != nil) &&
-		!c.GetBool(responseSettlementKey) && !JinaAttemptMayHaveCost(c)
+		!c.GetBool(responseSettlementKey)
 }
 
 // markResponseSettlement records an errored response with usage before
@@ -108,10 +107,10 @@ func billingEstimateMetadata(metadata model.LogMetadata, reason string) model.Lo
 	return out
 }
 
-// recordZeroCostAfterFailure avoids publishing a zero bill for retained Jina
+// recordZeroCostAfterFailure avoids publishing a zero bill for retained
 // work or a failed refund. Other providers retain their existing error semantics.
 func recordZeroCostAfterFailure(c *gin.Context, userID int, requestID string) error {
-	if JinaAttemptMayHaveCost(c) || c.GetBool(responseSettlementKey) {
+	if c.GetBool(responseSettlementKey) {
 		return nil
 	}
 	if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, 0); err != nil {

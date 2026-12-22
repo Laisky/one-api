@@ -13,7 +13,6 @@ import (
 	"github.com/Laisky/one-api/common/relayctx"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/billing"
-	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/tooling"
 )
@@ -22,11 +21,9 @@ import (
 // status; generation admissions treat it as a definitive, retryable failure.
 const upstreamHTTPErrorReason = "upstream_http_error"
 
-// settleRetainedRequestAdmission labels an uncertain Cohere or admitted generation attempt and
-// reconciles its existing hold without another debit. Cohere's explicit
-// pre-inference rejection statuses are handled separately. Generic relay retry
-// policy is deliberately unchanged by the atomic-admission repair; Jina keeps
-// its existing provider lifecycle. All asynchronous inputs are value snapshots.
+// settleRetainedRequestAdmission labels an uncertain admitted generation attempt and
+// reconciles its existing hold without another debit. Explicit rejections before
+// inference are handled separately. All asynchronous inputs are value snapshots.
 func settleRetainedRequestAdmission(c *gin.Context, amount int64, tokenID int, reason string) bool {
 	if c == nil || amount <= 0 || c.GetBool(ctxkey.BillingReconciled) {
 		return false
@@ -44,7 +41,7 @@ func settleRetainedRequestAdmission(c *gin.Context, amount int64, tokenID int, r
 	// fail over instead of finalizing a charge and vetoing the retry.
 	isConservativeDeepSeekTool := strings.HasPrefix(reason, "deepseek_tool_") &&
 		tooling.ConservativeDeepSeekToolQuota(c) > 0
-	if !isConservativeDeepSeekTool && c.GetInt(ctxkey.Channel) != channeltype.Cohere &&
+	if !isConservativeDeepSeekTool &&
 		(reason == upstreamHTTPErrorReason || !isRetainedGenerationAdmission(c, m, amount)) {
 		return false
 	}

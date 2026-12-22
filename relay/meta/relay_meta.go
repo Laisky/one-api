@@ -99,6 +99,25 @@ type Meta struct {
 	// SafetyCheck is the content review that the caller chose, as this attempt states it
 	// to the provider, nil when it states none.
 	SafetyCheck json.RawMessage
+	// received is the client's request before an attempt converted it to another API.
+	received receivedRequest
+}
+
+// receivedRequest is what a converting attempt changes in the shared request state.
+type receivedRequest struct {
+	mode                  int
+	target, path, escaped string
+}
+
+// restoreReceived undoes the conversion of an earlier attempt, so that the next channel
+// sees the client's request. Parameters: c is the routed request. It returns nothing.
+func (m *Meta) restoreReceived(c *gin.Context) {
+	m.ResponseAPIFallback, m.NativeResponsesUpstream = false, false
+	if m.received.target == "" {
+		return // built without a request
+	}
+	m.Mode, m.RequestURLPath = m.received.mode, m.received.target
+	c.Request.URL.Path, c.Request.URL.RawPath = m.received.path, m.received.escaped
 }
 
 // ModelChoice is the part of a request that lets the provider choose among models.
@@ -178,6 +197,7 @@ func GetByContext(c *gin.Context) *Meta {
 			existingMeta.ServiceTier, existingMeta.ObserveServiceTier = "", false
 			existingMeta.ModelChoice, existingMeta.SafetyCheck = nil, nil
 			existingMeta.ServerToolsOnResponses = false
+			existingMeta.restoreReceived(c)
 
 			// Update config
 			if cfg, ok := c.Get(ctxkey.Config); ok {
@@ -236,6 +256,7 @@ func GetByContext(c *gin.Context) *Meta {
 	meta.ActualModelName = GetMappedModelName(meta.OriginModelName, meta.ModelMapping)
 	meta.EnsureActualModelName(meta.OriginModelName)
 
+	meta.received = receivedRequest{meta.Mode, meta.RequestURLPath, c.Request.URL.Path, c.Request.URL.RawPath}
 	Set2Context(c, &meta)
 	return &meta
 }

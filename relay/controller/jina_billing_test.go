@@ -22,7 +22,6 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor/jina"
 	"github.com/Laisky/one-api/relay/channeltype"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -174,7 +173,7 @@ func TestJinaBillingHTTPBehavior(t *testing.T) {
 			}
 			jinaAuditAssertLedger(t, requestID, balance, charge, tc.unlimited, tc.estimated)
 			if tc.wantErr {
-				require.True(t, JinaAttemptMayHaveCost(c), "automatic replay could create a second paid attempt")
+				require.False(t, BillingAllowsRetry(c), "the answer is already charged")
 			}
 		})
 	}
@@ -234,13 +233,8 @@ func TestJinaBillingCancelledDispatchRetainsAuditableHold(t *testing.T) {
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
 	reserved := c.GetInt64(ctxkey.PreConsumedQuotaAmount)
 	require.Positive(t, reserved)
+	SettleTerminalRetainedReservation(c) // the end of the request, as in the relay
 	jinaAuditAssertLedger(t, requestID, balance, reserved, false, true)
-	ResetPerAttemptBillingForRetry(context.Background(), c)
-	drainCriticalTasks(t)
-	require.Equal(t, balance-reserved, reloadUserQuota(t), "uncertain paid attempts cannot be refunded for replay")
-	require.True(t, JinaAttemptMayHaveCost(c))
-	_, prepared := jina.GetBillingBudget(c)
-	require.True(t, prepared)
 }
 
 // TestJinaBillingOCRFormats verifies receipt-based billing and missing-receipt

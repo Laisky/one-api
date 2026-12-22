@@ -70,7 +70,9 @@ func TestProtocolAuditCohereLedger(t *testing.T) {
 			if tc.status >= 500 {
 				tc.quota = c.GetInt64(ctxkey.PreConsumedQuotaAmount)
 				require.Positive(t, tc.quota, "server failure retains an uncertain paid hold")
-				require.False(t, BillingAllowsRetry(c), "do not replay possibly purchased work")
+				require.True(t, BillingAllowsRetry(c), "another channel may answer")
+				SettleTerminalRetainedReservation(c) // the relay found none
+				drainCriticalTasks(t)
 			}
 			require.Equal(t, balance-tc.quota, reloadUserQuota(t))
 			require.Equal(t, tc.quota, requestCostQuota(t, id))

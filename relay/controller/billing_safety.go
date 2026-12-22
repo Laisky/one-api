@@ -172,8 +172,8 @@ func (s conservativeRefundSnapshot) refund(ctx context.Context) bool {
 }
 
 // returnPreConsumedQuotaConservative refunds pre-consumed quota when the request
-// was not potentially forwarded upstream or Jina explicitly rejected it before
-// inference. It retains ambiguous Jina charges.
+// was not potentially forwarded upstream or the provider explicitly rejected it before
+// inference.
 //
 // This is the SYNCHRONOUS chokepoint, called on the request goroutine from terminal
 // error paths; reading c here is safe. For asynchronous refunds spawned into a
@@ -209,9 +209,6 @@ func returnPreConsumedQuotaConservative(
 		return refunded
 	}
 	snap := newConservativeRefundSnapshot(c, preConsumedQuota, tokenID, reason)
-	if JinaAttemptMayHaveCost(c) {
-		return false
-	}
 	if snap.skipRefund && settleRetainedRequestAdmission(c, preConsumedQuota, tokenID, reason) {
 		return false
 	}
@@ -227,7 +224,7 @@ func returnPreConsumedQuotaConservative(
 // ResetPerAttemptBillingForRetry settles the open reservation of a just-failed relay
 // attempt and clears its request-scoped billing state, so that the next cross-channel
 // attempt starts from a clean slate with its own reservation. It leaves the state
-// unchanged when billing forbids replay, including after a possibly paid Jina attempt.
+// unchanged when billing forbids replay.
 //
 // It must be called by the retry loop only once a retry channel has been selected and
 // the loop has definitively decided to retry, after RecordAttemptFailure and before
@@ -245,7 +242,6 @@ func ResetPerAttemptBillingForRetry(_ context.Context, c *gin.Context) {
 		return
 	}
 
-	// A possibly paid Jina attempt must never be reset/refunded for replay.
 	if !BillingAllowsRetry(c) {
 		return
 	}
@@ -293,9 +289,8 @@ var refundGoroutineReleaseForTest chan struct{}
 var refundObservedForTest func(ctxErr error, snap conservativeRefundSnapshot)
 
 // scheduleConservativeRefund arranges a safe pre-consumed quota refund. Generic
-// refunds run in a lifecycle-managed goroutine, while a proven Jina
-// pre-inference rejection is refunded synchronously before replay. A possibly
-// paid Jina attempt is retained instead of refunded.
+// refunds run in a lifecycle-managed goroutine, while a proven pre-inference
+// rejection by Jina or Cohere is refunded synchronously before replay.
 //
 // The refundable path marks billing reconciled before any asynchronous work so
 // the deferred audit cannot race the refund. Generic refunds use a detached,
@@ -303,9 +298,6 @@ var refundObservedForTest func(ctxErr error, snap conservativeRefundSnapshot)
 // and access to a recycled gin context.
 func scheduleConservativeRefund(c *gin.Context, preConsumedQuota int64, tokenID int, reason string) {
 	if c == nil {
-		return
-	}
-	if JinaAttemptMayHaveCost(c) {
 		return
 	}
 	if handled, _ := refundRejectedAdmission(c, preConsumedQuota, tokenID, reason); handled {
@@ -418,8 +410,7 @@ func markBillingReconciled(c *gin.Context) {
 	c.Set(ctxkey.BillingReconciled, true)
 }
 
-// billingAuditSafetyNet should be deferred after pre-consumption. It settles an
-// unresolved, possibly paid Jina reservation as an estimate. For every other handler
+// billingAuditSafetyNet should be deferred after pre-consumption. For a handler
 // that returned, or panicked, without settling its reservation it logs an error, which
 // points to a defect, and applies the refund policy itself: a request that was not
 // forwarded is refunded, and a possibly forwarded one is handed to the retry loop or to
@@ -427,9 +418,6 @@ func markBillingReconciled(c *gin.Context) {
 // settlement that the database refused stays open for manual reconciliation. Parameter
 // c is the request context. It returns nothing.
 func billingAuditSafetyNet(c *gin.Context) {
-	if settleJinaRetainedReservation(c) {
-		return
-	}
 	reconciled, _ := c.Get(ctxkey.BillingReconciled)
 	if reconciled != nil {
 		if r, ok := reconciled.(bool); ok && r {

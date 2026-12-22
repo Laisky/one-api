@@ -26,8 +26,8 @@ func ClearRejection(c *gin.Context) {
 // key, 402 "the account has reached its billing limit", 404 "the requested
 // resource is not found" and 429 rate limit all refuse the request before any
 // search is performed, so the hold is released. 403 is treated the same as 401.
-// 499 (client cancellation) and any 5xx are not proof that inference was free
-// and must never release a paid hold.
+// 499 (client cancellation) and any 5xx are not proof that inference was free, so
+// the hold stays unless another channel answers the request after a reported 5xx.
 func recordAdmissionRejection(c *gin.Context, response *http.Response) {
 	if c == nil || response == nil {
 		return
