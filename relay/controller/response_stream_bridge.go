@@ -2,11 +2,13 @@ package controller
 
 import (
 	"encoding/json"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
@@ -70,6 +72,8 @@ type chatToResponseStreamBridge struct {
 	upstreamDone              bool
 	streamStarted             bool
 	requiredActionInitialized bool
+	// interrupted records that the provider stream broke off before its own end.
+	interrupted bool
 
 	// toolsEcho is the request's tools in the Response object's spec shape,
 	// encoded once for response.created and the terminal response.
@@ -193,7 +197,15 @@ func (h *chatToResponseStreamBridge) HandleUpstreamDone(_ *gin.Context) (bool, b
 	return true, false
 }
 
-// HandleDone completes the bridged stream once the upstream signalled [DONE]:
+// MarkInterrupted records that the provider stream broke off before its own end, so
+// HandleDone ends the response as failed and never as completed. Handlers that render
+// their own chunks report it through openai_compatible.MarkStreamInterrupted.
+func (h *chatToResponseStreamBridge) MarkInterrupted() {
+	h.interrupted = true
+}
+
+// HandleDone completes the bridged stream once the upstream signalled [DONE]
+// (or fails it after MarkInterrupted):
 // it flushes every tool call's completion events and output_item.done, closes
 // the message and reasoning items, commits gateway state when pending, and
 // emits the terminal response event. Parameters: c is the request context.
@@ -201,6 +213,10 @@ func (h *chatToResponseStreamBridge) HandleUpstreamDone(_ *gin.Context) (bool, b
 func (h *chatToResponseStreamBridge) HandleDone(c *gin.Context) (bool, bool) {
 	if h.streamDone {
 		return true, true
+	}
+	if h.interrupted {
+		return h.HandleError(c, openai.ErrorWrapper(errors.New("upstream stream ended without a completion signal"),
+			"upstream_stream_incomplete", http.StatusBadGateway))
 	}
 
 	h.streamDone = true

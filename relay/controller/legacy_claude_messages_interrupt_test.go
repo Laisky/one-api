@@ -95,6 +95,14 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 			chat := runLegacyClaudeFixture(t, fx, "chat", true)
 			require.Nil(t, chat.apiErr, "control: the chat handler keeps swallowing the interruption")
 			require.Contains(t, chat.writer.Body.String(), "data: [DONE]", "control: Chat clients still get [DONE]")
+
+			// A Responses client must not get the cut answer as a completed one either.
+			responses := runLegacyClaudeFixture(t, fx, "responses", true)
+			raw := responses.writer.Body.String()
+			require.Contains(t, raw, "event: response.failed")
+			require.Contains(t, raw, "upstream_stream_incomplete")
+			require.NotContains(t, raw, "response.completed")
+			require.Positive(t, responses.charge, "delivered work stays billed")
 		})
 	}
 }

@@ -152,6 +152,9 @@ func legacyClaudeRequest(protocol, modelName string, stream bool) (string, strin
 	if protocol == "messages" {
 		return "/v1/messages", body
 	}
+	if protocol == "responses" {
+		return "/v1/responses", `{"model":"` + modelName + `","input":"Say ack","max_output_tokens":64` + streamField + `}`
+	}
 	return "/v1/chat/completions", body
 }
 
@@ -190,9 +193,12 @@ func runLegacyClaudeFixture(t *testing.T, fx legacyClaudeFixture, protocol strin
 	clearNativeSettledLedger(t, requestID)
 
 	var apiErr *relaymodel.ErrorWithStatusCode
-	if protocol == "messages" {
+	switch protocol {
+	case "messages":
 		apiErr = RelayClaudeMessagesHelper(c)
-	} else {
+	case "responses":
+		apiErr = RelayResponseAPIHelper(c)
+	default:
 		apiErr = RelayTextHelper(c)
 	}
 	drainCriticalTasks(t)
