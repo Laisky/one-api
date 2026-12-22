@@ -97,6 +97,9 @@ type LiveSession struct {
 	LogPending       bool   `gorm:"column:log_pending;not null;default:false;index:idx_live_sessions_log_due,priority:1" json:"-"`
 	LogNextAttemptAt int64  `gorm:"column:log_next_attempt_at;not null;default:0;index:idx_live_sessions_log_due,priority:2" json:"-"`
 	LogFailures      int    `gorm:"column:log_failures;not null;default:0" json:"-"`
+	// A nullable due timestamp is a durable cache invalidation receipt. Legacy
+	// terminal rows have no pending cache obligation; no token key is stored.
+	CacheNextAttemptAt *int64 `gorm:"column:cache_next_attempt_at;index:idx_live_sessions_cache_due" json:"-"`
 
 	// LedgerState uses a size above 64 KiB (like AsyncTask payloads) so GORM
 	// emits MEDIUMTEXT on MySQL, varchar(2097152) on PostgreSQL and TEXT on
@@ -148,6 +151,7 @@ func CreateLiveSession(ctx context.Context, s *LiveSession) error {
 	s.State = LiveSessionCreating
 	s.FinalQuota = nil
 	s.FinalLogPayload, s.LogPending, s.LogNextAttemptAt, s.LogFailures = "", false, 0, 0
+	s.CacheNextAttemptAt = nil
 	s.CreatedAtMs, s.UpdatedAtMs = now, now
 	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
 		return errors.WithStack(DB.WithContext(ctx).Create(s).Error)
@@ -619,14 +623,14 @@ func DeleteFinishedLiveSessions(ctx context.Context, beforeMs int64, limit int) 
 	}
 	var ids []string
 	if err := DB.WithContext(ctx).Model(&LiveSession{}).
-		Where("state IN ? AND updated_at_ms < ? AND log_pending = ?", []string{LiveSessionSettled, LiveSessionFailed}, beforeMs, false).
+		Where("state IN ? AND updated_at_ms < ? AND log_pending = ? AND cache_next_attempt_at IS NULL", []string{LiveSessionSettled, LiveSessionFailed}, beforeMs, false).
 		Order("updated_at_ms ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
 		return 0, errors.Wrap(err, "list finished live sessions")
 	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	result := DB.WithContext(ctx).Where("id IN ? AND state IN ? AND log_pending = ?", ids, []string{LiveSessionSettled, LiveSessionFailed}, false).
+	result := DB.WithContext(ctx).Where("id IN ? AND state IN ? AND log_pending = ? AND cache_next_attempt_at IS NULL", ids, []string{LiveSessionSettled, LiveSessionFailed}, false).
 		Delete(&LiveSession{})
 	if result.Error != nil {
 		return 0, errors.Wrap(result.Error, "delete finished live sessions")

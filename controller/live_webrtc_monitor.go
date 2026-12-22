@@ -9,9 +9,10 @@ import (
 
 	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/google/uuid"
+
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
@@ -316,15 +317,10 @@ func (m *liveSessionMonitor) refundRefused() {
 		m.lg.Warn("GPT-Live refusal refund plan failed", zap.String("live_session_id", m.record.ID), zap.Error(err))
 		return
 	}
-	applied, err := model.SettleLiveSessionQuota(ctx, m.record.ID, m.record.LeaseOwner, m.record.TokenID, m.record.UserID, 0, model.LiveSessionFailed)
+	_, err := model.SettleLiveSessionQuota(ctx, m.record.ID, m.record.LeaseOwner, m.record.TokenID, m.record.UserID, 0, model.LiveSessionFailed)
 	if err != nil {
 		m.lg.Warn("GPT-Live refusal refund failed; durable row remains recoverable", zap.String("live_session_id", m.record.ID), zap.Error(err))
 		return
-	}
-	if applied {
-		if err := model.CacheUpdateUserQuota(ctx, m.record.UserID); err != nil {
-			m.lg.Warn("GPT-Live refund cache refresh failed", zap.Error(err))
-		}
 	}
 	if err := model.DeliverLiveSessionLog(ctx, m.record.ID); err != nil {
 		m.lg.Warn("GPT-Live refusal log remains pending for recovery", zap.Error(err))
@@ -364,6 +360,9 @@ func recoverLiveSessions(ctx context.Context) {
 		return
 	}
 	defer func() {
+		if err := model.FlushLiveSessionCaches(ctx); err != nil {
+			logger.Logger.Warn("GPT-Live pending cache invalidation failed", zap.Error(err))
+		}
 		if err := model.FlushLiveSessionLogs(ctx); err != nil {
 			logger.Logger.Warn("GPT-Live pending financial log delivery failed", zap.Error(err))
 		}

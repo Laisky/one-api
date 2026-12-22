@@ -311,12 +311,7 @@ func PostLiveSessionConsumeQuotaDetailed(detail QuotaConsumeDetail, id, owner, s
 			return errors.Wrap(err, "post durable live session settlement")
 		}
 		if applied {
-			billingSuccess := true
-			if err := model.CacheUpdateUserQuota(ctx, entry.UserId); err != nil {
-				logger.FromContext(ctx).Warn("live session quota cache refresh failed", zap.Error(err))
-				billingSuccess = false
-			}
-			metrics.Recorder().RecordBillingOperation(start, "post_consume_with_log", billingSuccess, entry.UserId, entry.ChannelId, entry.ModelName, float64(total))
+			metrics.Recorder().RecordBillingOperation(start, "post_consume_with_log", true, entry.UserId, entry.ChannelId, entry.ModelName, float64(total))
 		}
 		// An exact replay may still need to finish the log journal. Do not
 		// increment aggregates or perform any other wallet adjustment again.

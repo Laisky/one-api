@@ -95,7 +95,8 @@ func journalLiveSessionLog(tx *gorm.DB, row *LiveSession, total int64, state str
 		log.Content = "refunded: live_session_refused"
 	}
 	ensureLogContent(&log)
-	payload, err := json.Marshal(&log)
+	projection := newLiveFinalLog(log)
+	payload, err := json.Marshal(&projection)
 	if err != nil {
 		return errors.Wrap(err, "marshal live session final log")
 	}
@@ -131,12 +132,13 @@ func DeliverLiveSessionLog(ctx context.Context, id string) error {
 	if LOG_DB == nil {
 		return errors.New("live session log database unavailable")
 	}
-	var entry Log
+	var projection liveFinalLog
 	decoder := json.NewDecoder(strings.NewReader(row.FinalLogPayload))
 	decoder.UseNumber()
-	if err := decoder.Decode(&entry); err != nil {
+	if err := decoder.Decode(&projection); err != nil {
 		return errors.Wrap(err, "restore live session final log")
 	}
+	entry := projection.log()
 	if row.FinalQuota == nil || int64(entry.Quota) != *row.FinalQuota || entry.UserId != row.UserID || entry.ChannelId != row.ChannelID || entry.RequestId != row.RequestID {
 		return errors.New("live session final log does not match committed wallet receipt")
 	}

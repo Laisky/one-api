@@ -8,7 +8,11 @@ import (
 	"github.com/Laisky/errors/v2"
 	"gorm.io/gorm"
 
+	"github.com/Laisky/zap"
+
+	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
+	"github.com/Laisky/one-api/common/logger"
 )
 
 // SettleConsumedTokenQuota durably applies the remaining charge for work already
@@ -98,11 +102,11 @@ func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, user
 	if tokenID <= 0 || userID <= 0 || (terminalState != LiveSessionSettled && terminalState != LiveSessionFailed) {
 		return false, errors.New("invalid live session settlement")
 	}
-	var tokenKey string
+	var legacyTokenKey string
 	var applied bool
 	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
 		applied = false
-		tokenKey = ""
+		legacyTokenKey = ""
 		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// Acquire the session-row write lock before touching any wallet row.
 			result := tx.Model(&LiveSession{}).Where("id = ? AND state = ? AND lease_owner = ? AND lease_until_ms > ? AND token_id = ? AND user_id = ? AND final_quota = ?", id, LiveSessionSettling, owner, time.Now().UTC().UnixMilli(), tokenID, userID, totalQuota).Updates(map[string]any{"state": terminalState, "lease_until_ms": int64(0)})
@@ -135,7 +139,22 @@ func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, user
 				if err := adjustSettledQuota(tx, &token, delta); err != nil {
 					return errors.Wrap(err, "settle live session wallet")
 				}
-				tokenKey = token.Key
+				if row.TokenUUID == "" && token.UUID == "" {
+					legacyTokenKey = token.Key
+				}
+			}
+			// A terminal receipt also records whether shared quota caches need
+			// invalidation, independently of the optional consume log. The
+			// immutable UUID makes a later token lookup safe without storing
+			// the API key in this journal.
+			if common.IsRedisEnabled() {
+				fields := map[string]any{"cache_next_attempt_at": int64(0)}
+				if row.TokenUUID == "" && token.UUID != "" {
+					fields["token_uuid"] = token.UUID
+				}
+				if err := tx.Model(&LiveSession{}).Where("id = ?", id).Updates(fields).Error; err != nil {
+					return errors.Wrap(err, "journal live session cache invalidation")
+				}
 			}
 			// Main-database aggregates are part of the same fenced financial
 			// transaction, not an asynchronous best-effort side effect.
@@ -158,8 +177,17 @@ func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, user
 	if err != nil {
 		return false, errors.Wrap(err, "commit live session settlement")
 	}
-	if applied && tokenKey != "" {
-		clearTokenCache(ctx, tokenKey)
+	if applied && legacyTokenKey != "" {
+		// Preserve immediate invalidation for a pre-UUID token; no safe exact
+		// identity exists for that key in durable recovery.
+		clearTokenCache(ctx, legacyTokenKey)
+	}
+	if common.IsRedisEnabled() {
+		cacheCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveCacheTimeout)
+		defer cancel()
+		if err := DeliverLiveSessionCache(cacheCtx, id); err != nil {
+			logger.FromContext(cacheCtx).Warn("live session cache invalidation remains pending for recovery", zap.Error(err))
+		}
 	}
 	return applied, nil
 }

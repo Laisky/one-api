@@ -1,7 +1,9 @@
 package model
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -148,4 +150,31 @@ func TestLiveSessionFinalLogPolicy(t *testing.T) {
 			require.EqualValues(t, wantChannel, channel.UsedQuota)
 		})
 	}
+}
+
+// TestLiveFinalLogProjectionRoundTrip preserves all billing/audit fields and
+// exact large metadata integers, while excluding database-managed identities.
+func TestLiveFinalLogProjectionRoundTrip(t *testing.T) {
+	user, token, channel := "user-uuid", "token-uuid", "channel-uuid"
+	entry := Log{Id: 123, UUID: "generated-log-uuid", UpdatedAt: 999, UserId: 10, UserUUID: &user, CreatedAt: 111, Type: LogTypeConsume, Content: "final billing", Username: "user", TokenName: "name", TokenUUID: &token, ModelName: "model", OriginModelName: "origin", Quota: 500, PromptTokens: 14, CompletionTokens: 20, ChannelId: 11, ChannelUUID: &channel, ChannelName: "not persisted", RequestId: "request", TraceId: "trace", ElapsedTime: 321, IsStream: true, SystemPromptReset: true, CachedPromptTokens: 8, Metadata: LogMetadata{"large": json.Number("9007199254740993"), "nested": map[string]any{"duration": json.Number("12.75"), "ok": true}}}
+	projection := newLiveFinalLog(entry)
+	encoded, err := json.Marshal(projection)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "generated-log-uuid")
+	require.NotContains(t, string(encoded), "updated_at")
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	var decoded liveFinalLog
+	require.NoError(t, decoder.Decode(&decoded))
+	expected := entry
+	expected.Id, expected.UUID, expected.UpdatedAt, expected.ChannelName = 0, "", 0, ""
+	require.Equal(t, expected, decoded.log())
+	// The old serialized ORM shape included database-managed fields. Decoding
+	// it during a rolling upgrade must ignore those fields, preserving the bill.
+	prior := append([]byte{}, encoded[:len(encoded)-1]...)
+	prior = append(prior, []byte(`,"id":123,"uuid":"old","updated_at":999,"channel_name":"old"}`)...)
+	decoder = json.NewDecoder(bytes.NewReader(prior))
+	decoder.UseNumber()
+	require.NoError(t, decoder.Decode(&decoded))
+	require.Equal(t, expected, decoded.log())
 }
