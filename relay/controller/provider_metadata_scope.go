@@ -40,11 +40,11 @@ func chatProviderMetadataScope(meta *metalib.Meta) relaymodel.ProviderMetadataSc
 
 // scopeChatRequestForDestination scopes the Chat request's provider metadata to the selected channel.
 // The request object is kept (adaptors normalize it in place and billing reads those fields); only
-// its message and tool slices are replaced by clones when a carrier changes. The annotations of
-// replayed answers go to no provider. Parameters: c carries the request logger, meta the selected
+// its message and tool slices are replaced by clones when a carrier changes. What a provider added
+// to a replayed answer goes to no provider, except OpenRouter's reasoning details to OpenRouter. Parameters: c carries the request logger, meta the selected
 // channel and request the destination-bound request.
 func scopeChatRequestForDestination(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest) {
-	request.Messages = withoutAnnotations(request.Messages)
+	request.Messages = withoutAnswerDetails(request.Messages, meta != nil && meta.ChannelType == channeltype.OpenRouter)
 	if !responseFallbackLowersToClaude(meta) {
 		request.Messages = withoutToolsets(request.Messages)
 	}
@@ -58,17 +58,23 @@ func scopeChatRequestForDestination(c *gin.Context, meta *metalib.Meta, request 
 	}
 }
 
-// withoutAnnotations removes the web sources of replayed answers. They describe an answer, and
-// providers refuse message members they do not know. Parameters: messages is the history. Returns:
-// messages itself when it has no annotation, else a copy.
-func withoutAnnotations(messages []relaymodel.Message) []relaymodel.Message {
-	cited := func(message relaymodel.Message) bool { return len(message.Annotations) > 0 }
-	if !slices.ContainsFunc(messages, cited) {
+// withoutAnswerDetails removes the web sources, executed tools and reasoning details of replayed
+// answers. They describe an answer, and providers refuse message members they do not know.
+// Parameters: messages is the history, and keepReasoning keeps the reasoning details for the
+// provider that asks for them. Returns: messages itself when there is nothing to remove, else a copy.
+func withoutAnswerDetails(messages []relaymodel.Message, keepReasoning bool) []relaymodel.Message {
+	detailed := func(message relaymodel.Message) bool {
+		return len(message.Annotations) > 0 || len(message.ExecutedTools) > 0 || (!keepReasoning && len(message.ReasoningDetails) > 0)
+	}
+	if !slices.ContainsFunc(messages, detailed) {
 		return messages
 	}
 	messages = slices.Clone(messages)
 	for i := range messages {
-		messages[i].Annotations = nil
+		messages[i].Annotations, messages[i].ExecutedTools = nil, nil
+		if !keepReasoning {
+			messages[i].ReasoningDetails = nil
+		}
 	}
 	return messages
 }

@@ -31,6 +31,8 @@ type ChatCompletionsStreamResponse struct {
 	Model   string                                `json:"model"`
 	Choices []ChatCompletionsStreamResponseChoice `json:"choices"`
 	Usage   *model.Usage                          `json:"usage,omitempty"`
+	// WebSearch lists the results of the web search that Zhipu ran for the answer.
+	WebSearch model.AnswerDetails `json:"web_search,omitempty"`
 	// UsageRestated records that decoding changed the provider's counters
 	// (model.Usage.RestateFromTotal), so the original bytes must not be forwarded.
 	UsageRestated bool `json:"-"`
@@ -70,6 +72,8 @@ type SlimTextResponse struct {
 	Choices     []TextResponseChoice `json:"choices"`
 	model.Usage `json:"usage"`
 	Error       *model.Error `json:"error,omitempty"`
+	// WebSearch lists the results of the web search that Zhipu ran for the answer.
+	WebSearch model.AnswerDetails `json:"web_search,omitempty"`
 	// ChatCompletionIdentity keeps the provider's root identity fields when the
 	// handler re-renders this struct for the client.
 	model.ChatCompletionIdentity

@@ -66,6 +66,14 @@ The request is not refused in the last case, because clients send the field rout
 provider may search fewer times anyway. The charge follows the table above, so an operator who needs
 a hard limit should use a channel with one of the other upstreams.
 
+## What the caller sees
+
+Chat callers receive the members with which a provider explains such an answer, buffered and
+streamed: Groq's `executed_tools`, Zhipu's top-level `web_search`, and OpenRouter's
+`reasoning_details` and citation `content`. They are not sent to a provider when a client returns
+them with the history, except `reasoning_details` to OpenRouter, which signed reasoning needs in the
+next round of a tool call. The cost that a provider reports in `usage` stays in the operator's log.
+
 ## Tests
 
 - `relay/controller/chat_hosted_tool_test.go`: charge of every provider, buffered and streamed.
@@ -73,4 +81,5 @@ a hard limit should use a channel with one of the other upstreams.
   broken answers, reservations and OpenRouter.
 - `relay/controller/chat_hosted_tool_wire_test.go`: settings on the wire, converted Claude searches,
   gateway tool loops and retries.
+- `relay/controller/chat_provider_fields_test.go`: members of the answer that explain a tool.
 - `relay/controller/provider_search_fields_test.go`: searches of Bailian, iFlytek, SiliconFlow and StepFun.

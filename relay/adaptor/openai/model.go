@@ -121,6 +121,8 @@ type SlimTextResponse struct {
 	Choices     []TextResponseChoice `json:"choices"`
 	model.Usage `json:"usage"`
 	Error       *model.Error `json:"error,omitempty"`
+	// WebSearch lists the results of the web search that Zhipu ran for the answer.
+	WebSearch model.AnswerDetails `json:"web_search,omitempty"`
 	// ChatCompletionIdentity keeps the provider's root identity fields when the
 	// handler re-renders this struct for the client.
 	model.ChatCompletionIdentity

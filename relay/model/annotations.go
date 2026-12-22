@@ -29,6 +29,8 @@ type UrlCitation struct {
 	Title string `json:"title"`
 	// Url is the URL of the web resource.
 	Url string `json:"url"`
+	// Content is the excerpt of the web resource that OpenRouter adds to a citation.
+	Content string `json:"content,omitempty"`
 }
 
 // NewURLCitation returns the annotation of the characters [start, end) of a message.

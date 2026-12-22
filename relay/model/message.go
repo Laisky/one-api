@@ -40,6 +40,9 @@ type Message struct {
 	// Annotations are the web sources of an assistant message. They describe an answer,
 	// so they are never sent to a provider with the history of a converted request.
 	Annotations Annotations `json:"annotations,omitempty"`
+	// ExecutedTools are the tools that Groq ran for an assistant message, with their
+	// results. Like Annotations, they are never sent to a provider with the history.
+	ExecutedTools AnswerDetails `json:"executed_tools,omitempty"`
 
 	// -------------------------------------
 	// DeepSeek specific fields
@@ -56,6 +59,11 @@ type Message struct {
 	// Openrouter
 	// -------------------------------------
 	Reasoning *string `json:"reasoning,omitempty"`
+	// ReasoningDetails are the reasoning blocks of an assistant message, some of them
+	// signed or encrypted. OpenRouter wants them back unchanged with the history; no other
+	// provider receives them.
+	// https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
+	ReasoningDetails AnswerDetails `json:"reasoning_details,omitempty"`
 	// Refusal is the text of an assistant message that declines to answer.
 	Refusal RefusalText `json:"refusal,omitempty"`
 
