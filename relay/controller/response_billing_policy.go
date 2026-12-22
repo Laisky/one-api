@@ -95,6 +95,9 @@ func requestedResponseTools(c *gin.Context) json.RawMessage {
 	return root.Tools
 }
 
+// maxTurnsRootKey is xAI's limit on the rounds in which it runs its own tools.
+const maxTurnsRootKey = "max_turns"
+
 // nativeResponseRootDenied lists reviewed typed fields that are never forwarded
 // to a provider. The parameter key is a root request key. It returns true for
 // any spelling of "background": background execution has no durable terminal
@@ -116,6 +119,7 @@ func nativeResponseRootAllowed(key string) bool {
 	case "thinking", "output_config", "input", "model", "extra_body",
 		"include", "instructions", "max_output_tokens",
 		"max_tool_calls", // limits the paid tool calls of the request
+		maxTurnsRootKey,  // limits the rounds of xAI's own tools; other providers never receive it
 		"metadata", "parallel_tool_calls", "previous_response_id", "prompt",
 		promptCacheOptionsRootKey, // sanitized or removed by normalizeNativeOpenAIControls
 		promptCacheKeyRootKey,     // replaced by the tenant-scoped typed value in syncResponsePromptCacheKey

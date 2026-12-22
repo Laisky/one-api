@@ -236,7 +236,7 @@ func normalizeResponseAPIRawBody(rawBody []byte, request *openai.ResponseAPIRequ
 	}
 	changed = changed || guardChanged
 	for key := range root {
-		if nativeResponseRootDenied(key) || !nativeResponseRootAllowed(key) {
+		if nativeResponseRootDenied(key) || !nativeResponseRootAllowed(key) || key == maxTurnsRootKey && channelType != channeltype.XAI {
 			delete(root, key)
 			changed = true
 		}
