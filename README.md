@@ -1097,6 +1097,14 @@ GPT-6 tool calling uses the Responses API; one-api converts Chat Completions and
 - gpt-realtime-2.1 / gpt-realtime-2.1-mini / gpt-realtime-2 (retires 2027-06-01) / gpt-realtime-1.5 / gpt-realtime (alias) / gpt-realtime-mini / gpt-realtime-translate / gpt-realtime-whisper
 - ~~gpt-4o-realtime-preview~~ / ~~gpt-4o-realtime-preview-2025-06-03~~ / ~~gpt-4o-mini-realtime-preview~~ / ~~gpt-4o-mini-realtime-preview-2024-12-17~~ (GPT-4o realtime previews retired upstream 2026-05-07)
 
+##### GPT-Live
+
+- gpt-live-1.2 / gpt-live-1.1 / ~~gpt-live-1~~ (retires 2027-06-01; use gpt-live-1.1)
+- Served only over the WebSocket transport `GET /v1/live/sessions`; WebRTC and SIP are not supported, so gpt-live-1.2's video input (and its video surcharge) does not apply.
+- Connect with the one-api key and send `session.start` as the first frame (no query parameters are needed; the channel is selected from `session.model`). Session time is billed per second from OpenAI's usage snapshots ($0.05/min active, $0.02/min standby) and funded ahead of time, so a session that runs out of quota is closed gracefully.
+- Delegated Responses backends (`session.delegation.type: "responses"`) are billed at the backend model's own token price; only `function`/`custom` tools and the default service tier are accepted, and Decisions delegation and triggers are refused.
+- Billed per second of session time: $0.05/min active, $0.02/min standby (paused inference). Delegated Responses backend usage is billed separately at the backend model's price.
+
 #### Support o3-deep-research & o4-mini-deep-research
 
 ```sh

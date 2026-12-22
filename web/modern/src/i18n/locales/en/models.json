@@ -4,6 +4,7 @@
     "clear_filters": "Clear Filters",
     "description": "Browse all models supported by the server, grouped by channel/adaptor with pricing information.",
     "detail": {
+      "active_rate": "Active Rate",
       "audio": "Audio",
       "audio_pricing": "Audio Pricing",
       "base_price": "Base Price",
@@ -53,6 +54,7 @@
       "per_doc_page": "Per Doc Page",
       "per_image": "per image",
       "per_image_unit": "Per Image",
+      "per_minute": "per minute",
       "per_page": "per page",
       "per_page_label": "Per Page",
       "per_page_pricing": "Per-Page Pricing",
@@ -66,6 +68,7 @@
       "resolution": "Resolution",
       "size": "Size",
       "standard_price_inactive": "Standard price (not in effect now)",
+      "standby_rate": "Standby Rate",
       "supported_features": "Supported Features",
       "supported_reasoning_efforts": "Supported Reasoning Efforts",
       "supported_sampling_parameters": "Supported Sampling Parameters",

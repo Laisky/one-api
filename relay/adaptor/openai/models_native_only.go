@@ -25,6 +25,11 @@ var nativeOnlyModelIDs = map[string]struct{}{
 	"gpt-6.2-cyber":          {}, // Bedrock-only for select customers; not on Azure (2026-12-21).
 	"gpt-image-2.6-sunburst": {},
 	"gpt-image-2.6-flare":    {},
+	// GPT-Live runs only on OpenAI's first-party Live API (/v1/live/sessions);
+	// Azure publishes no Live endpoint or tariff (2026-12-22).
+	"gpt-live-1.2": {},
+	"gpt-live-1.1": {},
+	"gpt-live-1":   {},
 }
 
 // sharedModelRatios preserves the historical fallback catalog without adding
@@ -39,6 +44,11 @@ var sharedModelList = adaptor.GetModelListFromPricing(sharedModelRatios)
 func buildSharedModelRatios() map[string]adaptor.ModelConfig {
 	configs := maps.Clone(ModelRatios)
 	delete(configs, gpt63Astra)
+	// GPT-Live is served only by the native OpenAI channel's /v1/live/sessions
+	// WebSocket; generic OpenAI-compatible channels can never route it.
+	for name := range liveModelRatios {
+		delete(configs, name)
+	}
 	return configs
 }
 

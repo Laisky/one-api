@@ -92,6 +92,14 @@ func TestDefaultChannelModelsNeedNoOperatorPricing(t *testing.T) {
 	}
 	// Vertex publishes its own Live tariffs for its suggested Live models.
 	require.Contains(t, channelId2DefaultModels[channeltype.VertextAI], "gemini-3.8-live", "zero-config servable on Vertex")
+	// GPT-Live sessions are duration-priced by the native OpenAI catalog, so a
+	// native channel serves them with empty model_configs. Azure has no Live
+	// endpoint or tariff: the IDs are neither in its catalog nor its defaults.
+	for _, name := range []string{"gpt-live-1.2", "gpt-live-1.1", "gpt-live-1"} {
+		require.Contains(t, channelId2DefaultModels[channeltype.OpenAI], name, "%s is zero-config servable on native OpenAI", name)
+		require.NotContains(t, channelId2Models[channeltype.Azure], name, "%s is not served by Azure", name)
+		require.NotContains(t, channelId2DefaultModels[channeltype.Azure], name)
+	}
 }
 
 // TestDashboardModelCatalogEndpoints drives both admin handlers: /api/models

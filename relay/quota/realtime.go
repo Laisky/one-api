@@ -16,6 +16,10 @@ import (
 // buckets. Resolved buckets remain chargeable; the result is a lower bound.
 var ErrRealtimePriceUnavailable = errors.New("realtime price unavailable")
 
+// pausedDurationUpperBoundReason labels paused session seconds billed at the
+// active rate because the tariff has no paused price.
+const pausedDurationUpperBoundReason = "paused_duration_priced_at_active_rate"
+
 // computeRealtime prices each authoritative receipt under its own model and
 // context tier, then rounds the session once. Unpriceable buckets stay explicitly
 // unresolved but cannot erase the priceable portions of the same receipt.
@@ -115,14 +119,31 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 			return rates, resolved, errors.Wrapf(ErrRealtimePriceUnavailable, "duration for model %q", modelName)
 		}
 		rates.Second = audio.UsdPerSecond * billingratio.QuotaPerUsd
+		rates.PausedSecond = audio.PausedUsdPerSecond * billingratio.QuotaPerUsd
+		// A paused (standby) second has its own price. Zero means the tariff for
+		// paused time is unknown, never that paused time is free: it is billed at
+		// the active rate, a labelled upper bound, so the receipt can neither
+		// settle paused time as free nor below the provider's charge.
+		if record.PausedSeconds > 0 && audio.PausedUsdPerSecond <= 0 {
+			rates.PausedSecond = rates.Second
+			resolved.UpperBoundReason = pausedDurationUpperBoundReason
+		}
 		return rates, resolved, nil
 	}
+	durationPriced := hasAudio && durationPricedAudio(audio)
 	if rates.Text == 0 {
+		// A duration-priced model's zero token ratio is missing pricing, never
+		// free: its token receipt stays unpriced unless the group or an
+		// explicit flat channel ratio makes it authoritatively free.
+		if durationPriced && input.GroupRatio != 0 && (record.Tokens.Input > 0 || record.Tokens.Output > 0) &&
+			!hasModelRatioFlatOverride(modelName, input.ChannelModelRatio, input.ChannelModelConfigs) {
+			return realtime.Rates{}, resolved, errors.Wrap(realtime.ErrInvalidUsage, durationTokenReceiptIssue)
+		}
 		// Explicit free token pricing must not gain a synthetic reservation fee.
 		return realtime.Rates{}, resolved, nil
 	}
-	if hasAudio && audio.UsdPerSecond > 0 {
-		return realtime.Rates{}, resolved, errors.Wrap(realtime.ErrInvalidUsage, "token receipt for duration-priced model")
+	if durationPriced {
+		return realtime.Rates{}, resolved, errors.Wrap(realtime.ErrInvalidUsage, durationTokenReceiptIssue)
 	}
 	var missing []string
 	if hasAudio {

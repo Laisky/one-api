@@ -223,6 +223,10 @@
           "label": "Image Generation"
         },
         "label": "Supported Endpoints",
+        "live": {
+          "description": "The GPT-Live API runs low-latency voice sessions over a WebSocket at /v1/live/sessions; the model is chosen in the first session.start message. Only the WebSocket transport is relayed: WebRTC, SIP and session-control endpoints bypass the gateway's metering and are rejected.",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "Description",
           "example": "cURL Example",

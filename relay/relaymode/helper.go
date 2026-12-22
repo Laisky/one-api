@@ -2,12 +2,16 @@ package relaymode
 
 import "strings"
 
+// GetByPath resolves the relay mode for a request path. Parameters: path is the
+// request URL path. Returns: the matching relay mode constant, or Unknown.
 func GetByPath(path string) int {
 	switch {
 	case path == "/v1/systemone":
 		return SystemOne
 	case strings.HasPrefix(path, "/v1/realtime"):
 		return Realtime
+	case path == "/v1/live", strings.HasPrefix(path, "/v1/live/"):
+		return Live
 	case strings.HasPrefix(path, "/v1/oneapi/proxy"):
 		return Proxy
 	case strings.HasPrefix(path, "/v1/responses"):

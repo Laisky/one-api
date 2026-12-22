@@ -58,7 +58,20 @@ func WithoutLiveOnlyGoogleModels(models []string) []string {
 // normalized or wrapped error. Returns: true when another channel may still provide
 // a compatible REST bridge for the requested model.
 func IsRESTTransportMismatch(err error) bool {
-	return errors.Is(err, ErrModelRequiresLiveTransport)
+	return errors.Is(err, ErrModelRequiresLiveTransport) || errors.Is(err, ErrModelRequiresLiveSessionTransport)
+}
+
+// ErrModelRequiresLiveSessionTransport marks an OpenAI GPT-Live model sent to
+// a REST endpoint. OpenAI serves these models only on the GPT-Live WebSocket.
+var ErrModelRequiresLiveSessionTransport = errors.New("model requires the GPT-Live WebSocket transport")
+
+// IsOpenAILiveSessionModel reports whether name is an OpenAI GPT-Live model,
+// which is served only on GET /v1/live/sessions. Parameters: name is a
+// requested or mapped model ID. Returns: true for the gpt-live family, but not
+// for the REST transcription model gpt-live-transcribe.
+func IsOpenAILiveSessionModel(name string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(normalized, "gpt-live-") && !strings.HasPrefix(normalized, "gpt-live-transcribe")
 }
 
 // ValidateRESTModelTransport rejects known incompatible models before a Google
@@ -68,6 +81,11 @@ func IsRESTTransportMismatch(err error) bool {
 func ValidateRESTModelTransport(m *meta.Meta) error {
 	if m == nil {
 		return nil
+	}
+	if m.ChannelType == channeltype.OpenAI && IsOpenAILiveSessionModel(m.ActualModelName) {
+		return errors.Wrapf(ErrModelRequiresLiveSessionTransport,
+			"model %q cannot be dispatched through this REST endpoint; connect to GET /v1/live/sessions and send session.start instead",
+			m.ActualModelName)
 	}
 	switch m.ChannelType {
 	case channeltype.Gemini, channeltype.VertextAI, channeltype.GeminiOpenAICompatible:

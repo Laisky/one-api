@@ -190,14 +190,21 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 	if floor, ok := reportedCostFloorQuota(input); ok && floor > totalQuota {
 		totalQuota, reportedCostFloor = floor, true
 	}
+	// A duration-priced model has no token tariff; its zero ratio is never free.
+	var billingIssues []string
+	durationOnly := durationPricedTokenReceipt(input, usedModelRatio)
+	if durationOnly {
+		billingIssues = []string{durationTokenReceiptIssue}
+	}
 
 	return ComputeResult{
 		ReportedCostFloor: reportedCostFloor,
 		// Preserve unsupported provider-priced usage as an auditable estimate.
 		// Native HTTP forbids 12h retention and unpriced service tiers at admission,
 		// but an unexpected provider receipt must not be settled as Standard.
-		UnpricedUsage: audioUnpriced || usage.CacheWrite12hTokens > 0 ||
+		UnpricedUsage: audioUnpriced || usage.CacheWrite12hTokens > 0 || durationOnly ||
 			hasUnpricedOpenAIReceipt(input, resolvedModelCfg),
+		BillingIssues:       billingIssues,
 		UpperBoundReason:    upperBoundReason,
 		TotalQuota:          totalQuota,
 		PromptTokens:        promptTokens,

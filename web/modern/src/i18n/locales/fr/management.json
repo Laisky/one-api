@@ -223,6 +223,10 @@
           "label": "Génération d'images"
         },
         "label": "Points de terminaison pris en charge",
+        "live": {
+          "description": "L'API GPT-Live fournit des sessions vocales à faible latence via un WebSocket sur /v1/live/sessions ; le modèle est choisi dans le premier message session.start. Seul le transport WebSocket est relayé : WebRTC, SIP et les endpoints de contrôle de session contournent la mesure de la passerelle et sont refusés.",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "Description",
           "example": "Exemple cURL",

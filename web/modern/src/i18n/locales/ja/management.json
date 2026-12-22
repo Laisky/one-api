@@ -223,6 +223,10 @@
           "label": "画像生成"
         },
         "label": "サポートされるエンドポイント",
+        "live": {
+          "description": "GPT-Live API は /v1/live/sessions の WebSocket で低遅延の音声セッションを提供し、モデルは最初の session.start メッセージで指定します。中継されるのは WebSocket トランスポートのみです。WebRTC、SIP、セッション制御エンドポイントはゲートウェイの計測を迂回するため拒否されます。",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "説明",
           "example": "cURL の例",

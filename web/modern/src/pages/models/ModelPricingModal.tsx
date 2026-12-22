@@ -83,7 +83,10 @@ interface AudioPricingData extends AudioInputTariff {
   completion_token_ratio?: number;
   prompt_tokens_per_second?: number;
   completion_tokens_per_second?: number;
+  /** USD per active second of a duration-priced model. */
   usd_per_second?: number;
+  /** USD per paused (standby) second of a duration-priced session; absent or zero is unpriced, never free. */
+  paused_usd_per_second?: number;
 }
 
 interface ImagePricingData {

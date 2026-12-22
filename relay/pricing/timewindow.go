@@ -286,6 +286,9 @@ func mergeAudioPricing(base *adaptor.AudioPricingConfig, overlay *adaptor.AudioP
 	if overlay.UsdPerSecond != 0 {
 		merged.UsdPerSecond = overlay.UsdPerSecond
 	}
+	if overlay.PausedUsdPerSecond != 0 {
+		merged.PausedUsdPerSecond = overlay.PausedUsdPerSecond
+	}
 	if overlay.InputUnit != "" {
 		merged.InputUnit = overlay.InputUnit
 		merged.InputPriceUsd = overlay.InputPriceUsd

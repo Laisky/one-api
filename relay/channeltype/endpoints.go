@@ -32,6 +32,9 @@ const (
 	EndpointSystemOne          Endpoint = Endpoint(relaymode.SystemOne)
 	EndpointAsyncVideos        Endpoint = Endpoint(relaymode.AsyncVideos)
 	MuAsyncEndpointVideos      Endpoint = Endpoint(relaymode.MuAsyncVideos)
+	// EndpointLive is the GPT-Live WebSocket transport (GET /v1/live/sessions).
+	// Only native OpenAI channels enable it by default.
+	EndpointLive Endpoint = Endpoint(relaymode.Live)
 )
 
 // EndpointInfo contains metadata about an endpoint for display purposes.
@@ -59,6 +62,7 @@ func AllEndpoints() []EndpointInfo {
 		{ID: EndpointResponseAPI, Name: "response_api", Description: "Response API", Path: "/v1/responses"},
 		{ID: EndpointClaudeMessages, Name: "claude_messages", Description: "Claude Messages API", Path: "/v1/messages"},
 		{ID: EndpointRealtime, Name: "realtime", Description: "Realtime API (WebSocket)", Path: "/v1/realtime"},
+		{ID: EndpointLive, Name: "live", Description: "GPT-Live API (WebSocket)", Path: "/v1/live/sessions"},
 		{ID: EndpointVideos, Name: "videos", Description: "Video Generation API", Path: "/v1/videos"},
 		{ID: EndpointAsyncVideos, Name: "async_videos", Description: "Durable asynchronous video API", Path: "/v1/async/videos"},
 		{ID: MuAsyncEndpointVideos, Name: "mu_async_videos", Description: "MuAPI native asynchronous video (includes synchronous bridge)", Path: "/v1/async/videos"},
@@ -196,7 +200,9 @@ func DefaultEndpointsForChannelType(channelType int) []Endpoint {
 
 	switch channelType {
 	case OpenAI:
-		return openAIFull
+		// GPT-Live is served only by OpenAI itself. Proxy resellers, Azure and
+		// OpenAI-compatible hosts share openAIFull but do not expose /v1/live.
+		return slices.Concat(openAIFull, []Endpoint{EndpointLive})
 	case Azure:
 		return azureFull
 	case API2D, CloseAI, OpenAISB, OpenAIMax, OhMyGPT, Ails, AIProxy, API2GPT, AIGC2D, FastGPT:

@@ -15,6 +15,7 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/identity"
 	"github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // AbortWithError aborts the request with an error message
@@ -158,6 +159,11 @@ func shouldLogAsWarning(statusCode int, err error) bool {
 	}
 }
 
+// getRequestModel extracts the model a relay request asks for, from the query
+// string for WebSocket transports and from the JSON/form body otherwise, applying
+// per-endpoint defaults. Parameters: c is the request context. Returns: the
+// requested model (possibly empty) and an error when the body cannot be parsed
+// or a required Realtime query model is missing.
 func getRequestModel(c *gin.Context) (string, error) {
 	// Realtime WS uses model in query string
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/realtime") {
@@ -166,6 +172,13 @@ func getRequestModel(c *gin.Context) (string, error) {
 			return "", errors.New("missing required query parameter: model")
 		}
 		return m, nil
+	}
+	// GPT-Live sends the model in the first session.start WebSocket frame, so a
+	// handshake normally carries none. An optional ?model= hint is honoured (and
+	// therefore checked against the token allow-list), but its absence is valid.
+	// The handshake has no body worth parsing.
+	if relaymode.GetByPath(c.Request.URL.Path) == relaymode.Live {
+		return strings.TrimSpace(c.Query("model")), nil
 	}
 
 	var modelRequest ModelRequest

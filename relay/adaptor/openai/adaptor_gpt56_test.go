@@ -149,7 +149,11 @@ func TestGlobalFallbackPricingExcludesNativeSolSchedule(t *testing.T) {
 		}
 	}
 	require.NotContains(t, native.GetGlobalFallbackModelPricing(), gpt63Astra)
-	require.Len(t, native.GetGlobalFallbackModelPricing(), len(ModelRatios)-1, "only the unqualified Astra launch tariff is excluded")
+	for name := range liveModelRatios {
+		require.NotContains(t, native.GetGlobalFallbackModelPricing(), name, "GPT-Live is served only by native OpenAI channels")
+	}
+	require.Len(t, native.GetGlobalFallbackModelPricing(), len(ModelRatios)-1-len(liveModelRatios),
+		"only the unqualified Astra launch tariff and the native-only GPT-Live models are excluded")
 	groq := &Adaptor{ChannelType: channeltype.Groq}
 	require.Equal(t, len(groq.GetDefaultModelPricing()), len(groq.GetGlobalFallbackModelPricing()))
 	var _ adaptor.GlobalPricingContributor = (*Adaptor)(nil)

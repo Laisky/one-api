@@ -464,6 +464,10 @@ type AudioPricingConfig struct {
 	PromptTokensPerSecond     float64 `json:"prompt_tokens_per_second,omitempty"`
 	CompletionTokensPerSecond float64 `json:"completion_tokens_per_second,omitempty"`
 	UsdPerSecond              float64 `json:"usd_per_second,omitempty"`
+	// PausedUsdPerSecond is the USD per billable second while a duration-priced
+	// session's inference is paused (standby); zero means paused time is
+	// unpriced, never free.
+	PausedUsdPerSecond float64 `json:"paused_usd_per_second,omitempty"`
 }
 
 // HasData reports whether the audio configuration carries any non-zero metadata.
@@ -472,7 +476,7 @@ func (cfg *AudioPricingConfig) HasData() bool {
 		return false
 	}
 	return cfg.PromptRatio != 0 || cfg.CompletionRatio != 0 || cfg.PromptTokensPerSecond != 0 ||
-		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
+		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.PausedUsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
 }
 
 // Clone returns a copy of the audio pricing configuration.

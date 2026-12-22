@@ -90,6 +90,10 @@ func SetRelayRouter(router *gin.Engine) {
 
 	relayV1Router.POST("/systemone", relaycontroller.RelaySystemOne)
 	relayV1Router.GET("/realtime", controller.RelayRealtime)
+	// GPT-Live WebSocket transport. Official SDKs connect with no query string and
+	// name the model in the first session.start frame, so Distribute defers channel
+	// selection to the handler for a model-less handshake.
+	relayV1Router.GET("/live/sessions", controller.RelayLiveSession)
 	// Ephemeral credentials authorize upstream usage that this gateway cannot bill.
 	// Keep Realtime traffic on the metered WebSocket relay only.
 	relayV1Router.Any("/oneapi/proxy/:channelid/*target", controller.Relay)
@@ -161,6 +165,20 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router.POST("/threads/:id/runs/:runsId/cancel", controller.RelayNotImplemented)
 	relayV1Router.GET("/threads/:id/runs/:runsId/steps/:stepId", controller.RelayNotImplemented)
 	relayV1Router.GET("/threads/:id/runs/:runsId/steps", controller.RelayNotImplemented)
+
+	// -------------------------------------
+	// Every other GPT-Live endpoint is refused before authentication, body parsing
+	// or channel selection. WebRTC (POST /v1/live/sessions) and SIP carry media
+	// directly between the caller and OpenAI, a sideband disconnect does not end a
+	// session, and the session control, sideband, fork, connection and recording
+	// endpoints would act on sessions with the channel's upstream key, so the
+	// gateway could neither meter nor stop the billable time they create.
+	liveUnsupported := append(slices.Clone(relayEntryMws), controller.RelayLiveUnsupportedTransport)
+	router.POST("/v1/live/sessions", liveUnsupported...)
+	router.Any("/v1/live/sessions/:session_id", liveUnsupported...)
+	router.Any("/v1/live/sessions/:session_id/*action", liveUnsupported...)
+	router.Any("/v1/live/connections", liveUnsupported...)
+	router.Any("/v1/live/connections/:connection_id", liveUnsupported...)
 
 	// -------------------------------------
 	// Gateway Conversations API. These endpoints are owner-scoped state CRUD that

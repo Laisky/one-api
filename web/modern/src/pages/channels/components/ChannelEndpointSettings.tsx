@@ -182,6 +182,16 @@ wscat -c "wss://api.example.com/v1/realtime?model=gpt-4o-realtime-preview" \\
 # Send message after connecting:
 {"type": "response.create", "response": {"modalities": ["text"]}}`,
   },
+  live: {
+    description:
+      "The GPT-Live API runs low-latency voice sessions over a WebSocket at /v1/live/sessions; the model is chosen in the first session.start message. Only the WebSocket transport is relayed: WebRTC, SIP and session-control endpoints bypass the gateway's metering and are rejected.",
+    curlExample: `# WebSocket connection (use wscat or similar tool); no query parameters are needed
+wscat -c "wss://oneapi.laisky.com/v1/live/sessions" \\
+  -H "Authorization: Bearer YOUR_API_KEY"
+
+# The first message selects the model:
+{"type": "session.start", "session": {"model": "gpt-live-1.2"}}`,
+  },
   videos: {
     description:
       'The Video Generation API creates videos from text descriptions or images. Specify prompts and parameters to generate video content.',

@@ -20,6 +20,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/billing"
+	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -448,10 +449,18 @@ func resolveRealtimePricingAdaptor(relayMeta *meta.Meta) adaptor.Adaptor {
 	if isGeminiLiveRequest(relayMeta) {
 		return geminiLivePricingAdaptor(relayMeta)
 	}
-	if a := relay.GetAdaptor(relayMeta.APIType); a != nil {
-		return a
+	resolved := relay.GetAdaptor(relayMeta.APIType)
+	if resolved == nil && relayMeta.ChannelType > channeltype.Unknown && relayMeta.ChannelType < channeltype.Dummy {
+		// Channel IDs and API IDs are different namespaces.
+		resolved = relay.GetAdaptor(channeltype.ToAPIType(relayMeta.ChannelType))
 	}
-	return relay.GetAdaptor(relayMeta.ChannelType)
+	// The OpenAI adaptor prices every OpenAI-compatible channel from the table
+	// of the channel it serves, exactly as REST pricing does; unbound it
+	// answers with the shared catalog, which omits native-only tariffs.
+	if aware, ok := resolved.(adaptor.ChannelTypeAware); ok {
+		aware.SetChannelType(relayMeta.ChannelType)
+	}
+	return resolved
 }
 
 // RelayRealtimeSessions rejects credential minting even if a future route or an

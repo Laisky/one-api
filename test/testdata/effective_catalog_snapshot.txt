@@ -4,7 +4,7 @@
 # Resolved at 2026-11-18T04:00:00Z with no channel overrides.
 # Ratios are internal quota units per token (USD/1M = ratio / 0.5); src is the pricing layer that answered.
 # Columns: channel type, channel name, model (* = channel summary), fields. same_as=N repeats channel N verbatim.
-1	openai	*	advertised=186 src.provider=186
+1	openai	*	advertised=189 src.provider=189
 1	openai	babbage-002	src=provider ratio=0.2 completion_ratio=1 context_length=16384 input_modalities=["text"] output_modalities=["text"]
 1	openai	chat-latest	src=provider ratio=2.5 completion_ratio=6 cached_input_ratio=0.25 context_length=400000 max_output_tokens=128000 input_modalities=["text","image"] output_modalities=["text"] supported_reasoning_efforts=["medium"] default_reasoning_effort="medium"
 1	openai	chatgpt-4o-latest	src=provider ratio=2.5 completion_ratio=3 cached_input_ratio=0.25 context_length=128000 max_output_tokens=16384 input_modalities=["text","image"] output_modalities=["text"]
@@ -138,6 +138,9 @@
 1	openai	gpt-image-2.5-sunburst-2026-09-08	src=provider ratio=2.5 completion_ratio=6 cached_input_ratio=0.625 image.prompt_ratio=1.6 image.default_size="auto" image.default_quality="auto" image.prompt_token_limit=32000 image.min_images=1 image.max_images=10 input_modalities=["text","image"] output_modalities=["image"]
 1	openai	gpt-image-2.6-flare	src=provider ratio=2.5 completion_ratio=6 cached_input_ratio=0.625 image.prompt_ratio=1.6 image.default_size="auto" image.default_quality="auto" image.prompt_token_limit=32000 image.min_images=1 image.max_images=10 input_modalities=["text","image"] output_modalities=["image"]
 1	openai	gpt-image-2.6-sunburst	src=provider ratio=2.5 completion_ratio=6 cached_input_ratio=0.625 image.prompt_ratio=1.6 image.default_size="auto" image.default_quality="auto" image.prompt_token_limit=32000 image.min_images=1 image.max_images=10 input_modalities=["text","image"] output_modalities=["image"]
+1	openai	gpt-live-1	src=provider ratio=0 audio.usd_per_second=0.0008333333333333334 audio.paused_usd_per_second=0.0003333333333333333 context_length=128000 input_modalities=["audio","text"] output_modalities=["audio","text"]
+1	openai	gpt-live-1.1	src=provider ratio=0 audio.usd_per_second=0.0008333333333333334 audio.paused_usd_per_second=0.0003333333333333333 context_length=128000 input_modalities=["audio","text"] output_modalities=["audio","text"]
+1	openai	gpt-live-1.2	src=provider ratio=0 audio.usd_per_second=0.0008333333333333334 audio.paused_usd_per_second=0.0003333333333333333 context_length=128000 input_modalities=["audio","text"] output_modalities=["audio","text"]
 1	openai	gpt-live-transcribe	src=provider ratio=14.166666666666666 completion_ratio=1 audio.prompt_ratio=16 audio.prompt_tokens_per_second=10 audio.usd_per_second=0.00028333333333333335 input_modalities=["audio"] output_modalities=["text"]
 1	openai	gpt-realtime	src=provider ratio=2 completion_ratio=4 cached_input_ratio=0.2 audio.prompt_ratio=8 audio.completion_ratio=2 audio.prompt_tokens_per_second=10 context_length=128000 max_output_tokens=4096 input_modalities=["text","audio"] output_modalities=["text","audio"]
 1	openai	gpt-realtime-1.5	src=provider ratio=2 completion_ratio=4 cached_input_ratio=0.2 audio.prompt_ratio=8 audio.completion_ratio=2 audio.prompt_tokens_per_second=10 context_length=128000 max_output_tokens=4096 input_modalities=["text","audio"] output_modalities=["text","audio"]

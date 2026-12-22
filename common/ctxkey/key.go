@@ -79,6 +79,15 @@ const (
 	// resolves to a still-eligible bound channel. Read for observability/tests.
 	ResponseStateAffinityChannelId = "response_state_affinity_channel_id"
 
+	// LiveDeferredChannelSelection (bool) marks a GPT-Live WebSocket handshake
+	// (GET /v1/live/sessions) that reached the handler WITHOUT a selected channel,
+	// because the model is only known from the first session.start frame. While it
+	// is true, no channel context keys are set and the handler must call
+	// middleware.SelectLiveSessionChannel before touching any upstream.
+	// Set in: middleware/distributor for a model-less, unpinned Live handshake.
+	// Cleared in: middleware.SelectLiveSessionChannel after a channel is selected.
+	LiveDeferredChannelSelection = "live_deferred_channel_selection"
+
 	// RequestModel is the model name as requested by the client (e.g., "gpt-4o").
 	// Set in: middleware/auth.TokenAuth (parsed from body/query depending on endpoint) or early in adaptor handlers
 	//         when TokenAuth did not parse the body yet.

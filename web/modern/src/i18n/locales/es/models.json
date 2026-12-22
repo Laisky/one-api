@@ -4,6 +4,7 @@
     "clear_filters": "Borrar filtros",
     "description": "Explora todos los modelos compatibles con el servidor, agrupados por canal/adaptador con información de precios.",
     "detail": {
+      "active_rate": "Tarifa activa",
       "audio": "Audio",
       "audio_pricing": "Precios de audio",
       "base_price": "Precio base",
@@ -53,6 +54,7 @@
       "per_doc_page": "Por pág. doc.",
       "per_image": "por imagen",
       "per_image_unit": "Por imagen",
+      "per_minute": "por minuto",
       "per_page": "por página",
       "per_page_label": "Por página",
       "per_page_pricing": "Precios por página",
@@ -66,6 +68,7 @@
       "resolution": "Resolución",
       "size": "Tamaño",
       "standard_price_inactive": "Precio estándar (no vigente ahora)",
+      "standby_rate": "Tarifa en espera",
       "supported_features": "Características compatibles",
       "supported_reasoning_efforts": "Esfuerzos de razonamiento compatibles",
       "supported_sampling_parameters": "Parámetros de muestreo compatibles",

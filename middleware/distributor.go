@@ -242,6 +242,13 @@ func channelSupportsResponseWebSocket(channel *model.Channel, relayMode int, isR
 	return channel != nil && channel.Type == channeltype.OpenAI
 }
 
+// Distribute returns the middleware that selects the upstream channel for a relay
+// request (an admin-pinned channel, a Responses affinity binding, or the shared
+// priority/endpoint selection) and binds its context. A model-less GPT-Live
+// WebSocket handshake is the one request that continues without a channel: it
+// is flagged with ctxkey.LiveDeferredChannelSelection and its handler selects the
+// channel via SelectLiveSessionChannel after reading session.start.
+// Returns: the gin handler.
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		lg := gmw.GetLogger(c)
@@ -308,6 +315,10 @@ func Distribute() func(c *gin.Context) {
 			}
 		} else {
 			requestModel = c.GetString(ctxkey.RequestModel)
+			if relayMode == relaymode.Live && strings.TrimSpace(requestModel) == "" {
+				deferLiveChannelSelection(c)
+				return
+			}
 			isResponseWSHandshake := isResponseAPIWebSocketHandshake(c, relayMode)
 			if requestModel == "" && isResponseWSHandshake {
 				if hintedModel := strings.TrimSpace(c.Query("model")); hintedModel != "" {
@@ -331,56 +342,13 @@ func Distribute() func(c *gin.Context) {
 				channel = pinned
 				c.Set(ctxkey.ResponseStateAffinityChannelId, pinned.Id)
 			} else {
-				selectChannel := func(ignoreFirstPriority bool, exclude map[int]bool) (*model.Channel, error) {
-					if requestModel == "" && isResponseWSHandshake {
-						return selectResponseWebSocketChannelWithoutModel(c, userGroup, relayMode, ignoreFirstPriority)
-					}
-
-					for {
-						candidate, err := model.CacheGetRandomSatisfiedChannelExcludingWithContext(gmw.Ctx(c), userGroup, requestModel, ignoreFirstPriority, exclude, false)
-						if err != nil {
-							return nil, errors.Wrap(err, "select channel from cache")
-						}
-
-						// Check endpoint support
-						if !channelSupportsEndpointWithContext(c, candidate, relayMode) {
-							exclude[candidate.Id] = true
-							lg.Debug("channel skipped - does not support requested endpoint",
-								zap.Int("channel_id", candidate.Id),
-								zap.String("channel_name", candidate.Name),
-								zap.String("endpoint", channeltype.RelayModeToEndpointName(relayMode)))
-							continue
-						}
-						if !channelSupportsResponseWebSocket(candidate, relayMode, isResponseWSHandshake) {
-							exclude[candidate.Id] = true
-							lg.Debug("channel skipped - does not support response websocket transport",
-								zap.Int("channel_id", candidate.Id),
-								zap.String("channel_name", candidate.Name),
-								zap.Int("channel_type", candidate.Type))
-							continue
-						}
-						return candidate, nil
-					}
-				}
-
-				exclude := make(map[int]bool)
 				var err error
-				channel, err = selectChannel(false, exclude)
+				channel, err = selectChannelForRequest(c, userGroup, requestModel, relayMode, isResponseWSHandshake)
 				if err != nil {
-					lg.Info("no highest priority channels available; trying lower priority channels",
-						zap.String("model", requestModel),
-						zap.String("group", userGroup),
-					)
-					channel, err = selectChannel(true, exclude)
-					if err != nil {
-						message := fmt.Sprintf("No available channels for Model %s under Group %s", requestModel, userGroup)
-						// No channel serves this model for this group: an operator
-						// configuration condition, not a server fault. Marking it is
-						// what will allow the deprecated substring fallback in
-						// shouldLogAsWarning to be deleted.
-						AbortWithError(c, http.StatusServiceUnavailable, errkind.ConfigErr(errors.New(message)))
-						return
-					}
+					// The helper marks "no channel serves this model for this group"
+					// as an operator configuration condition, not a server fault.
+					AbortWithError(c, http.StatusServiceUnavailable, err)
+					return
 				}
 			}
 		}
@@ -395,6 +363,89 @@ func Distribute() func(c *gin.Context) {
 	}
 }
 
+// selectChannelForRequest selects a channel for an unpinned relay request using
+// the shared distribution policy: the highest-priority tier first, then the
+// lower tiers, skipping candidates that do not serve the relay mode's endpoint
+// or the Response API WebSocket transport. Distribute and
+// SelectLiveSessionChannel both use it so the policy has one implementation.
+//
+// Parameters:
+//   - c: current gin context; supplies the request logger, the request context
+//     and the requested model used by endpoint filtering.
+//   - userGroup: caller's resolved group.
+//   - requestModel: requested model; empty only for a model-less Response API
+//     WebSocket handshake, which selects by group and endpoint instead.
+//   - relayMode: resolved relay mode, used for endpoint filtering.
+//   - isResponseWSHandshake: whether the request is a Response API WebSocket handshake.
+//
+// Returns:
+//   - *model.Channel: the selected channel.
+//   - error: an errkind.ConfigErr "No available channels for Model %s under
+//     Group %s" when no tier yields an eligible channel.
+func selectChannelForRequest(c *gin.Context, userGroup, requestModel string, relayMode int, isResponseWSHandshake bool) (*model.Channel, error) {
+	lg := gmw.GetLogger(c)
+	selectTier := func(ignoreFirstPriority bool, exclude map[int]bool) (*model.Channel, error) {
+		if requestModel == "" && isResponseWSHandshake {
+			return selectResponseWebSocketChannelWithoutModel(c, userGroup, relayMode, ignoreFirstPriority)
+		}
+
+		for {
+			candidate, err := model.CacheGetRandomSatisfiedChannelExcludingWithContext(gmw.Ctx(c), userGroup, requestModel, ignoreFirstPriority, exclude, false)
+			if err != nil {
+				return nil, errors.Wrap(err, "select channel from cache")
+			}
+
+			// Check endpoint support
+			if !channelSupportsEndpointWithContext(c, candidate, relayMode) {
+				exclude[candidate.Id] = true
+				lg.Debug("channel skipped - does not support requested endpoint",
+					zap.Int("channel_id", candidate.Id),
+					zap.String("channel_name", candidate.Name),
+					zap.String("endpoint", channeltype.RelayModeToEndpointName(relayMode)))
+				continue
+			}
+			if !channelSupportsResponseWebSocket(candidate, relayMode, isResponseWSHandshake) {
+				exclude[candidate.Id] = true
+				lg.Debug("channel skipped - does not support response websocket transport",
+					zap.Int("channel_id", candidate.Id),
+					zap.String("channel_name", candidate.Name),
+					zap.Int("channel_type", candidate.Type))
+				continue
+			}
+			return candidate, nil
+		}
+	}
+
+	exclude := make(map[int]bool)
+	channel, err := selectTier(false, exclude)
+	if err == nil {
+		return channel, nil
+	}
+	lg.Info("no highest priority channels available; trying lower priority channels",
+		zap.String("model", requestModel),
+		zap.String("group", userGroup),
+		zap.String("reason", errMessage(err)),
+	)
+	channel, err = selectTier(true, exclude)
+	if err != nil {
+		// The cause stays at DEBUG: the client-facing message must not change.
+		lg.Debug("no lower priority channels available",
+			zap.String("model", requestModel),
+			zap.String("group", userGroup),
+			zap.String("reason", errMessage(err)),
+		)
+		// No channel serves this model for this group: an operator configuration
+		// condition, not a server fault. Marking it is what will allow the
+		// deprecated substring fallback in shouldLogAsWarning to be deleted.
+		return nil, errkind.ConfigErr(errors.Errorf("No available channels for Model %s under Group %s", requestModel, userGroup))
+	}
+	return channel, nil
+}
+
+// SetupContextForSelectedChannel binds a selected channel to the request: group
+// ratio, channel identity, credentials, base URL, model mapping and typed config.
+// Parameters: c is the request context, channel the selected channel and
+// modelName the requested model. It writes no HTTP response.
 func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, modelName string) {
 	lg := gmw.GetLogger(c)
 	// One channel can serve several groups, each with its own ratio; bill the

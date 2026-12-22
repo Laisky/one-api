@@ -223,6 +223,10 @@
           "label": "图像生成"
         },
         "label": "支持的端点",
+        "live": {
+          "description": "GPT-Live API 通过 /v1/live/sessions 上的 WebSocket 提供低延迟语音会话，模型在首条 session.start 消息中指定。网关仅转发 WebSocket 传输：WebRTC、SIP 以及会话控制端点会绕过网关计费，因此会被拒绝。",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "说明",
           "example": "cURL 示例",

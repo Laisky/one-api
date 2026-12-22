@@ -15,7 +15,6 @@ import (
 	"github.com/Laisky/one-api/common/relayctx"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/meta"
-	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/realtime"
 )
@@ -94,14 +93,7 @@ func (g *liveSpendGate) Priceable(e realtime.Estimate) error {
 // record is validated token usage and group the group multiplier. Returns: the
 // rounded quota and whether any bucket was unpriceable (a lower bound).
 func (g *liveSpendGate) priceRecord(record realtime.Record, group float64) (int64, bool) {
-	ledger := realtime.NewLedger()
-	ledger.Records = []realtime.Record{record}
-	ledger.InputTokens, ledger.OutputTokens = record.Tokens.Input, record.Tokens.Output
-	input := g.pricing
-	input.GroupRatio = group
-	input.Usage = &relaymodel.Usage{Realtime: ledger}
-	result := quota.Compute(input)
-	return result.TotalQuota, result.UnpricedUsage
+	return priceRealtimeRecord(g.pricing, record, group)
 }
 
 // priceEstimate bounds unreceipted work with the admitted tariff. Parameters:
@@ -171,20 +163,12 @@ func (g *liveSpendGate) Ensure(pending realtime.Estimate) error {
 func (g *liveSpendGate) topUpLocked(delta int64) error {
 	ctx, cancel := context.WithTimeout(g.ctx, liveSpendTopUpTimeout)
 	defer cancel()
-	amount := max(delta, g.chunk)
-	err := model.PreConsumeTokenQuota(ctx, g.tokenID, amount)
-	if err != nil && amount > delta {
-		amount = delta
-		err = model.PreConsumeTokenQuota(ctx, g.tokenID, amount)
-	}
+	amount, err := extendRealtimeReservation(ctx, g.lg, g.tokenID, g.userID, g.chunk, delta)
 	if err != nil {
 		return errors.Wrap(err, "extend Gemini Live reservation")
 	}
 	g.reserved += amount
 	g.topUps++
-	if cacheErr := model.CacheDecreaseUserQuota(ctx, g.userID, amount); cacheErr != nil {
-		g.lg.Warn("failed to sync user quota cache after Live reservation", zap.Error(cacheErr))
-	}
 	g.lg.Debug("Gemini Live session budget extended", zap.Int64("increment_quota", amount),
 		zap.Int64("reserved_quota", g.reserved), zap.Int64("committed_quota", g.committed))
 	return nil

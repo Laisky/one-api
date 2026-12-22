@@ -347,6 +347,8 @@ func shouldCheckModel(c *gin.Context) bool {
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/realtime") {
 		return true
 	}
+	// /v1/live is deliberately absent: a GPT-Live handshake names its model only
+	// in the first session.start WebSocket frame, where the handler enforces it.
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/images") {
 		return true
 	}

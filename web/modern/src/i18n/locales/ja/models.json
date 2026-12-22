@@ -4,6 +4,7 @@
     "clear_filters": "フィルターをクリア",
     "description": "サーバーがサポートするすべてのモデルを、チャネル/アダプターごとにグループ化し、価格情報とともに表示します。",
     "detail": {
+      "active_rate": "アクティブレート",
       "audio": "音声",
       "audio_pricing": "音声価格",
       "base_price": "基本価格",
@@ -53,6 +54,7 @@
       "per_doc_page": "文書1ページ",
       "per_image": "1枚あたり",
       "per_image_unit": "画像1枚",
+      "per_minute": "1分あたり",
       "per_page": "1ページあたり",
       "per_page_label": "1ページあたり",
       "per_page_pricing": "ページ単位の価格",
@@ -66,6 +68,7 @@
       "resolution": "解像度",
       "size": "サイズ",
       "standard_price_inactive": "標準価格（現在は適用外）",
+      "standby_rate": "スタンバイレート",
       "supported_features": "対応機能",
       "supported_reasoning_efforts": "対応推論強度",
       "supported_sampling_parameters": "対応サンプリングパラメータ",

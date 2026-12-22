@@ -4,6 +4,7 @@
     "clear_filters": "Effacer les filtres",
     "description": "Parcourez tous les modèles pris en charge par le serveur, regroupés par canal/adaptateur avec des informations de tarification.",
     "detail": {
+      "active_rate": "Tarif actif",
       "audio": "Audio",
       "audio_pricing": "Tarification audio",
       "base_price": "Prix de base",
@@ -53,6 +54,7 @@
       "per_doc_page": "Par page doc.",
       "per_image": "par image",
       "per_image_unit": "Par image",
+      "per_minute": "par minute",
       "per_page": "par page",
       "per_page_label": "Par page",
       "per_page_pricing": "Tarification par page",
@@ -66,6 +68,7 @@
       "resolution": "Résolution",
       "size": "Taille",
       "standard_price_inactive": "Prix standard (non applicable actuellement)",
+      "standby_rate": "Tarif en veille",
       "supported_features": "Fonctionnalités prises en charge",
       "supported_reasoning_efforts": "Efforts de raisonnement pris en charge",
       "supported_sampling_parameters": "Paramètres d'échantillonnage pris en charge",

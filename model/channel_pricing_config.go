@@ -74,6 +74,9 @@ type AudioPricingLocal struct {
 	PromptTokensPerSecond     float64 `json:"prompt_tokens_per_second,omitempty"`
 	CompletionTokensPerSecond float64 `json:"completion_tokens_per_second,omitempty"`
 	UsdPerSecond              float64 `json:"usd_per_second,omitempty"`
+	// PausedUsdPerSecond is the USD per billable second while a duration-priced
+	// session's inference is paused (standby); zero is unpriced, never free.
+	PausedUsdPerSecond float64 `json:"paused_usd_per_second,omitempty"`
 }
 
 // ImagePricingLocal mirrors adaptor.ImagePricingConfig for persistence.
@@ -491,14 +494,6 @@ func validateAudioPricingLocal(cfg *AudioPricingLocal, modelName string) (bool, 
 		return false, errors.Wrapf(err, "audio pricing for model %s", modelName)
 	}
 	return hasAudioPricingData(cfg), nil
-}
-
-func hasAudioPricingData(cfg *AudioPricingLocal) bool {
-	if cfg == nil {
-		return false
-	}
-	return cfg.PromptRatio != 0 || cfg.CompletionRatio != 0 || cfg.PromptTokensPerSecond != 0 ||
-		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
 }
 
 func validateImagePricingLocal(cfg *ImagePricingLocal, modelName string) (bool, error) {

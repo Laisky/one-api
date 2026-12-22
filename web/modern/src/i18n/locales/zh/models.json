@@ -4,6 +4,7 @@
     "clear_filters": "清除筛选",
     "description": "浏览服务器支持的所有模型，按渠道/适配器分组并显示定价信息。",
     "detail": {
+      "active_rate": "活跃费率",
       "audio": "音频",
       "audio_pricing": "音频定价",
       "base_price": "基础价格",
@@ -53,6 +54,7 @@
       "per_doc_page": "每页文档",
       "per_image": "每张图片",
       "per_image_unit": "每张图片",
+      "per_minute": "每分钟",
       "per_page": "每页",
       "per_page_label": "每页",
       "per_page_pricing": "按页计费",
@@ -66,6 +68,7 @@
       "resolution": "分辨率",
       "size": "尺寸",
       "standard_price_inactive": "标准价格（当前未生效）",
+      "standby_rate": "待机费率",
       "supported_features": "支持的功能",
       "supported_reasoning_efforts": "支持的推理强度",
       "supported_sampling_parameters": "支持的采样参数",

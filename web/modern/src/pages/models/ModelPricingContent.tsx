@@ -3,6 +3,8 @@ import { Separator } from '@/components/ui/separator';
 import { formatTierThreshold } from './tier-threshold';
 import { AudioTariffDetails } from './AudioTariffDetails';
 import { CurrentTariffNotice } from './CurrentTariffNotice';
+import { isDurationOnlyTariff } from './duration-pricing';
+import { DurationRateCells } from './DurationRateCells';
 import { applyDisplayTariff, selectEffectiveTariff } from './effective-tariff';
 import type { ModelDisplayData } from './ModelPricingModal';
 import { ModelPricingWindows } from './ModelPricingWindows';
@@ -164,8 +166,8 @@ export function PricingContent({
 
       <CurrentTariffNotice selection={tariffSelection} tr={tr} />
 
-      {/* Text token pricing — hidden for flat per-call and per-page billing models */}
-      {!data.per_call_pricing && !data.per_page_pricing && (
+      {/* Text token pricing — hidden for flat per-call, per-page and duration-only billing models */}
+      {!data.per_call_pricing && !data.per_page_pricing && !isDurationOnlyTariff(data) && (
         <PricingSection title={tr('text_tokens', 'Text Token Pricing')} icon="text">
           <PriceGrid>
             <PriceCell label={tr('input', 'Input')} sublabel={tr('per_1m', 'per 1M tokens')} value={data.input_price} tr={tr} />
@@ -447,15 +449,7 @@ export function PricingContent({
         <PricingSection title={tr('audio_pricing', 'Audio Pricing')} icon="audio">
           <PriceGrid>
             <AudioTariffDetails pricing={data.audio_pricing} />
-            {data.audio_pricing.usd_per_second !== undefined && data.audio_pricing.usd_per_second > 0 && (
-              <PriceCell
-                label={tr('base_rate', 'Base Rate')}
-                sublabel={tr('per_second', 'per second')}
-                value={data.audio_pricing.usd_per_second}
-                tr={tr}
-                raw
-              />
-            )}
+            <DurationRateCells pricing={data.audio_pricing} tr={tr} />
             {data.audio_pricing.prompt_token_ratio !== undefined && data.audio_pricing.prompt_token_ratio > 0 && (
               <div className="rounded-lg border bg-muted/30 p-3">
                 <div className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">

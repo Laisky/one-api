@@ -175,7 +175,7 @@ In Modern UI (`web/modern/src/pages/channels`), billing-relevant fields are:
      - `time_windows`
      - `max_tokens`
      - `video` (`per_second_usd`, `base_resolution`, `resolution_multipliers`)
-     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`)
+     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`, `paused_usd_per_second`)
      - `image` (`price_per_image_usd`, `prompt_ratio`, size/quality multipliers, min/max images, etc.)
      - `embedding` (`text_token_ratio`, modality token ratios, direct USD-per-unit fields)
    - Example:
@@ -233,6 +233,7 @@ Per-model object keys currently accepted/persisted by channel config (`model.Mod
   - `prompt_tokens_per_second` (`number`, `>=0`)
   - `completion_tokens_per_second` (`number`, `>=0`)
   - `usd_per_second` (`number`, `>=0`)
+  - `paused_usd_per_second` (`number`, `>=0`): USD per paused (standby) second of a duration-priced session such as GPT-Live; zero or omitted means paused time is unpriced (the receipt is flagged as an estimate), never free.
 - `image` (`object`):
   - `price_per_image_usd` (`number`, `>=0`)
   - `prompt_ratio` (`number`, `>=0`)

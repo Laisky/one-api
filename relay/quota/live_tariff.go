@@ -331,9 +331,9 @@ func validLivePrice(n float64) bool { return n >= 0 && !math.IsNaN(n) && !math.I
 func validateLiveEntry(local model.ModelConfigLocal) error {
 	values := []float64{local.Ratio, local.CompletionRatio}
 	if local.Audio != nil {
-		values = append(values, local.Audio.PromptRatio, local.Audio.CompletionRatio, local.Audio.UsdPerSecond)
-		if local.Audio.UsdPerSecond != 0 {
-			return errors.Wrap(ErrRealtimePriceUnavailable, "Live audio is token-priced; remove audio usd_per_second")
+		values = append(values, local.Audio.PromptRatio, local.Audio.CompletionRatio, local.Audio.UsdPerSecond, local.Audio.PausedUsdPerSecond)
+		if local.Audio.UsdPerSecond != 0 || local.Audio.PausedUsdPerSecond != 0 {
+			return errors.Wrap(ErrRealtimePriceUnavailable, "Live audio is token-priced; remove audio usd_per_second and paused_usd_per_second")
 		}
 	}
 	if local.Image != nil {
@@ -352,9 +352,9 @@ func validateLiveEntry(local model.ModelConfigLocal) error {
 func validateLiveConfig(cfg adaptor.ModelConfig) error {
 	values := []float64{cfg.Ratio, cfg.CompletionRatio}
 	if cfg.Audio != nil {
-		values = append(values, cfg.Audio.PromptRatio, cfg.Audio.CompletionRatio, cfg.Audio.UsdPerSecond)
-		if cfg.Audio.UsdPerSecond != 0 {
-			return errors.Wrap(ErrRealtimePriceUnavailable, "Live audio is token-priced; remove audio usd_per_second")
+		values = append(values, cfg.Audio.PromptRatio, cfg.Audio.CompletionRatio, cfg.Audio.UsdPerSecond, cfg.Audio.PausedUsdPerSecond)
+		if cfg.Audio.UsdPerSecond != 0 || cfg.Audio.PausedUsdPerSecond != 0 {
+			return errors.Wrap(ErrRealtimePriceUnavailable, "Live audio is token-priced; remove audio usd_per_second and paused_usd_per_second")
 		}
 	}
 	if cfg.Image != nil {

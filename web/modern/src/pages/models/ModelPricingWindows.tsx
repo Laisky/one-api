@@ -164,6 +164,15 @@ export function ModelPricingWindows({
                 raw
               />
             )}
+            {(window.overlay.audio_pricing?.paused_usd_per_second ?? 0) > 0 && (
+              <PriceCell
+                label={tr('standby_rate', 'Standby Rate')}
+                sublabel={tr('per_second', 'per second')}
+                value={window.overlay.audio_pricing?.paused_usd_per_second ?? 0}
+                tr={tr}
+                raw
+              />
+            )}
           </PriceGrid>
           {overlayEmbeddingPriced && (
             <div className="mt-3 rounded-lg border bg-muted/30 p-3 text-xs">

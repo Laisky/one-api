@@ -156,6 +156,7 @@ type AudioDisplayPricing struct {
 	PromptTokensPerSecond     float64 `json:"prompt_tokens_per_second,omitempty"`     // Tokens generated per second of prompt audio
 	CompletionTokensPerSecond float64 `json:"completion_tokens_per_second,omitempty"` // Tokens generated per second of completion audio
 	UsdPerSecond              float64 `json:"usd_per_second,omitempty"`               // Direct USD per second pricing
+	PausedUsdPerSecond        float64 `json:"paused_usd_per_second,omitempty"`        // USD per paused (standby) session second; zero is unpriced, not free
 }
 
 // ImageDisplayPricing represents detailed image pricing for display
@@ -304,6 +305,7 @@ func buildAudioDisplayPricing(cfg *adaptorpkg.AudioPricingConfig) *AudioDisplayP
 		PromptTokensPerSecond:     cfg.PromptTokensPerSecond,
 		CompletionTokensPerSecond: cfg.CompletionTokensPerSecond,
 		UsdPerSecond:              cfg.UsdPerSecond,
+		PausedUsdPerSecond:        cfg.PausedUsdPerSecond,
 		InputUnit:                 cfg.InputUnit,
 		InputPriceUsd:             cfg.InputPriceUsd,
 		InputPriceQuantity:        cfg.InputPriceQuantity,
@@ -504,6 +506,7 @@ func convertLocalDisplayConfig(cfg model.ModelConfigLocal) adaptorpkg.ModelConfi
 			PromptTokensPerSecond:     cfg.Audio.PromptTokensPerSecond,
 			CompletionTokensPerSecond: cfg.Audio.CompletionTokensPerSecond,
 			UsdPerSecond:              cfg.Audio.UsdPerSecond,
+			PausedUsdPerSecond:        cfg.Audio.PausedUsdPerSecond,
 			InputUnit:                 cfg.Audio.InputUnit,
 			InputPriceUsd:             cfg.Audio.InputPriceUsd,
 			InputPriceQuantity:        cfg.Audio.InputPriceQuantity,
