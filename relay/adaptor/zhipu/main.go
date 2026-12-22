@@ -253,6 +253,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 	}
 	fullTextResponse := responseZhipu2OpenAI(&zhipuResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "chatglm")
+	openai.CompleteAnswerUsage(c, fullTextResponse)
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil

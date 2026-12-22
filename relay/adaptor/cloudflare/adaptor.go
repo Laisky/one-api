@@ -63,7 +63,8 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, metaInfo
 // ConvertRequest converts supported OpenAI request modes to the schema accepted
 // by the selected Cloudflare OpenAI-compatible endpoint. Chat and legacy
 // Completions requests that set no output limit carry the gateway-resolved
-// default as max_tokens, and every Chat message states its content.
+// default as max_tokens, every Chat message states its content, and streamed
+// requests ask for their usage.
 func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("cloudflare request is nil")
@@ -73,11 +74,13 @@ func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.G
 	case relaymode.ChatCompletions:
 		applyDefaultOutputLimit(request)
 		requireMessageContent(request)
+		openaicompatible.RequestStreamUsage(request)
 		return request, nil
 	case relaymode.Embeddings, relaymode.ResponseAPI:
 		return request, nil
 	case relaymode.Completions:
 		applyDefaultOutputLimit(request)
+		openaicompatible.RequestStreamUsage(request)
 		return convertCompletionToChatRequest(request)
 	default:
 		return nil, errors.Errorf("cloudflare relay mode %d is not supported", relayMode)
@@ -94,7 +97,7 @@ func (a *Adaptor) ConvertImageRequest(_ *gin.Context, _ *model.ImageRequest) (an
 // Chat Completions request while preserving tools, structured content, streaming,
 // and the context markers needed for response conversion.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	converted, err := openaicompatible.ConvertClaudeRequest(c, request)
+	converted, err := openaicompatible.ConvertClaudeRequestWithUsage(c, request)
 	if err != nil {
 		return nil, errors.Wrap(err, "convert Claude Messages request for Cloudflare")
 	}

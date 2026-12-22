@@ -141,6 +141,19 @@ func embeddingResponseBaidu2OpenAI(response *EmbeddingResponse) *openai.Embeddin
 	return &openAIEmbeddingResponse
 }
 
+// applyBaiduStreamUsage takes over the counts of a stream event, which grow from event
+// to event. Everything in the total that is not input is output. Parameters: usage is
+// the running usage, changed in place, and reported the usage of the event; an event
+// without one changes nothing.
+func applyBaiduStreamUsage(usage *model.Usage, reported model.Usage) {
+	if reported.PromptTokens == 0 && reported.TotalTokens == 0 {
+		return
+	}
+	usage.PromptTokens = reported.PromptTokens
+	usage.CompletionTokens = max(reported.TotalTokens-reported.PromptTokens, reported.CompletionTokens)
+	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+}
+
 func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	lg := gmw.GetLogger(c)
 	var usage model.Usage
@@ -168,11 +181,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 				continue
 			}
 			providerEnded = providerEnded || baiduResponse.IsEnd
-			if baiduResponse.Usage.TotalTokens != 0 {
-				usage.TotalTokens = baiduResponse.Usage.TotalTokens
-				usage.PromptTokens = baiduResponse.Usage.PromptTokens
-				usage.CompletionTokens = baiduResponse.Usage.TotalTokens - baiduResponse.Usage.PromptTokens
-			}
+			applyBaiduStreamUsage(&usage, baiduResponse.Usage)
 			response := streamResponseBaidu2OpenAI(&baiduResponse)
 			response.Model = openai_compatible.ResponseModelName(c, response.Model)
 			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
@@ -194,11 +203,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			continue
 		}
 		providerEnded = providerEnded || baiduResponse.IsEnd
-		if baiduResponse.Usage.TotalTokens != 0 {
-			usage.TotalTokens = baiduResponse.Usage.TotalTokens
-			usage.PromptTokens = baiduResponse.Usage.PromptTokens
-			usage.CompletionTokens = baiduResponse.Usage.TotalTokens - baiduResponse.Usage.PromptTokens
-		}
+		applyBaiduStreamUsage(&usage, baiduResponse.Usage)
 		response := streamResponseBaidu2OpenAI(&baiduResponse)
 		response.Model = openai_compatible.ResponseModelName(c, response.Model)
 		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
@@ -253,6 +258,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 	}
 	fullTextResponse := responseBaidu2OpenAI(&baiduResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "ernie-bot")
+	openai.CompleteAnswerUsage(c, fullTextResponse)
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil

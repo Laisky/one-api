@@ -15,6 +15,8 @@ type Message struct {
 	Role    string   `json:"role,omitempty"`
 	Content string   `json:"content,omitempty"`
 	Images  []string `json:"images,omitempty"`
+	// Thinking is the reasoning text of an answer. eval_count includes it.
+	Thinking string `json:"thinking,omitempty"`
 }
 
 type ChatRequest struct {
@@ -50,4 +52,6 @@ type EmbeddingResponse struct {
 	Error      string      `json:"error,omitempty"`
 	Model      string      `json:"model"`
 	Embeddings [][]float64 `json:"embeddings"`
+	// PromptEvalCount is the number of input tokens.
+	PromptEvalCount int `json:"prompt_eval_count,omitempty"`
 }

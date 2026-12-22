@@ -139,6 +139,10 @@ func streamResponseXunfei2OpenAI(c *gin.Context, xunfeiResponse *ChatResponse) *
 	}
 	var choice openai.ChatCompletionsStreamResponseChoice
 	choice.Delta.Content = xunfeiResponse.Payload.Choices.Text[0].Content
+	choice.Delta.ToolCalls = getToolCalls(xunfeiResponse)
+	for i := range choice.Delta.ToolCalls {
+		choice.Delta.ToolCalls[i].Index = &i
+	}
 	if xunfeiResponse.Payload.Choices.Status == 2 {
 		choice.FinishReason = &constant.StopFinishReason
 	}
@@ -185,7 +189,6 @@ func buildXunfeiAuthUrl(hostUrl string, apiKey, apiSecret string) (string, error
 }
 
 func StreamHandler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpenAIRequest, appId string, apiSecret string, apiKey string) (*model.ErrorWithStatusCode, *model.Usage) {
-	lg := gmw.GetLogger(c)
 	domain, authUrl, err := getXunfeiAuthUrl(meta.Config.APIVersion, apiKey, apiSecret)
 	if err != nil {
 		return openai.ErrorWrapper(err, "xunfei_auth_url_failed", http.StatusInternalServerError), nil
@@ -194,6 +197,14 @@ func StreamHandler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpe
 	if err != nil {
 		return openai.ErrorWrapper(err, "xunfei_request_failed", http.StatusInternalServerError), nil
 	}
+	return streamAnswer(c, dataChan, stopChan)
+}
+
+// streamAnswer renders the frames of a Spark answer as a Chat stream. Parameters: c is
+// the request context, dataChan delivers the frames and stopChan the end of the
+// connection. Returns: no error, and the usage that Spark reports in its last frame.
+func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan bool) (*model.ErrorWithStatusCode, *model.Usage) {
+	lg := gmw.GetLogger(c)
 	common.SetEventStreamHeaders(c)
 	var usage model.Usage
 	providerEnded := false
@@ -233,36 +244,61 @@ func Handler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpenAIReq
 	if err != nil {
 		return openai.ErrorWrapper(err, "xunfei_request_failed", http.StatusInternalServerError), nil
 	}
+	return bufferAnswer(c, dataChan, stopChan)
+}
+
+// bufferAnswer collects the frames of a Spark answer and renders one chat completion.
+// An answer that ends without a text frame is a failure, but the text and the function
+// call that arrived before it are paid. Parameters: c is the request context, dataChan
+// delivers the frames and stopChan the end of the connection. Returns: any error, and
+// the usage, nil when nothing was generated.
+func bufferAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan bool) (*model.ErrorWithStatusCode, *model.Usage) {
 	var usage model.Usage
 	var content string
+	var call *model.Function
 	var xunfeiResponse ChatResponse
 	stop := false
 	for !stop {
 		select {
 		case xunfeiResponse = <-dataChan:
+			usage.PromptTokens += xunfeiResponse.Payload.Usage.Text.PromptTokens
+			usage.CompletionTokens += xunfeiResponse.Payload.Usage.Text.CompletionTokens
+			usage.TotalTokens += xunfeiResponse.Payload.Usage.Text.TotalTokens
 			if len(xunfeiResponse.Payload.Choices.Text) == 0 {
 				continue
 			}
 			content += xunfeiResponse.Payload.Choices.Text[0].Content
-			usage.PromptTokens += xunfeiResponse.Payload.Usage.Text.PromptTokens
-			usage.CompletionTokens += xunfeiResponse.Payload.Usage.Text.CompletionTokens
-			usage.TotalTokens += xunfeiResponse.Payload.Usage.Text.TotalTokens
+			if requested := xunfeiResponse.Payload.Choices.Text[0].FunctionCall; requested != nil {
+				call = requested
+			}
 		case stop = <-stopChan:
 		}
 	}
-	if len(xunfeiResponse.Payload.Choices.Text) == 0 {
-		return openai.ErrorWrapper(errors.New("xunfei empty response detected"), "xunfei_empty_response_detected", http.StatusInternalServerError), nil
+	empty := len(xunfeiResponse.Payload.Choices.Text) == 0
+	if empty {
+		if content == "" && call == nil {
+			return openai.ErrorWrapper(errors.New("xunfei empty response detected"), "xunfei_empty_response_detected", http.StatusInternalServerError), nil
+		}
+		xunfeiResponse.Payload.Choices.Text = make([]ChatResponseTextItem, 1)
 	}
 	xunfeiResponse.Payload.Choices.Text[0].Content = content
+	xunfeiResponse.Payload.Choices.Text[0].FunctionCall = call
 
 	response := responseXunfei2OpenAI(c, &xunfeiResponse)
+	response.Usage = usage
+	openai.CompleteAnswerUsage(c, response)
+	if empty {
+		return openai.ErrorWrapper(errors.New("xunfei answer ended without its last frame"), "xunfei_empty_response_detected", http.StatusInternalServerError), &response.Usage
+	}
 	jsonResponse, err := json.Marshal(response)
 	if err != nil {
-		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil
+		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), &response.Usage
 	}
 	c.Writer.Header().Set("Content-Type", "application/json")
-	_, _ = c.Writer.Write(jsonResponse)
-	return nil, &usage
+	if _, err := c.Writer.Write(jsonResponse); err != nil {
+		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &response.Usage
+	}
+	return nil, &response.Usage
 }
 
 func xunfeiMakeRequest(textRequest model.GeneralOpenAIRequest, domain, authUrl, appId string) (chan ChatResponse, chan bool, error) {

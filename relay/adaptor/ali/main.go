@@ -273,7 +273,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 				continue
 			}
 			providerEnded = providerEnded || aliStreamEnded(&aliResponse)
-			if aliResponse.Usage.OutputTokens != 0 {
+			if aliResponse.Usage.InputTokens != 0 || aliResponse.Usage.OutputTokens != 0 {
 				applyAliStreamUsage(&usage, aliResponse.Usage)
 			}
 			response := streamResponseAli2OpenAI(&aliResponse)
@@ -300,7 +300,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			continue
 		}
 		providerEnded = providerEnded || aliStreamEnded(&aliResponse)
-		if aliResponse.Usage.OutputTokens != 0 {
+		if aliResponse.Usage.InputTokens != 0 || aliResponse.Usage.OutputTokens != 0 {
 			applyAliStreamUsage(&usage, aliResponse.Usage)
 		}
 		response := streamResponseAli2OpenAI(&aliResponse)
@@ -359,6 +359,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 	}
 	fullTextResponse := responseAli2OpenAI(&aliResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "qwen")
+	openai.CompleteAnswerUsage(c, fullTextResponse)
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil

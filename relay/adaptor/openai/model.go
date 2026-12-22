@@ -238,6 +238,17 @@ type ChatCompletionsStreamResponse struct {
 	Usage   *model.Usage                          `json:"usage,omitempty"`
 }
 
+// EachDelta calls visit with the message of every choice. Parameters: visit must not
+// keep the pointer.
+func (r *ChatCompletionsStreamResponse) EachDelta(visit func(delta *model.Message)) {
+	if r == nil {
+		return
+	}
+	for i := range r.Choices {
+		visit(&r.Choices[i].Delta)
+	}
+}
+
 // CompletionsStreamResponse represents the response structure
 // for text completions in streaming mode
 type CompletionsStreamResponse struct {

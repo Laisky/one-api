@@ -307,6 +307,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		request.PresencePenalty = nil
 		request.FrequencyPenalty = nil
 	}
+	openai_compatible.RequestStreamUsage(request)
 	return request, nil
 }
 
@@ -359,7 +360,7 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, request *model.ImageReques
 // Returns the converted request or an error if conversion fails.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
 	// Use the shared OpenAI-compatible Claude Messages conversion
-	return openai_compatible.ConvertClaudeRequest(c, request)
+	return openai_compatible.ConvertClaudeRequestWithUsage(c, request)
 }
 
 // DoRequest sends the HTTP request to the x.AI API endpoint.

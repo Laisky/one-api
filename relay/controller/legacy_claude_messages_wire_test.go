@@ -141,7 +141,7 @@ type legacyClaudeFixture struct {
 var legacyClaudeTariff = model.ModelConfigLocal{Ratio: 2, CompletionRatio: 3}
 
 // legacyClaudeRequest returns the client endpoint and body for protocol.
-// Parameters: protocol is chat or messages, modelName the client model, and
+// Parameters: protocol is chat, messages or responses, modelName the client model, and
 // stream selects SSE. Returns: the path and JSON body.
 func legacyClaudeRequest(protocol, modelName string, stream bool) (string, string) {
 	streamField := ""

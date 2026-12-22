@@ -42,14 +42,19 @@ type usageLedgerCase struct {
 	age time.Duration
 	// truncate ends a stream without a finish reason or terminal event.
 	truncate bool
-	local    *model.ModelConfigLocal
+	// usageOnRequest reports the usage of a Chat stream only to a request with
+	// stream_options.include_usage, as OpenAI documents it.
+	usageOnRequest bool
+	local          *model.ModelConfigLocal
 }
 
 // usageLedgerOutcome is what the client received and what the ledger charged.
 type usageLedgerOutcome struct {
 	charge int64
 	log    model.Log
-	body   string
+	// sent is the last body that the provider received.
+	sent string
+	body string
 	// failure is the error of the relay helper.
 	failure *relaymodel.ErrorWithStatusCode
 }
@@ -136,9 +141,15 @@ func runUsageLedger(t *testing.T, tc usageLedgerCase) usageLedgerOutcome {
 	previousBuffer := config.PreConsumedQuota
 	config.PreConsumedQuota = 0
 	t.Cleanup(func() { config.PreConsumedQuota = previousBuffer })
+	var sent string
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		writeUsageLedgerAnswer(w, r.URL.Path, tc)
+		raw, _ := io.ReadAll(r.Body)
+		sent = string(raw)
+		answer := tc
+		if tc.usageOnRequest && !strings.Contains(sent, `"include_usage":true`) {
+			answer.chatUsage = ""
+		}
+		writeUsageLedgerAnswer(w, r.URL.Path, answer)
 	}))
 	t.Cleanup(upstream.Close)
 	previousClient := client.HTTPClient
@@ -163,6 +174,10 @@ func runUsageLedger(t *testing.T, tc usageLedgerCase) usageLedgerOutcome {
 	if tc.channel == channeltype.OpenAI && tc.protocol == "responses" {
 		// Only an official base URL is served natively.
 		base += "/api.openai.com"
+	}
+	if tc.channel == channeltype.Cloudflare {
+		// An address with its account needs no channel configuration.
+		base += "/client/v4/accounts/acct/ai"
 	}
 	c, w, id := protocolContext(t, tc.channel, tc.model, path, body+stream+tc.fields+"}", base, balance, 1, false, tc.local)
 	if tc.age > 0 {
@@ -191,7 +206,7 @@ func runUsageLedger(t *testing.T, tc usageLedgerCase) usageLedgerOutcome {
 	charge := balance - reloadUserQuota(t)
 	require.EqualValues(t, charge, logs[0].Quota)
 	require.Equal(t, charge, requestCostQuota(t, id))
-	outcome.charge, outcome.log, outcome.body = charge, logs[0], w.Body.String()
+	outcome.charge, outcome.log, outcome.body, outcome.sent = charge, logs[0], w.Body.String(), sent
 	return outcome
 }
 

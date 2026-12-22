@@ -191,6 +191,8 @@ A provider whose counters already add up is never changed, so reasoning inside `
 
 **Missing counters.** A count that the provider reports is always used. A missing one is derived from `total_tokens` when the other is known, and otherwise counted from the answer: text, reasoning text and tool-call arguments. The prompt, with its images and files, is the count made at admission. Such a charge is never below the reservation.
 
+**Asking for the counters.** Many OpenAI-compatible providers send the usage of a stream only on request. While `ENFORCE_INCLUDE_USAGE` is on, which is the default, the gateway sets `stream_options.include_usage` for them, also for requests that arrive as Claude Messages or Responses. Their Chat clients then receive one more chunk with an empty `choices` list and the usage. Mistral and Cerebras do not document the option and are not asked. For a stream that it converts from another format the gateway also records what it delivered, so a stream without counters, or one that breaks, still costs the text, reasoning and tool-call arguments that reached it.
+
 **Output that nobody can see.** When a stream breaks or an answer has no usage, a model may have reasoned without showing it. The charge then adds a plausible amount of hidden output, recorded as `estimated_hidden_output_tokens`:
 
 - The amount is the larger of `DEFAULT_MAX_TOKEN` (2048) and the seconds since the request started times the provider's highest output speed: 200 tokens per second, 1000 for Groq and 3000 for Cerebras. With several choices it is multiplied by their number.

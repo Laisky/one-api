@@ -44,6 +44,7 @@ func StreamRewriterFromContext(c *gin.Context) StreamRewriteHandler {
 // their existing chunk type without conversion. The returned error mirrors
 // render.ObjectData so existing call sites can keep logging it.
 func RenderStreamChunkWithBridge(c *gin.Context, chunk any) error {
+	recordDelivered(c, chunk)
 	if rw := StreamRewriterFromContext(c); rw != nil {
 		if normalized, ok := normalizeStreamChunk(chunk); ok {
 			if handled, _ := rw.HandleChunk(c, normalized); handled {
@@ -75,13 +76,14 @@ func RenderStreamChunkWithBridge(c *gin.Context, chunk any) error {
 // rewrite bridge active it finalizes usage and emits the Responses API
 // completion events; otherwise it writes the usage chunk, if the caller asked for it and
 // has not received it yet, and the chat-completions `data: [DONE]` sentinel. usage may be
-// nil.
+// nil. Output that it does not count is completed in place, see CompleteDeliveredUsage.
 func FinalizeStreamWithBridge(c *gin.Context, usage *model.Usage) {
 	_ = FinalizeStreamWithBridgeChecked(c, usage)
 }
 
 // FinalizeStreamWithBridgeChecked reports errors writing the terminal stream frame.
 func FinalizeStreamWithBridgeChecked(c *gin.Context, usage *model.Usage) error {
+	usage = finishDelivered(c, usage)
 	if rw := StreamRewriterFromContext(c); rw != nil {
 		rw.FinalizeUsage(usage)
 		if handled, _ := rw.HandleDone(c); handled {

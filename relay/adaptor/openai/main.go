@@ -358,15 +358,9 @@ func visibleChatOutput(choices []TextResponseChoice, modelName string) openai_co
 	var text strings.Builder
 	visible := openai_compatible.VisibleOutput{}
 	for i := range choices {
-		message := &choices[i].Message
-		text.WriteString(message.StringContent())
-		text.WriteString(string(message.Refusal))
-		reasoning := message.ReasoningText()
-		visible.Reasoning = visible.Reasoning || reasoning != ""
-		text.WriteString(reasoning)
-		for index := range message.ToolCalls {
-			text.WriteString(message.ToolCalls[index].CallText())
-		}
+		generated, reasoning := choices[i].Message.GeneratedText()
+		visible.Reasoning = visible.Reasoning || reasoning
+		text.WriteString(generated)
 	}
 	visible.Tokens = CountTokenText(text.String(), modelName)
 	return visible

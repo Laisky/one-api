@@ -125,7 +125,9 @@ func StreamResponseCohere2OpenAI(cohereResponse *StreamResponse) (*openai.ChatCo
 				},
 			},
 		}
-		finishReason = *cohereResponse.Response.FinishReason
+		if reason := cohereResponse.Response.FinishReason; reason != nil {
+			finishReason = *reason
+		}
 	default:
 		return nil, nil
 	}
@@ -195,6 +197,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			if meta != nil {
 				usage.PromptTokens += meta.Meta.Tokens.InputTokens
 				usage.CompletionTokens += meta.Meta.Tokens.OutputTokens
+				usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 				continue
 			}
 			if response == nil {
@@ -226,6 +229,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		if meta != nil {
 			usage.PromptTokens += meta.Meta.Tokens.InputTokens
 			usage.CompletionTokens += meta.Meta.Tokens.OutputTokens
+			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 			continue
 		}
 		if response == nil {
@@ -283,12 +287,13 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	}
 	fullTextResponse := ResponseCohere2OpenAI(c, &cohereResponse)
 	fullTextResponse.Model = modelName
-	usage := model.Usage{
+	fullTextResponse.Usage = model.Usage{
 		PromptTokens:     cohereResponse.Meta.Tokens.InputTokens,
 		CompletionTokens: cohereResponse.Meta.Tokens.OutputTokens,
 		TotalTokens:      cohereResponse.Meta.Tokens.InputTokens + cohereResponse.Meta.Tokens.OutputTokens,
 	}
-	fullTextResponse.Usage = usage
+	openai.CompleteAnswerUsage(c, fullTextResponse)
+	usage := fullTextResponse.Usage
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil

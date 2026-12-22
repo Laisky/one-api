@@ -26,6 +26,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/common/structuredjson"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -389,6 +390,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
+		usage = openai_compatible.CompleteDeliveredUsage(c, usage)
 	}
 	answer.attach(c, meta, usage)
 	applyNativeGoogleUsageEvidence(c, usage)

@@ -20,6 +20,7 @@ import (
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -553,6 +554,7 @@ handleResponse:
 		c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 		usage, respErr = adaptorInstance.DoResponse(c, resp, meta)
 	}
+	usage = openai_compatible.CompleteDeliveredUsage(c, usage)
 	if upstreamCapture != nil {
 		logUpstreamResponseFromCapture(lg, origResp, upstreamCapture, "claude_messages")
 	} else {

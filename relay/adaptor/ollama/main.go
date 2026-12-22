@@ -71,6 +71,9 @@ func responseOllama2OpenAI(c *gin.Context, response *ChatResponse) *openai.TextR
 			Content: response.Message.Content,
 		},
 	}
+	if response.Message.Thinking != "" {
+		choice.Message.ReasoningContent = &response.Message.Thinking
+	}
 	if response.Done {
 		choice.FinishReason = "stop"
 	}
@@ -93,6 +96,9 @@ func streamResponseOllama2OpenAI(c *gin.Context, ollamaResponse *ChatResponse) *
 	var choice openai.ChatCompletionsStreamResponseChoice
 	choice.Delta.Role = ollamaResponse.Message.Role
 	choice.Delta.Content = ollamaResponse.Message.Content
+	if ollamaResponse.Message.Thinking != "" {
+		choice.Delta.ReasoningContent = &ollamaResponse.Message.Thinking
+	}
 	if ollamaResponse.Done {
 		choice.FinishReason = &constant.StopFinishReason
 	}
@@ -142,7 +148,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		}
 
 		providerEnded = providerEnded || ollamaResponse.Done
-		if ollamaResponse.EvalCount != 0 {
+		if ollamaResponse.PromptEvalCount != 0 || ollamaResponse.EvalCount != 0 {
 			usage.PromptTokens = ollamaResponse.PromptEvalCount
 			usage.CompletionTokens = ollamaResponse.EvalCount
 			usage.TotalTokens = ollamaResponse.PromptEvalCount + ollamaResponse.EvalCount
@@ -233,7 +239,7 @@ func embeddingResponseOllama2OpenAI(response *EmbeddingResponse) *openai.Embeddi
 		Object: "list",
 		Data:   make([]openai.EmbeddingResponseItem, 0, 1),
 		Model:  response.Model,
-		Usage:  model.Usage{TotalTokens: 0},
+		Usage:  model.Usage{PromptTokens: response.PromptEvalCount, TotalTokens: response.PromptEvalCount},
 	}
 
 	for i, embedding := range response.Embeddings {
@@ -274,6 +280,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 		}, nil
 	}
 	fullTextResponse := responseOllama2OpenAI(c, &ollamaResponse)
+	openai.CompleteAnswerUsage(c, fullTextResponse)
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {
 		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil

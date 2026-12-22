@@ -99,7 +99,11 @@ func embeddingResponseTencent2OpenAI(response *EmbeddingResponse) *openai.Embedd
 		Object: "list",
 		Data:   make([]openai.EmbeddingResponseItem, 0, len(response.Data)),
 		Model:  "hunyuan-embedding",
-		Usage:  model.Usage{TotalTokens: response.EmbeddingUsage.TotalTokens},
+		// Both counts are input; settlement charges prompt_tokens.
+		Usage: model.Usage{
+			PromptTokens: max(response.EmbeddingUsage.PromptTokens, response.EmbeddingUsage.TotalTokens),
+			TotalTokens:  max(response.EmbeddingUsage.PromptTokens, response.EmbeddingUsage.TotalTokens),
+		},
 	}
 
 	for _, item := range response.Data {

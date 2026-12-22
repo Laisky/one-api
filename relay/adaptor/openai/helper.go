@@ -7,6 +7,7 @@ import (
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -86,6 +87,25 @@ func CompleteTextUsage(c *gin.Context, reported model.Usage, responseText string
 	}
 	usage := openai_compatible.CompleteUsage(gmw.GetLogger(c), reported, meta.PromptTokens, visible, meta.ActualModelName)
 	return &usage
+}
+
+// CompleteAnswerUsage finishes the usage of a buffered answer that an adaptor converted
+// from its provider's own format, before the client and the ledger see it: a count that
+// the provider left out is made from the whole answer and labels the usage as an
+// estimate. Parameters: c carries the request metadata, without which nothing changes,
+// and response is the converted answer, whose usage is completed in place.
+func CompleteAnswerUsage(c *gin.Context, response *TextResponse) {
+	if c == nil || response == nil {
+		return
+	}
+	value, _ := c.Get(ctxkey.Meta)
+	request, ok := value.(*meta.Meta)
+	if !ok || request == nil {
+		return
+	}
+	answer := SlimTextResponse{Choices: response.Choices, Usage: response.Usage}
+	calculateTokenUsage(gmw.GetLogger(c), &answer, request.PromptTokens, request.ActualModelName)
+	response.Usage = answer.Usage
 }
 
 // GetFullRequestURL constructs the full request URL for OpenAI and compatible APIs,

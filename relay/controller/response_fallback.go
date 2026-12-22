@@ -506,6 +506,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
+		usage = openai_compatible.CompleteDeliveredUsage(c, usage)
 	}
 	answer.attach(c, meta, usage)
 	applyNativeGoogleUsageEvidence(c, usage)

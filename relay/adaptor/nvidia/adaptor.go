@@ -100,6 +100,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 			zap.Strings("supported_efforts", ModelRatios[request.Model].SupportedReasoningEfforts),
 		)
 	}
+	openai_compatible.RequestStreamUsage(request)
 	return request, nil
 }
 
@@ -114,7 +115,7 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, request *model.ImageReques
 // OpenAI-compatible Chat Completions shape using the shared converter, since
 // NVIDIA does not expose a native Anthropic Messages endpoint.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	return openai_compatible.ConvertClaudeRequest(c, request)
+	return openai_compatible.ConvertClaudeRequestWithUsage(c, request)
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Reader) (*http.Response, error) {

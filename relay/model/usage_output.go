@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"strings"
 )
 
 // OutputEstimate says how the output of a receipt was counted.
@@ -175,6 +176,29 @@ func rewriteUsageMember(envelope map[string]json.RawMessage, usage *Usage) bool 
 	}
 	envelope["usage"] = encoded
 	return true
+}
+
+// GeneratedText joins everything a chat message or delta shows that the model
+// generated: text, a refusal, reasoning, and the arguments of tool calls. Images and
+// speech are not text. Returns: the text, and whether it includes reasoning.
+func (m *Message) GeneratedText() (string, bool) {
+	if m == nil {
+		return "", false
+	}
+	text := m.StringContent()
+	if parts, ok := m.Content.([]MessageContent); ok {
+		for i := range parts {
+			if parts[i].Text != nil && strings.EqualFold(parts[i].Type, ContentTypeText) {
+				text += *parts[i].Text
+			}
+		}
+	}
+	reasoning := m.ReasoningText()
+	text += string(m.Refusal) + reasoning
+	for i := range m.ToolCalls {
+		text += m.ToolCalls[i].CallText()
+	}
+	return text, reasoning != ""
 }
 
 // ReasoningText joins the reasoning a chat message shows. Providers repeat the same

@@ -361,12 +361,7 @@ func (a *Adaptor) applyRequestTransformations(meta *meta.Meta, request *model.Ge
 	default:
 	}
 
-	if config.EnforceIncludeUsage && request.Stream {
-		if request.StreamOptions == nil {
-			request.StreamOptions = &model.StreamOptions{}
-		}
-		request.StreamOptions.IncludeUsage = true
-	}
+	openai_compatible.RequestStreamUsage(request)
 
 	if generatesTokens(meta.Mode) {
 		if request.MaxTokens != 0 {
@@ -543,7 +538,7 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 		return nil, errors.New("request is nil")
 	}
 
-	converted, err := openai_compatible.ConvertClaudeRequest(c, request)
+	converted, err := openai_compatible.ConvertClaudeRequestWithUsage(c, request)
 	if err != nil {
 		return nil, errors.Wrap(err, "convert claude request to openai format")
 	}
