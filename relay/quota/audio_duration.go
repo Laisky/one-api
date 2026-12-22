@@ -74,7 +74,7 @@ func durationAudioCharge(input ComputeInput, text textTokenPrices, prompt audioP
 // measurement the audio tokens bound the duration, and otherwise the context does.
 func recordedSeconds(input ComputeInput, tokens int, rate, context float64) (float64, string) {
 	usage := input.Usage
-	reported := usage.PromptAudioSeconds
+	reported := float64(usage.PromptAudioSeconds)
 	if math.IsNaN(reported) || math.IsInf(reported, 0) || reported < 0 {
 		reported = 0
 	}

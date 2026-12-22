@@ -69,12 +69,12 @@ func (r audioReceipt) reported() (relaymodel.Usage, string) {
 // https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create
 // https://docs.mistral.ai/api/endpoint/audio/transcriptions (prompt_audio_seconds)
 type audioWireUsage struct {
-	Type               string  `json:"type"`
-	Seconds            float64 `json:"seconds"`
-	PromptAudioSeconds float64 `json:"prompt_audio_seconds"`
-	InputTokens        int     `json:"input_tokens"`
-	OutputTokens       int     `json:"output_tokens"`
-	TotalTokens        int     `json:"total_tokens"`
+	Type               string                  `json:"type"`
+	Seconds            float64                 `json:"seconds"`
+	PromptAudioSeconds relaymodel.AudioSeconds `json:"prompt_audio_seconds"`
+	InputTokens        int                     `json:"input_tokens"`
+	OutputTokens       int                     `json:"output_tokens"`
+	TotalTokens        int                     `json:"total_tokens"`
 	InputTokenDetails  *struct {
 		TextTokens  int `json:"text_tokens"`
 		AudioTokens int `json:"audio_tokens"`
@@ -202,7 +202,7 @@ func (m *audioResponseMeter) readEvent(event audioEnvelope) {
 // side claims are taken as output, the dearer side of every audio model.
 func (m *audioResponseMeter) readUsage(wire audioWireUsage) {
 	if wire.PromptAudioSeconds > 0 {
-		m.result.seconds = wire.PromptAudioSeconds
+		m.result.seconds = float64(wire.PromptAudioSeconds)
 		return
 	}
 	if wire.Type == "duration" || (wire.Type == "" && wire.Seconds > 0) {

@@ -58,6 +58,10 @@ func TestChatAudioSoldByDuration(t *testing.T) {
 		{name: "reported duration", recordings: []string{object}, usage: receipt(`,"prompt_audio_seconds":60`), want: 2000 + text},
 		{name: "reported duration and audio tokens", recordings: []string{object}, usage: receipt(`,"prompt_audio_seconds":60,"prompt_tokens_details":{"audio_tokens":740,"cached_tokens":0}`), want: 2000 + 260*0.05 + 200*0.15},
 		{name: "duration measured by the gateway", recordings: []string{object}, usage: receipt(`,"prompt_audio_seconds":null`), want: 3000 + text},
+		// Mistral documents an empty object as a possible duration. It states no length.
+		{name: "empty duration measured by the gateway", recordings: []string{object}, usage: receipt(`,"prompt_audio_seconds":{}`), want: 3000 + text},
+		{name: "empty duration of unknown length", recordings: []string{`"https://example.com/speech.mp3"`}, usage: receipt(`,"prompt_audio_seconds":{}`), want: 87382 + text, reason: unknown},
+		{name: "empty duration without a recording", usage: receipt(`,"prompt_audio_seconds":{}`), want: text},
 		{name: "base64 text", recordings: []string{`"` + encoded + `"`}, usage: receipt(``), want: 3000 + text},
 		{name: "data URL", recordings: []string{`"data:audio/wav;base64,` + encoded + `"`}, usage: receipt(``), want: 3000 + text},
 		{name: "two recordings", recordings: []string{object, object}, usage: receipt(``), want: 6000 + text},

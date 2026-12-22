@@ -402,6 +402,9 @@ func TestTranscriptionPaysTheReportedRecordingSeconds(t *testing.T) {
 		"json": {contentType: "application/json", response: `{"model":"voxtral-mini-transcribe-3-0","text":"hello","language":"en","segments":[],` + usage + `}`, want: 1750},
 		"event stream": {contentType: "text/event-stream", form: map[string]string{"stream": "true"}, want: 1750,
 			response: "event: transcription.done\n" + `data: {"type":"transcription.done","text":"hello","language":"en",` + usage + "}\n\n"},
+		"empty seconds": {contentType: "application/json", response: `{"text":"hello","usage":{"prompt_audio_seconds":{},"prompt_tokens":4,"total_tokens":40,"completion_tokens":6}}`, want: 59},
+		"empty seconds in an event stream": {contentType: "text/event-stream", form: map[string]string{"stream": "true"}, want: 59,
+			response: "event: transcription.done\n" + `data: {"type":"transcription.done","text":"hello","usage":{"prompt_audio_seconds":{},"prompt_tokens":4,"total_tokens":40,"completion_tokens":6}}` + "\n\n"},
 		"null seconds": {contentType: "application/json", response: `{"text":"hello","usage":{"prompt_audio_seconds":null,"prompt_tokens":4,"total_tokens":40,"completion_tokens":6}}`, want: 59},
 	} {
 		t.Run(name, func(t *testing.T) {

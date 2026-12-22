@@ -74,7 +74,7 @@ type Usage struct {
 	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens,omitempty"`
 	// PromptAudioSeconds is the duration of the prompt's recordings, which Mistral
 	// reports because it sells them by the minute.
-	PromptAudioSeconds float64 `json:"prompt_audio_seconds,omitempty"`
+	PromptAudioSeconds AudioSeconds `json:"prompt_audio_seconds,omitempty"`
 	// AudioSecondsMissing counts the receipts of a usage that sums several receipts
 	// whose PromptAudioSeconds the provider did not state.
 	AudioSecondsMissing int `json:"-"`

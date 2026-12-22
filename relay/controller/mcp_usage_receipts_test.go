@@ -173,7 +173,7 @@ func TestChatMCPRoundsAreChargedInFull(t *testing.T) {
 func TestMCPRoundsChargeTheirRecordings(t *testing.T) {
 	const name = "voxtral-small-2507"
 	round := func(seconds float64) *relaymodel.Usage {
-		return &relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 200, TotalTokens: 1200, PromptAudioSeconds: seconds}
+		return &relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 200, TotalTokens: 1200, PromptAudioSeconds: relaymodel.AudioSeconds(seconds)}
 	}
 	for label, tc := range map[string]struct {
 		rounds []*relaymodel.Usage

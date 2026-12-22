@@ -27,7 +27,7 @@ func TestRecordingsSoldByTheSecond(t *testing.T) {
 	heard := model.RequestAudio{Input: true, InputTokens: 70, InputSeconds: 7}
 	unknown := model.RequestAudio{Input: true, InputSeconds: 7, DurationUnknown: true}
 	usage := func(seconds float64, details *model.UsagePromptTokensDetails) model.Usage {
-		return model.Usage{PromptTokens: 100, CompletionTokens: 10, PromptAudioSeconds: seconds, PromptTokensDetails: details}
+		return model.Usage{PromptTokens: 100, CompletionTokens: 10, PromptAudioSeconds: model.AudioSeconds(seconds), PromptTokensDetails: details}
 	}
 	const text = 100 + 10*2
 	for _, tc := range []struct {

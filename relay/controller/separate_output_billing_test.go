@@ -311,3 +311,25 @@ func TestSeparateAudioTokensArePaidOnce(t *testing.T) {
 		})
 	}
 }
+
+// TestUnreadableAudioDurationKeepsTheReceipt proves that a paid answer stays readable
+// and is charged by its own counters when the audio duration beside them is not a
+// number, for every client protocol. Mistral documents an empty object there
+// (https://docs.mistral.ai/api/endpoint/chat).
+func TestUnreadableAudioDurationKeepsTheReceipt(t *testing.T) {
+	for _, duration := range []string{`{}`, `[]`, `"unknown"`, `null`} {
+		for _, protocol := range []string{"chat", "responses", "claude"} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%v", duration, protocol, stream), func(t *testing.T) {
+					got := runUsageLedger(t, usageLedgerCase{channel: channeltype.Mistral, model: "mistral-large-latest", protocol: protocol, stream: stream,
+						chatUsage: `{"prompt_audio_seconds":` + duration + `,"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100}`, answer: "It is 42.", local: usageLedgerPrices()})
+					require.EqualValues(t, 1200, got.charge)
+					require.Equal(t, 1000, got.log.PromptTokens)
+					require.Equal(t, 100, got.log.CompletionTokens)
+					require.Contains(t, got.body, "It is 42.")
+					require.NotContains(t, got.log.Metadata, "billing_estimated")
+				})
+			}
+		}
+	}
+}
