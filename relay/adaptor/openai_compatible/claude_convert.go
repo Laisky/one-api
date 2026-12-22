@@ -98,6 +98,7 @@ func ConvertedClaudeUsageModel(c *gin.Context, upstreamModel string) string {
 // the measured upstream receipt (may be nil), and upstreamModel the model the
 // upstream echoed. Returns: the Claude usage object for the response body.
 func PresentConvertedClaudeUsage(c *gin.Context, usage *relaymodel.Usage, upstreamModel string) relaymodel.ClaudeUsage {
+	DeclarePromptCache(c, usage)
 	receipt := relaymodel.ConvertedClaudeBillingUsage(usage)
 	SetConvertedClaudeUsage(c, receipt)
 	if c != nil && receipt != nil {
@@ -397,6 +398,7 @@ func ConvertOpenAIStreamToClaudeSSE(c *gin.Context, resp *http.Response, promptT
 	// conservatively from what was observed.
 	usage := usageReader.finish(!upstreamDone && !tr.settledByReceipt(), promptTokens,
 		func(text string) int { return CountTokenText(text, modelName) })
+	DeclarePromptCache(c, usage)
 
 	switch {
 	case em.Failed():

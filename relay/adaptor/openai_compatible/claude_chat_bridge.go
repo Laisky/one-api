@@ -455,7 +455,7 @@ func MarkStreamInterrupted(c *gin.Context) {
 // and tool_result blocks as tool messages. Parameters: msg is the Claude
 // message. Returns: one or more Chat messages.
 func ConvertClaudeMessageToChat(msg relaymodel.ClaudeMessage) []relaymodel.Message {
-	return convertClaudeMessageToOpenAI(msg)
+	return convertClaudeMessageToOpenAI(msg, claudeLowering{})
 }
 
 // ConvertClaudeToolsToChat converts Claude tool declarations into Chat

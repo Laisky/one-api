@@ -38,6 +38,9 @@ type Tool struct {
 	// CacheControl is the definition's prompt-cache breakpoint as the client sent
 	// it. Only the Claude Messages converter forwards it.
 	CacheControl json.RawMessage `json:"-"`
+	// ForwardedCacheControl puts the breakpoint on the wire of a Chat upstream that
+	// accepts one. Decoding never sets it; see CacheControl.
+	ForwardedCacheControl json.RawMessage `json:"cache_control,omitempty"`
 
 	// DeclaredType is the type as the caller spelled it when a converter replaced
 	// it with the upstream's name; empty otherwise. It is never sent.

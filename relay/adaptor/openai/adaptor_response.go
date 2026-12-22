@@ -47,6 +47,7 @@ func (a *Adaptor) DoResponse(c *gin.Context,
 	resp *http.Response,
 	meta *meta.Meta) (usage *model.Usage,
 	err *model.ErrorWithStatusCode) {
+	defer func() { openai_compatible.DeclarePromptCache(c, usage) }()
 	if meta != nil && meta.ChannelType == channeltype.OpenRouter {
 		// OpenRouter reports the real charge of the provider it routed to in
 		// usage.cost; settlement floors at it (BillsAtLeastReportedCost).

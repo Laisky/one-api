@@ -106,6 +106,13 @@ func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMe
 		openaiRequest.ToolChoice = nil
 	}
 
+	lowering := claudeLowering{nativeMedia: nativeMedia, cacheControl: servedByOpenRouter(metaInfo)}
+	if lowering.cacheControl {
+		if err := validateClaudeCacheControls(request.Messages); err != nil {
+			return nil, err
+		}
+	}
+
 	// Convert system message if present.
 	//
 	// Mid-array role:"system" messages (Claude Code v2.1.154+, issue #350) are
@@ -122,6 +129,16 @@ func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMe
 				})
 			}
 		case []any:
+			if lowering.cacheControl {
+				controlled, err := claudeSystemParts(system)
+				if err != nil {
+					return nil, err
+				}
+				if controlled != nil {
+					openaiRequest.Messages = append(openaiRequest.Messages, model.Message{Role: "system", Content: controlled})
+					break
+				}
+			}
 			// Extract text parts and join; ignore non-text
 			var parts []string
 			for _, block := range system {
@@ -162,13 +179,24 @@ func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMe
 				}
 			}
 		}
-		converted := convertClaudeMessageToOpenAI(msg, nativeMedia)
+		converted := convertClaudeMessageToOpenAI(msg, lowering)
 		openaiRequest.Messages = append(openaiRequest.Messages, converted...)
 	}
 
 	// Convert tools if present
 	if !promoteStructured && len(request.Tools) > 0 {
 		openaiRequest.Tools = ConvertClaudeToolsToChat(request.Tools)
+		if lowering.cacheControl {
+			for i := range openaiRequest.Tools {
+				control := request.Tools[i].CacheControl
+				openaiRequest.Tools[i].CacheControl, openaiRequest.Tools[i].ForwardedCacheControl = control, control
+			}
+		}
+	}
+	if lowering.cacheControl {
+		if err := applyAutomaticCache(c, openaiRequest); err != nil {
+			return nil, err
+		}
 	}
 
 	// Convert tool choice if present
@@ -228,12 +256,15 @@ type pendingOpenAIMessage struct {
 	contentParts []model.MessageContent
 }
 
-func convertClaudeMessageToOpenAI(msg model.ClaudeMessage, nativeMedia ...bool) []model.Message {
+// convertClaudeMessageToOpenAI converts one Claude message. Parameters: msg is the
+// message and lowering selects what is kept beside text and tools. Returns: the Chat
+// messages in order.
+func convertClaudeMessageToOpenAI(msg model.ClaudeMessage, lowering claudeLowering) []model.Message {
 	switch content := msg.Content.(type) {
 	case string:
 		return []model.Message{{Role: msg.Role, Content: content}}
 	case []any:
-		return convertClaudeBlocks(msg.Role, content, nativeMedia...)
+		return convertClaudeBlocks(msg.Role, content, lowering)
 	default:
 		if b, err := json.Marshal(content); err == nil {
 			return []model.Message{{Role: msg.Role, Content: string(b)}}
@@ -242,7 +273,11 @@ func convertClaudeMessageToOpenAI(msg model.ClaudeMessage, nativeMedia ...bool) 
 	}
 }
 
-func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model.Message {
+// convertClaudeBlocks converts the content blocks of one Claude message. Parameters:
+// role is its role, blocks its content and lowering selects what is kept beside text
+// and tools. Returns: the Chat messages in order.
+func convertClaudeBlocks(role string, blocks []any, lowering claudeLowering) []model.Message {
+	native := lowering.nativeMedia
 	var (
 		result  []model.Message
 		pending *pendingOpenAIMessage
@@ -280,10 +315,10 @@ func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model
 			continue
 		}
 		bt, _ := blockMap["type"].(string)
-		if len(nativeMedia) > 0 && nativeMedia[0] {
+		if native {
 			if part, recognized, err := model.DecodeClaudeMediaPart(blockMap); recognized && err == nil {
 				msg := ensurePending()
-				recordClaudeNativePart(msg, false, nativeMedia...)
+				recordClaudeNativePart(msg, false, native)
 				msg.contentParts = append(msg.contentParts, part)
 				continue
 			}
@@ -293,14 +328,16 @@ func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model
 			if text, ok := blockMap["text"].(string); ok {
 				msg := ensurePending()
 				textCopy := text
-				recordClaudeNativePart(msg, false, nativeMedia...)
-				msg.contentParts = append(msg.contentParts, model.MessageContent{Type: model.ContentTypeText, Text: &textCopy, ExtraContent: claudeNativePartMetadata(blockMap, len(nativeMedia) > 0 && nativeMedia[0])})
+				recordClaudeNativePart(msg, false, native)
+				msg.contentParts = append(msg.contentParts, model.MessageContent{Type: model.ContentTypeText, Text: &textCopy, ExtraContent: claudeNativePartMetadata(blockMap, native)})
+				lowering.keepBreakpoint(msg.contentParts, blockMap)
 			}
 		case "image":
 			if part, ok := claudeImageBlockPart(blockMap); ok {
 				msg := ensurePending()
-				recordClaudeNativePart(msg, false, nativeMedia...)
+				recordClaudeNativePart(msg, false, native)
 				msg.contentParts = append(msg.contentParts, part)
+				lowering.keepBreakpoint(msg.contentParts, blockMap)
 			}
 		case "tool_use":
 			id, _ := blockMap["id"].(string)
@@ -312,11 +349,11 @@ func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model
 					argsStr = string(inputBytes)
 				}
 			}
-			recordClaudeNativePart(msg, true, nativeMedia...)
+			recordClaudeNativePart(msg, true, native)
 			msg.message.ToolCalls = append(msg.message.ToolCalls, model.Tool{
 				Id:           id,
 				Type:         "function",
-				ExtraContent: claudeNativePartMetadata(blockMap, len(nativeMedia) > 0 && nativeMedia[0]),
+				ExtraContent: claudeNativePartMetadata(blockMap, native),
 				Function: &model.Function{
 					Name:      name,
 					Arguments: argsStr,
@@ -332,7 +369,7 @@ func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model
 					argsStr = string(inputBytes)
 				}
 			}
-			recordClaudeNativePart(msg, true, nativeMedia...)
+			recordClaudeNativePart(msg, true, native)
 			msg.message.ToolCalls = append(msg.message.ToolCalls, model.Tool{
 				Id:   id,
 				Type: "function",
@@ -352,7 +389,8 @@ func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model
 			}
 		case "tool_result":
 			flush()
-			if toolMsg := convertClaudeToolResultBlock(blockMap, len(nativeMedia) > 0 && nativeMedia[0]); toolMsg != nil {
+			if toolMsg := convertClaudeToolResultBlock(blockMap, native); toolMsg != nil {
+				lowering.keepToolResultBreakpoint(toolMsg, blockMap)
 				result = append(result, *toolMsg)
 			}
 		default:
@@ -361,8 +399,9 @@ func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model
 				msg := ensurePending()
 				if encoded, err := json.Marshal(blockMap); err == nil {
 					text := string(encoded)
-					recordClaudeNativePart(msg, false, nativeMedia...)
+					recordClaudeNativePart(msg, false, native)
 					msg.contentParts = append(msg.contentParts, model.MessageContent{Type: model.ContentTypeText, Text: &text})
+					lowering.keepBreakpoint(msg.contentParts, blockMap)
 				}
 			}
 		}

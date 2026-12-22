@@ -186,6 +186,7 @@ func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Met
 		}
 		return openai_compatible.Handler(c, resp, promptTokens, modelName)
 	})
+	openai_compatible.DeclarePromptCache(c, usage)
 	if observer != nil {
 		if costUSD, found := observer.Finish(); found {
 			AttachReportedCost(c, usage, costUSD)

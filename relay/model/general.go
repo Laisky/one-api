@@ -306,6 +306,9 @@ type ClaudeTool struct {
 	AllowedDomains []string      `json:"allowed_domains,omitempty"`
 	BlockedDomains []string      `json:"blocked_domains,omitempty"`
 	UserLocation   *UserLocation `json:"user_location,omitempty"`
+	// CacheControl is the definition's prompt-cache breakpoint as the client sent it.
+	// Native requests keep it in their raw body; only conversions read this copy.
+	CacheControl json.RawMessage `json:"-"`
 	// TrustedDeferredLoading is set only for server-injected native MCP tools.
 	// Caller JSON cannot establish provenance or change admission authority.
 	TrustedDeferredLoading bool `json:"-"`
