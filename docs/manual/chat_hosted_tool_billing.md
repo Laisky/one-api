@@ -1,0 +1,67 @@
+# Provider-hosted tools on Chat upstreams: prices, estimates and limits
+
+This page covers tools that the provider runs itself (web search, code execution, …) when the
+channel's upstream speaks Chat Completions, for callers of all three API formats. OpenAI, Azure and
+other Responses upstreams, native Claude and Gemini channels, and DeepSeek's own Search/Fetch
+([separate page](deepseek_tool_billing_compatibility.md)) have their own rules.
+
+## Admission
+
+| Provider behind the channel | Tool | Result |
+| --- | --- | --- |
+| known | has a price in the provider's defaults or in the channel's tooling | forwarded and charged |
+| known | no known price | `400` naming the tool, before anything is sent |
+| unknown (`OpenAI Compatible`, `Custom`, `Proxy`, `Ollama`, resellers) | no price in the channel's tooling | forwarded without a charge; one WARN for each request |
+| unknown | has a price in the channel's tooling | forwarded and charged |
+
+A price in the channel's tooling always replaces the provider's. A channel whitelist applies to the
+tool names of the table below. Up to ten uses of each priced tool are reserved before the request is
+sent; the unused part is refunded at settlement.
+
+## Prices and counters
+
+| Provider | Tool or switch | Price | How uses are counted |
+| --- | --- | --- | --- |
+| Groq | `browser_search` | USD 0.005 per search, 0.001 per opened page | `executed_tools` of the message |
+| Groq | `code_interpreter` | USD 0.18 per hour | not reported: the whole request time, if code ran |
+| OpenRouter | `openrouter:*` server tools, `web` plugin, `:online` | in `usage.cost` | `usage.cost`, else `server_tool_use_details`, else the request's limit |
+| Zhipu | `web_search` with `enable` or `search_query` | CNY 0.01–0.05 by engine | not reported: ten uses |
+| Z.ai | `web_search` with `enable` or `search_query` | USD 0.01 | not reported: ten uses |
+| Alibaba | `enable_search`, `-internet` models | CNY 0.003 (turbo), 0.004 (others) | `x_tools.search.count` with `include_tool_usage: true`; else one use, or ten for the agent strategies |
+| Volcengine Ark | `web_search_options` | CNY 0.02 | `usage.tool_usage.web_search` |
+| Baidu Qianfan | `web_search_options`, `web_search.enable` | CNY 0.005 | `usage.prompt_tokens_details.web_search` |
+| Moonshot | `builtin_function` `$web_search` | CNY 0.03 | `tool_calls` of the message |
+| DeepSeek | `deepseek_web_search`, `deepseek_read_url` | free | — |
+| Mistral | connectors on Chat | not published for Chat | refused without an operator price |
+
+An answer that breaks off before it could report the uses is charged for the most uses the request
+allows. Ten uses is a commercial estimate: none of these providers documents a maximum. Set a price
+in the channel's tooling to correct an estimate that is too high for your traffic.
+
+Every charge that is not proven by the answer is labelled in the consume log: `estimated_charge` is
+`true` and `billing_estimated_tools` lists the tools with the reason
+(`tool_uses_not_reported`, `tool_run_time_not_reported`, `tool_kind_unknown`).
+
+## `max_uses` of a Claude web search
+
+Claude Code sends `max_uses` with its web search. The limit reaches the provider where one exists:
+
+| Upstream | Effect of `max_uses` |
+| --- | --- |
+| Claude Messages | forwarded unchanged |
+| Responses API | becomes `max_tool_calls` |
+| OpenRouter Chat | becomes `parameters.max_uses` of `openrouter:web_search` |
+| gateway MCP tool that replaces the search | enforced by the gateway |
+| any other Chat upstream | **not enforced**: these APIs have no such field |
+
+The request is not refused in the last case, because clients send the field routinely and the
+provider may search fewer times anyway. The charge follows the table above, so an operator who needs
+a hard limit should use a channel with one of the other upstreams.
+
+## Tests
+
+- `relay/controller/chat_hosted_tool_test.go`: charge of every provider, buffered and streamed.
+- `relay/controller/chat_hosted_tool_policy_test.go`: refusals, operator prices, unknown providers,
+  broken answers, reservations and OpenRouter.
+- `relay/controller/chat_hosted_tool_wire_test.go`: settings on the wire, converted Claude searches,
+  gateway tool loops and retries.

@@ -6,6 +6,8 @@ Goal: Add first-class support for the OpenAI Realtime API via pass-through proxy
 
 Scope (Phase 1): WebSocket transport only, pass-through of events and media (text/audio). WebRTC and ephemeral token minting are explicitly out of scope for the initial release; see Future Work.
 
+Update 2026-12-22: calls over WebRTC and SIP are served at `/v1/realtime/calls` and metered through the provider's server-side WebSocket; ephemeral tokens stay refused. See "POST /v1/realtime/calls" in `docs/manuals/api_references.md`.
+
 ## User Story
 
 As a developer building low-latency, multimodal voice agents:
@@ -73,10 +75,9 @@ Key principles:
 - Upstream query policy: the gateway builds the provider's handshake query from its own
   decisions only. `/v1/realtime` forwards the mapped `model` and one normalized `intent`
   (`transcription` when requested); every other caller query parameter is dropped, including
-  `call_id` (attaching to an existing WebRTC/SIP call that this gateway never authorized or
-  billed) and Azure-style `deployment` / `api-version` (the channel configuration decides
-  those). A client that relied on `call_id` sideband attach through one-api therefore gets a
-  fresh session. The Responses WebSocket proxy forwards only a `model` hint rewritten to the
+  Azure-style `deployment` / `api-version` (the channel configuration decides those). A
+  request with `call_id` never becomes a new session: it connects to that WebRTC or SIP call
+  if the caller started it through this gateway, and is refused otherwise. The Responses WebSocket proxy forwards only a `model` hint rewritten to the
   mapped model. Every provider WebSocket URL (OpenAI realtime, Responses WebSocket, Gemini
   Live) is validated before dialing: `ws`/`wss` only, no userinfo, no fragment; a malformed
   channel URL fails with 502 instead of falling back to a default host.
@@ -213,7 +214,7 @@ ws.onclose = console.log;
 
 ## Future Work
 
-- WebRTC proxying: Support browser peer connections. This implies session bootstrap endpoints, TURN/ICE negotiation pass-through, and possibly media relaying.
+- WebRTC proxying: done on 2026-12-22 without relaying media; the gateway forwards the SDP offer and meters the call through a server-side connection.
 - Ephemeral token minting: Provide a one-api endpoint to mint one-api–scoped ephemeral tokens, not OpenAI ones, to ensure billing/logging still flow through one-api.
 - Fine-grained rate limits: Per-message/byte quotas for sustained sessions.
 - Enhanced usage heuristics: Optional fallback billing when upstream does not emit usage (configurable caps, duration-based heuristics).

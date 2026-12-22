@@ -426,7 +426,7 @@ A non-unlimited key whose `remain_quota` has reached `0` fails authentication (s
 
 Every route the gateway serves, grouped by section. Each row links to its section. **Auth** legend: **API key** = relay `sk-…` key (`TokenAuth`); **Access token / session** = management credential (`UserAuth`); **Admin** = `AdminAuth`; **Root** = `RootAuth`; **Public** = no credential required.
 
-_Total: 154 active routes across 15 sections (plus 38 reserved OpenAI endpoints that return `501 Not Implemented`)._
+_Total: 155 active routes across 15 sections (plus 38 reserved OpenAI endpoints that return `501 Not Implemented`)._
 
 **[Chat Completions, Text Completions & Responses API](#chat-completions-text-completions--responses-api)**
 
@@ -447,13 +447,18 @@ _Total: 154 active routes across 15 sections (plus 38 reserved OpenAI endpoints 
 |---|---|---|---|
 | `POST` | [`/v1/messages`](#claude-messages--moderations) | API key | Relay an Anthropic Messages-format request to a Claude-capable channel; supports direct pass-through and SS… |
 | `POST` | [`/v1/moderations`](#claude-messages--moderations) | API key | Relay an OpenAI-format content moderation request; classifies input text against policy categories. Model d… |
+| `POST` | [`/v1/decisions`](#post-v1decisions) | API key | Pass an OpenAI Decisions request through to a native OpenAI channel; bills input tokens only. |
 
 **[Realtime API (WebSocket)](#realtime-api-websocket)**
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | `GET` | [`/v1/realtime`](#realtime-api-websocket) | API key | WebSocket upgrade that proxies a full OpenAI Realtime audio/text session; pre-consumes a conservative quota… |
-| `POST` | [`/v1/realtime/sessions`](#realtime-api-websocket) | API key | Proxies upstream Realtime Sessions to mint an ephemeral client token for WebRTC; enforces the body model ag… |
+| `GET` | [`/v1/realtime/translations`](#get-v1realtimetranslations) | API key | WebSocket upgrade for OpenAI Realtime speech translation; billed and funded by audio duration. |
+| `POST` | [`/v1/realtime/calls`](#post-v1realtimecalls) | API key | Start a Realtime call over WebRTC: send the SDP offer, receive the SDP answer; metered and funded by the gateway. |
+| `POST` | [`/v1/realtime/calls/:call_id/accept`](#realtime-call-control) | API key | Accept an incoming SIP call; also `/reject`, `/refer` and `/hangup`. |
+| `GET` | [`/v1/realtime?call_id=`](#realtime-call-control) | API key | WebSocket upgrade that connects your server to your own running call. |
+| `POST` | [`/v1/realtime/client_secrets`](#ephemeral-realtime-credentials) | None | Always refused with 403, like `/v1/realtime/sessions` and `/v1/realtime/transcription_sessions`; use `/v1/realtime/calls`. |
 
 **[Embeddings & Rerank](#embeddings--rerank)**
 
@@ -471,9 +476,9 @@ _Total: 154 active routes across 15 sections (plus 38 reserved OpenAI endpoints 
 | `POST` | [`/v1/images/generations`](#images-audio--video) | API key | Generate images from a text prompt (DALL-E, gpt-image, CogView, etc.). |
 | `POST` | [`/v1/images/edits`](#images-audio--video) | API key | Edit/extend an uploaded image (multipart) with a prompt and optional mask. |
 | `POST` | [`/v1/images/variations`](#images-audio--video) | API key | Not implemented; TokenAuth still required, then returns 501 api_not_implemented. |
-| `POST` | [`/v1/audio/transcriptions`](#images-audio--video) | API key | Transcribe uploaded audio to text (multipart); billed by audio duration. |
+| `POST` | [`/v1/audio/transcriptions`](#images-audio--video) | API key | Transcribe uploaded audio to text (multipart); billed by audio duration or by reported tokens, depending on the model. |
 | `POST` | [`/v1/audio/translations`](#images-audio--video) | API key | Translate uploaded audio to English text (multipart). |
-| `POST` | [`/v1/audio/speech`](#images-audio--video) | API key | Text-to-speech; returns a raw binary audio stream, billed by input chars. |
+| `POST` | [`/v1/audio/speech`](#images-audio--video) | API key | Text-to-speech; returns a raw binary audio stream, billed by input chars or by tokens, depending on the model. |
 | `POST` | [`/v1/videos`](#images-audio--video) | API key | Create an async video-generation task; billed per second by resolution. |
 | `GET` | [`/v1/videos`](#images-audio--video) | API key | List the caller's video tasks; proxied, no per-second billing. |
 | `GET` | [`/v1/videos/:video_id`](#images-audio--video) | API key | Poll a single video task's status/metadata; proxied, no per-second billing. |
@@ -1333,10 +1338,95 @@ curl -X POST "$BASE_URL/v1/moderations" \
 | 401 | Missing or invalid API key. |
 | 403 | Valid key but the requested model is not permitted for this token, or a quota/subnet restriction applies. |
 
+### POST /v1/decisions
+
+Answers up to 400 questions about one shared `input` with OpenAI's [Decisions API](https://developers.openai.com/api/docs/guides/decisions). The request and the answer pass through in OpenAI's format; the gateway only applies the channel's model mapping and scopes `prompt_cache_key` to the calling user. Only native OpenAI channels with the `decisions` endpoint enabled serve it, currently for `gpt-6-luna`.
+
+**Auth:** Relay API KEY via `Authorization: Bearer $API_KEY` (also accepted: `X-Api-Key: $API_KEY`, `Api-Key: $API_KEY`).
+
+**Request body**: follows the OpenAI Decisions schema. Members OpenAI does not document (including `stream` and `service_tier`), repeated members and the 12-hour cache lifetime are refused with HTTP 400.
+
+| Field | JSON key | Type | Required | Default | Description |
+|-------|----------|------|----------|---------|-------------|
+| Model | `model` | string | Yes | — | Must be allowed for the API key. |
+| Input | `input` | string or array | Yes | — | Evidence shared by every question. |
+| Questions | `questions` | array | Yes | — | `predicate`, `choice` or `score` questions. |
+| Prompt cache | `prompt_cache_key`, `prompt_cache_options` | string, object | No | — | 30-minute cache only. |
+| Safety identifier | `safety_identifier` | string | No | — | Forwarded unchanged. |
+
+**Response**: HTTP 200 with `answers`, `model` and `usage`.
+
+**Billing**: input tokens at the model's uncached, cached and 30-minute cache-write rates, including its long-context tier and the regional multiplier. Output tokens are not charged; the log metadata reports them as `output_tokens_not_charged`. The estimated maximum is reserved first. If the provider's charge cannot be confirmed, the reservation is kept and the log is marked as an estimate.
+
+**Example**
+
+```bash
+curl -X POST "$BASE_URL/v1/decisions" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6-luna",
+    "input": "My package arrived damaged and I want my money back.",
+    "questions": [
+      {"type": "predicate", "name": "wants_refund", "instructions": "Does the customer ask for a refund?"}
+    ]
+  }'
+```
+
+**Errors**
+
+| Status | Meaning |
+|--------|---------|
+| 400 | Invalid, incomplete or ambiguous body, or no available channel serves the Decisions API for the model. |
+| 401 | Missing or invalid API key. |
+| 403 | The model is not permitted for this key, or the balance does not cover the reservation. |
+| 503 | No channel with the `decisions` endpoint is available for the model. |
 
 ## Realtime API (WebSocket)
 
-These endpoints proxy the OpenAI Realtime API for live, low-latency audio/text conversations. `GET /v1/realtime` upgrades the connection to a WebSocket and bidirectionally pumps frames between the client and the upstream provider, parsing usage from `response.done` events for billing. `POST /v1/realtime/sessions` mints an ephemeral session token for browser WebRTC clients. Both routes require a Relay API KEY (validated by `TokenAuth`), and the requested model must be passed (as the `?model=` query parameter for the WebSocket route, or as the `model` body field for session creation) and must match the model bound to the channel. Because audio tokens cost significantly more than text tokens, realtime sessions pre-consume a conservative quota estimate (a 120-second session at audio token rates) before the WebSocket is upgraded; the charge is reconciled to actual usage when the session closes. If upstream never reports usage, the pre-consumed amount is kept as the final charge rather than refunded. Trusted users whose remaining quota greatly exceeds the estimate skip pre-consumption entirely and are billed only at reconciliation.
+These endpoints proxy the OpenAI Realtime API for live, low-latency audio/text conversations. `GET /v1/realtime` upgrades the connection to a WebSocket and bidirectionally pumps frames between the client and the upstream provider, parsing usage from `response.done` events for billing. `POST /v1/realtime/calls` starts a call over WebRTC or, with `/accept`, answers one over SIP; see [below](#post-v1realtimecalls). Every route requires a Relay API KEY (validated by `TokenAuth`), and the model must be named (as the `?model=` query parameter for the WebSocket, or in the session of a call) and be allowed for the key. On Azure OpenAI channels the same routes use `/openai/v1/realtime`, and the mapped model is the deployment name. Because audio tokens cost significantly more than text tokens, realtime sessions pre-consume a conservative quota estimate (a 120-second session at audio token rates) before the WebSocket is upgraded; the charge is reconciled to actual usage when the session closes. Trusted users whose remaining quota greatly exceeds the estimate skip pre-consumption entirely and are billed only at reconciliation, by the same rules.
+
+A session that ends while responses are open is charged so that no provider work is missed. One *estimate* is the price of the pre-consumed 120 seconds:
+
+| Response at the end of the session | Charge |
+| --- | --- |
+| Reported its usage | The reported usage. |
+| Started, but its usage never arrived | One estimate for each such response, or the reported usage of the session if that is more. |
+| Requested, but neither started nor refused, because the connection was lost, the caller left or the gateway stopped | One estimate for each such response, in addition to the rest. This also applies after a `response.cancel`, and to one turn that server voice detection may have started from the audio sent since the last finished turn. |
+| Refused by the provider with an `error` event, or not started when the provider closed the session with a close frame | Nothing. |
+| Refused by the gateway, or never written to the provider | Nothing. |
+
+- When the caller leaves or the gateway stops while a response may be open, the gateway cancels it and waits at most 2 seconds for its usage, so that the reported usage can replace the estimate.
+- The consume log marks such a charge with `estimated_charge` and `realtime_billing_complete: false`. For requested responses it also has `billing_estimate_reason: "unacknowledged_response"` and their number in `realtime_unacknowledged_responses`. `realtime_observed_quota` is the part that the provider reported.
+- The gateway sends its own `event_id` with every `response.create` to recognize a refusal. An `error` event shows the caller's own `event_id`, or `null` if there was none.
+- At most 1,024 responses may wait for an answer; one more ends the session with code `realtime_billing_capacity`.
+
+These rules apply to OpenAI, Azure OpenAI, OpenAI-compatible and Zhipu (GLM-Realtime) channels. Gemini Live has its own, described in [Gemini Live](../gemini-live.md#receipt-lifecycle-and-uncertainty).
+
+### Gemini Live
+
+With a Gemini or Vertex AI channel, `GET /v1/realtime?model=gemini-3.8-live` speaks Google's native `BidiGenerateContent` protocol instead of OpenAI events. The first frame is `setup`. All documented setup and message fields are accepted, in `lowerCamelCase` or `snake_case`; an undocumented field closes the session with a reason that names it.
+
+| Feature | Behavior |
+| --- | --- |
+| Tools that Google runs (`googleSearch`, `enterpriseWebSearch`, `googleMaps`, `codeExecution`, `urlContext`, `retrieval`) | Allowed and priced by the tool settings of the channel, like the hosted tools of the REST endpoints. Charged by query, or by grounded turn for Gemini 2 models. |
+| `sessionResumption` | The returned handle works for the same account, API key and requested model, for at most 24 hours. All instances need the same `SESSION_SECRET`. |
+| `contextUpdate`, `willContinue`, `scheduling` | Forwarded. |
+| `avatarConfig` | Needs a price for generated video, which `gemini-3.8-live` on Vertex AI has. |
+| Ephemeral tokens (`POST /v1beta/auth_tokens`, `POST /v1alpha/auth_tokens`) | Refused with `400`, because their sessions bypass the gateway. |
+
+Prices, limits and examples: [Gemini Live](../gemini-live.md).
+
+Models priced per second of audio (`gpt-realtime-whisper` transcription and `gpt-realtime-translate` translation) work differently:
+
+- The gateway reserves 120 seconds of audio at the billed price before it contacts the provider, for every user, and extends the reservation while the session runs, always before it forwards the audio. A crash or shutdown therefore keeps at least the price of the forwarded audio.
+- When the balance does not cover more audio, the gateway drops that audio, sends an `error` event with code `insufficient_quota` and closes the socket with code `1008`.
+- A duration the provider reports is charged exactly. Audio without such a report is charged by the duration the gateway measured, and the consume log marks the charge with `estimated_charge` and `billing_estimate_reason`.
+
+The gateway ends every Realtime session in two more cases and settles it:
+
+- When the gateway shuts down, it sends an `error` event with code `gateway_shutdown` and closes the socket.
+- When the provider gives no sign of life for 25 seconds, although the gateway pings it every 10 seconds, or when its connection breaks, the gateway sends an `error` event with code `upstream_connection_lost` and closes the socket with code `1013`. OpenAI, Azure OpenAI and Google hosts are known to answer pings. On any other host, missing pongs alone do not end a session: until the first pong, the limit is 5 minutes without any event, or 100 seconds for GLM-Realtime, which sends a `heartbeat` event every 30 seconds.
 
 ### GET /v1/realtime
 
@@ -1356,7 +1446,7 @@ This is a WebSocket upgrade request, not a normal HTTP call. The client sends th
 
 **Response**
 
-On success the server responds with HTTP `101 Switching Protocols` and the socket stays open. After the upgrade, the gateway transparently relays Realtime protocol events in both directions (e.g. `session.update`, `input_audio_buffer.append`, `response.create`, `response.done`); the message shapes follow the upstream OpenAI Realtime schema. Client-to-upstream `session.update` frames that attempt to change the session `model` to a *different* model are rejected: the gateway sends back an `error` event (`{"type":"error","error":{"type":"invalid_request_error","code":"model_switch_denied","message":"..."}}`) and then closes the socket with WebSocket close code `1008` (policy violation) and reason `model_switch_denied`. Sending the bound model is allowed — `session.created` carries it and clients echo that object back — and the channel's user-facing alias is rewritten to the actual model. A transcription session is opened with `?model=<routing model>&intent=transcription`; the gateway drops the `model` parameter upstream, because OpenAI requires transcription sessions to carry none, and the transcription model is selected inside `session.audio.input.transcription`.
+On success the server responds with HTTP `101 Switching Protocols` and the socket stays open. After the upgrade, the gateway transparently relays Realtime protocol events in both directions (e.g. `session.update`, `input_audio_buffer.append`, `response.create`, `response.done`); the message shapes follow the upstream OpenAI Realtime schema. Client-to-upstream `session.update` frames that attempt to change the session `model` to a *different* model are rejected: the gateway sends back an `error` event (`{"type":"error","error":{"type":"invalid_request_error","code":"model_switch_denied","message":"..."}}`) and then closes the socket with WebSocket close code `1008` (policy violation) and reason `model_switch_denied`. Sending the bound model is allowed — `session.created` carries it and clients echo that object back — and the channel's user-facing alias is rewritten to the actual model. A transcription session is opened with `?model=<routing model>&intent=transcription`; the gateway drops the `model` parameter upstream, because OpenAI requires transcription sessions to carry none, and the transcription model is selected inside `session.audio.input.transcription`. For example, connect to `/v1/realtime?intent=transcription&model=gpt-realtime-whisper`, then send `{"type":"session.update","session":{"type":"transcription","audio":{"input":{"transcription":{"model":"gpt-realtime-whisper"},"turn_detection":null}}}}`.
 
 If the handshake or the upstream dial fails the gateway does not return a JSON body over the socket in the normal way:
 - Upgrade failure: the WebSocket upgrade response carries HTTP `400`; the controller records `{"error": {"message": "websocket upgrade failed: ...", "type": "one_api_error", "code": "ws_upgrade_failed"}}`.
@@ -1406,74 +1496,140 @@ curl -i -N \
 | 500 (`one_api_error`) | The gateway could not read the user's quota before starting the session. |
 | 502 (`upstream_connect_failed`) | The gateway could not establish the upstream WebSocket connection; pre-consumed quota is refunded. |
 | 1008 (WS close) | A client `session.update` frame attempted to switch to a different model (`model_switch_denied`). |
-| 1013 (WS close) | The upstream WebSocket connection could not be established (pairs with the `502 upstream_connect_failed` record). |
+| 1013 (WS close) | The upstream WebSocket connection could not be established (pairs with the `502 upstream_connect_failed` record) or was lost during the session (`upstream_connection_lost`). |
 
-### POST /v1/realtime/sessions
+### GET /v1/realtime/translations
 
-Proxies to the upstream OpenAI Realtime Sessions endpoint to create a session and mint an ephemeral client token for WebRTC browser clients. Use this when establishing a Realtime session over WebRTC rather than the gateway's WebSocket relay.
+Upgrades the connection to a WebSocket and relays an OpenAI Realtime translation session: the client streams source speech and receives translated speech and transcripts. Served by native OpenAI channels (`/v1/realtime/translations`) and Azure OpenAI channels (`/openai/v1/realtime/translations`, where the mapped model is the deployment name). A channel with a custom list of supported endpoints must include `realtime_translation`.
 
-**Auth:** Relay API KEY (`TokenAuth`). Send as `Authorization: Bearer $API_KEY` (the `X-Api-Key` and `Api-Key` headers are also accepted).
+**Auth:** Relay API KEY, sent as for `GET /v1/realtime`.
 
-**Request body**
+**Query parameters**
 
-The body follows the upstream OpenAI Realtime Sessions schema and is forwarded as-is after model enforcement. The only field the gateway inspects is `model`; all other fields (e.g. `voice`, `modalities`, `instructions`) are passed through to upstream unchanged.
+| Name  | Type   | Required | Default | Description |
+|-------|--------|----------|---------|-------------|
+| model | string | Yes      | —       | The translation model, e.g. `gpt-realtime-translate`. It needs a price per second: from the built-in catalog, or from `audio.usd_per_second` in the channel's `model_configs`. Other query parameters are not forwarded. |
 
-| Field | JSON key | Type | Required | Default | Description |
-|-------|----------|------|----------|---------|-------------|
-| model | `model` | string | No | channel-bound model | The realtime model for the session. If empty or omitted, the channel-bound model is injected (and if the body is empty, a body of `{"model": <channel model>}` is synthesized). If it equals the channel's user-facing alias it is rewritten to the actual model. Any other value is rejected with `400 model_switch_denied` before the request reaches upstream (prevents minting an ephemeral token for an unbilled model). Enforcement is skipped only on the legacy path where the gateway could not resolve a bound model. |
+The `OpenAI-Safety-Identifier` request header is forwarded.
 
-Other fields, such as the following, are forwarded verbatim:
+**Client events**
 
-```json
-{
-  "model": "gpt-4o-realtime-preview",
-  "voice": "verse",
-  "modalities": ["audio", "text"]
-}
-```
+| Event | Notes |
+|-------|-------|
+| `session.update` | Sets `session.audio.output.language`, `session.audio.input.noise_reduction` and `session.audio.input.transcription` (`{"model":"gpt-realtime-whisper"}` or `null`). `session.type` and `session.model` cannot change, and `session.audio.input.format` is refused because translation audio is always 24 kHz mono PCM16. |
+| `session.input_audio_buffer.append` | Base64 audio in `audio`. |
+| `session.close` | Flushes the remaining audio; the provider answers `session.closed`. |
 
-**Response**
+Any other event, a binary frame, or an event that repeats a parameter that decides the charge or spells it in another letter case is answered with an `error` event and is not forwarded. One client message may hold at most 4 MiB. Server events are relayed unchanged.
 
-On success the gateway returns the upstream status (e.g. `200`/`201`), copies the upstream response headers, and relays the upstream JSON body verbatim, including the ephemeral `client_secret`. The shape follows the upstream OpenAI Realtime Sessions schema; a representative response:
+**Billing**
 
-```json
-{
-  "id": "sess_001",
-  "object": "realtime.session",
-  "model": "gpt-4o-realtime-preview",
-  "modalities": ["audio", "text"],
-  "voice": "verse",
-  "client_secret": {
-    "value": "ek_abc123",
-    "expires_at": 1717000000
-  }
-}
-```
+The provider bills translation by audio duration but reports no duration, so the gateway measures it. The charge is the longer of the source audio (a started 200 ms frame counts in full) and the translated audio, at the model's price per second: $0.034 per minute for `gpt-realtime-translate`. Silence that the client sends is audio. Source audio sent while `session.audio.input.transcription` is on is also charged at the transcription model's price. A session without audio is free. Every charge is logged as an estimate with `billing_estimate_reason` `translated_audio_duration`. If the provider falls silent, or its connection ends without a WebSocket close frame, translated audio may be missing: a session that sent audio is then charged for at least the time it ran, with the reason `interrupted_translation_duration`.
 
 **Example**
 
 ```bash
-curl -X POST "$BASE_URL/v1/realtime/sessions" \
-  -H "Authorization: Bearer $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "gpt-4o-realtime-preview",
-    "voice": "verse",
-    "modalities": ["audio", "text"]
-  }'
+wscat \
+  --connect "$BASE_URL/v1/realtime/translations?model=gpt-realtime-translate" \
+  --header "Authorization: Bearer $API_KEY"
+```
+
+```json
+{"type":"session.update","session":{"audio":{"output":{"language":"es"}}}}
+{"type":"session.input_audio_buffer.append","audio":"<base64 PCM16>"}
+{"type":"session.close"}
 ```
 
 **Errors**
 
-Failures are returned as the relay/OpenAI-style envelope `{"error": {"message": "...", "type": "...", "code": "..."}}` with the listed HTTP status.
+The gateway connects to the provider before it answers the upgrade, so a failed handshake is an ordinary HTTP error. Unless the failure is the caller's, other channels are tried first, under the same retry policy as the HTTP endpoints.
 
 | Status | Meaning |
 |--------|---------|
-| 400 (`invalid_request_body`) | The request body was present but not valid JSON. |
-| 400 (`model_switch_denied`) | The body `model` did not match the channel-bound model (or its alias); the request was not forwarded upstream. |
-| 502 (`upstream_request_failed`) | The upstream Realtime Sessions request could not be sent (network/dial failure). |
-| 502 (`read_upstream_failed`) | The upstream responded but its body could not be read. |
-| upstream status (>= 400) | Non-2xx upstream responses are surfaced with the upstream status code and the upstream body is relayed verbatim. |
+| 400 (`websocket_required`) | The request is not a WebSocket upgrade. |
+| 400 (`channel_not_supported`) | No tried channel serves Realtime translation or has a price per second for the model. |
+| 403 (`insufficient_quota`) | The balance is below the 120-second reservation. |
+| Provider status | The provider refused the handshake; the reservation is refunded. |
+| 1008 (WS close) | The gateway ended the session: `insufficient_quota` or `gateway_shutdown`. |
+| 1013 (WS close) | The provider connection was lost (`upstream_connection_lost`). |
+
+`POST /v1/realtime/translations/calls` (WebRTC) and `POST /v1/realtime/translations/client_secrets` (ephemeral keys) answer `400` (`unsupported_realtime_transport`). They would connect the browser directly to the provider, which reports no usage for translation and documents no server-side connection to such a call, so the session could be neither metered nor stopped.
+
+### POST /v1/realtime/calls
+
+Starts an OpenAI Realtime call over WebRTC. The caller sends its SDP offer and receives the SDP answer; the audio and the data channel then flow directly between the caller and the provider. The gateway connects to the call itself through the provider's server-side WebSocket **before** it returns the answer, meters every event there, and hangs the call up when it must end. Served by native OpenAI channels and Azure OpenAI channels with the endpoint `realtime`.
+
+**Auth:** Relay API KEY. Keep it on your server: your server receives the browser's offer and calls this endpoint.
+
+**Request body**
+
+| Content type | Body |
+|---|---|
+| `multipart/form-data` | Part `sdp` (`application/sdp`): the offer, at most 64 KiB. Part `session` (`application/json`): the session object. No other part is accepted, and each may be sent once. |
+| `application/sdp` | The bare offer. Name the model as `?model=`; the call is a conversation with the provider's default settings. |
+
+| Session field | Description |
+|---|---|
+| `type` | `realtime` (default) or `transcription`. |
+| `model` | The model of a conversation, or its alias on the channel. Required unless `?model=` names it. |
+| `audio.input.transcription.model` | The model of a `transcription` session. Required for that type. |
+| `tools` | Tools of the types `function` and `mcp`. Another type has no price and is refused. |
+
+Every other session field is forwarded unchanged. The query parameters `dcid` (OpenAI) and `webrtcfilter` (Azure) and the `OpenAI-Safety-Identifier` header are forwarded as well.
+
+**Response**
+
+`201 Created` with the SDP answer as `application/sdp` and `Location: /v1/realtime/calls/{call_id}`. The ID works with the control endpoints below.
+
+```bash
+curl -X POST "$BASE_URL/v1/realtime/calls" \
+  -H "Authorization: Bearer $API_KEY" \
+  -F "sdp=<offer.sdp;type=application/sdp" \
+  -F 'session={"type":"realtime","model":"gpt-realtime-2.1","audio":{"output":{"voice":"marin"}}};type=application/json' \
+  -D headers.txt -o answer.sdp
+```
+
+**Billing**
+
+- The gateway reserves the price of a 120-second session before it asks the provider, for every account, and keeps one such *estimate* reserved on top of what the call has used. A call whose payer cannot fund the next estimate is hung up.
+- Responses and input transcriptions are charged from the provider's usage reports. A model that is priced per second of audio is charged for the reported seconds.
+- A browser can change the transcription model on its data channel. The gateway asks the provider for the session after every turn; a turn that may have used either model costs the dearer one. A tool without a price that the browser adds ends the call and costs one estimate.
+- A response without a usage report costs one estimate. So does a period in which the gateway had no connection to the call, for every started two minutes, or more when responses as large as the largest one of the call would fit into it. Both are labelled: `estimated_charge`, `billing_estimate_reason: "unobserved_response"` and `realtime_unobserved_responses` in the consume log. A connection that is restored within one second costs nothing.
+- A call that the provider may have started, but whose answer was lost, costs one estimate, because nobody can join it.
+- The consume log appears when the call ends.
+
+**End of a call.** The gateway hangs up after 60 minutes, which is also the provider's limit, when the quota runs out, when it cannot observe the call for one minute, and when it shuts down (`live_stop_reason` in the consume log). If the provider does not confirm the hang-up during a shutdown, or if the gateway crashes, another instance follows the call, ends or meters it, and settles it.
+
+**Errors**
+
+| Status | Meaning |
+|--------|---------|
+| 400 | The body, the session or a query parameter is invalid; `code` names the problem, for example `invalid_sdp`, `missing_model`, `ambiguous_parameter`, `unpriced_tool`. |
+| 403 | The key may not use the model, or the balance does not cover the reservation. |
+| 503 | No channel serves the model with the `realtime` endpoint, or the gateway is shutting down. |
+| 502 (`metering_lost`) | The gateway could not connect to the new call. It was hung up and costs one estimate. |
+| 502 (`upstream_error`) | The provider did not confirm the call. |
+| Provider status | The provider refused the offer. Nothing is charged. |
+
+An offer that the provider refused for a reason of its own is retried on another channel under the retry policy of the gateway. One that may have started a call is never sent twice.
+
+### Realtime call control
+
+| Request | Who | Effect |
+|---|---|---|
+| `POST /v1/realtime/calls/{call_id}/hangup` | Owner | Ends the call, over WebRTC or SIP. |
+| `POST /v1/realtime/calls/{call_id}/refer` | Owner | Transfers a SIP call: `{"target_uri":"tel:+15550100"}`. The call is metered until the provider ends it. |
+| `GET /v1/realtime?call_id={call_id}` | Owner | WebSocket upgrade that connects your server to the call, to send `session.update` or function results. It is not charged separately, the call's model cannot be changed, and closing it does not end the call. |
+| `POST /v1/realtime/calls/{call_id}/accept` | Any key that may use the model | Accepts an incoming SIP call. The body is a session object with `model`. The caller then owns the call. |
+| `POST /v1/realtime/calls/{call_id}/reject` | Any key of a group with a Realtime channel | Declines an incoming SIP call; optional body `{"status_code":486}`. Free. |
+
+The owner is the user who started or accepted the call; for everybody else the call does not exist (`404 session_not_found`). A call that has ended answers `409 session_ended`.
+
+**Incoming SIP calls.** The provider announces a call to the webhook of your own OpenAI project (`realtime.call.incoming`, `data.call_id`). Pass that ID to `accept` or `reject` here. The gateway asks its channels in turn, because only the project that received the call knows it. An accepted call is charged like a WebRTC call; when the answer to `accept` was lost, the call is ended and the time in which it may have run is charged.
+
+### Ephemeral Realtime credentials
+
+`POST /v1/realtime/client_secrets`, `/v1/realtime/sessions` and `/v1/realtime/transcription_sessions` answer `403` (`realtime_sessions_disabled`). An ephemeral key lets a browser start any number of calls until it expires, and the provider documents no signal that reports them, so the gateway could neither meter nor end them. Send the offer to `POST /v1/realtime/calls` instead. For Azure channels and for transcription sessions, where the provider accepts an offer only with an ephemeral key, the gateway creates one itself, uses it once and never returns it.
 
 
 ## Embeddings & Rerank
@@ -1940,7 +2096,7 @@ curl -X POST "$BASE_URL/v1/images/variations" \
 
 ### POST /v1/audio/transcriptions
 
-Transcribes uploaded audio into text in the audio's source language (Whisper-style). Uses `multipart/form-data`. Billed by audio duration, not output length.
+Transcribes uploaded audio into text in the audio's source language (Whisper-style). Uses `multipart/form-data`. Models priced per minute, such as `whisper-1` and `gpt-transcribe`, are billed by audio duration. Models priced per token, such as `gpt-4o-transcribe`, are billed by the usage the provider reports: audio input, text input and text output at their own prices. Without reported usage the charge is estimated from the duration and labeled with `billing_estimate_reason`.
 
 **Auth:** Relay API key. Header: `Authorization: Bearer $API_KEY`.
 
@@ -2019,7 +2175,9 @@ curl -X POST "$BASE_URL/v1/audio/translations" \
 
 ### POST /v1/audio/speech
 
-Synthesizes speech (text-to-speech) from input text and returns a raw binary audio stream. Billed by input character count.
+Synthesizes speech (text-to-speech) from input text and returns a raw binary audio stream. `tts-1` and `tts-1-hd` are billed by input character count. Models priced per token, such as `gpt-4o-mini-tts` and the Gemini TTS models, are billed for text input and audio output tokens. The provider reports usage only with `stream_format: "sse"` (OpenAI) or in its native response (Gemini); otherwise the audio tokens are estimated from the length of the returned audio and the charge is labeled with `billing_estimate_reason`.
+
+Gemini TTS models take the options of [Gemini speech compatibility](../../relay/adaptor/gemini/tts/README.md): two speakers, a language and, on the Gemini API only, an output token limit.
 
 **Auth:** Relay API key. Header: `Authorization: Bearer $API_KEY`.
 

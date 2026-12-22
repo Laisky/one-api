@@ -156,3 +156,52 @@ A timed-out refund is deferred on a fresh one-second context, preserving trace
 values without inheriting the expired sweep deadline. This prevents a blocked
 head row from starving later refunds. Shutdown may wait up to this extra second;
 a failed deferral still leaves the refund pending without a financial movement.
+
+## Saved settlements: a failed charge is not lost
+
+A finished request settles the signed difference between the real charge and its
+reservation through `model.SettleQuotaWithRecovery`: `relay/billing`, images and
+TypeSafe System One. (GPT-Live and asynchronous video have their own durable
+settlement.) Each settlement gets a time-ordered UUID before the first attempt, and
+the transaction that moves the money also inserts a `quota_debits` row with that ID. The row is the proof of the charge:
+after a COMMIT without an acknowledgement the gateway reads it back instead of
+charging again.
+
+When the database refuses the charge:
+
+1. It is retried up to four times within about four seconds, on deadlines that do not
+   depend on the request.
+2. It is saved as `pending` together with the consume log, the tool usage and the
+   usage counters it still needs. The response of the paid work is delivered, a WARN
+   says that recovery owns the charge, and no consume log is published yet.
+3. If saving fails as well, it stays in a queue of this process (at most 10,000
+   settlements and 64 MiB, at most 24 hours). Every instance retries the save every
+   ten seconds and once more during shutdown. One CRITICAL line per settlement
+   carries every field needed to charge it by hand; do that only if the process ended
+   without a later line that this `debit_id` was saved.
+
+The master node looks for due rows at startup and every ten seconds, in the worker
+that recovers refunds.
+
+| Status | Meaning | Left by |
+| --- | --- | --- |
+| `applied` | The request charged it and does its own bookkeeping | deletion in batches, or after 48 hours if the process died |
+| `pending` | Saved, money not moved yet | recovery, in one transaction with both balances and the usage counters |
+| `recording` | Recovery moved the money; consume log or request cost is due | the bookkeeping, which can be repeated |
+| `completed` | Recovered and booked | deletion after 48 hours |
+| `failed` | Can never be charged, for example because the token was deleted; one CRITICAL line | a person |
+
+The recovered log rows and a receipt in `async_task_log_receipts`, keyed by the
+settlement ID, share one transaction of the log database, so a crash between charge
+and log leads to exactly one consume log. A provisional log row becomes the consume
+log. A failed row is tried again after 30 seconds, then twice as long each time, at
+most an hour. All recurring queries start at the `(status, retry_at)` index.
+
+Upgrade: the master creates the table at startup. An instance that runs before that
+settles as older versions did, without a marker, and looks for the table again at most
+every 30 seconds. `cmd/migrate` copies the table, so saved charges move with the
+balances.
+
+Limits: a process that is killed between a direct charge and its bookkeeping still
+leaves the provisional log unreconciled, as before; the balance is right. The same
+holds for the in-process queue if the process is killed while the database is down.

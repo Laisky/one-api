@@ -112,6 +112,7 @@ postgresql://user:pass@localhost/oneapi?sslmode=require   # alias scheme
 7. `logs`
 8. `user_request_costs`
 9. `traces`
+10. `quota_debits`
 
 ## PostgreSQL Sequence Alignment
 
