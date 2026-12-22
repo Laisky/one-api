@@ -67,6 +67,9 @@ type ComputeResult struct {
 	// did not attribute to a modality at the highest applicable modality price, or
 	// a processing tier at a price the provider does not confirm.
 	UpperBoundReason string
+	// ServedModel is the model named in the provider's answer whose price was charged
+	// instead of the requested model's, empty otherwise.
+	ServedModel string
 	// ServiceTier is the processing tier whose price was charged, empty for the
 	// standard one; ProcessingMultiplier is the factor that tier, inference speed
 	// and location applied to the standard token rates.
@@ -89,6 +92,7 @@ func Compute(input ComputeInput) ComputeResult {
 	result, ok := computeUsageReceipts(input)
 	if !ok {
 		result, _ = computeWithEmbeddingTariff(input)
+		result = input.priceAnsweringModels(result)
 	}
 	if nested {
 		return result

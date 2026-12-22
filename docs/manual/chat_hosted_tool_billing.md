@@ -27,12 +27,20 @@ sent; the unused part is refunded at settlement.
 | OpenRouter | `openrouter:*` server tools, `web` plugin, `:online` | in `usage.cost` | `usage.cost`, else `server_tool_use_details`, else the request's limit |
 | Zhipu | `web_search` with `enable` or `search_query` | CNY 0.01–0.05 by engine | not reported: ten uses |
 | Z.ai | `web_search` with `enable` or `search_query` | USD 0.01 | not reported: ten uses |
-| Alibaba | `enable_search`, `-internet` models | CNY 0.003 (turbo), 0.004 (others) | `x_tools.search.count` with `include_tool_usage: true`; else one use, or ten for the agent strategies |
+| Alibaba | `enable_search`, `-internet` models, on Bailian also `web_search_options` | CNY 0.003 (turbo), 0.004 (others) | `x_tools.search.count` with `include_tool_usage: true`; else one use, or ten for the agent strategies |
 | Volcengine Ark | `web_search_options` | CNY 0.02 | `usage.tool_usage.web_search` |
 | Baidu Qianfan | `web_search_options`, `web_search.enable` | CNY 0.005 | `usage.prompt_tokens_details.web_search` |
 | Moonshot | `builtin_function` `$web_search` | CNY 0.03 | `tool_calls` of the message |
 | DeepSeek | `deepseek_web_search`, `deepseek_read_url` | free | — |
 | Mistral | connectors on Chat | not published for Chat | refused without an operator price |
+| iFlytek Spark V2 | `web_search` tool, `web_search_options` | not published | refused without an operator price |
+
+Some providers do not read `web_search_options` as OpenAI does:
+
+- Alibaba Bailian has `enable_search` instead, so the gateway sends that and charges its price.
+- iFlytek Spark Pro, Max and 4.0 Ultra search on every request unless told not to. The gateway switches
+  that search off for a caller who did not ask for one.
+- SiliconFlow and StepFun ignore the field, so the request is refused with `400`.
 
 An answer that breaks off before it could report the uses is charged for the most uses the request
 allows. Ten uses is a commercial estimate: none of these providers documents a maximum. Set a price
@@ -65,3 +73,4 @@ a hard limit should use a channel with one of the other upstreams.
   broken answers, reservations and OpenRouter.
 - `relay/controller/chat_hosted_tool_wire_test.go`: settings on the wire, converted Claude searches,
   gateway tool loops and retries.
+- `relay/controller/provider_search_fields_test.go`: searches of Bailian, iFlytek, SiliconFlow and StepFun.

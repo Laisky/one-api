@@ -407,7 +407,22 @@ func preConsumeQuota(
 		return preConsumeJinaQuota(c, meta)
 	}
 	pricedUsage, payload := convertedProcessingUsage(c, promptUsage), tierAdmissionPreparedPayload(c, textRequest)
-	quote, _, cacheErr := estimatePreConsumedQuotaWithCachePolicy(textRequest, pricedUsage, modelRatio, completionRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta, payload)
+	var requotes []func(output int) int64
+	quoteAt := func(name string, inputRatio, outputRatio float64) (int64, error) {
+		request := *textRequest
+		request.Model = name
+		requotes = append(requotes, func(output int) int64 {
+			bounded := request
+			bounded.MaxTokens, bounded.MaxCompletionTokens, bounded.N = output, nil, nil
+			return estimatePreConsumedQuota(&bounded, pricedUsage, inputRatio, outputRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta, payload)
+		})
+		quote, _, err := estimatePreConsumedQuotaWithCachePolicy(&request, pricedUsage, inputRatio, outputRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta, payload)
+		return quote, err
+	}
+	quote, cacheErr := quoteAt(textRequest.Model, modelRatio, completionRatio)
+	if cacheErr == nil {
+		quote, cacheErr = dearestChoiceQuote(c, meta, quote, quoteAt)
+	}
 	if cacheErr != nil {
 		if apiErr, ok := unbillableRequestControlError(cacheErr); ok {
 			return 0, apiErr
@@ -430,16 +445,7 @@ func preConsumeQuota(
 		admission := &outputAdmission{payload: textRequest}
 		admission.capped = textRequest.MaxTokens > 0 || (textRequest.MaxCompletionTokens != nil && *textRequest.MaxCompletionTokens > 0)
 		if !admission.capped {
-			unbounded := *textRequest
-			admission.requote = func(output int) int64 {
-				bounded := unbounded
-				bounded.MaxTokens, bounded.MaxCompletionTokens, bounded.N = output, nil, nil
-				tokens := estimatePreConsumedQuota(&bounded, pricedUsage, modelRatio, completionRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, meta, payload)
-				if tokens < 0 {
-					return tokens
-				}
-				return saturatingQuotaAdd(tokens, tools)
-			}
+			admission.requote = dearestRequote(requotes, tools)
 		}
 		recordOutputAdmission(c, admission)
 	}

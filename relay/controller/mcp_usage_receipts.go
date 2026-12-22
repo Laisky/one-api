@@ -2,6 +2,7 @@ package controller
 
 import (
 	"math"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
@@ -27,7 +28,7 @@ func priceUnreportedRound(input quotautil.ComputeInput) {
 // separateContextPricedRound keeps the usage of one tool round apart from the other
 // rounds when its price can depend on the input length: providers apply such a price to
 // one request, so the sum of short rounds must not reach the price of a long one. Work of
-// several models is always kept apart, because any of them can have such a price.
+// several models, or of a model that another one may have done, is always kept apart.
 // Parameters: c and meta select the channel's tariff, usage is the round's settlement
 // usage, changed in place, and modelName the billed model.
 func separateContextPricedRound(c *gin.Context, meta *metalib.Meta, usage *relaymodel.Usage, modelName string) {
@@ -35,9 +36,33 @@ func separateContextPricedRound(c *gin.Context, meta *metalib.Meta, usage *relay
 		return
 	}
 	cfg, _ := pricing.ResolveModelConfigRatioOnly(modelName, getChannelModelConfigs(c), resolvePricingAdaptor(meta), meta.StartTime)
-	if len(cfg.Tiers) == 0 && len(usage.SettlementReceipts) == 0 {
+	if len(cfg.Tiers) == 0 && len(usage.SettlementReceipts) == 0 && usage.Answering == nil {
 		return
 	}
+	settleAsOneRequest(usage)
+}
+
+// keepRoundsApart keeps the usage of one tool round apart from the earlier rounds when
+// their prices can differ (see separateContextPricedRound), and then the earlier rounds
+// apart from this one, because a summary could not carry every counter that has a price.
+// Parameters: c and meta select the channel's tariff, accumulated is the usage of the
+// earlier rounds, nil for none, usage that of this round, both changed in place, and
+// modelName the billed model.
+func keepRoundsApart(c *gin.Context, meta *metalib.Meta, accumulated, usage *relaymodel.Usage, modelName string) {
+	separateContextPricedRound(c, meta, usage, modelName)
+	if accumulated == nil || usage == nil {
+		return
+	}
+	if len(usage.SettlementReceipts) > 0 && len(accumulated.SettlementReceipts) == 0 {
+		settleAsOneRequest(accumulated)
+	} else if len(usage.SettlementReceipts) == 0 && slices.ContainsFunc(accumulated.SettlementReceipts, func(part relaymodel.UsageReceipt) bool { return part.Request != nil }) {
+		settleAsOneRequest(usage)
+	}
+}
+
+// settleAsOneRequest makes usage a separately priced part of a request. Parameters: usage
+// is changed in place. A usage without tokens has no part.
+func settleAsOneRequest(usage *relaymodel.Usage) {
 	if receipt, ok := usage.RequestReceipt(); ok {
 		usage.SettlementReceipts = []relaymodel.UsageReceipt{receipt}
 	}

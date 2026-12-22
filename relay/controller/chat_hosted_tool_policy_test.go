@@ -129,10 +129,12 @@ func TestChatHostedToolUnknownProvider(t *testing.T) {
 }
 
 // TestChatSearchOptionsStayAccepted proves that web_search_options, which many clients
-// send to every provider, is still forwarded where the provider has no search, and
-// that the gateway adds no search tool of its own to it.
+// send to every provider, is still forwarded where the provider reports its searches or
+// is not known, and that the gateway adds no search tool of its own to it. Providers
+// that ignore the field or name it differently are covered by
+// TestIgnoredSearchOptionsAreRefused and TestBailianSearchOptions.
 func TestChatSearchOptionsStayAccepted(t *testing.T) {
-	for _, channel := range []int{channeltype.SiliconFlow, channeltype.StepFun, channeltype.AliBailian, channeltype.OpenAICompatible, channeltype.Doubao, channeltype.OpenRouter} {
+	for _, channel := range []int{channeltype.OpenAICompatible, channeltype.Doubao, channeltype.OpenRouter} {
 		for _, unmapped := range []bool{true, false} {
 			options := chatToolOptions(channel, `,"web_search_options":{}`, false)
 			options.Response, _ = chatToolAnswer("", `,"cost":0.0001`)

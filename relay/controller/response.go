@@ -116,6 +116,9 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	meta.ActualModelName = responseAPIRequest.Model
 	metalib.Set2Context(c, meta)
 	c.Set(ctxkey.ConvertedRequest, responseAPIRequest)
+	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+		return choiceErr
+	}
 
 	// Resolve a conversation selector under owner scope before the native call. A
 	// native provider can never continue a gateway conversation, so the owner's
@@ -244,7 +247,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	upstreamCapture := wrapUpstreamResponse(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
-	reportedTier := observeReportedServiceTier(meta, resp)
+	answer := observeAnswer(meta, resp)
 	// Immediately record a provisional request cost even if pre-consume was skipped (trusted path)
 	// using the estimated base quota; reconcile when usage arrives.
 	{
@@ -313,7 +316,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 	}
-	reportedTier.attach(c, usage)
+	answer.attach(c, meta, usage)
 	lg.Debug("response api DoResponse returned",
 		append(responseAPIErrorLogFields(usage != nil, respErr),
 			zap.String("model", meta.ActualModelName),

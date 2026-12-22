@@ -249,6 +249,41 @@ func checkedMCPUsageSum(left, right int, name string) (int, error) {
 // prompt and output, including retries after a tool schema change. The returned
 // delta is the only new debit to refund or include in final settlement.
 func fundMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, promptTokens, maxOutput, count int, prepared []byte, accumulated *relaymodel.Usage, baseHold, incremental int64, round int) (int64, *relaymodel.ErrorWithStatusCode) {
+	quote, total, tiered, err := quoteMCPRound(c, meta, modelName, promptTokens, maxOutput, count, prepared, accumulated)
+	if err == nil {
+		// Whichever model answers this round must be covered.
+		quote, err = dearestChoiceQuote(c, meta, quote, func(name string, _, _ float64) (int64, error) {
+			other, otherTotal, _, err := quoteMCPRound(c, meta, name, promptTokens, maxOutput, count, prepared, accumulated)
+			total = max(total, otherTotal)
+			return other, err
+		})
+	}
+	if err != nil {
+		return 0, openai.ErrorWrapper(err, "invalid_mcp_tier_quote", 400)
+	}
+	var credit int64
+	if round == 0 {
+		// A separate provider-tool allowance must remain available for tools.
+		tools := withClaudeToolAllowance(c, c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota))
+		credit = max(baseHold-tools, 0)
+	}
+	delta, apiErr := reserveMCPRoundQuota(c, meta, quote, total, baseHold, incremental, credit)
+	if !tiered && apiErr != nil && apiErr.StatusCode == 403 {
+		apiErr.Code = "pre_consume_mcp_round_failed"
+		if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
+			apiErr.Code = "pre_consume_tool_search_round_failed"
+		}
+	}
+	return delta, apiErr
+}
+
+// quoteMCPRound prices the allowance of one prepared round at a model's price. Parameters:
+// c and meta select the channel's prices, modelName is the priced model, promptTokens,
+// maxOutput and count bound the round, prepared is its request and accumulated the usage
+// of the earlier rounds. Returns: the allowance of the round, the allowance of the whole
+// request that includes it, whether a tariff that depends on the input length set them,
+// and an error when the round cannot be priced.
+func quoteMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, promptTokens, maxOutput, count int, prepared []byte, accumulated *relaymodel.Usage) (int64, int64, bool, error) {
 	configs := getChannelModelConfigs(c)
 	provider := resolvePricingAdaptor(meta)
 	cfg, _ := pricing.ResolveModelConfigRatioOnly(modelName, configs, provider, meta.StartTime)
@@ -285,23 +320,7 @@ func fundMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, promptTo
 		}
 		total = quote
 	}
-	if err != nil {
-		return 0, openai.ErrorWrapper(err, "invalid_mcp_tier_quote", 400)
-	}
-	var credit int64
-	if round == 0 {
-		// A separate provider-tool allowance must remain available for tools.
-		tools := withClaudeToolAllowance(c, c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota))
-		credit = max(baseHold-tools, 0)
-	}
-	delta, apiErr := reserveMCPRoundQuota(c, meta, quote, total, baseHold, incremental, credit)
-	if !tiered && apiErr != nil && apiErr.StatusCode == 403 {
-		apiErr.Code = "pre_consume_mcp_round_failed"
-		if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
-			apiErr.Code = "pre_consume_tool_search_round_failed"
-		}
-	}
-	return delta, apiErr
+	return quote, total, tiered, err
 }
 
 // estimateMCPRoundPreConsumeQuota prices a flat dispatch without repeating the

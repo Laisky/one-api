@@ -58,10 +58,11 @@ func claudeAdmissionPayload(c *gin.Context, request *ClaudeMessagesRequest) (any
 }
 
 // claudeRequestedInference returns the price-relevant inference a Claude request
-// asks for. Parameters: c holds the converted request or the inbound body and
-// modelName is the mapped provider model. Returns: the requested processing,
-// fallback and advisor work, or a wrapped error when the body cannot be read.
-func claudeRequestedInference(c *gin.Context, modelName string) (anthropic.RequestedInference, error) {
+// asks for. Parameters: c holds the converted request or the inbound body, meta the
+// admitted choice of models and modelName is the mapped provider model. Returns: the
+// requested processing, fallback and advisor work, or a wrapped error when the body cannot
+// be read.
+func claudeRequestedInference(c *gin.Context, meta *metalib.Meta, modelName string) (anthropic.RequestedInference, error) {
 	if !c.GetBool(ctxkey.ClaudeDirectPassthrough) {
 		converted, _ := c.Get(ctxkey.ConvertedRequest)
 		speed, geo := requestedProcessing(converted)
@@ -70,6 +71,9 @@ func claudeRequestedInference(c *gin.Context, modelName string) (anthropic.Reque
 	raw, err := common.GetRequestBody(c)
 	if err != nil {
 		return anthropic.RequestedInference{}, errors.Wrap(err, "read native Claude admission body")
+	}
+	if raw, err = applyModelChoice(meta, raw); err != nil {
+		return anthropic.RequestedInference{}, errors.Wrap(err, "name the fallback models of the provider")
 	}
 	return anthropic.InspectRequestedInference(modelName, raw), nil
 }

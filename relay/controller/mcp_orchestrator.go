@@ -449,7 +449,7 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 		}
 		settleRoundEstimate(c, meta, request.Model, usage, promptTokens, basePreConsumedQuota+incrementalCharged, started)
 		priceUnreportedRound(mcpComputeInput(meta, usage, request.Model, modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, pricingAdaptor))
-		separateContextPricedRound(c, meta, usage, request.Model)
+		keepRoundsApart(c, meta, accumulated, usage, request.Model)
 		if respErr != nil {
 			if usage != nil {
 				// Accepted work owns this round's reservation even when its receipt fails.
@@ -588,10 +588,10 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 	c.Writer = capture
 	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 	tooling.ObserveHostedTools(c, meta, resp)
-	reportedTier := observeReportedServiceTier(meta, resp)
+	answer := observeAnswer(meta, resp)
 	usage, respErr := adaptorInstance.DoResponse(c, resp, meta)
 	tooling.FinishHostedToolRound(c, meta)
-	reportedTier.attach(c, usage)
+	answer.attach(c, meta, usage)
 	c.Writer = origWriter
 	if respErr != nil {
 		if anthropic.IsAdmissionRejection(respErr) || awsutils.IsAdmissionRejection(respErr) {
@@ -601,6 +601,7 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 	}
 	if usage == nil {
 		usage = retainMCPAcceptedUsage(nil, "mcp_accepted_response_missing_usage")
+		answer.attach(c, meta, usage)
 	}
 
 	var parsed openai.TextResponse
@@ -750,6 +751,9 @@ func prepareMCPChatRound(c *gin.Context, meta *metalib.Meta, adaptorInstance ada
 	}
 	if body, err = applyClientPromptCacheOptions(c, meta, body); err != nil {
 		return nil, wrapConvertRequestError(err)
+	}
+	if body, err = applyAttemptFields(meta, body); err != nil {
+		return nil, openai.ErrorWrapper(err, "marshal_converted_request_failed", 500)
 	}
 	recordStatedServiceTier(meta, body)
 	return body, nil

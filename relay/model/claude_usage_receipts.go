@@ -30,6 +30,9 @@ type UsageReceipt struct {
 	// SpeedAssumed marks a Speed the provider did not report for this part. It
 	// raises the price only on a model whose tariff lists that speed.
 	SpeedAssumed bool
+	// Answering states which other models can have done this part (see
+	// Usage.Answering), nil when Model or the billed model did it.
+	Answering *AnsweringModels
 	// Request, when set, is the complete usage of one provider request whose price can
 	// depend on its input length. The part then costs what that request alone would, is
 	// never summed with another part, and leaves the other fields empty. Treat it as
@@ -40,7 +43,7 @@ type UsageReceipt struct {
 // SameTariff reports whether r and other are priced identically, so their
 // tokens may be summed. Parameters: other is the receipt to compare.
 func (r UsageReceipt) SameTariff(other UsageReceipt) bool {
-	return r.Request == nil && other.Request == nil &&
+	return r.Request == nil && other.Request == nil && r.Answering == other.Answering &&
 		r.Model == other.Model && r.SpeedAssumed == other.SpeedAssumed &&
 		normalizedReceiptTier(r.ServiceTier) == normalizedReceiptTier(other.ServiceTier) &&
 		r.ServiceTierUnverified == other.ServiceTierUnverified &&
@@ -68,7 +71,7 @@ func (r UsageReceipt) Usage() *Usage {
 	usage := &Usage{PromptCache: PromptCacheExcluded, PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens,
 		TotalTokens: r.PromptTokens + r.CompletionTokens, CacheWrite5mTokens: r.CacheWrite5mTokens,
 		CacheWrite1hTokens: r.CacheWrite1hTokens, CacheWrite12hTokens: r.CacheWrite12hTokens, Speed: r.Speed, InferenceGeo: r.InferenceGeo,
-		ServiceTier: r.ServiceTier, ServiceTierUnverified: r.ServiceTierUnverified}
+		ServiceTier: r.ServiceTier, ServiceTierUnverified: r.ServiceTierUnverified, Answering: r.Answering}
 	if r.CachedTokens > 0 {
 		usage.PromptTokensDetails = &UsagePromptTokensDetails{CachedTokens: r.CachedTokens}
 	}
@@ -131,7 +134,7 @@ func AppendUsageReceipt(receipts []UsageReceipt, receipt UsageReceipt) ([]UsageR
 	}
 	if index == len(receipts) {
 		receipts = append(receipts, UsageReceipt{Model: receipt.Model, Speed: receipt.Speed, InferenceGeo: receipt.InferenceGeo,
-			SpeedAssumed: receipt.SpeedAssumed, ServiceTier: receipt.ServiceTier, ServiceTierUnverified: receipt.ServiceTierUnverified})
+			SpeedAssumed: receipt.SpeedAssumed, ServiceTier: receipt.ServiceTier, ServiceTierUnverified: receipt.ServiceTierUnverified, Answering: receipt.Answering})
 	}
 	target := receipts[index]
 	total := 0
@@ -165,7 +168,7 @@ func (u *Usage) UsageReceipts() []UsageReceipt {
 	}
 	receipt := UsageReceipt{PromptTokens: max(u.PromptTokens, 0), CompletionTokens: max(u.CompletionTokens, 0),
 		CacheWrite5mTokens: max(u.CacheWrite5mTokens, 0), CacheWrite1hTokens: max(u.CacheWrite1hTokens, 0),
-		CacheWrite12hTokens: max(u.CacheWrite12hTokens, 0), Speed: u.Speed, InferenceGeo: u.InferenceGeo}
+		CacheWrite12hTokens: max(u.CacheWrite12hTokens, 0), Speed: u.Speed, InferenceGeo: u.InferenceGeo, Answering: u.Answering}
 	if u.PromptCache != PromptCacheExcluded {
 		// Anthropic's service_tier is a capacity commitment without its own price.
 		receipt.ServiceTier, receipt.ServiceTierUnverified = u.ServiceTier, u.ServiceTierUnverified
@@ -222,7 +225,7 @@ func MergeUsageReceipts(left, right *Usage) (speed, inferenceGeo string, receipt
 			}
 		}
 		return speed, inferenceGeo, nil, nil
-	case len(receipts) == 1 && receipts[0].Request == nil && receipts[0].Model == "" && !receipts[0].SpeedAssumed && receipts[0].ServiceTier == "" && !receipts[0].ServiceTierUnverified:
+	case len(receipts) == 1 && receipts[0].Request == nil && receipts[0].Answering == nil && receipts[0].Model == "" && !receipts[0].SpeedAssumed && receipts[0].ServiceTier == "" && !receipts[0].ServiceTierUnverified:
 		return receipts[0].Speed, receipts[0].InferenceGeo, nil, nil
 	default:
 		return "", "", receipts, nil

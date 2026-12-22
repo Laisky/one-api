@@ -10,17 +10,11 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
-
-// chatModelChoiceFields let the provider answer with another model than the one the
-// request is priced for. A rebuilt body has them only where the provider reports what
-// the answer cost.
-var chatModelChoiceFields = []string{"models", "route", "fallbacks", "preset"}
 
 // rebuiltChatKeepsUnknownFields reports whether a Chat body that the gateway rebuilt,
 // for example for a mapped model, still gets the caller's fields that have no type
@@ -57,9 +51,6 @@ func keepCallerChatFields(meta *metalib.Meta, original, rebuilt []byte) ([]byte,
 		return rebuilt, nil, nil // a form has no JSON to keep; the typed request stands for it
 	}
 	unpriced := []string{promptCacheOptionsRootKey} // finalizeChatProviderBody sets it where it has a price
-	if !adaptor.BillsAtLeastReportedCost(resolvePricingAdaptor(meta)) {
-		unpriced = append(unpriced, chatModelChoiceFields...)
-	}
 	var omit []string
 	var root map[string]json.RawMessage
 	for name, sent := range caller {

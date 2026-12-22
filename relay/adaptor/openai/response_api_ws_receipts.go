@@ -247,6 +247,9 @@ func (c *responseAPIWSUsageCollector) settle(id string, response *responseAPIEve
 		outcome.Turn, requested = turn.number, turn.tier
 	}
 	receipt := response.Usage.SettlementReceipt(response.ServiceTier, requested)
+	if response.Model != "" {
+		receipt.Answering = &rmodel.AnsweringModels{Served: []string{response.Model}}
+	}
 	c.usage.SettlementReceipts = append(c.usage.SettlementReceipts, receipt)
 	outcome.Receipt = &receipt
 	c.report(outcome)

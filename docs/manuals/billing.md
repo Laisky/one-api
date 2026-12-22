@@ -16,6 +16,7 @@ It is aligned with the current implementation in `controller/`, `model/`, and `r
     - [Tier and Cache Behavior](#tier-and-cache-behavior)
     - [How Tier Pricing Is Defined](#how-tier-pricing-is-defined)
     - [Processing Tiers and Regional Endpoints](#processing-tiers-and-regional-endpoints)
+    - [Requests That Another Model Answers](#requests-that-another-model-answers)
     - [Incomplete or Inconsistent Provider Usage](#incomplete-or-inconsistent-provider-usage)
   - [Settings Reference by Admin Page](#settings-reference-by-admin-page)
     - [Channels Page (Billing-Related Fields)](#channels-page-billing-related-fields)
@@ -198,6 +199,22 @@ A provider whose counters already add up is never changed, so reasoning inside `
 **The reservation as a lower bound.** An estimate never costs less than the reservation, with one exception. When the client set no output limit, the reservation of a tiered model covers the model's maximum output, for example 128,000 tokens. A stream that broke after 50 tokens costs its input, those tokens and the hidden output above instead. Background Responses always keep the whole reservation, because they continue after the connection ends. Unfinished turns of a Responses WebSocket follow the same rules.
 
 **Refunds.** A request that the provider rejected with an HTTP 4xx status, or never received, is refunded in full. After another failure without any usage the reservation stays charged, unless a retry on another channel succeeds.
+
+### Requests That Another Model Answers
+
+A provider can answer with another model than the requested one, and it bills the model that answered. The gateway reads the `model` of each answer and charges the dearer of the two for the same usage:
+
+- A date suffix, `-latest`, a provider or publisher prefix, and upper or lower case do not make another model.
+- The served model needs a price on this channel: yours, or the provider's catalog. Another provider's price is never used. Without a price, the requested model's price stands and one warning is logged.
+- Your own price for the requested model stays in force, unless you also set one for the served model, or the requested name is a router.
+- When the served model decides the charge, the log entry keeps the requested model and states `served_model` with `billing_estimate_reason: served_model_price`.
+
+**Routers.** A name that lets the provider pick any model has no price of its own. `model-router*`, `auto`, `<publisher>/auto` and `auto-model-*` are refused until you set a price for that name in the channel's `model_configs`. A request then costs at least that price.
+
+- **Azure model router:** Azure adds a routing fee per million input tokens and does not publish its amount in the documentation. The gateway cannot know it, so include it in the price you set.
+- **Volcengine Ark endpoints (`ep-...`):** these stay usable without a price, because most of them serve one fixed model. They cost the dearer of the price that applies to the name today and the price of the model Ark names in its answer. If the answer repeats the `ep-...` name, only the first price applies, so set a price for endpoints of expensive models.
+
+**Choice of models.** `models`, `fallbacks`, `providerOptions.gateway.models` and `routing_config.models` are forwarded in Chat, Responses and Claude Messages requests. The channel's model mapping applies to each name. The token must be allowed to use each name, and each needs a price on this channel unless the provider reports its cost (OpenRouter); otherwise the request fails with HTTP 400. The hold covers the dearest name. The charge is that of the model that answered, or that of the dearest name (`model_choice_upper_bound`) when the answer names none of them. `preset` is accepted only where the provider reports its cost.
 
 ## Settings Reference by Admin Page
 

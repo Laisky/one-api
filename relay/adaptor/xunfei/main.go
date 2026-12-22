@@ -32,6 +32,22 @@ import (
 // https://console.xfyun.cn/services/cbm
 // https://www.xfyun.cn/doc/spark/Web.html
 
+// searchesByDefault reports whether a Spark model searches the web unless the request
+// switches it off, as those before X1 do. A caller cannot ask for the search on this API,
+// so it stays off. Source read on 2026-12-22: https://www.xfyun.cn/doc/spark/Web.html
+// Parameters: domain is the provider's name of the model.
+func searchesByDefault(domain string) bool {
+	switch domain {
+	case "lite", "generalv2", "generalv3", "pro-128k", "generalv3.5", "max-32k", "4.0Ultra":
+		return true
+	default:
+		return false
+	}
+}
+
+// requestOpenAI2Xunfei converts a Chat request to iFlytek's WebSocket format. Parameters:
+// request is the canonical request, xunfeiAppId the account's application and domain the
+// provider's name of the model. Returns: the provider request.
 func requestOpenAI2Xunfei(request model.GeneralOpenAIRequest, xunfeiAppId string, domain string) *ChatRequest {
 	messages := make([]Message, 0, len(request.Messages))
 	for _, message := range request.Messages {
@@ -49,6 +65,9 @@ func requestOpenAI2Xunfei(request model.GeneralOpenAIRequest, xunfeiAppId string
 		xunfeiRequest.Parameter.Chat.MaxTokens = request.FallbackMaxTokens()
 	}
 	xunfeiRequest.Payload.Message.Text = messages
+	if searchesByDefault(domain) {
+		xunfeiRequest.Parameter.Chat.Tools = []ChatTool{{Type: "web_search"}}
+	}
 
 	if request.N != nil {
 		xunfeiRequest.Parameter.Chat.TopK = *request.N

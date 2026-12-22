@@ -170,6 +170,9 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return wrapConvertRequestError(err)
 	}
 	convertedRequest = sanitizeConvertedChatFields(convertedRequest)
+	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+		return choiceErr
+	}
 	// Preserve the original request/converted quote for the native Claude MCP
 	// loop. The definitions of gateway tools are funded with the first internal
 	// round by executeClaudeToolSearchMCPLoop, not twice via the initial
@@ -255,7 +258,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		resp                  *http.Response
 		origResp              *http.Response
 		upstreamCapture       *loggingReadCloser
-		reportedTier          *serviceTierObserver
+		answer                *answerObserver
 		requestBody           io.Reader
 		passthroughBody       []byte
 	)
@@ -333,6 +336,9 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if serr != nil {
 			return openai.ErrorWrapper(serr, "rewrite_sanitize_claude_body_failed", http.StatusInternalServerError)
 		}
+		if sanitizedBody, serr = applyModelChoice(meta, sanitizedBody); serr != nil {
+			return openai.ErrorWrapper(serr, "rewrite_sanitize_claude_body_failed", http.StatusInternalServerError)
+		}
 		passthroughBody = sanitizedBody
 		requestBody = bytes.NewReader(sanitizedBody)
 
@@ -357,6 +363,9 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		c.Set(ctxkey.ConvertedRequest, convertedRequest)
 		requestBytes, merr := json.Marshal(convertedRequest)
 		if merr != nil {
+			return openai.ErrorWrapper(merr, "marshal_request_failed", http.StatusInternalServerError)
+		}
+		if requestBytes, merr = applyAttemptFields(meta, requestBytes); merr != nil {
 			return openai.ErrorWrapper(merr, "marshal_request_failed", http.StatusInternalServerError)
 		}
 		requestBody = bytes.NewReader(requestBytes)
@@ -394,7 +403,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	origResp = resp
 	upstreamCapture = wrapUpstreamResponse(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
-	reportedTier = observeReportedServiceTier(meta, resp)
+	answer = observeAnswer(meta, resp)
 	// Immediately record a provisional request cost using estimated base quota
 	// even if the trusted path skipped physical pre-consume.
 	{
@@ -446,7 +455,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 					origResp = resp
 					upstreamCapture = wrapUpstreamResponse(resp)
 					tooling.ObserveHostedTools(c, meta, resp)
-					reportedTier = observeReportedServiceTier(meta, resp)
+					answer = observeAnswer(meta, resp)
 
 					if resp != nil && resp.StatusCode != http.StatusOK {
 						retryResponseBody, retryReadErr := readAndRestoreResponseBody(resp)
@@ -623,7 +632,7 @@ handleResponse:
 		}
 	}
 
-	reportedTier.attach(c, usage)
+	answer.attach(c, meta, usage)
 	if respErr != nil {
 		lg.Error("Claude native response handler failed",
 			zap.Int("status_code", respErr.StatusCode),

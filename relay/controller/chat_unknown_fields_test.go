@@ -56,7 +56,12 @@ func TestMappedModelKeepsUnknownFields(t *testing.T) {
 						previous := config.EnforceIncludeUsage
 						config.EnforceIncludeUsage = reason == "usage_enforced"
 						t.Cleanup(func() { config.EnforceIncludeUsage = previous })
-						options := chatToolOptions(channel, chatVendorFields+extra, stream)
+						fields := chatVendorFields
+						if channel == channeltype.AliBailian || channel == channeltype.SiliconFlow {
+							// These have no such field, see TestBailianSearchOptions and TestIgnoredSearchOptionsAreRefused.
+							fields = fields[:strings.Index(fields, `,"web_search_options"`)]
+						}
+						options := chatToolOptions(channel, fields+extra, stream)
 						options.Response, options.Events = chatToolAnswer("", "")
 						if mapped {
 							options = mapChatModel(options)
@@ -64,6 +69,9 @@ func TestMappedModelKeepsUnknownFields(t *testing.T) {
 						root := chatWireFields(t, runHostedHTTP(t, options))
 						require.JSONEq(t, `"provider-model"`, string(root["model"]))
 						for field, value := range want {
+							if !strings.Contains(fields, `"`+field+`"`) {
+								continue
+							}
 							require.JSONEq(t, string(value), string(root[field]), "field %s", field)
 						}
 						if stream && reason == "usage_enforced" {
@@ -97,7 +105,6 @@ func TestMappedModelKeepsFieldRules(t *testing.T) {
 		"nested_extensions":       {fields: kept + `,"extra_body":{"plugins":[{"id":"web"}],"service_tier":"priority","n":9,"top_k":3}`, absent: []string{"extra_body", "plugins", "service_tier", "n"}, equal: map[string]string{"top_k": "3"}},
 		"cache_key_of_the_caller": {fields: kept + `,"prompt_cache_key":"tenant"`, absent: []string{"prompt_cache_key"}},
 		"claude_controls":         {fields: kept + `,"output_config":{"effort":"low"}`, absent: []string{"output_config"}},
-		"other_models":            {fields: kept + `,"models":["expensive-model"],"Route":"fallback","fallbacks":["expensive-model"],"preset":"mine"`, absent: []string{"models", "Route", "fallbacks", "preset"}},
 		"cache_lifetime":          {fields: kept + `,"prompt_cache_options":{"ttl":"12h"}`, absent: []string{"prompt_cache_options"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -141,12 +148,16 @@ func TestMappedModelKeepsFieldRules(t *testing.T) {
 		require.JSONEq(t, "1", string(root["x_vendor"]))
 	})
 	t.Run("system_prompt_of_the_channel", func(t *testing.T) {
-		root := chatWireFields(t, send(t, channeltype.OpenRouter, kept+`,"preset":"mine"`, func(options *hostedHTTPOptions) {
+		forced := func(options *hostedHTTPOptions) {
 			options.Prepare = func(c *gin.Context) { c.Set(ctxkey.SystemPrompt, "Only talk about cats.") }
-		}))
+		}
+		root := chatWireFields(t, send(t, channeltype.OpenRouter, kept, forced))
 		require.NotContains(t, root, "x_vendor", "a field of unknown meaning could undo the operator's prompt")
-		require.NotContains(t, root, "preset")
 		require.Contains(t, string(root["messages"]), "Only talk about cats.")
+		run := send(t, channeltype.OpenRouter, kept+`,"preset":"mine"`, forced)
+		require.NotNil(t, run.Err, "a preset could replace the operator's prompt")
+		require.Contains(t, run.Err.Message, "preset")
+		require.Zero(t, run.Calls)
 	})
 	t.Run("other_models_on_a_provider_that_reports_its_cost", func(t *testing.T) {
 		run := send(t, channeltype.OpenRouter, `,"models":["expensive-model"],"route":"fallback"`, func(options *hostedHTTPOptions) {

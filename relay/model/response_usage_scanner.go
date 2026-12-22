@@ -50,11 +50,15 @@ type responseReceiptScanner struct {
 	capture                       []byte
 	fields                        map[string]json.RawMessage
 	closed, failed                bool
+	// rootKeys and nestedKeys are the members to keep of the root object and of a
+	// nested envelope.
+	rootKeys, nestedKeys map[string]bool
 }
 
 // newResponseReceiptScanner returns a scanner positioned before the root value.
 func newResponseReceiptScanner() *responseReceiptScanner {
-	return &responseReceiptScanner{fields: make(map[string]json.RawMessage)}
+	return &responseReceiptScanner{fields: make(map[string]json.RawMessage),
+		rootKeys: responseReceiptRootKeys, nestedKeys: responseReceiptNestedKeys}
 }
 
 // Write feeds the next bytes of the JSON document. It never fails; a document
@@ -206,9 +210,9 @@ func (s *responseReceiptScanner) startValue(b byte) {
 	frame := s.frames[s.depth]
 	path := ""
 	switch {
-	case s.depth == 1 && responseReceiptRootKeys[frame.key]:
+	case s.depth == 1 && s.rootKeys[frame.key]:
 		path = frame.key
-	case s.depth == 2 && frame.object && responseReceiptNestedParents[frame.parent] && responseReceiptNestedKeys[frame.key]:
+	case s.depth == 2 && frame.object && responseReceiptNestedParents[frame.parent] && s.nestedKeys[frame.key]:
 		path = frame.parent + "." + frame.key
 	}
 	if path == "" {

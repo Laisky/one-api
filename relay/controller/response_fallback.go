@@ -133,6 +133,9 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	if tariffErr := validateNativeNanoImageTariff(c, meta); tariffErr != nil {
 		return tariffErr
 	}
+	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+		return choiceErr
+	}
 
 	var channelRecord *model.Channel
 	if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
@@ -448,6 +451,10 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "prompt_cache_options_refused")
 		return wrapConvertRequestError(err)
 	}
+	if jsonData, err = applyAttemptFields(meta, jsonData); err != nil {
+		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "marshal_converted_request_failed")
+		return openai.ErrorWrapper(err, "marshal_converted_request_failed", http.StatusInternalServerError)
+	}
 	recordStatedServiceTier(meta, jsonData)
 	requestBody := bytes.NewBuffer(jsonData)
 
@@ -461,7 +468,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	}
 	upstreamCapture := wrapUpstreamResponse(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
-	reportedTier := observeReportedServiceTier(meta, resp)
+	answer := observeAnswer(meta, resp)
 
 	// Record provisional quota usage for reconciliation
 	if requestId := c.GetString(ctxkey.RequestId); requestId != "" {
@@ -499,7 +506,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 	}
-	reportedTier.attach(c, usage)
+	answer.attach(c, meta, usage)
 	applyNativeGoogleUsageEvidence(c, usage)
 	if upstreamCapture != nil {
 		logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "response_api_fallback")
@@ -526,6 +533,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		applyOutputImageCharges(c, &usage, meta)
 	}
 	usage, incrementalCharged, respErr := finalizeStreamingUsage(tracker, usage, respErr)
+	answer.attach(c, meta, usage) // the tracker estimates the usage of a broken stream
 	if respErr != nil {
 		openai_compatible.FailStreamWithBridge(c, respErr, usage)
 	}

@@ -226,7 +226,9 @@ func executeClaudeToolSearchMCPLoop(
 		var prepared []byte
 		if nativeWire != nil {
 			var wireErr error
-			prepared, wireErr = nativeWire.prepare(request)
+			if prepared, wireErr = nativeWire.prepare(request); wireErr == nil {
+				prepared, wireErr = applyModelChoice(meta, prepared)
+			}
 			if wireErr != nil {
 				return nil, accumulated, summary, incrementalCharged, openai.ErrorWrapper(wireErr, "invalid_claude_mcp_wire", http.StatusBadRequest)
 			}
@@ -258,7 +260,8 @@ func executeClaudeToolSearchMCPLoop(
 		if respErr != nil && deferUnansweredFirstRound(c, accumulated, usage, preConsumedQuota+incrementalCharged) {
 			return nil, nil, summary, incrementalCharged, respErr
 		}
-		separateContextPricedRound(c, meta, usage, request.Model)
+		attachAnsweringModels(c, meta, usage, claudeAnswerModels(claudeResp))
+		keepRoundsApart(c, meta, accumulated, usage, request.Model)
 		if respErr != nil {
 			if usage != nil {
 				// Accepted work with an incomplete receipt keeps this round's hold.

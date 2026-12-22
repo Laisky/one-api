@@ -244,6 +244,17 @@ func newUnseenOutput(meta *metalib.Meta, modelName string, configs map[string]mo
 	return out
 }
 
+// widen makes the estimate cover another model that may have answered the request.
+// Parameters: other describes the same request on that model.
+func (u *unseenOutput) widen(other unseenOutput) {
+	u.reasons = u.reasons || other.reasons
+	if u.ceiling == 0 || other.ceiling == 0 {
+		u.ceiling = 0 // one of the limits is unknown
+		return
+	}
+	u.ceiling = max(u.ceiling, other.ceiling)
+}
+
 // allowance returns the most output that can be missing from a count of visible
 // tokens: what the model can generate in the elapsed time, but not less than the
 // output the gateway reserves by default, because a provider may continue after the
@@ -317,7 +328,13 @@ func settleUnmeasuredOutput(ctx context.Context, meta *metalib.Meta, modelName s
 	if admission == nil || hasSettlementFloor(ctx) || (!lost && usage.BillingEstimateReason == "") {
 		return settled
 	}
-	out := newUnseenOutput(meta, modelName, configs, resolvePricingAdaptor(meta), readOutputControls(admission.payload))
+	provider, controls := resolvePricingAdaptor(meta), readOutputControls(admission.payload)
+	out := newUnseenOutput(meta, modelName, configs, provider, controls)
+	if meta.ModelChoice != nil {
+		for _, other := range meta.ModelChoice.Priced {
+			out.widen(newUnseenOutput(meta, other, configs, provider, controls))
+		}
+	}
 	out.capped = admission.capped
 	elapsed := time.Duration(0)
 	if !meta.StartTime.IsZero() {

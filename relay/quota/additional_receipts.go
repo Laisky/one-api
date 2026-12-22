@@ -34,6 +34,9 @@ func computeUsageReceipts(input ComputeInput) (ComputeResult, bool) {
 		if total.UpperBoundReason == "" {
 			total.UpperBoundReason = part.UpperBoundReason
 		}
+		if total.ServedModel == "" {
+			total.ServedModel = part.ServedModel
+		}
 		// The log shows one ratio: the billed model's when it did any work.
 		if (billedModel && !primary) || total.UsedModelRatio == 0 {
 			total.UsedModelRatio, total.UsedCompletionRatio = part.UsedModelRatio, part.UsedCompletionRatio

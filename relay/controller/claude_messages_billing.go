@@ -49,6 +49,39 @@ func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesReques
 		return preConsumeJinaQuota(c, meta)
 	}
 	recordOutputAdmission(c, &outputAdmission{payload: request, capped: request.MaxTokens > 0})
+	baseQuota, apiErr := quoteClaudeMessages(c, request, promptTokens, ratio, completionRatio, meta)
+	// The allowance for Anthropic's own fallbacks already prices each of their models.
+	if apiErr == nil && meta.ModelChoice != nil && (!c.GetBool(ctxkey.ClaudeDirectPassthrough) || meta.ModelChoice.Fields["models"] != nil) {
+		group := c.GetFloat64(ctxkey.ChannelRatio)
+		baseQuota, _ = dearestChoiceQuote(c, meta, baseQuota, func(name string, modelRatio, outputRatio float64) (int64, error) {
+			other := *request
+			other.Model = name
+			quote, refusal := quoteClaudeMessages(c, &other, promptTokens, modelRatio*group, outputRatio, meta)
+			if refusal != nil {
+				apiErr = refusal
+			}
+			return quote, nil
+		})
+	}
+	if apiErr != nil {
+		return 0, apiErr
+	}
+	if ratio != 0 && baseQuota <= 0 {
+		baseQuota = 1
+	}
+	// Admitted paid server tools reserve their bounded allowance with the tokens.
+	baseQuota = withClaudeToolAllowance(c, baseQuota)
+
+	return reservePaidRequestQuota(c, meta, baseQuota, "claude_messages_preconsume")
+}
+
+// quoteClaudeMessages prices the token allowance of a Claude Messages request, with the
+// work it may have done on fallback and advisor models. Parameters: c holds the prepared
+// request, request names the priced model, promptTokens is the counted input, ratio is the
+// model's input rate with the group's ratio, completionRatio scales it for output, and
+// meta selects the channel's prices. Returns: the quote, or a client error when the
+// request cannot be priced.
+func quoteClaudeMessages(c *gin.Context, request *ClaudeMessagesRequest, promptTokens int, ratio, completionRatio float64, meta *metalib.Meta) (int64, *relaymodel.ErrorWithStatusCode) {
 	baseQuota, err := checkedClaudeQuotaEstimate(promptTokens, request.MaxTokens, ratio, completionRatio)
 	if err != nil {
 		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
@@ -65,7 +98,7 @@ func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesReques
 	provider := resolvePricingAdaptor(meta)
 	modelRatio := pricing.ResolveModelRatioAt(request.Model, channelModelConfigs, channelModelRatio, provider, meta.StartTime)
 	cfg, _ := pricing.ResolveModelConfigRatioOnly(request.Model, channelModelConfigs, provider, meta.StartTime)
-	requested, err := claudeRequestedInference(c, request.Model)
+	requested, err := claudeRequestedInference(c, meta, request.Model)
 	if err != nil {
 		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
 	}
@@ -130,14 +163,7 @@ func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesReques
 		}
 	}
 	stream := request.Stream != nil && *request.Stream
-	baseQuota = saturatingQuotaAdd(baseQuota, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream))
-	if ratio != 0 && baseQuota <= 0 {
-		baseQuota = 1
-	}
-	// Admitted paid server tools reserve their bounded allowance with the tokens.
-	baseQuota = withClaudeToolAllowance(c, baseQuota)
-
-	return reservePaidRequestQuota(c, meta, baseQuota, "claude_messages_preconsume")
+	return saturatingQuotaAdd(baseQuota, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream)), nil
 }
 
 // postConsumeClaudeMessagesQuotaWithTraceID calculates and records the final

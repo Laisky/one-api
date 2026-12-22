@@ -68,6 +68,9 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return tariffErr
 	}
 	applyThinkingQueryToChatRequest(c, textRequest, meta)
+	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
+		return choiceErr
+	}
 	// set system prompt if not empty
 	systemPromptReset := setSystemPrompt(ctx, textRequest, meta.ForcedSystemPrompt)
 
@@ -329,7 +332,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	upstreamCapture := wrapUpstreamResponse(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
-	reportedTier := observeReportedServiceTier(meta, resp)
+	answer := observeAnswer(meta, resp)
 	// Immediately record a provisional request cost using the estimated base quota
 	// even if we decided not to pre-consume physically (trusted user/token path).
 	// This ensures user-cancelled requests are still tracked and later reconciled.
@@ -374,7 +377,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 	}
-	reportedTier.attach(c, usage)
+	answer.attach(c, meta, usage)
 	applyNativeGoogleUsageEvidence(c, usage)
 	applyEmbeddingInputEvidence(c, meta, usage)
 	if upstreamCapture != nil {
@@ -414,6 +417,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		applyOutputImageCharges(c, &usage, meta)
 	}
 	usage, incrementalCharged, respErr := finalizeStreamingUsage(tracker, usage, respErr)
+	answer.attach(c, meta, usage) // the tracker estimates the usage of a broken stream
 
 	if !imageChargedBeforeFinalization {
 		applyOutputImageCharges(c, &usage, meta)
@@ -637,6 +641,9 @@ func finalizeChatProviderBody(c *gin.Context, meta *metalib.Meta, body []byte) (
 	body, err := applyClientPromptCacheOptions(c, meta, body)
 	if err != nil {
 		return nil, errors.Wrap(err, "apply prompt-cache controls")
+	}
+	if body, err = applyAttemptFields(meta, body); err != nil {
+		return nil, errors.Wrap(err, "apply the choice of models")
 	}
 	recordStatedServiceTier(meta, body)
 	c.Set(tierAdmissionProviderBodyKey, body)

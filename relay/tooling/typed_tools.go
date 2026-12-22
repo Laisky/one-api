@@ -10,6 +10,7 @@ import (
 
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/apitype"
+	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -36,10 +37,14 @@ const searchOptionsField = "web_search_options"
 
 // lacksSearchOptions reports whether the channel's own API has no field for the search
 // that web_search_options asks for. Tencent's native API has one, but its price list
-// does not say what a search costs. Parameters: meta identifies the provider.
+// does not say what a search costs. SiliconFlow and StepFun ignore the field. Parameters:
+// meta identifies the provider.
 func lacksSearchOptions(meta *metalib.Meta) bool {
 	if meta == nil {
 		return false
+	}
+	if meta.ChannelType == channeltype.SiliconFlow || meta.ChannelType == channeltype.StepFun {
+		return true
 	}
 	switch meta.APIType {
 	case apitype.Tencent, apitype.Baidu, apitype.Cohere, apitype.Coze, apitype.Ollama, apitype.Replicate, apitype.PaLM, apitype.Xunfei,

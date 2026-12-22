@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -116,7 +117,8 @@ func TestLegacyAliasMistralLargeLatestEffortAndTariff(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			const balance = int64(1_000_000)
 			xaiVideoSetup(t, balance, false)
-			base, observations, calls := legacyAliasUpstream(t, "application/json", mistralLegacyAliasReceipt)
+			base, observations, calls := legacyAliasUpstream(t, "application/json",
+				strings.Replace(mistralLegacyAliasReceipt, "mistral-large-latest", tc.actual, 1))
 			path, body := legacyAliasMistralBody(tc.protocol, tc.effort)
 			c, w, id := protocolContext(t, channeltype.Mistral, tc.actual, path+tc.query, body, base, balance, 1, false, nil)
 

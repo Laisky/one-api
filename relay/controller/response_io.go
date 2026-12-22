@@ -168,6 +168,9 @@ func getResponseAPIRequestBody(c *gin.Context, meta *metalib.Meta, responseAPIRe
 		)
 	}
 
+	if patched, err = applyModelChoice(meta, patched); err != nil {
+		return nil, errors.Wrap(err, "apply the choice of models")
+	}
 	return bytes.NewReader(patched), nil
 }
 

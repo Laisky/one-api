@@ -17,6 +17,10 @@ import (
 
 const responseSettlementKey = "billing_response_settlement_started"
 
+// servedModelMetadataKey names the log entry of the model whose price was charged when
+// the provider answered with another model than the requested one.
+const servedModelMetadataKey = "served_model"
+
 // BillingAllowsRetry reports whether another upstream attempt can be made
 // without replaying committed output, a response submitted for settlement or an
 // uncertain paid Jina call. It does not certify that settlement has committed.
@@ -116,7 +120,8 @@ func recordZeroCostAfterFailure(c *gin.Context, userID int, requestID string) er
 // reported cost because it exceeded the catalog price (OpenRouter's
 // usage.cost), so an auditor can tell the charge from a catalog price. It also
 // records the processing tier, multiplier and 12-hour cache writes that priced
-// the request, and labels a price the receipt does not confirm. Parameters: metadata
+// the request and the served model whose price was charged instead of the requested
+// model's, and labels a price the receipt does not confirm. Parameters: metadata
 // is the consume-log metadata (not mutated), usage the settled receipt and result its
 // computed price. It returns metadata unchanged for a standard request charged at the
 // catalog price.
@@ -127,6 +132,10 @@ func reportedCostFloorMetadata(metadata model.LogMetadata, usage *relaymodel.Usa
 	metadata = model.AppendProcessingMetadata(metadata, model.ProcessingLogDetail{
 		ServiceTier: result.ServiceTier, Multiplier: result.ProcessingMultiplier, CacheWrite12hTokens: usage.CacheWrite12hTokens,
 	})
+	if result.ServedModel != "" {
+		metadata = cloneLogMetadata(metadata)
+		metadata[servedModelMetadataKey] = result.ServedModel
+	}
 	if !result.ReportedCostFloor {
 		return UpperBoundMetadata(metadata, cmp.Or(result.UpperBoundReason, usage.BillingUpperBoundReason))
 	}

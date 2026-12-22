@@ -1,6 +1,7 @@
 package meta
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -83,6 +84,19 @@ type Meta struct {
 	// RequestAudio is the audio this request exchanges, which quota admission
 	// reserves and settlement needs to price tokens without a modality.
 	RequestAudio relaymodel.RequestAudio
+	// ModelChoice states the other models that this attempt lets the provider answer
+	// with, nil when the request names none. Treat it as immutable.
+	ModelChoice *ModelChoice
+}
+
+// ModelChoice is the part of a request that lets the provider choose among models.
+type ModelChoice struct {
+	// Priced lists the provider names of the other models that have a price on the
+	// channel. Admission reserves and settlement charges for them.
+	Priced []string
+	// Fields holds the root fields of the provider request that state the choice, with
+	// the channel's model mapping applied.
+	Fields map[string]json.RawMessage
 }
 
 // GetMappedModelName returns the mapped model name and a bool indicating if the model name is mapped
@@ -150,6 +164,7 @@ func GetByContext(c *gin.Context) *Meta {
 			existingMeta.ForcedSystemPrompt = c.GetString(ctxkey.SystemPrompt)
 			// The previous channel's processing tier says nothing about this one.
 			existingMeta.ServiceTier, existingMeta.ObserveServiceTier = "", false
+			existingMeta.ModelChoice = nil
 
 			// Update config
 			if cfg, ok := c.Get(ctxkey.Config); ok {

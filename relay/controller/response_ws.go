@@ -172,6 +172,11 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	meter.settle(c, meta, &usage)
 	hostedTools.settle(c, usage)
 	turns.finish(usage)
+	for _, receipt := range usage.SettlementReceipts {
+		if receipt.Answering != nil {
+			warnUnpricedServedModels(c, meta, receipt.Answering.Served)
+		}
+	}
 
 	lg.Debug("response api websocket completed with usage",
 		zap.Int("prompt_tokens", usage.PromptTokens),

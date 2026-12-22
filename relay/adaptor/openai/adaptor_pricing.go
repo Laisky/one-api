@@ -1,6 +1,8 @@
 package openai
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -73,21 +75,26 @@ func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig
 // inherits the shared catalog. Those types no longer resolve a tariff for these
 // IDs, so without this policy they would bill the generic default ratio. Legacy
 // shared pricing stays unchanged and dedicated adaptors enforce their own tariff
-// policies. Parameters: modelName is the requested or mapped model ID. Returns:
-// true when only an operator price can bill modelName on this channel.
+// policies. A model router such as "auto" has no price on any channel type. Parameters:
+// modelName is the requested or mapped model ID. Returns: true when only an operator
+// price can bill modelName on this channel.
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
-	return isSharedCatalogOperatorTariffModel(modelName) && inheritsSharedCatalog(a.ChannelType)
+	return adaptor.UnpricedModelRouter(a, modelName) ||
+		(isSharedCatalogOperatorTariffModel(modelName) && inheritsSharedCatalog(a.ChannelType))
 }
 
-// ValidateRequestPricing admits an operator-priced launch model on a channel that
-// inherits the shared catalog only after the mapped model has a complete operator
-// price in this channel. Parameters: c is the request context and m the dispatch
-// metadata. Returns: nil when the request is billable, otherwise an error naming
-// the missing price.
+// IsModelRouter reports whether modelName is an Ark inference endpoint, which its owner
+// can point at any model or at Ark's routing between models. Parameters: modelName is the
+// mapped model ID. Returns: true for "ep-..." on a Doubao channel.
+func (a *Adaptor) IsModelRouter(modelName string) bool {
+	return a.ChannelType == channeltype.Doubao && strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelName)), "ep-")
+}
+
+// ValidateRequestPricing admits a model that only an operator can price (see
+// RequiresOperatorTariff) after the mapped model has a complete operator price in this
+// channel. Parameters: c is the request context and m the dispatch metadata. Returns: nil
+// when the request is billable, otherwise an error naming the missing price.
 func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
-	if !inheritsSharedCatalog(a.ChannelType) {
-		return nil
-	}
 	return pricing.ValidateOperatorTariff(c, m, a)
 }
 

@@ -100,6 +100,10 @@ type Usage struct {
 	// models merged into them. Treat the slice as immutable once assigned.
 	SettlementReceipts []UsageReceipt `json:"-"`
 
+	// Answering states which other models can have done the work, nil when only the
+	// requested one can. Settlement then charges the price that applies.
+	Answering *AnsweringModels `json:"-"`
+
 	// -------------------------------------
 	// Custom fields
 	// -------------------------------------

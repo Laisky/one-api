@@ -110,6 +110,9 @@ func (s *responseWSTurns) controlledCreate(frame []byte) ([]byte, responseWSCont
 	if err := json.Unmarshal(frame, &root); err != nil {
 		return nil, controls, "", errors.Wrap(err, "decode response.create frame")
 	}
+	if err := refuseWSModelChoice(root); err != nil {
+		return nil, controls, "", err
+	}
 	var stated *string
 	if tier != "" {
 		stated = &tier

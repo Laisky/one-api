@@ -44,34 +44,45 @@ func preConsumeResponseAPIQuota(
 	if len(preparedPayload) > 0 {
 		prepared = preparedPayload[0]
 	}
-	recordOutputAdmission(c, &outputAdmission{payload: responsePayload(responseAPIRequest, prepared),
-		capped: responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens > 0})
-	tierQuote, tiered, tierErr := quoteResponseTierAdmission(c, meta, responseAPIRequest, promptTokens, prepared)
-	if tierErr != nil {
-		if errors.Is(tierErr, errResponseContinuationStoreUnavailable) {
-			return 0, openai.ErrorWrapper(tierErr, codeStateStoreUnavailable, http.StatusServiceUnavailable)
+	admitted := &outputAdmission{payload: responsePayload(responseAPIRequest, prepared),
+		capped: responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens > 0}
+	recordOutputAdmission(c, admitted)
+	group := c.GetFloat64(ctxkey.ChannelRatio)
+	baseQuota, tiered, quoteErr := quoteResponseAPI(c, meta, responseAPIRequest, promptTokens, inputRatio, outputRatio, background, prepared)
+	if quoteErr == nil && meta.ModelChoice != nil {
+		// Each quote records what settlement needs for its own model.
+		requotes := []func(output int) int64{recordedRequote(c)}
+		baseQuota, quoteErr = dearestChoiceQuote(c, meta, baseQuota, func(name string, modelRatio, completionRatio float64) (int64, error) {
+			request, body, err := responseRequestForModel(responseAPIRequest, prepared, name)
+			if err != nil {
+				return 0, err
+			}
+			recordOutputAdmission(c, admitted)
+			quote, otherTiered, err := quoteResponseAPI(c, meta, request, promptTokens, modelRatio*group, modelRatio*group*completionRatio, background, body)
+			tiered = tiered || otherTiered
+			requotes = append(requotes, recordedRequote(c))
+			return quote, err
+		})
+		chosen := *admitted
+		chosen.requote = dearestRequote(requotes, 0)
+		recordOutputAdmission(c, &chosen)
+	}
+	if quoteErr != nil {
+		if errors.Is(quoteErr, errResponseContinuationStoreUnavailable) {
+			return 0, openai.ErrorWrapper(quoteErr, codeStateStoreUnavailable, http.StatusServiceUnavailable)
 		}
-		if apiErr, ok := unbillableRequestControlError(tierErr); ok {
+		if apiErr, ok := unbillableRequestControlError(quoteErr); ok {
 			return 0, apiErr
 		}
-		return 0, openai.ErrorWrapper(tierErr, "invalid_response_tier_quote", http.StatusBadRequest)
+		if errors.Is(quoteErr, errFlatResponseQuoteRange) {
+			return 0, openai.ErrorWrapper(errFlatResponseQuoteRange, "invalid_request_quota", http.StatusBadRequest)
+		}
+		return 0, openai.ErrorWrapper(quoteErr, "invalid_response_tier_quote", http.StatusBadRequest)
 	}
-	if tiered {
-		return reservePaidRequestQuota(c, meta, saturatingQuotaAdd(tierQuote, tooling.ConservativeDeepSeekToolQuota(c)), "response_api_preconsume")
+	if baseQuota = saturatingQuotaAdd(baseQuota, tooling.ConservativeDeepSeekToolQuota(c)); tiered {
+		return reservePaidRequestQuota(c, meta, baseQuota, "response_api_preconsume")
 	}
 	ctx := gmw.Ctx(c)
-	configs, provider := getChannelModelConfigs(c), resolvePricingAdaptor(meta)
-	cfg, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, configs, provider, meta.StartTime)
-	promptRate := quotautil.FlatAdmissionPromptRate(inputRatio, c.GetFloat64(ctxkey.ChannelRatio), cfg)
-	baseQuota := calculateResponseAPIPreconsumeQuota(promptTokens, responseAPIRequest.MaxOutputTokens, inputRatio, promptRate, outputRatio, background)
-	if baseQuota < 0 && promptRate > inputRatio {
-		return 0, openai.ErrorWrapper(errors.New("flat cache admission quote exceeds quota range"), "invalid_request_quota", http.StatusBadRequest)
-	}
-	baseQuota = scaleProcessingQuote(baseQuota, quotautil.ProcessingAdmissionFactor(quotautil.ComputeInput{
-		ModelName: responseAPIRequest.Model, ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: meta.StartTime,
-		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
-	}))
-	baseQuota = saturatingQuotaAdd(baseQuota, tooling.ConservativeDeepSeekToolQuota(c))
 	// This reservation prices tokens itself, so validate catalog media contracts
 	// here too: unresolved tariffs and per-generation models fail before dispatch.
 	if _, tariffErr := mediaTariffAdmission(c, meta, baseQuota, "response_api_preconsume"); tariffErr != nil {
@@ -108,6 +119,53 @@ func responsePayload(request *openai.ResponseAPIRequest, prepared []byte) any {
 		return json.RawMessage(prepared)
 	}
 	return request
+}
+
+// errFlatResponseQuoteRange refuses a request whose flat quote is not representable.
+var errFlatResponseQuoteRange = errors.New("flat cache admission quote exceeds quota range")
+
+// quoteResponseAPI prices the token allowance of a native Responses request. Parameters:
+// c and meta select the channel's prices, request names the priced model, promptTokens is
+// the counted input, inputRatio and outputRatio are the model's rates with the group's
+// ratio, background adds the allowance of unattended work and prepared optionally holds
+// the exact provider body. Returns: the quote, whether a tariff that depends on the whole
+// request set it, and an error when the request cannot be priced.
+func quoteResponseAPI(c *gin.Context, meta *metalib.Meta, request *openai.ResponseAPIRequest, promptTokens int, inputRatio, outputRatio float64, background bool, prepared []byte) (int64, bool, error) {
+	quote, tiered, err := quoteResponseTierAdmission(c, meta, request, promptTokens, prepared)
+	if err != nil || tiered {
+		return quote, tiered, err
+	}
+	configs, provider := getChannelModelConfigs(c), resolvePricingAdaptor(meta)
+	cfg, _ := pricing.ResolveModelConfigRatioOnly(request.Model, configs, provider, meta.StartTime)
+	promptRate := quotautil.FlatAdmissionPromptRate(inputRatio, c.GetFloat64(ctxkey.ChannelRatio), cfg)
+	quote = calculateResponseAPIPreconsumeQuota(promptTokens, request.MaxOutputTokens, inputRatio, promptRate, outputRatio, background)
+	if quote < 0 && promptRate > inputRatio {
+		return 0, false, errors.WithStack(errFlatResponseQuoteRange)
+	}
+	return scaleProcessingQuote(quote, quotautil.ProcessingAdmissionFactor(quotautil.ComputeInput{
+		ModelName: request.Model, ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: meta.StartTime,
+		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
+	})), false, nil
+}
+
+// responseRequestForModel returns a Responses request as it would be sent to another
+// model, to quote its price. Parameters: request and prepared, which may be empty, are the
+// request and its provider body, neither of which is changed, and name is the model.
+func responseRequestForModel(request *openai.ResponseAPIRequest, prepared []byte, name string) (*openai.ResponseAPIRequest, []byte, error) {
+	other := *request
+	other.Model = name
+	if len(prepared) == 0 {
+		return &other, nil, nil
+	}
+	root, err := unmarshalJSONMap(prepared)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "read the prepared Responses body")
+	}
+	if root["model"], err = json.Marshal(name); err != nil {
+		return nil, nil, errors.Wrap(err, "encode the model name")
+	}
+	body, err := json.Marshal(root)
+	return &other, body, errors.Wrap(err, "encode the Responses body")
 }
 
 // calculateResponseAPIPreconsumeQuota prices flat Responses admission. inputRatio

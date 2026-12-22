@@ -276,8 +276,9 @@ func chatToolUses(c *gin.Context, request *relaymodel.GeneralOpenAIRequest, meta
 		case meta.ChannelType == channeltype.OpenRouter:
 			use.price, use.report, use.limit = openRouterNativeSearch, chatToolInCost, 1
 			add(use)
-		case !known || meta.ChannelType == channeltype.Cloudflare:
+		case !known || meta.ChannelType == channeltype.Cloudflare || meta.ChannelType == channeltype.XunfeiV2:
 			add(use)
+		case meta.ChannelType == channeltype.AliBailian: // see chatToolSwitches
 		case !nativeOpenAI && !deepseekcompat.UsesDeepSeekToolReceiptContract(meta):
 			use.report, use.undocumented = chatToolInUsage, true
 			add(use)
@@ -330,6 +331,15 @@ func providerChatTool(meta *metalib.Meta, request *relaymodel.GeneralOpenAIReque
 		if tool.Function != nil && name == "builtin_function" {
 			use.tool = strings.ToLower(tool.Function.Name)
 			use.price = use.tool
+		}
+	case channeltype.XunfeiV2:
+		var definition struct {
+			WebSearch struct {
+				Enable *bool `json:"enable"`
+			} `json:"web_search"`
+		}
+		if json.Unmarshal(tool.Raw, &definition) == nil && definition.WebSearch.Enable != nil {
+			return use, *definition.WebSearch.Enable
 		}
 	case channeltype.Zhipu, channeltype.Zai:
 		if name != BuiltinWebSearch {
@@ -421,9 +431,9 @@ func chatToolSwitches(c *gin.Context, request *relaymodel.GeneralOpenAIRequest, 
 			Strategy string `json:"search_strategy"`
 		}
 		_ = json.Unmarshal(fields["search_options"], &options) // the default strategy otherwise
-		if searchSwitch {
+		if searchSwitch || request.WebSearchOptions != nil {   // sent as enable_search
 			use := aliSearch(options.Strategy)
-			use.inBody = true
+			use.inBody = request.WebSearchOptions == nil
 			return []chatToolUse{use}
 		}
 	default:
