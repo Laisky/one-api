@@ -50,6 +50,8 @@ type e2eReply struct {
 	Status      int
 	ContentType string
 	Body        string
+	// Reset breaks the connection after Body, before the response is complete.
+	Reset bool
 }
 
 // e2eResponder scripts the fake upstream's answer to each call.
@@ -127,6 +129,10 @@ func (u *e2eUpstream) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", reply.ContentType)
 	w.WriteHeader(reply.Status)
 	_, _ = io.WriteString(w, reply.Body)
+	if reply.Reset {
+		_ = http.NewResponseController(w).Flush()
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // callsFor returns the calls attributed to credential, in arrival order.

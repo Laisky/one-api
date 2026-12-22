@@ -313,18 +313,21 @@ func TestRenderChatHandlerAsClaudeStreamCompletionRule(t *testing.T) {
 		require.NotNil(t, err)
 		require.Same(t, receipt, usage, "a provider-reported output count is never discarded")
 	})
-	t.Run("chat clients ignore interruption reports", func(t *testing.T) {
+	t.Run("chat clients get an error instead of the end of the stream", func(t *testing.T) {
 		t.Parallel()
 		c, w, m := bridgeTestContext(t, true, false)
 		_, err := RenderChatHandlerAsClaude(c, m, func() (*relaymodel.Usage, *relaymodel.ErrorWithStatusCode) {
 			streamChatChunks(c, []string{"partial"}, false)
 			MarkStreamInterrupted(c)
-			FinalizeStreamWithBridge(c, nil)
-			return &relaymodel.Usage{}, nil
+			usage := &relaymodel.Usage{CompletionTokens: 1}
+			FinalizeStreamWithBridge(c, usage)
+			require.Equal(t, StreamInterruptedReason, usage.BillingEstimateReason)
+			return usage, nil
 		})
 		require.Nil(t, err)
 		require.Contains(t, w.Body.String(), "chat.completion.chunk")
-		require.Contains(t, w.Body.String(), "data: [DONE]")
+		require.Equal(t, 1, strings.Count(w.Body.String(), `data: {"error":{`))
+		require.NotContains(t, w.Body.String(), "[DONE]")
 	})
 }
 

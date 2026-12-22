@@ -2,6 +2,7 @@ package gemini
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,9 +37,12 @@ func claudeGeminiToolID(c *gin.Context, call *FunctionCall) string {
 // convertToClaudeResponse converts a buffered Gemini response (JSON or SSE) to
 // the Claude Messages format of the original request.
 func (a *Adaptor) convertToClaudeResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (*http.Response, *model.ErrorWithStatusCode) {
-	// Read the response body
+	streaming := strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream")
 	body, err := io.ReadAll(resp.Body)
-	if err != nil {
+	if err != nil && streaming && bytes.Contains(body, []byte("data:")) {
+		// The client gets what arrived, followed by an error unless the answer was complete.
+		gmw.GetLogger(c).Warn("Gemini stream broke off", zap.Error(errors.Wrap(err, "read stream")))
+	} else if err != nil {
 		return nil, openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError)
 	}
 
@@ -46,8 +50,7 @@ func (a *Adaptor) convertToClaudeResponse(c *gin.Context, resp *http.Response, m
 		return nil, openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError)
 	}
 
-	// Check if it's a streaming response
-	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if streaming {
 		return a.convertStreamingToClaudeResponse(c, resp, body, meta)
 	}
 
@@ -237,7 +240,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 	var nativeBlocks []model.ClaudeContent
 	hasNativeMetadata := declaresGoogleTools(c)
 	var answer googleAnswer
-	stopReason := ""
+	stopReason, answerEnded := "", false
 	promptTokens := 0
 	completionTokens := 0
 	cachedTokens := 0
@@ -278,6 +281,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 			continue
 		}
 		if payload == "[DONE]" {
+			answerEnded = true
 			break
 		}
 
@@ -296,6 +300,7 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 			return nil, failure
 		}
 
+		answerEnded = answerEnded || geminiAnswerEnded(&geminiResp)
 		if geminiResp.UsageMetadata != nil {
 			c.Set(NativeUsageReceiptKey, geminiUsageMetadataToOpenAIUsage(geminiResp.UsageMetadata))
 			imageReceipt.CandidateImageTokens = geminiCandidateImageTokens(geminiResp.UsageMetadata)
@@ -388,6 +393,11 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 	if promptTokens == 0 && meta.PromptTokens > 0 {
 		promptTokens = meta.PromptTokens
 	}
+	if raw, _ := c.Get(NativeUsageReceiptKey); !answerEnded {
+		if receipt, ok := raw.(*model.Usage); ok && receipt != nil {
+			receipt.BillingEstimateReason = cmp.Or(receipt.BillingEstimateReason, openai_compatible.StreamInterruptedReason)
+		}
+	}
 	missingOutput := completionTokens == 0
 	if missingOutput {
 		completionTokens = openai.CountTokenText(textOutput, meta.ActualModelName)
@@ -421,7 +431,11 @@ func (a *Adaptor) convertStreamingToClaudeResponse(c *gin.Context, resp *http.Re
 			em.StopBlock(index)
 		}
 	}
-	em.Finish(openai_compatible.FinalizeClaudeStopReason(stopReason, len(toolUses) > 0), claudeUsage)
+	if answerEnded {
+		em.Finish(openai_compatible.FinalizeClaudeStopReason(stopReason, len(toolUses) > 0), claudeUsage)
+	} else {
+		em.Fail("api_error", openai_compatible.UnfinishedAnswer(nil).Message)
+	}
 	if err := em.Err(); err != nil {
 		return nil, openai.ErrorWrapper(errors.Wrap(err, "render Claude stream"), "marshal_claude_stream_failed", http.StatusInternalServerError)
 	}

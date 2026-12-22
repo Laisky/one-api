@@ -3,6 +3,7 @@ package gemini
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -26,6 +27,12 @@ type ChatResponse struct {
 	UsageMetadata  *UsageMetadata     `json:"usageMetadata,omitempty"`
 	ModelVersion   string             `json:"modelVersion,omitempty"`
 	ResponseId     string             `json:"responseId,omitempty"`
+}
+
+// geminiAnswerEnded reports whether a stream event ends the answer: Google states a finish
+// reason, or why it blocked the prompt. Parameters: event is the event.
+func geminiAnswerEnded(event *ChatResponse) bool {
+	return event.PromptFeedback.BlockReason != "" || slices.ContainsFunc(event.Candidates, func(candidate ChatCandidate) bool { return candidate.FinishReason != "" })
 }
 
 // GetResponseText returns the first text part from the first Gemini candidate, or an empty string.

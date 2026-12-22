@@ -98,6 +98,6 @@ func TestExternalStreamCloseStack(t *testing.T) {
 	require.Equal(t, cause.Error(), failure.Message)
 	require.ErrorIs(t, failure.RawError, cause)
 	require.Equal(t, 1, body.closes)
-	require.Contains(t, w.Body.String(), "data: [DONE]")
+	require.Contains(t, w.Body.String(), `data: {"error":{`, "the provider sent no end event")
 	require.Contains(t, fmt.Sprintf("%+v", failure.RawError), "baidu.StreamHandler")
 }

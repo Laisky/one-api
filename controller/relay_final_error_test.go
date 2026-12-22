@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Laisky/errors/v2"
@@ -84,6 +86,7 @@ func TestClientErrorMessage(t *testing.T) {
 	}{
 		{"closed connection", &url.Error{Op: "Post", URL: secret, Err: io.EOF}, "the connection to the provider failed before it answered"},
 		{"timeout", &url.Error{Op: "Post", URL: secret, Err: context.DeadlineExceeded}, "the provider did not answer in time"},
+		{"reset while reading", &net.OpError{Op: "read", Net: "tcp", Source: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 5), Port: 4711}, Err: syscall.ECONNRESET}, "the connection to the provider failed before its answer was complete"},
 		{"another failure", errors.New("tools must be an array"), "original text"},
 		{"no cause", nil, "original text"},
 	} {
@@ -106,6 +109,7 @@ func TestClientErrorMessage(t *testing.T) {
 func TestLateStreamErrorSpeaksClientProtocol(t *testing.T) {
 	cut := &model.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: model.Error{Message: "cut", Code: "read_stream_failed"}}
 	native := &model.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: model.Error{Message: "cut", Code: "claude_response_failed", RawError: io.ErrUnexpectedEOF}}
+	lost := &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}
 	for name, tc := range map[string]struct {
 		mode             int
 		contentType      string
@@ -113,15 +117,19 @@ func TestLateStreamErrorSpeaksClientProtocol(t *testing.T) {
 		notStarted, left bool
 		wantContains     string
 	}{
-		"chat":               {mode: relaymode.ChatCompletions, failure: cut, wantContains: `data: {"error":{"message":"cut"`},
-		"chat_provider_said": {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 502, Error: model.Error{Message: "overload", FromUpstream: true}}, wantContains: `"message":"overload"`},
-		"native_claude":      {mode: relaymode.ClaudeMessages, failure: native, wantContains: "event: error\ndata: {\"error\":{\"message\":\"cut\",\"type\":\"api_error\"},\"type\":\"error\"}"},
-		"converted_claude":   {mode: relaymode.ClaudeMessages, failure: cut},
-		"responses":          {mode: relaymode.ResponseAPI, failure: cut},
-		"quota":              {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 403, Error: model.Error{Code: "insufficient_user_quota"}}},
-		"not_started":        {mode: relaymode.ChatCompletions, failure: cut, notStarted: true},
-		"client_left":        {mode: relaymode.ChatCompletions, failure: cut, left: true},
-		"json_answer":        {mode: relaymode.ChatCompletions, failure: cut, contentType: "application/json"},
+		"chat":                {mode: relaymode.ChatCompletions, failure: cut, wantContains: `data: {"error":{"message":"cut"`},
+		"chat_provider_said":  {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 502, Error: model.Error{Message: "overload", FromUpstream: true}}, wantContains: `"message":"overload"`},
+		"native_claude":       {mode: relaymode.ClaudeMessages, failure: native, wantContains: "event: error\ndata: {\"error\":{\"message\":\"cut\",\"type\":\"api_error\"},\"type\":\"error\"}"},
+		"chat_gemini":         {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 502, Error: model.Error{Message: "cut", Code: "gemini_stream_failed"}}, wantContains: `data: {"error":{"message":"cut"`},
+		"completions_aws":     {mode: relaymode.Completions, failure: &model.ErrorWithStatusCode{StatusCode: 502, Error: model.Error{Message: "cut", Code: "aws_stream_incomplete"}}, wantContains: `data: {"error":{"message":"cut"`},
+		"chat_reset":          {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 500, Error: model.Error{Message: "cut", RawError: errors.Wrap(lost, "read")}}, wantContains: `data: {"error":{"message":"cut"`},
+		"native_claude_reset": {mode: relaymode.ClaudeMessages, failure: &model.ErrorWithStatusCode{StatusCode: 502, Error: model.Error{Message: "cut", Code: "claude_response_failed", RawError: errors.Wrap(lost, "read")}}, wantContains: "event: error\n"},
+		"converted_claude":    {mode: relaymode.ClaudeMessages, failure: cut},
+		"responses":           {mode: relaymode.ResponseAPI, failure: cut},
+		"quota":               {mode: relaymode.ChatCompletions, failure: &model.ErrorWithStatusCode{StatusCode: 403, Error: model.Error{Code: "insufficient_user_quota"}}},
+		"not_started":         {mode: relaymode.ChatCompletions, failure: cut, notStarted: true},
+		"client_left":         {mode: relaymode.ChatCompletions, failure: cut, left: true},
+		"json_answer":         {mode: relaymode.ChatCompletions, failure: cut, contentType: "application/json"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()

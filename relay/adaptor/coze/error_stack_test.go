@@ -101,6 +101,6 @@ func TestStreamCloseErrorStack(t *testing.T) {
 	require.True(t, errors.As(failure.RawError, &typed))
 	require.Same(t, cause, typed)
 	require.Equal(t, 1, body.closes)
-	require.Contains(t, recorder.Body.String(), "data: [DONE]")
+	require.Contains(t, recorder.Body.String(), `data: {"error":{`, "the provider sent no end event")
 	require.Contains(t, fmt.Sprintf("%+v", failure.RawError), "coze.StreamHandler")
 }

@@ -3,7 +3,9 @@ package controller
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -21,17 +23,21 @@ import (
 
 // clientErrorMessage returns the text of failure for the client. A failed connection to the
 // provider is described without its details, because they contain the provider's URL, which
-// can name the operator's account or project, and the channel; the server log keeps them.
+// can name the operator's account or project, the channel, or the gateway's own network
+// address; the server log keeps them.
 // Parameters: failure is the final error and requestID identifies the request. Returns: the
 // message with the request ID.
 func clientErrorMessage(failure *model.Error, requestID string) string {
 	message := failure.Message
 	var transport *url.Error
+	var lost *net.OpError
 	if errors.As(failure.RawError, &transport) {
 		message = "the connection to the provider failed before it answered"
 		if transport.Timeout() {
 			message = "the provider did not answer in time"
 		}
+	} else if errors.As(failure.RawError, &lost) {
+		message = "the connection to the provider failed before its answer was complete"
 	}
 	return helper.MessageWithRequestId(message, requestID)
 }
@@ -58,6 +64,10 @@ func writeRelayFinalError(c *gin.Context, apiErr *model.ErrorWithStatusCode) boo
 	return true
 }
 
+// brokenStreamCodes are the errors of handlers whose Chat stream broke off after it began
+// and which have not told the client.
+var brokenStreamCodes = []any{"read_stream_failed", "gemini_stream_failed", "aws_stream_incomplete"}
+
 // writeLateStreamError ends an event stream that the client already receives, so that an
 // answer the provider broke off never looks like a whole one. Chat streams get an error
 // chunk and native Claude streams an error event; the Responses handlers and the converters
@@ -69,11 +79,12 @@ func writeLateStreamError(c *gin.Context, relayMode int, apiErr *model.ErrorWith
 	if !c.Writer.Written() || !strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") || c.Request == nil || c.Request.Context().Err() != nil {
 		return false
 	}
-	cut := errors.Is(apiErr.RawError, io.ErrUnexpectedEOF)
+	var lost *net.OpError
+	cut := errors.Is(apiErr.RawError, io.ErrUnexpectedEOF) || errors.As(apiErr.RawError, &lost)
 	event, body := "", gin.H{"error": apiErr.Error}
 	switch relayMode {
 	case relaymode.ChatCompletions, relaymode.Completions:
-		if !cut && !apiErr.FromUpstream && apiErr.Code != "read_stream_failed" {
+		if !cut && !apiErr.FromUpstream && !slices.Contains(brokenStreamCodes, apiErr.Code) {
 			return false
 		}
 	case relaymode.ClaudeMessages:

@@ -116,7 +116,7 @@ func TestStreamHandlerChargesReportedTokens(t *testing.T) {
 	}{
 		"complete":           {event("a", "", first) + event("b", "stop", last), model.Usage{PromptTokens: 1000, CompletionTokens: 100, TotalTokens: 1100}},
 		"last_event_without": {event("a", "", first) + event("b", "stop", ""), model.Usage{PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040}},
-		"cut":                {event("a", "", first), model.Usage{PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040}},
+		"cut":                {event("a", "", first), model.Usage{PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040, BillingEstimateReason: "stream_interrupted"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := newTencentStreamCtx(t)

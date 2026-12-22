@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -413,6 +414,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	// cumulative running totals (typically in the final chunk), so we overwrite with the
 	// latest non-empty snapshot rather than summing, to avoid double-counting.
 	var usageMetadata *UsageMetadata
+	answerEnded := false
 
 	for {
 		line, err := hbr.Next()
@@ -446,6 +448,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		data = strings.TrimSuffix(data, "\"")
 
 		if data == "[DONE]" {
+			answerEnded = true
 			break
 		}
 
@@ -458,6 +461,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		if geminiResponse.UsageMetadata != nil && geminiResponse.UsageMetadata.TotalTokenCount > 0 {
 			usageMetadata = geminiResponse.UsageMetadata
 		}
+		answerEnded = answerEnded || geminiAnswerEnded(&geminiResponse)
 		if unsupportedGeminiFunctionFragments(&geminiResponse) {
 			streamErr = errors.New("incremental Gemini function arguments are unsupported on this relay")
 			break
@@ -526,8 +530,14 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	}
 
 	usage := geminiUsageMetadataToOpenAIUsage(usageMetadata)
+	if usage != nil && !answerEnded {
+		usage.BillingEstimateReason = cmp.Or(usage.BillingEstimateReason, openai_compatible.StreamInterruptedReason)
+	}
 
 	if streamErr == nil {
+		if !answerEnded {
+			openai_compatible.MarkStreamInterrupted(c)
+		}
 		streamErr = openai_compatible.FinalizeStreamWithBridgeChecked(c, usage)
 		if streamErr != nil {
 			c.Set(ctxkey.GeminiOutputIncomplete, true)

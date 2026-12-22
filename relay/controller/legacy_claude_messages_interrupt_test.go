@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,9 +53,9 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 		chatCheck func(t *testing.T, raw string)
 	}{
 		{
-			// Baidu reports cumulative usage per chunk: 11 input and 2 output
-			// tokens settle at 11*2 + 2*6.
-			name: "baidu read error", fixture: "baidu", truncate: true, charge: 34,
+			// Baidu reports cumulative usage per chunk. The counts of a broken
+			// stream are not final, so the reservation stays charged: 9*2 + 64*6.
+			name: "baidu read error", fixture: "baidu", truncate: true, charge: 402,
 			stream: "data: {\"id\":\"as-1\",\"result\":\"ack\",\"is_end\":false,\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":2,\"total_tokens\":13}}\n\n",
 		},
 		{
@@ -91,10 +92,12 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 			require.Equal(t, claude.charge, claude.consume, "the consume log must record the charge")
 			require.Equal(t, claude.charge, claude.costQuota, "the request cost must reconcile to the charge")
 
-			// Control: the Chat Completions output of the same interruption is unchanged.
+			// A Chat client gets one error chunk instead of the end of a whole answer.
 			chat := runLegacyClaudeFixture(t, fx, "chat", true)
-			require.Nil(t, chat.apiErr, "control: the chat handler keeps swallowing the interruption")
-			require.Contains(t, chat.writer.Body.String(), "data: [DONE]", "control: Chat clients still get [DONE]")
+			require.Nil(t, chat.apiErr, "the stream has told the client")
+			require.Equal(t, 1, strings.Count(chat.writer.Body.String(), `data: {"error":{`))
+			require.NotContains(t, chat.writer.Body.String(), "[DONE]")
+			require.GreaterOrEqual(t, chat.charge, int64(402), "the reservation stays charged")
 
 			// A Responses client must not get the cut answer as a completed one either.
 			responses := runLegacyClaudeFixture(t, fx, "responses", true)

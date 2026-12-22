@@ -439,13 +439,21 @@ type streamInterruptionMarker interface {
 	MarkInterrupted()
 }
 
-// MarkStreamInterrupted reports to the installed stream rewriter, if it cares,
-// that the calling stream handler stopped before the provider finished the
-// stream: a read error, or EOF before the provider's own end event. Handlers
-// call it right before FinalizeStreamWithBridge; it never changes what Chat
-// Completions clients receive. Parameters: c is the request context. Returns:
-// nothing.
+const (
+	// streamInterruptedKey marks a stream as interrupted until its end is rendered.
+	streamInterruptedKey = "one_api.chat_stream_interrupted"
+	// StreamInterruptedReason labels the charge of a stream that broke off. The running
+	// token count of its last event misses what the provider did afterwards.
+	StreamInterruptedReason = "stream_interrupted"
+)
+
+// MarkStreamInterrupted reports that the calling stream handler stopped before the
+// provider finished the stream: a read error, or EOF before the provider's own end
+// event. Handlers call it right before FinalizeStreamWithBridge, which then ends the
+// stream with an error in the client's format instead of the mark of a complete
+// answer and labels its usage as an estimate. Parameters: c is the request context. Returns: nothing.
 func MarkStreamInterrupted(c *gin.Context) {
+	c.Set(streamInterruptedKey, true)
 	if marker, ok := StreamRewriterFromContext(c).(streamInterruptionMarker); ok {
 		marker.MarkInterrupted()
 	}

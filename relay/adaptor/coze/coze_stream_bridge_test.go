@@ -76,7 +76,7 @@ func TestStreamHandler_RoutesThroughRewriter(t *testing.T) {
 // API rewriter the handler still emits well-formed OpenAI chat.completion.chunk
 // SSE frames plus a [DONE] sentinel (the plain Chat Completions path).
 func TestStreamHandler_EmitsChatCompletionChunks(t *testing.T) {
-	c, rec, resp := newCozeStreamCtx(t, cozeUpstreamStream([]string{"Hello", " world"}))
+	c, rec, resp := newCozeStreamCtx(t, cozeUpstreamStream([]string{"Hello", " world"})+"data:{\"event\":\"done\"}\n\n")
 
 	errResp, text := StreamHandler(c, resp)
 	require.Nil(t, errResp)

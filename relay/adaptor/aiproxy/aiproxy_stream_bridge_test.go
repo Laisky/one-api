@@ -164,7 +164,7 @@ func TestStreamHandler_EmitsChatCompletionChunks(t *testing.T) {
 
 	upstream := "data:{\"content\":\"Hello\",\"model\":\"m\"}\n" +
 		"data:{\"content\":\" world\",\"model\":\"m\"}\n"
-	resp := cannedUpstream(upstream)
+	resp := cannedUpstream(upstream + "data:{\"finish\":true}\n")
 
 	errResp, _ := StreamHandler(c, resp, 3, "fixture")
 	require.Nil(t, errResp)
