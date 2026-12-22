@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -113,6 +114,38 @@ func TestGLMToolChoice(t *testing.T) {
 			require.Equal(t, tc.want, out.wire["tool_choice"])
 			require.Contains(t, out.wire, "tools")
 		})
+	}
+}
+
+// TestGLMForbiddenCall verifies that no client format can get a call that it forbids. GLM
+// documents no "none", and glm-5.3-flash calls a declared tool in spite of it, so the
+// declaration must stay out, also while the history replays an earlier call.
+func TestGLMForbiddenCall(t *testing.T) {
+	for name, channel := range map[string]int{"zhipu": channeltype.Zhipu, "zai": channeltype.Zai} {
+		for protocol, choice := range map[string]string{"chat": `"none"`, "responses": `"none"`, "messages": `{"type":"none"}`} {
+			for _, second := range []bool{false, true} {
+				for _, stream := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%s/replayed=%t/stream=%t", name, protocol, second, stream), func(t *testing.T) {
+						calls := glmFixture(stream)
+						out := runToolLoop(t, toolLoopRun{channel: channel, model: "glm-5.3-flash", protocol: protocol, choice: choice, second: second, stream: stream,
+							reply: func(r *http.Request, body map[string]any) legacyWireReply {
+								if len(asList(body["tools"])) == 0 {
+									return openAITextReply(stream)
+								}
+								return calls(r, body)
+							}})
+						require.Nil(t, out.apiErr, "%+v", out.apiErr)
+						require.NotContains(t, out.wire, "tools")
+						require.NotContains(t, out.wire, "tool_choice")
+						require.Equal(t, second, len(wireMessages(out.wire)) == 3, "the history stays: %v", out.wire)
+						answer := parseToolLoopAnswer(t, protocol, stream, out.writer.Body.String())
+						require.Equal(t, "ack", answer.text)
+						require.Empty(t, answer.calls)
+						require.EqualValues(t, 34, out.charge)
+					})
+				}
+			}
+		}
 	}
 }
 
