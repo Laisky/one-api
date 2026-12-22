@@ -87,4 +87,7 @@ func TestOpenRouterVariantTariffIsShown(t *testing.T) {
 	_, known := reasoningModelConfig(info, base+":online")
 	require.True(t, known)
 	require.NotContains(t, provider.GetModelList(), base+":online")
+	// The model pages read the ratios of the provider directly.
+	require.Equal(t, provider.GetModelRatio(base), provider.GetModelRatio(base+":online"))
+	require.Equal(t, provider.GetCompletionRatio(base), provider.GetCompletionRatio(base+":online"))
 }
