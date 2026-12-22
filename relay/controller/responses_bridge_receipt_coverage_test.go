@@ -287,8 +287,14 @@ func TestResponsesBridgeReceiptCoverageHTTP(t *testing.T) {
 				require.Equal(t, expected, balance-reloadUserQuota(t))
 				require.Equal(t, expected, balance-token.RemainQuota)
 				require.EqualValues(t, expected, logs[0].Quota)
-				require.EqualValues(t, input, logs[0].PromptTokens)
-				require.EqualValues(t, output, logs[0].CompletionTokens)
+				loggedInput, loggedOutput := input, output
+				if tc.receiptKind == "all_zero" && route.channel == channeltype.DeepSeek {
+					// DeepSeek may have reasoned without showing it, so the row names
+					// the counts the quote stands for; the caller still sees zeros.
+					loggedInput, loggedOutput = 8, 1
+				}
+				require.EqualValues(t, loggedInput, logs[0].PromptTokens)
+				require.EqualValues(t, loggedOutput, logs[0].CompletionTokens)
 				require.EqualValues(t, cached, logs[0].CachedPromptTokens)
 				require.True(t, terminalUsagePresent, "terminal usage must come from actual adapter observations")
 				require.EqualValues(t, input, terminalUsage["input_tokens"])

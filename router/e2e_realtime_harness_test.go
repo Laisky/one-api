@@ -107,6 +107,21 @@ func realtimeSend(conn *websocket.Conn, event string) {
 	_ = conn.WriteMessage(websocket.TextMessage, []byte(event))
 }
 
+// realtimeHangUp ends a session as RFC 6455 asks of a server: it sends a close frame and
+// reads on until the gateway answers. A socket closed with an unread frame, such as the
+// gateway's last ping, is reset, which discards the events that are still in flight.
+// Parameters: conn is the connection.
+func realtimeHangUp(conn *websocket.Conn) {
+	deadline := time.Now().Add(10 * time.Second)
+	_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), deadline)
+	_ = conn.SetReadDeadline(deadline)
+	for {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			return
+		}
+	}
+}
+
 // silence returns base64 audio of the given length. Parameters: bytes is its decoded size.
 func silence(bytes int) string { return base64.StdEncoding.EncodeToString(make([]byte, bytes)) }
 

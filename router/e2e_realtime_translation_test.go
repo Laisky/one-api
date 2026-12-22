@@ -89,6 +89,7 @@ func (s translateScript) serve(p *realtimeProvider, conn *websocket.Conn) {
 		case "session.close":
 			sendTranslatedAudio(conn, s.output)
 			realtimeSend(conn, `{"type":"session.closed"}`)
+			realtimeHangUp(conn)
 			return
 		}
 	}
