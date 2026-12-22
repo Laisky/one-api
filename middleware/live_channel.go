@@ -41,8 +41,8 @@ func isLiveWebSocketHandshake(c *gin.Context) bool {
 // with no query parameters and name the model only in the first session.start
 // frame, so the channel can be chosen only after the upgrade, by
 // SelectLiveSessionChannel. A model-less Live request that is not a WebSocket
-// upgrade is rejected, because no other transport is served and it could never
-// name a model.
+// upgrade is rejected, because every other transport names its model in the
+// request itself.
 //
 // Parameters:
 //   - c: current gin context; on success the deferred flag is set and the chain
