@@ -139,6 +139,16 @@ func (m Message) StringContent() string {
 	if ok {
 		return content
 	}
+	if parts, ok := m.Content.([]MessageContent); ok {
+		// Conversions between protocols build typed parts.
+		var text strings.Builder
+		for i := range parts {
+			if parts[i].Text != nil && strings.EqualFold(parts[i].Type, ContentTypeText) {
+				text.WriteString(*parts[i].Text)
+			}
+		}
+		return text.String()
+	}
 	contentList, ok := m.Content.([]any)
 	if ok {
 		// Keep common small messages allocation-free, then join once to avoid

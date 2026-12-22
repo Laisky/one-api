@@ -433,3 +433,41 @@ func TestConvertClaudeToolsAndSystemToChat(t *testing.T) {
 		map[string]any{"type": "text", "text": "b"},
 	}))
 }
+
+// TestConvertClaudeRequestThroughChatKeepsTools checks what a provider conversion gets
+// from the shared one: a forced tool stays a tool and never becomes a response format
+// that the provider may not know, and every thinking block of a message survives.
+func TestConvertClaudeRequestThroughChatKeepsTools(t *testing.T) {
+	t.Parallel()
+	c, _, _ := bridgeTestContext(t, false, false)
+	schema := map[string]any{"type": "object", "properties": map[string]any{"answer": map[string]any{"type": "string"}}, "required": []any{"answer"}, "additionalProperties": false}
+	request := &relaymodel.ClaudeRequest{
+		Model: "legacy-model", MaxTokens: 64,
+		Messages: []relaymodel.ClaudeMessage{
+			{Role: "user", Content: "q"},
+			{Role: "assistant", Content: []any{
+				map[string]any{"type": "thinking", "thinking": "first", "signature": "s1"},
+				map[string]any{"type": "thinking", "thinking": "second", "signature": "s2"},
+				map[string]any{"type": "text", "text": "a"},
+			}},
+			{Role: "user", Content: "again"},
+		},
+		Tools:      []relaymodel.ClaudeTool{{Name: "structured_answer", Description: "Return the structured answer", InputSchema: schema}},
+		ToolChoice: map[string]any{"type": "tool", "name": "structured_answer"},
+	}
+	_, _, _, promoted := detectStructuredToolSchema(request)
+	require.True(t, promoted, "the fixture must be a request that the direct conversion promotes")
+
+	var chat *relaymodel.GeneralOpenAIRequest
+	_, err := ConvertClaudeRequestThroughChat(c, request, func(converted *relaymodel.GeneralOpenAIRequest) (any, error) {
+		chat = converted
+		return converted, nil
+	})
+	require.NoError(t, err)
+	require.Nil(t, chat.ResponseFormat)
+	require.Len(t, chat.Tools, 1)
+	require.Equal(t, "structured_answer", chat.Tools[0].Function.Name)
+	require.NotNil(t, chat.ToolChoice)
+	require.NotNil(t, chat.Messages[1].Thinking)
+	require.Equal(t, "first\nsecond", *chat.Messages[1].Thinking)
+}

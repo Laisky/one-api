@@ -39,11 +39,12 @@ func ClaudeChatBridgeActive(c *gin.Context, m *meta.Meta) bool {
 // ConvertClaudeRequestThroughChat converts a Claude Messages request with the
 // shared OpenAI-compatible conversion, which marks the attempt as a Claude
 // conversion, and then into the provider request with convert, typically the
-// adaptor's own ConvertRequest for relaymode.ChatCompletions. Parameters: c is
-// the request context, request the Claude request, and convert the provider
-// conversion. Returns: the provider-native request or a wrapped error.
+// adaptor's own ConvertRequest for relaymode.ChatCompletions. Tools always stay
+// tools, so convert can map or refuse them. Parameters: c is the request context,
+// request the Claude request, and convert the provider conversion. Returns: the
+// provider-native request or a wrapped error.
 func ConvertClaudeRequestThroughChat(c *gin.Context, request *relaymodel.ClaudeRequest, convert func(*relaymodel.GeneralOpenAIRequest) (any, error)) (any, error) {
-	converted, err := ConvertClaudeRequest(c, request)
+	converted, err := convertClaudeRequest(c, request, claudeConversion{keepTools: true})
 	if err != nil {
 		return nil, errors.Wrap(err, "convert Claude Messages request to chat")
 	}

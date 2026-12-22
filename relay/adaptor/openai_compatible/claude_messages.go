@@ -25,19 +25,35 @@ const claudeToolTypeWebSearch = "web_search"
 
 // ConvertClaudeRequest converts Claude Messages API request to OpenAI format for OpenAI-compatible adapters
 func ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	return convertClaudeRequest(c, request, false)
+	return convertClaudeRequest(c, request, claudeConversion{})
 }
 
 // ConvertClaudeRequestWithNativeMedia preserves media only for native-capable
 // transports. Other OpenAI-compatible routes retain their established contract.
 func ConvertClaudeRequestWithNativeMedia(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	return convertClaudeRequest(c, request, true)
+	return convertClaudeRequest(c, request, claudeConversion{nativeMedia: true})
 }
 
-func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMedia bool) (any, error) {
+// claudeConversion selects how much of a Claude request the provider behind the Chat
+// form can take.
+type claudeConversion struct {
+	// nativeMedia keeps media for transports with a native form of it.
+	nativeMedia bool
+	// keepTools never replaces a forced tool by a JSON schema response format. It is
+	// for a request that is converted again: that provider's API has its own rules for
+	// tools, and few of them know the format, so the tool would be lost.
+	keepTools bool
+}
+
+// convertClaudeRequest converts a Claude Messages request to Chat Completions and
+// marks the attempt as a Claude conversion. Parameters: c is the request context,
+// request the Claude request and conversion the abilities of the destination.
+// Returns: a *model.GeneralOpenAIRequest or an error for an invalid request.
+func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, conversion claudeConversion) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
+	nativeMedia := conversion.nativeMedia
 	if nativeMedia {
 		if err := validateClaudeNativeMetadata(request); err != nil {
 			return nil, err
@@ -80,7 +96,7 @@ func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMe
 		openaiRequest.OutputConfig = bytes.Clone(request.OutputConfig)
 		openaiRequest.Thinking = request.Thinking
 	}
-	if promoteStructured && (nativeMedia || structuredPromotionDisabled(metaInfo)) {
+	if promoteStructured && (nativeMedia || conversion.keepTools || structuredPromotionDisabled(metaInfo)) {
 		promoteStructured = false
 	}
 	if promoteStructured {
@@ -385,6 +401,9 @@ func convertClaudeBlocks(role string, blocks []any, lowering claudeLowering) []m
 			// provider will generate its own reasoning tokens.
 			if thinking, ok := blockMap["thinking"].(string); ok && thinking != "" {
 				msg := ensurePending()
+				if earlier := msg.message.Thinking; earlier != nil {
+					thinking = *earlier + "\n" + thinking
+				}
 				msg.message.Thinking = &thinking
 			}
 		case "tool_result":
