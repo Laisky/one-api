@@ -257,7 +257,7 @@ func executeClaudeToolSearchMCPLoop(
 
 		// Send request to upstream
 		claudeResp, usage, respErr := doClaudeRequestOnce(c, meta, adaptorInstance, request, prepared)
-		if respErr != nil && deferUnansweredFirstRound(c, accumulated, usage, preConsumedQuota+incrementalCharged) {
+		if deferFailedFirstRound(c, accumulated, usage, respErr, preConsumedQuota+incrementalCharged) {
 			return nil, nil, summary, incrementalCharged, respErr
 		}
 		attachAnsweringModels(c, meta, usage, claudeAnswerModels(claudeResp))
@@ -404,7 +404,7 @@ func doClaudeRequestOnce(
 		}
 		paid := paidUpstreamErrorUsage(c, meta, adaptorInstance, resp)
 		if paid == nil {
-			recordRoundError(c, resp.StatusCode)
+			recordRoundError(c, resp)
 		}
 		return nil, paid, RelayErrorHandlerWithContext(c, resp)
 	}

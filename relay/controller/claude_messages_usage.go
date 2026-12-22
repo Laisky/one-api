@@ -72,6 +72,21 @@ func extractConvertedClaudeSSEUsage(body []byte, promptTokens int, modelName str
 	})
 }
 
+// usableConvertedMessage reports whether a converted provider answer is a Claude message.
+// The converters pass a success answer without any answer in it through unchanged, while
+// a finished answer without text is a valid, empty message. Parameters: contentType is
+// the media type of the converted answer and body its payload. It returns true for an
+// event stream, which reports its own failure.
+func usableConvertedMessage(contentType string, body []byte) bool {
+	if strings.Contains(strings.ToLower(contentType), "text/event-stream") {
+		return true
+	}
+	var message struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(body, &message) == nil && message.Type == "message"
+}
+
 // convertedClaudeBodyUsage derives billing usage from a converted Claude body
 // for converters that record no receipt: a Claude JSON usage object (read with
 // the OpenAI-semantics counters those converters emit), an SSE stream, or a

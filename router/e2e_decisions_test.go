@@ -272,9 +272,9 @@ func TestE2EDecisionsRewritesOnlyWhatItMust(t *testing.T) {
 }
 
 // TestE2EDecisionsProviderClientErrorRefunds proves that an explicit provider
-// 4xx answer without a receipt refunds the whole hold.
+// refusal without a receipt refunds the whole hold.
 func TestE2EDecisionsProviderClientErrorRefunds(t *testing.T) {
-	for _, status := range []int{400, 401, 403, 404, 408, 413, 422, 429} {
+	for _, status := range []int{400, 401, 403, 404, 413, 422, 429} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			env := newE2EEnv(t, func(call e2eCall) e2eReply { return e2eProviderError(call, status, e2eDecisionsModel, nil) },
 				e2eDecisionsChannel(939_801, e2eNativeKey, 0))
@@ -287,6 +287,20 @@ func TestE2EDecisionsProviderClientErrorRefunds(t *testing.T) {
 			env.requireNothingCharged(t, res, before)
 		})
 	}
+}
+
+// TestE2EDecisionsTimeoutStatusKeepsHold proves that a provider timeout status, which can
+// follow real work, keeps the hold as a labelled estimate.
+func TestE2EDecisionsTimeoutStatusKeepsHold(t *testing.T) {
+	env := newE2EEnv(t, func(call e2eCall) e2eReply {
+		return e2eProviderError(call, http.StatusRequestTimeout, e2eDecisionsModel, nil)
+	}, e2eDecisionsChannel(939_801, e2eNativeKey, 0))
+	before := env.ledger(t)
+	res := env.post(t, e2eDecisionsPath, e2eDecisionsBody)
+	e2eRequireErrorWire(t, e2eResponses, res, http.StatusRequestTimeout)
+	calls := env.upstream.callsFor(e2eNativeKey)
+	require.Len(t, calls, 1)
+	e2eRequireHeldEstimate(t, env, res, before, before.UserQuota-calls[0].UserQuota, "retained_reservation_")
 }
 
 // TestE2EDecisionsFailsOverLikeOtherEndpoints proves the shared retry contract:

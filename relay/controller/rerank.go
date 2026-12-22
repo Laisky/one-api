@@ -143,7 +143,7 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 
 	if isErrorHappened(meta, resp) {
-		recordUpstreamClientRejection(c, resp.StatusCode)
+		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "upstream_http_error")
 		if requestId != "" {
 			if err := recordZeroCostAfterFailure(c, quotaId, requestId); err != nil {

@@ -39,6 +39,9 @@ func detachForBilling(c *gin.Context) context.Context {
 	if c == nil {
 		return ctx
 	}
+	if settlement := attemptSettlementOf(c); settlement != nil {
+		ctx = context.WithValue(ctx, attemptSettlementCtxKey{}, settlement)
+	}
 	return context.WithValue(ctx, billingIdentityKey{}, billingIdentityFromGinContext(c))
 }
 

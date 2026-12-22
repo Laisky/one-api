@@ -63,6 +63,8 @@ type ChatSafetyRating struct {
 // ChatPromptFeedback represents Gemini prompt-level safety feedback.
 type ChatPromptFeedback struct {
 	SafetyRatings []ChatSafetyRating `json:"safetyRatings"`
+	// BlockReason states why Gemini refused the prompt; it is empty for an accepted one.
+	BlockReason string `json:"blockReason,omitempty"`
 }
 
 // chatToolID returns the Developer ID for this call or a distinct Chat ID for

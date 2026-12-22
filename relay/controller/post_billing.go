@@ -131,6 +131,7 @@ func runPostBillingWithTimeout(
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
+			defer finishAttemptSettlement(ctx)
 			work(ctx)
 		}()
 

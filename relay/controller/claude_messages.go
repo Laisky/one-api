@@ -259,6 +259,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		mcpIncrementalCharged int64
 		resp                  *http.Response
 		origResp              *http.Response
+		receipt               *answerReceipt
 		upstreamCapture       *loggingReadCloser
 		answer                *answerObserver
 		requestBody           io.Reader
@@ -398,7 +399,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		}
 		return wrapDoRequestError(err)
 	}
-	origResp = resp
+	origResp, receipt = resp, observeAnswerReceipt(resp)
 	upstreamCapture = wrapUpstreamResponse(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
 	answer = observeAnswer(meta, resp)
@@ -450,7 +451,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 					if err != nil {
 						return openai.ErrorWrapper(err, "retry_claude_request_failed", http.StatusInternalServerError)
 					}
-					origResp = resp
+					origResp, receipt = resp, observeAnswerReceipt(resp)
 					upstreamCapture = wrapUpstreamResponse(resp)
 					tooling.ObserveHostedTools(c, meta, resp)
 					answer = observeAnswer(meta, resp)
@@ -504,7 +505,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			anthropic.RetainNativeErrorResponse(c, nativeError, apiErr)
 			return apiErr
 		}
-		recordUpstreamClientRejection(c, resp.StatusCode)
+		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "upstream_http_error")
 		// Reconcile provisional record to 0 since upstream returned error
 		quotaId := c.GetInt(ctxkey.Id)
@@ -555,6 +556,7 @@ handleResponse:
 		usage, respErr = adaptorInstance.DoResponse(c, resp, meta)
 	}
 	usage = openai_compatible.CompleteDeliveredUsage(c, usage)
+	usage = receipt.recover(c, usage, respErr)
 	if upstreamCapture != nil {
 		logUpstreamResponseFromCapture(lg, origResp, upstreamCapture, "claude_messages")
 	} else {
@@ -576,17 +578,18 @@ handleResponse:
 			// We can use it directly without calling Claude native handlers
 			resp = convertedResp.(*http.Response)
 
-			// Copy the response directly to the client
-			for k, v := range resp.Header {
-				c.Header(k, v[0])
-			}
-			c.Status(resp.StatusCode)
-
-			// Copy the response body and extract usage information
+			// Copy the response to the client and extract usage information
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				respErr = openai.ErrorWrapper(err, "read_converted_response_failed", http.StatusInternalServerError)
+			} else if !usableConvertedMessage(resp.Header.Get("Content-Type"), body) {
+				respErr = openai.ErrorWrapper(errors.New("the provider's success answer holds no message"), "unusable_upstream_response", http.StatusBadGateway)
+				usage = receipt.recover(c, nil, respErr)
 			} else {
+				for k, v := range resp.Header {
+					c.Header(k, v[0])
+				}
+				c.Status(resp.StatusCode)
 				if raw, ok := c.Get(ctxkey.ClaudeGeminiImageReceipt); ok {
 					if receipt, valid := raw.(*relaymodel.ClaudeImageReceipt); valid && receipt != nil {
 						if writeErr := writeClaudeGeminiOutput(c, body, receipt); writeErr != nil {

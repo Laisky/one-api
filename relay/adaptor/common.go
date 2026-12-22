@@ -327,6 +327,8 @@ func doRequestWithRedirectPolicy(c *gin.Context, req *http.Request, redirectPoli
 	req, transportObservation := observeTransportRequest(req, httpClient.Transport)
 	resp, err := httpClient.Do(req)
 	transportObservation.complete(gmw.GetLogger(c), req.Context(), resp, err)
+	RecordRequestDelivery(c, err != nil && transportObservation.notSent(err))
+	c.Set(providerAnsweredKey, err == nil && resp != nil && resp.StatusCode/100 == 2)
 	if err != nil {
 		return nil, errors.Wrap(SanitizeRequestURLError(err), "perform upstream request")
 	}

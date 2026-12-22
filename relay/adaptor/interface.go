@@ -5,8 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
@@ -315,8 +313,9 @@ type VideoPricingConfig struct {
 	PerSecondUsd float64 `json:"per_second_usd,omitempty"`
 	// BaseResolution identifies the resolution treated as multiplier 1. Empty means unspecified.
 	BaseResolution string `json:"base_resolution,omitempty"`
-	// ResolutionMultipliers scales the base price for specific resolutions. Keys should be
-	// normalized via normalizeResolutionKey and values must be positive.
+	// ResolutionMultipliers scales the base price for specific resolutions; values must be
+	// positive. ResolveMultiplier charges a stated resolution that is neither listed here nor
+	// the BaseResolution at the highest of them.
 	ResolutionMultipliers map[string]float64 `json:"resolution_multipliers,omitempty"`
 	// OutputTokenRatio prices realtime VIDEO output tokens (a Gemini Live
 	// avatar) as a multiple of the text input Ratio, the same convention as
@@ -356,56 +355,6 @@ func (cfg *VideoPricingConfig) Clone() *VideoPricingConfig {
 		maps.Copy(clone.ResolutionMultipliers, cfg.ResolutionMultipliers)
 	}
 	return clone
-}
-
-// EffectiveMultiplier resolves the multiplier for the supplied resolution.
-// It first normalizes the key to handle orientation swaps (e.g., 720x1280 vs 1280x720)
-// and falls back to the raw trimmed key if no normalized match is present.
-func (cfg *VideoPricingConfig) EffectiveMultiplier(resolution string) float64 {
-	if cfg == nil {
-		return 1
-	}
-	normalized := normalizeResolutionKey(resolution)
-	if normalized != "" && len(cfg.ResolutionMultipliers) > 0 {
-		if multiplier, ok := cfg.ResolutionMultipliers[normalized]; ok && multiplier > 0 {
-			return multiplier
-		}
-	}
-	trimmed := strings.TrimSpace(strings.ToLower(resolution))
-	if trimmed != "" && len(cfg.ResolutionMultipliers) > 0 {
-		if multiplier, ok := cfg.ResolutionMultipliers[trimmed]; ok && multiplier > 0 {
-			return multiplier
-		}
-	}
-	if cfg.BaseResolution != "" {
-		base := normalizeResolutionKey(cfg.BaseResolution)
-		if base != "" && base == normalized {
-			return 1
-		}
-	}
-	return 1
-}
-
-func normalizeResolutionKey(value string) string {
-	trimmed := strings.TrimSpace(strings.ToLower(value))
-	if trimmed == "" {
-		return ""
-	}
-	parts := strings.FieldsFunc(trimmed, func(r rune) bool {
-		return r == 'x' || r == '*' || r == '\u00D7'
-	})
-	if len(parts) != 2 {
-		return trimmed
-	}
-	width, err1 := strconv.Atoi(parts[0])
-	height, err2 := strconv.Atoi(parts[1])
-	if err1 != nil || err2 != nil || width <= 0 || height <= 0 {
-		return trimmed
-	}
-	if width < height {
-		width, height = height, width
-	}
-	return strconv.Itoa(width) + "x" + strconv.Itoa(height)
 }
 
 // ModelRatioTier describes pricing for a token-usage tier. It overrides the base

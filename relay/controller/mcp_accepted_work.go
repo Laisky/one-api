@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
@@ -18,14 +19,25 @@ import (
 // provider and never answered.
 const mcpRoundUnanswered = "mcp_round_sent_without_answer"
 
-// roundErrorStatusKey holds the HTTP status of the provider error that answered the
-// latest round without a receipt of paid work.
-const roundErrorStatusKey = "mcp_round_error_status"
+// roundErrorKey tells how the provider answered the latest round with an error that
+// states no paid work: roundRefused or roundUncertain. It is empty in every other case.
+const (
+	roundErrorKey  = "mcp_round_error"
+	roundRefused   = "refused"
+	roundUncertain = "uncertain"
+)
 
 // recordRoundError notes that the provider answered a round with an error and stated no
-// paid work. Parameters: c is the request context and status the HTTP status. It returns
-// nothing.
-func recordRoundError(c *gin.Context, status int) { c.Set(roundErrorStatusKey, status) }
+// paid work, and judges the answer by the rule of a request without gateway tools.
+// Parameters: c is the request context and resp the answer, whose body stays readable.
+// It returns nothing.
+func recordRoundError(c *gin.Context, resp *http.Response) {
+	verdict := roundUncertain
+	if recordAnswerVerdict(c, resp) {
+		verdict = roundRefused
+	}
+	c.Set(roundErrorKey, verdict)
+}
 
 // firstRoundFailedAtProvider reports whether the provider answered the first round of a
 // gateway loop with an error. The hold of that round then stays with the opening hold,
@@ -33,7 +45,7 @@ func recordRoundError(c *gin.Context, status int) { c.Set(roundErrorStatusKey, s
 // context and accumulated the receipts of earlier rounds. Returns: false after a paid
 // round, whose failed successor returns its own hold.
 func firstRoundFailedAtProvider(c *gin.Context, accumulated *relaymodel.Usage) bool {
-	return accumulated == nil && c.GetInt(roundErrorStatusKey) != 0
+	return accumulated == nil && c.GetString(roundErrorKey) != ""
 }
 
 // releaseUnpaidLoopHold disposes of the hold of a gateway loop that ended before any paid
@@ -50,11 +62,15 @@ func releaseUnpaidLoopHold(ctx context.Context, c *gin.Context, failure *relaymo
 	if refundClaudeAdmission(c, failure, hold, tokenID) {
 		return
 	}
-	if status := c.GetInt(roundErrorStatusKey); status != 0 {
+	if verdict := c.GetString(roundErrorKey); verdict != "" {
 		if retainDeepSeekToolAttempt(c, hold, tokenID, upstreamHTTPErrorReason) {
 			return
 		}
-		recordUpstreamClientRejection(c, status)
+		// The status alone would hide a lost answer or generated output that the
+		// provider rejected, and a retry would then refund paid work.
+		if verdict == roundRefused {
+			c.Set(upstreamClientRejectionKey, true)
+		}
 		reason = upstreamHTTPErrorReason
 	}
 	_ = returnPreConsumedQuotaConservative(ctx, c, hold, tokenID, reason)
@@ -87,7 +103,7 @@ func dispatchMCPRound(c *gin.Context, provider adaptor.Adaptor, meta *metalib.Me
 	// The marker may stem from an earlier round, which says nothing about this one.
 	earlier := c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
-	c.Set(roundErrorStatusKey, 0)
+	c.Set(roundErrorKey, "")
 	resp, err := provider.DoRequest(c, meta, body)
 	sent := c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, earlier || sent)
@@ -100,16 +116,32 @@ func dispatchMCPRound(c *gin.Context, provider adaptor.Adaptor, meta *metalib.Me
 	return nil, nil, errors.WithStack(err)
 }
 
-// deferUnansweredFirstRound hands the hold of a first round that got no answer to
-// the shared retry policy, which refunds it when another channel takes over and
-// keeps it otherwise. Parameters: c is the request context, accumulated the receipts
-// of earlier rounds, usage the result of this one and hold everything reserved so
-// far. Returns: whether the round was handed over, which only a round without
-// earlier receipts is.
-func deferUnansweredFirstRound(c *gin.Context, accumulated, usage *relaymodel.Usage, hold int64) bool {
-	if accumulated != nil || usage == nil || usage.BillingEstimateReason != mcpRoundUnanswered {
+// unreadableAnswerCodes are the errors of a success answer that arrived broken, so that
+// nothing in it is known. An answer that was read and only states wrong counters is not
+// among them: its work is settled for good.
+var unreadableAnswerCodes = []any{
+	"read_response_body_failed", "unmarshal_response_body_failed", "unexpected_response_format", "parse_chat_response_failed",
+	"read_claude_response_failed", "parse_claude_response_failed",
+}
+
+// deferFailedFirstRound applies the retry policy of a request without gateway tools to a
+// failed first round that states no counters. The hold of a round without an answer, or
+// with an error that the provider reported inside a success answer, goes to that policy:
+// it returns the hold when another channel takes over and the provider provably did no
+// work. The loop charges an answer that nobody can read itself, and another channel may
+// still answer. Parameters: c is the request context, accumulated the receipts of
+// earlier rounds, usage and failure the result of this one and hold everything reserved
+// so far. Returns: whether the round was handed over.
+func deferFailedFirstRound(c *gin.Context, accumulated, usage *relaymodel.Usage, failure *relaymodel.ErrorWithStatusCode, hold int64) bool {
+	if failure == nil || accumulated != nil || usage == nil || hasBillableUsage(usage) {
 		return false
 	}
-	markPreConsumed(c, hold)
-	return true
+	if usage.BillingEstimateReason == mcpRoundUnanswered || failure.FromUpstream {
+		markPreConsumed(c, hold)
+		return true
+	}
+	if slices.Contains(unreadableAnswerCodes, failure.Code) {
+		allowRetryAfterSettlement(c)
+	}
+	return false
 }

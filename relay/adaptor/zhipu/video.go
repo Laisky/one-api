@@ -84,6 +84,9 @@ func VideoHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCo
 		return openai.ErrorWrapper(errors.New("unknown native video task status"), "invalid_video_response", http.StatusBadGateway), nil
 	}
 	if creating {
+		if payload.TaskStatus == "FAIL" {
+			adaptor.RecordProviderFailure(c, true) // the job failed at once: nothing to charge
+		}
 		if !validVideoID(payload.ID) || payload.TaskStatus == "FAIL" {
 			return openai.ErrorWrapper(errors.New("video creation was not accepted"), "invalid_video_response", http.StatusBadGateway), nil
 		}

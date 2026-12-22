@@ -132,6 +132,7 @@ func TestIncidentBodyResetBillingSelectedRetryRefund(t *testing.T) {
 	c, info, provisionalID := incidentBodyResetBillingFixture(t, true)
 	require.False(t, returnPreConsumedQuotaConservative(context.Background(), c, incidentBodyResetBillingHold, info.TokenId, "do_response_failed_without_usage"))
 	require.True(t, BillingAllowsRetry(c))
+	c.Set(attemptVerdictKey, attemptUnpaid) // the provider reported the failure itself
 	ResetPerAttemptBillingForRetry(context.Background(), c)
 	ResetPerAttemptBillingForRetry(context.Background(), c) // Cleared state must not launch a duplicate refund.
 	incidentBodyResetBillingAssert(t, 0, provisionalID, model.LogTypeConsume)

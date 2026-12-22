@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
@@ -32,8 +33,12 @@ func InvocationError(c *gin.Context, err error) *relaymodel.ErrorWithStatusCode 
 	if errors.As(err, &response) && response.HTTPStatusCode() >= http.StatusBadRequest {
 		status = response.HTTPStatusCode()
 	}
+	relayadaptor.RecordRequestDelivery(c, relayadaptor.ConnectionNeverEstablished(err))
 	var apiErr smithy.APIError
 	if errors.As(err, &apiErr) {
+		// Bedrock answers 408 when a model did not finish in time and 424 when it failed
+		// while it worked; every other API error comes before or instead of a generation.
+		relayadaptor.RecordProviderFailure(c, response != nil && status != http.StatusRequestTimeout && status != http.StatusFailedDependency)
 		switch apiErr.ErrorCode() {
 		case "AccessDeniedException", "UnrecognizedClientException", "InvalidSignatureException", "ExpiredTokenException", "ValidationException", "ResourceNotFoundException", "ThrottlingException":
 			if status == 400 || status == 401 || status == 403 || status == 404 || status == 429 {

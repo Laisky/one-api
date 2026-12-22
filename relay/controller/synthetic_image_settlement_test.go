@@ -24,7 +24,10 @@ func TestSyntheticNonGeminiImageSettlement(t *testing.T) {
 		imagePrice float64
 		want       int64
 	}{
-		{"image", 1, 0.02, 10005}, {"no_image", 0, 0.02, 5}, {"missing_price", 1, 0, 5},
+		{"image", 1, 0.02, 10005}, {"no_image", 0, 0.02, 5},
+		// Without an image price or image tokens in the receipt, the image costs the
+		// 3,777 output tokens that its 3 completion tokens lack to the largest image.
+		{"missing_price", 1, 0, 3782},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const balance int64 = 20000

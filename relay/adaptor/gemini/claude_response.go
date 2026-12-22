@@ -60,8 +60,9 @@ func (a *Adaptor) convertToClaudeResponse(c *gin.Context, resp *http.Response, m
 // itself reports STOP), and every tool_use block carries an object input.
 func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http.Response, body []byte, meta *meta.Meta) (*http.Response, *model.ErrorWithStatusCode) {
 	var geminiResp ChatResponse
-	if err := json.Unmarshal(body, &geminiResp); err != nil {
-		// If it's an error response, pass it through
+	if err := json.Unmarshal(body, &geminiResp); err != nil ||
+		(len(geminiResp.Candidates) == 0 && geminiResp.UsageMetadata == nil && geminiResp.PromptFeedback.BlockReason == "") {
+		// The body holds no answer: pass it through, the controller reports it.
 		newResp := &http.Response{
 			StatusCode: resp.StatusCode,
 			Header:     resp.Header,

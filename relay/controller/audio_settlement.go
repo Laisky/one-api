@@ -365,9 +365,9 @@ func estimatedSpeechSeconds(text string, speed float64) float64 {
 // response. Parameters: c is the request context, tokenID the debited token, held
 // the reservation, owed what the provider may have earned of it, zero when it did not
 // work, and reason names the failure. A refundable hold is returned at once. A
-// retained one is refunded when another channel takes the request over
-// (ResetPerAttemptBillingForRetry) and becomes a labelled charge of owed when none
-// does (SettleTerminalRetainedReservation), like every other relay handler.
+// retained one becomes a labelled charge of owed when no other channel takes the
+// request over (SettleTerminalRetainedReservation). When one does, it is charged the
+// same way unless the provider provably did no work (ResetPerAttemptBillingForRetry).
 func failAudioAttempt(c *gin.Context, tokenID int, held, owed int64, reason string) {
 	lg := gmw.GetLogger(c)
 	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId), 0); err != nil {
@@ -405,22 +405,12 @@ func audioTransportFailure(c *gin.Context, channelID int, err error, written boo
 		"do_request_failed", http.StatusInternalServerError), written
 }
 
-// statusClientClosedRequest is the nginx code for a client that left before the answer.
-const statusClientClosedRequest = 499
-
 // audioAnswerMayHaveCost records the provider's error status for the refund and retry
-// rules and reports whether paid work may precede it. Only a client error that refuses
-// the request proves that there was none: 408 and 499 cut the processing off, with 409
-// the same work may already run, and 424 says that the model itself failed. Parameters:
-// c is the attempt's context and status the HTTP status. Returns: true when the
-// reservation must be kept.
+// rules and reports whether paid work may precede it (ProviderRefusedBeforeWork).
+// Parameters: c is the attempt's context and status the HTTP status. Returns: true when
+// the reservation must be kept.
 func audioAnswerMayHaveCost(c *gin.Context, status int) bool {
 	recordUpstreamClientRejection(c, status)
-	switch status {
-	case http.StatusRequestTimeout, http.StatusConflict, http.StatusFailedDependency, statusClientClosedRequest:
-		// A kept reservation marked as refused would not be returned on a retry.
-		c.Set(upstreamClientRejectionKey, false)
-	}
 	return !c.GetBool(upstreamClientRejectionKey)
 }
 

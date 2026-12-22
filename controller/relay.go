@@ -417,11 +417,12 @@ func Relay(c *gin.Context) {
 			zap.Int32("retry_capacity_floor", capacityFloor),
 			zap.Int("remaining_attempts", i),
 		)
-		// We have definitively decided to retry on a different channel. Refund and
-		// clear the just-failed attempt's per-attempt billing state so the next
-		// attempt's pre-consume/post-consume does not stack on top of the abandoned
-		// attempt's (conservative-skip) outstanding pre-consume, which would double
-		// charge the user. Terminal failures never reach this point.
+		// We have definitively decided to retry on a different channel. Settle the
+		// just-failed attempt first: it is refunded when it provably cost nothing, and
+		// otherwise charged once as a labelled estimate on its own channel. The next
+		// attempt then starts with its own reservation. Terminal failures never reach
+		// this point.
+		rcontroller.RecordAttemptFailure(c, bizErr)
 		rcontroller.ResetPerAttemptBillingForRetry(ctx, c)
 		middleware.SetupContextForSelectedChannel(c, channel, originalModel)
 		// SetupContextForSelectedChannel re-binds the request identity onto a NEW

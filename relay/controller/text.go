@@ -69,6 +69,9 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if tariffErr := validateNativeNanoImageTariff(c, meta); tariffErr != nil {
 		return tariffErr
 	}
+	if tariffErr := validateOutputMediaTariff(c, meta, textRequest.Modalities); tariffErr != nil {
+		return tariffErr
+	}
 	applyThinkingQueryToChatRequest(c, textRequest, meta)
 	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
 		return choiceErr
@@ -224,7 +227,6 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			return execErr
 		}
 		applyOutputImageCharges(c, &usage, meta)
-		applyOutputAudioCharges(c, &usage, meta)
 		applyOutputVideoCharges(c, &usage, meta)
 		tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
 		recordMCPSummary(c, mcpSummary)
@@ -345,7 +347,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		// ErrorWrapper will log the error, so we don't need to log it here
 		return wrapDoRequestError(err)
 	}
-	upstreamCapture := wrapUpstreamResponse(resp)
+	upstreamCapture, receipt := wrapUpstreamResponse(resp), observeAnswerReceipt(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
 	answer := observeAnswer(meta, resp)
 	// Immediately record a provisional request cost using the estimated base quota
@@ -365,14 +367,16 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// like any errored response with usage instead of refunding or replaying it.
 	var paidErrorUsage *relaymodel.Usage
 	if isErrorHappened(meta, resp) {
-		paidErrorUsage = paidUpstreamErrorUsage(c, meta, requestAdaptor, resp)
+		if paidErrorUsage = paidUpstreamErrorUsage(c, meta, requestAdaptor, resp); paidErrorUsage == nil {
+			paidErrorUsage = receipt.peek(c, resp)
+		}
 	}
 	if paidErrorUsage == nil && isErrorHappened(meta, resp) {
 		if retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "upstream_http_error") {
 			return RelayErrorHandlerWithContext(c, resp)
 		}
 		// refund pre-consumed quota under lifecycle management so shutdown waits for it
-		recordUpstreamClientRejection(c, resp.StatusCode)
+		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "upstream_http_error")
 		// Reconcile provisional record to 0 since upstream returned error
 		quotaId := c.GetInt(ctxkey.Id)
@@ -392,6 +396,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 		usage = openai_compatible.CompleteDeliveredUsage(c, usage)
+		usage = receipt.recover(c, usage, respErr)
 	}
 	answer.attach(c, meta, usage)
 	applyNativeGoogleUsageEvidence(c, usage)
@@ -438,7 +443,6 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if !imageChargedBeforeFinalization {
 		applyOutputImageCharges(c, &usage, meta)
 	}
-	applyOutputAudioCharges(c, &usage, meta)
 	applyOutputVideoCharges(c, &usage, meta)
 	dropTokenBilledAdvisorCalls(c, channelRecord)
 	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)

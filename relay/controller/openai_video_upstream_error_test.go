@@ -71,9 +71,10 @@ func requireOpenAIVideoLedger(t *testing.T, balance, charge int64, requestID str
 // over HTTP against a fake OpenAI provider. A non-2xx creation answer without a
 // typed nested error (the issue-#625 flat envelope, an untyped nested error, a
 // non-JSON page, an empty body) must fail the attempt with the provider status,
-// be attributed to the provider, refund the whole hold, persist no task, write
-// nothing to the client, and never echo raw non-JSON bytes. A typed nested error
-// keeps its exact client JSON and refund; an accepted job is still charged and
+// be attributed to the provider, persist no task, write nothing to the client,
+// and never echo raw non-JSON bytes. A refusal (4xx) refunds the whole hold; a 5xx
+// keeps it charged, because the job may exist. A typed nested error keeps its exact
+// client JSON and refund; an accepted job is still charged and
 // persisted unchanged.
 //
 // Parameters:
@@ -91,17 +92,19 @@ func TestOpenAIVideoUpstreamNon2xxRefundsAndFails(t *testing.T) {
 		},
 		{
 			name: "untyped_nested_503", status: http.StatusServiceUnavailable, contentType: "application/json",
+			charge:      200000, // the job may exist
 			body:        `{"error":{"message":"overloaded"}}`,
 			wantErrJSON: `{"message":"overloaded","type":"one_api_error","param":"","code":"upstream_video_error","status_code":503}`,
 		},
 		{
 			name: "non_json_500", status: http.StatusInternalServerError, contentType: "text/html",
 			body:        htmlBody,
+			charge:      200000,
 			wantErrJSON: `{"message":"OpenAI video upstream returned HTTP 500","type":"one_api_error","param":"","code":"upstream_video_error","status_code":500}`,
 			forbidden:   []string{"<html", "RAW-HTML-MARKER", "Internal Server Error"},
 		},
 		{
-			name: "empty_503", status: http.StatusServiceUnavailable, contentType: "application/json",
+			name: "empty_503", status: http.StatusServiceUnavailable, contentType: "application/json", charge: 200000,
 			wantErrJSON: `{"message":"OpenAI video upstream returned HTTP 503","type":"one_api_error","param":"","code":"upstream_video_error","status_code":503}`,
 		},
 		{

@@ -72,25 +72,36 @@ func publishRetainedReservation(c *gin.Context, m *metalib.Meta, amount int64, t
 // reservation. Parameter held is the debited reservation and amount the charge; the
 // difference returns to the user. It returns nothing.
 func publishRetainedCharge(c *gin.Context, m *metalib.Meta, held, amount int64, tokenID int, content, reason, stage string) {
+	publishRetained(c, m, held, amount, tokenID, content, reason, stage, true)
+}
+
+// publishRetained implements publishRetainedCharge. Parameters: recordCost says whether
+// the request cost follows the consume log; a caller that records it itself passes
+// false. The others are those of publishRetainedCharge. It returns a channel that closes
+// when the detached write is done.
+func publishRetained(c *gin.Context, m *metalib.Meta, held, amount int64, tokenID int, content, reason, stage string, recordCost bool) <-chan struct{} {
 	entry := &model.Log{UserId: m.UserId, ChannelId: m.ChannelId, ModelName: userVisibleModelName(m, m.ActualModelName), TokenName: m.TokenName,
 		RequestId: c.GetString(ctxkey.RequestId), IsStream: m.IsStream, Content: content,
 		Metadata: billingEstimateMetadata(nil, reason)}
 	model.SetLogExternalUUIDs(entry, m.UserUUID, m.ChannelUUID, m.TokenUUID)
 	provisionalID, userID, requestID := c.GetInt(ctxkey.ProvisionalLogId), m.UserId, entry.RequestId
+	done := make(chan struct{})
 	goDetachedBillingWork(relayctx.Detach(c), stage, func(ctx context.Context) {
+		defer close(done)
 		billing.PostConsumeQuotaWithLog(ctx, tokenID, amount-held, amount, entry, provisionalID)
-		if requestID != "" {
+		if requestID != "" && recordCost {
 			if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, amount); err != nil {
 				gmw.GetLogger(ctx).Error("record retained reservation cost failed", zap.Error(err))
 			}
 		}
 	})
+	return done
 }
 
 // retainedReservationPendingKey marks an attempt whose reservation the
 // conservative refund policy retained (the request may have reached the
 // provider and no receipt proved its cost) without publishing a charge. A
-// cross-channel retry refunds it (ResetPerAttemptBillingForRetry); a terminal
+// cross-channel retry settles it (ResetPerAttemptBillingForRetry); a terminal
 // relay failure publishes it (SettleTerminalRetainedReservation). The value is
 // the refund reason.
 const retainedReservationPendingKey = "billing_retained_reservation_pending"
@@ -100,6 +111,16 @@ const retainedReservationPendingKey = "billing_retained_reservation_pending"
 // whole output limit of a short speech request. Without it, the reservation is the
 // charge.
 const retainedReservationChargeKey = "billing_retained_reservation_charge"
+
+// retainedCharge returns what a retained attempt costs. Parameters: c is the attempt's
+// context and held its reservation. It returns the estimate stored under
+// retainedReservationChargeKey, at most held, or held when there is none.
+func retainedCharge(c *gin.Context, held int64) int64 {
+	if owed := c.GetInt64(retainedReservationChargeKey); owed > 0 {
+		return min(owed, held)
+	}
+	return held
+}
 
 // markRetainedReservationPending records that this attempt's reservation was
 // retained but not yet published. Parameters: c is the request context and
@@ -140,10 +161,7 @@ func SettleTerminalRetainedReservation(c *gin.Context) {
 	if !ok || m == nil || m.UserId <= 0 || m.ChannelId <= 0 || m.ActualModelName == "" || m.TokenId <= 0 {
 		return
 	}
-	charge := amount
-	if owed := c.GetInt64(retainedReservationChargeKey); owed > 0 {
-		charge = min(owed, amount)
-	}
+	charge := retainedCharge(c, amount)
 	gmw.GetLogger(c).Warn("publishing retained reservation after a terminal upstream failure",
 		zap.Int64("retained_quota", amount), zap.Int64("charged_quota", charge), zap.String("reason", reason))
 	publishRetainedCharge(c, m, amount, charge, m.TokenId,

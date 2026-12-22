@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -120,7 +119,7 @@ func (s conservativeRefundSnapshot) refund(ctx context.Context) bool {
 
 	lg := gmw.GetLogger(ctx)
 	if s.skipRefund {
-		lg.Warn("retaining pre-consumed reservation: the request may have reached the provider; a cross-channel retry refunds it, a terminal failure publishes it",
+		lg.Warn("retaining pre-consumed reservation: the request may have reached the provider; a cross-channel retry settles or refunds it, a terminal failure publishes it",
 			append(refundAccountingFields("reservation_retained", "not_attempted", "not_attempted"),
 				zap.Int64("pre_consumed_quota", s.quota),
 				zap.String("reason", s.reason),
@@ -225,28 +224,23 @@ func returnPreConsumedQuotaConservative(
 	return snap.refund(ctx)
 }
 
-// ResetPerAttemptBillingForRetry refunds and clears the request-scoped billing
-// state of a just-failed relay attempt so the next cross-channel retry starts
-// from a clean slate. It leaves the state unchanged when billing forbids replay,
-// including after a possibly paid Jina attempt.
+// ResetPerAttemptBillingForRetry settles the open reservation of a just-failed relay
+// attempt and clears its request-scoped billing state, so that the next cross-channel
+// attempt starts from a clean slate with its own reservation. It leaves the state
+// unchanged when billing forbids replay, including after a possibly paid Jina attempt.
 //
-// It must be called by the retry loop only once a retry channel has been
-// selected and the loop has definitively decided to retry (i.e. immediately
-// before middleware.SetupContextForSelectedChannel). Terminal failures never
-// reach this point, so the no-underbilling guarantee on terminal failures is
-// preserved.
+// It must be called by the retry loop only once a retry channel has been selected and
+// the loop has definitively decided to retry, after RecordAttemptFailure and before
+// middleware.SetupContextForSelectedChannel binds the next channel. Terminal failures
+// never reach this point; SettleTerminalRetainedReservation handles them.
 //
-// The per-attempt billing ctxkeys (UpstreamRequestPossiblyForwarded,
-// PreConsumedQuotaAmount, PreConsumedQuotaRefundClaimed, ProvisionalLogId, BillingReconciled) are set per
-// attempt but never reset between attempts; SetupContextForSelectedChannel only
-// resets channel keys. Left untouched, the next attempt pre-consumes again and
-// post-consumes in full while the abandoned attempt's pre-consume is never
-// refunded (conservative skip on a forwarded-then-failed attempt), double
-// charging the user.
-//
-// For a retryable abandoned attempt, the function refunds an outstanding hold
-// asynchronously, then clears the generic and Jina-specific attempt markers.
-func ResetPerAttemptBillingForRetry(ctx context.Context, c *gin.Context) {
+// resolveAbandonedAttempt decides who pays: an attempt that may have cost provider
+// work becomes one labelled consume log on its own channel, and an attempt that
+// provably cost nothing is refunded. Without this step the next attempt would reserve
+// again on top of a hold that nobody settles. Parameters: ctx is kept for callers and
+// not used, because the billing work must survive a cancelled request; c is the
+// attempt's context. It returns nothing.
+func ResetPerAttemptBillingForRetry(_ context.Context, c *gin.Context) {
 	if c == nil {
 		return
 	}
@@ -256,58 +250,7 @@ func ResetPerAttemptBillingForRetry(ctx context.Context, c *gin.Context) {
 		return
 	}
 	jina.ClearBillingBudget(c)
-	lg := gmw.GetLogger(c)
-	userID := c.GetInt(ctxkey.Id)
-	tokenID := c.GetInt(ctxkey.TokenId)
-	amount := c.GetInt64(ctxkey.PreConsumedQuotaAmount)
-	provID := c.GetInt(ctxkey.ProvisionalLogId)
-
-	// Only refund/void when the abandoned attempt left its pre-consumed quota
-	// outstanding, which happens exactly when the conservative policy skipped the
-	// refund because the request may have been forwarded upstream. In every other
-	// case the normal refund path (or the billing audit safety net) has already
-	// returned the quota, so doing it again would over-credit the user.
-	// Audio/video explicitly refund rejected work even after forwarding. Their
-	// rollback owns the refund before its goroutine starts; BillingReconciled
-	// alone cannot distinguish this from a conservative, retained reservation.
-	if amount > 0 && shouldSkipPreConsumedRefund(c) && !c.GetBool(ctxkey.PreConsumedQuotaRefundClaimed) {
-		const reason = "refunded: superseded by cross-channel retry"
-		lg.Info("refunding abandoned attempt pre-consumed quota before cross-channel retry",
-			zap.Int64("pre_consumed_quota", amount),
-			zap.Int("provisional_log_id", provID),
-		)
-		// Mirror the existing best-effort refund pattern: run the side effects in a
-		// lifecycle-managed, BillingTimeoutSec-bounded critical goroutine so a slow DB never
-		// blocks the retry or extends graceful drain. relayctx.Detach gives the goroutine a
-		// non-cancelled, c-free context (all the values it needs are already value-captured
-		// above), so it neither aborts on request cancellation nor races gin's recycle of c.
-		goDetachedBillingWork(relayctx.Detach(c), "resetPerAttemptBillingForRetry", func(bctx context.Context) {
-			if err := model.PostConsumeTokenQuota(bctx, tokenID, -amount); err != nil {
-				lg.Error("retry refund failed; provisional log retained",
-					append(refundAccountingFields("refund_balance_failed", "failed", "not_attempted"), zap.Error(err))...)
-				return
-			}
-			syncUserQuotaCacheAfterRefund(bctx, userID, "cross_channel_retry")
-			ledgerOutcome := "skipped"
-			if provID > 0 {
-				if err := model.ReconcileConsumeLog(bctx, provID, 0, reason, 0, 0, 0, nil); err != nil {
-					ledgerOutcome = "failed"
-					lg.Warn("failed to void provisional log on cross-channel retry refund",
-						zap.Error(errors.Wrapf(err, "reconcile provisional log %d to zero", provID)),
-						zap.Int("provisional_log_id", provID),
-					)
-				} else {
-					ledgerOutcome = "update_returned_no_error"
-				}
-			}
-			lg.Info("billing refund outcome",
-				append(refundAccountingFields("refund_balance_applied", "call_returned_no_error", ledgerOutcome),
-					zap.Int64("pre_consumed_quota", amount),
-					zap.String("reason", "cross_channel_retry"),
-				)...,
-			)
-		})
-	}
+	resolveAbandonedAttempt(c)
 
 	// Clear the per-attempt billing markers so the next attempt starts clean and
 	// its own pre-consume/refund accounting is independent of this attempt.
@@ -324,6 +267,7 @@ func ResetPerAttemptBillingForRetry(ctx context.Context, c *gin.Context) {
 	replicate.ClearPredictionUnpaid(c)
 	// The refusal of one provider must not refund the image the next one renders.
 	c.Set(relayadaptor.ImageReceiptRejectedKey, false)
+	clearAttemptVerdict(c)
 	// Built-in tool counters describe the abandoned attempt's upstream receipts;
 	// the retry must bill only the invocations its own provider reports.
 	c.Set(ctxkey.ToolInvocationCounts, map[string]int{})
@@ -574,25 +518,30 @@ func providerRejectedBeforeInference(c *gin.Context) bool {
 	}
 }
 
-// upstreamClientRejectionKey marks an attempt the provider answered with an
-// explicit HTTP 4xx status and no usage receipt.
+// upstreamClientRejectionKey marks an attempt the provider answered with a
+// refusal before any work (ProviderRefusedBeforeWork) and no usage receipt.
 const upstreamClientRejectionKey = "billing_upstream_client_rejection"
 
-// recordUpstreamClientRejection marks an explicit provider 4xx answer as a
-// rejection before inference, so its admission hold is refunded whether or not
-// the relay retries. A 4xx status means the provider refused the request
-// (invalid body, authentication, permission, unknown model, conflict, payload
-// size, unprocessable input, rate limit or request timeout) and did no billable
-// work; a paid error that carries a usage receipt never reaches this point.
-// 5xx answers stay uncertain and keep the conservative hold. Jina and Cohere
-// keep their own documented rejection statuses (providerRejectedBeforeInference).
-// Parameters: c is the attempt context and statusCode the provider HTTP status.
-// It returns nothing.
+// recordUpstreamClientRejection marks a provider's client error as a rejection before
+// inference, so its admission hold is refunded whether or not the relay retries. Only
+// the statuses of ProviderRefusedBeforeWork count: 408, 409, 424, 499 and unknown ones
+// can follow real work and keep the hold, as 5xx answers do. A retry on another channel
+// refunds the attempt unless the status may come from an intermediary, which
+// RecordAttemptFailure decides. Use recordUpstreamErrorAnswer when the body is still
+// readable. Jina and Cohere keep
+// their own documented rejection statuses (providerRejectedBeforeInference).
+// Parameters: c is the attempt context and statusCode the provider HTTP status. It
+// returns nothing.
 func recordUpstreamClientRejection(c *gin.Context, statusCode int) {
-	if c == nil || statusCode < http.StatusBadRequest || statusCode >= http.StatusInternalServerError {
+	if c == nil {
 		return
 	}
-	c.Set(upstreamClientRejectionKey, true)
+	if statusCode >= http.StatusBadRequest && !intermediaryStatus(statusCode) {
+		c.Set(attemptVerdictKey, attemptUnpaid)
+	}
+	if ProviderRefusedBeforeWork(statusCode, nil) {
+		c.Set(upstreamClientRejectionKey, true)
+	}
 }
 
 // doRequestRefundReason labels the refund of an attempt whose DoRequest

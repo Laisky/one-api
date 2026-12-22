@@ -122,7 +122,7 @@ func RelayVoiceCloneHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 
 	if isErrorHappened(meta, resp) {
-		recordUpstreamClientRejection(c, resp.StatusCode)
+		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "upstream_http_error")
 		if requestId != "" {
 			if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, 0); err != nil {

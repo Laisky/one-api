@@ -11,18 +11,36 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	dbmodel "github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
 	metalib "github.com/Laisky/one-api/relay/meta"
 )
 
 const videoTaskType = "video"
 
+// createdTaskID returns the job id of an {id} envelope, or an empty string when body
+// has none. Parameters: body is the envelope.
+func createdTaskID(body []byte) string {
+	var payload struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return "" // PersistTask reports the unreadable envelope
+	}
+	return strings.TrimSpace(payload.ID)
+}
+
 // PersistTask binds an async video-generation task id to the channel
 // that created it, so follow-up status/content requests can be pinned to the
 // original upstream. The input is an internal {id} envelope, not necessarily
 // the provider response. Callers retain their provider-specific wire contract.
+// An id proves that the provider accepted a paid job, which is recorded first
+// (adaptor.AsyncVideoAcceptedKey), whether or not the binding can be stored.
 func PersistTask(c *gin.Context, body []byte) {
 	if c == nil || len(body) == 0 {
 		return
+	}
+	if createdTaskID(body) != "" {
+		c.Set(adaptor.AsyncVideoAcceptedKey, true)
 	}
 	metaInfo := metalib.GetByContext(c)
 	if metaInfo == nil || metaInfo.ChannelId == 0 || metaInfo.ChannelType == 0 || metaInfo.UserId == 0 {

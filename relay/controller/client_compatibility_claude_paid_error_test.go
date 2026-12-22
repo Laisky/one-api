@@ -221,12 +221,17 @@ func TestClientCompatibilityClaudePaidErrorsRetainLedger(t *testing.T) {
 		turns []string
 		code  string
 		tools int
+		// retry says that another channel may answer after this attempt was charged.
+		retry bool
 	}{
-		{"invalid_first", []string{invalid}, "invalid_claude_mcp_usage", 0},
-		{"invalid_after_accepted_round", []string{first, invalid}, "invalid_claude_mcp_usage", 1},
-		{"merge_overflow_after_accepted_round", []string{overflowFirst, overflowLast}, "invalid_mcp_usage", 1},
+		{"invalid_first", []string{invalid}, "invalid_claude_mcp_usage", 0, false},
+		{"invalid_after_accepted_round", []string{first, invalid}, "invalid_claude_mcp_usage", 1, false},
+		{"merge_overflow_after_accepted_round", []string{overflowFirst, overflowLast}, "invalid_mcp_usage", 1, false},
 		// A status/envelope alone is not the private no-work proof used by admission refunds.
-		{"unknown_error_without_no_work_proof", []string{`{"type":"error","error":{"type":"future_error","message":"synthetic uncertain failure"}}`}, "invalid_claude_mcp_usage", 0},
+		{"unknown_error_without_no_work_proof", []string{`{"type":"error","error":{"type":"future_error","message":"synthetic uncertain failure"}}`}, "invalid_claude_mcp_usage", 0, false},
+		// Nothing was delivered or executed, so a broken first answer follows the plain rule.
+		{"unreadable_first", []string{final[:40]}, "parse_claude_response_failed", 0, true},
+		{"unreadable_after_accepted_round", []string{first, final[:40]}, "parse_claude_response_failed", 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := clientCompatibilityClaudePaidErrorLoop(t, tc.turns)
@@ -244,7 +249,7 @@ func TestClientCompatibilityClaudePaidErrorsRetainLedger(t *testing.T) {
 			require.Equal(t, result.debit, result.tokenDebit)
 			require.Equal(t, result.debit, result.tokenUsed)
 			require.Equal(t, result.debit, result.cost)
-			require.False(t, result.retryAllowed, "accepted work must not be replayed after settlement")
+			require.Equal(t, tc.retry, result.retryAllowed, "accepted work must not be replayed after settlement")
 			require.Empty(t, result.body, "failed continuation must not render successful content")
 			require.Len(t, result.logs, 1, "reconcile one provisional receipt rather than duplicate settlement")
 			require.Equal(t, model.LogTypeConsume, result.logs[0].Type)

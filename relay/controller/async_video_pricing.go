@@ -33,7 +33,7 @@ func asyncVideoQuotedQuota(c *gin.Context, info *meta.Meta, request *relaymodel.
 	}
 	var rate *adaptor.VideoPricingConfig
 	factor := ""
-	if configured && cfg.Video != nil && cfg.Video.HasData() {
+	if configured && hasVideoPrice(cfg.Video) {
 		rate = cfg.Video
 	}
 	if rate == nil {
@@ -51,7 +51,7 @@ func asyncVideoQuotedQuota(c *gin.Context, info *meta.Meta, request *relaymodel.
 			return 0, "", err
 		}
 	}
-	if rate == nil {
+	if !hasVideoPrice(rate) {
 		return 0, "", errors.New("async video quote is missing")
 	}
 	if rate.TotalUsdDecimal != "" {
@@ -62,6 +62,14 @@ func asyncVideoQuotedQuota(c *gin.Context, info *meta.Meta, request *relaymodel.
 		quota, err := videoQuotaFromTotal(rate.TotalUsd, group)
 		return quota, factor, err
 	}
-	quota, err := videoQuota(rate.PerSecondUsd, rate.EffectiveMultiplier(request.RequestedResolution()), request.RequestedDurationSeconds(), rate.InputImageUsd, images, group)
+	quota, err := videoQuota(rate.PerSecondUsd, videoRequestMultiplier(c, rate, request, group).Value, request.RequestedDurationSeconds(), rate.InputImageUsd, images, group)
 	return quota, factor, err
+}
+
+// hasVideoPrice reports whether cfg states a price for generated video. A block with
+// only multipliers or an input image fee does not, and must not make the video free; an
+// administrator makes a video model free with an explicit per_call price of zero.
+// Parameters: cfg may be nil.
+func hasVideoPrice(cfg *adaptor.VideoPricingConfig) bool {
+	return cfg != nil && (cfg.PerSecondUsd > 0 || cfg.TotalUsd > 0 || cfg.TotalUsdDecimal != "")
 }

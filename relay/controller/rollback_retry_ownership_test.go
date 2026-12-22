@@ -61,7 +61,9 @@ func TestPR421RollbackRetryOwnership(t *testing.T) {
 					}
 					drainBilling(t)
 				})
-				if state != "conservative_retained" {
+				if state == "conservative_retained" {
+					c.Set(attemptVerdictKey, attemptUnpaid) // the provider reported the failure itself
+				} else {
 					goRollbackPreConsumed(c, task+"RetryOwnership", fallbackTokenID, hold, gate, nil)
 				}
 				if state == "completed" {

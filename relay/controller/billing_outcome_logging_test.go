@@ -181,6 +181,7 @@ func TestBillingRetryRefundOutcomeLogging(t *testing.T) {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	c.Request = c.Request.WithContext(ctx)
 	cancel()
+	c.Set(attemptVerdictKey, attemptUnpaid) // the provider reported the failure itself
 	ResetPerAttemptBillingForRetry(context.Background(), c)
 	ResetPerAttemptBillingForRetry(context.Background(), c)
 	incidentBodyResetBillingDrain(t)

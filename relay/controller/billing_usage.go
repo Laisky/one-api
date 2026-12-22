@@ -32,9 +32,11 @@ func BillingAllowsRetry(c *gin.Context) bool {
 }
 
 // markResponseSettlement records an errored response with usage before
-// asynchronous settlement. The outer retry loop must not replay it.
+// asynchronous settlement. The outer retry loop must not replay it, except after an
+// unusable answer that was charged by its own receipt (answerReceipt.recover): the
+// client got nothing from it, and the retry has its own reservation.
 func markResponseSettlement(c *gin.Context, usage *relaymodel.Usage, apiErr *relaymodel.ErrorWithStatusCode) {
-	if apiErr != nil && usage != nil {
+	if apiErr != nil && usage != nil && attemptSettlementOf(c) == nil {
 		c.Set(responseSettlementKey, true)
 	}
 }
@@ -126,7 +128,8 @@ func recordZeroCostAfterFailure(c *gin.Context, userID int, requestID string) er
 // model's, and labels a price the receipt does not confirm. Parameters: metadata
 // is the consume-log metadata (not mutated), usage the settled receipt and result its
 // computed price. It returns metadata unchanged for a standard request charged at the
-// catalog price.
+// catalog price. usage.BillingUpperBoundReason labels generated media that was charged
+// at its dearest price.
 func reportedCostFloorMetadata(metadata model.LogMetadata, usage *relaymodel.Usage, result quotautil.ComputeResult) model.LogMetadata {
 	if usage == nil {
 		return metadata

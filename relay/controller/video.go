@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -46,7 +47,6 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return relayUnmeteredRequest(c)
 	}
 
-	ctx := gmw.Ctx(c)
 	lg := gmw.GetLogger(c)
 	meta := metalib.GetByContext(c)
 
@@ -160,7 +160,7 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 
 	var videoPricing *adaptor.VideoPricingConfig
-	var multiplier float64
+	var multiplier adaptor.VideoMultiplier
 	logContent := ""
 	usedQuota := int64(0)
 	if perCallQuota != nil {
@@ -171,17 +171,16 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			return openai.ErrorWrapper(errors.New("seconds must be positive for video generation"), "invalid_video_duration", http.StatusBadRequest)
 		}
 		videoPricing = tariff.PerSecond
-		if videoPricing == nil {
+		if !hasVideoPrice(videoPricing) {
 			return openai.ErrorWrapper(errors.Errorf("video pricing missing for model %s", meta.ActualModelName), "video_pricing_missing", http.StatusBadRequest)
 		}
-		resolutionKey := videoRequest.RequestedResolution()
-		multiplier = videoPricing.EffectiveMultiplier(resolutionKey)
+		multiplier = videoRequestMultiplier(c, videoPricing, videoRequest, groupRatio)
 		var quotaErr error
-		usedQuota, quotaErr = videoQuota(videoPricing.PerSecondUsd, multiplier, durationSeconds, videoPricing.InputImageUsd, inputImages, groupRatio)
+		usedQuota, quotaErr = videoQuota(videoPricing.PerSecondUsd, multiplier.Value, durationSeconds, videoPricing.InputImageUsd, inputImages, groupRatio)
 		if quotaErr != nil {
 			return openai.ErrorWrapper(quotaErr, "invalid_video_pricing", http.StatusBadRequest)
 		}
-		logContent = billed.audit(fmt.Sprintf("video seconds %.2f, usd %.3f, multiplier %.2f, input images %d at usd %.4f, group rate %.2f", durationSeconds, videoPricing.PerSecondUsd, multiplier, inputImages, videoPricing.InputImageUsd, billed.Group))
+		logContent = billed.audit(fmt.Sprintf("video seconds %.2f, usd %.3f, multiplier %.2f, input images %d at usd %.4f, group rate %.2f", durationSeconds, videoPricing.PerSecondUsd, multiplier.Value, inputImages, videoPricing.InputImageUsd, billed.Group))
 	}
 
 	tokenId := c.GetInt(ctxkey.TokenId)
@@ -201,19 +200,22 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 
 	succeed := false
+	// uncertainReason is set when a failed creation may still have left a paid job at
+	// the provider. The reservation is then charged with this label.
+	uncertainReason := ""
 	requestId := c.GetString(ctxkey.RequestId)
 	traceId := tracing.GetTraceID(c)
 	provLogID := c.GetInt(ctxkey.ProvisionalLogId)
 
 	defer func() {
-		if !succeed {
+		if !succeed && uncertainReason == "" {
 			markBillingReconciled(c)
 			if preConsumedQuota > 0 {
 				goVideoRollbackPreConsumed(c, tokenId, preConsumedQuota)
 			}
 			if provLogID > 0 {
-				if err := model.ReconcileConsumeLog(ctx, provLogID, 0,
-					"upstream error, refunded", 0, 0, 0, nil); err != nil {
+				if err := model.ReconcileConsumeLog(gmw.BackgroundCtx(c), provLogID, 0,
+					"refunded: upstream error", 0, 0, 0, nil); err != nil {
 					lg.Warn("failed to reconcile provisional log on error",
 						zap.Error(err), zap.Int("provisional_log_id", provLogID))
 				}
@@ -227,6 +229,17 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		}
 
 		quotaDelta := usedQuota - preConsumedQuota
+		estimateReason := cmp.Or(uncertainReason, multiplier.EstimateReason)
+		if usedQuota <= 0 {
+			estimateReason = "" // a free group has no charge to estimate
+		}
+		if !succeed {
+			// The answer is an error, so nothing else marks this attempt as charged.
+			markBillingReconciled(c)
+			c.Set(responseSettlementKey, true)
+			lg.Warn("video creation failed after the provider may have accepted it; the reservation is charged",
+				zap.Int64("retained_quota", usedQuota), zap.String("billing_estimate_reason", estimateReason))
+		}
 		entry := &model.Log{
 			UserId:      userId,
 			UserUUID:    model.StringPtrIfNotEmpty(meta.UserUUID),
@@ -240,7 +253,7 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			RequestId:   requestId,
 			TraceId:     traceId,
 			ElapsedTime: helper.CalcElapsedTime(meta.StartTime),
-			Metadata:    billed.metadata(nil),
+			Metadata:    billingEstimateMetadata(billed.metadata(nil), estimateReason),
 		}
 
 		bgctx, cancel := context.WithTimeout(detachForBilling(c), time.Minute)
@@ -287,6 +300,9 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 	resp, err := ad.DoRequest(c, meta, requestBody)
 	if err != nil {
+		if c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) && !adaptor.RequestNotSent(c) {
+			uncertainReason = "video_creation_connection_lost"
+		}
 		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
 
@@ -299,6 +315,9 @@ func RelayVideoHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		markBillingReconciled(c)
 	}
 	if respErr != nil {
+		if !succeed && !ProviderRejectedVideoCreation(respErr) && !adaptor.ProviderReportedFailure(c) {
+			uncertainReason = "video_creation_outcome_unknown"
+		}
 		return respErr
 	}
 

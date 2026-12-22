@@ -27,7 +27,7 @@ Accounting values distinguish `refund_balance_failed`, `refund_balance_applied` 
 | Path | New structured accounting coverage |
 |---|---|
 | `conservativeRefundSnapshot.refund` | Retention, balance-call failure, or successful balance call plus the separate ledger-update result |
-| `ResetPerAttemptBillingForRetry` | Detached balance refund failure or successful balance call plus the separate ledger-update result |
+| `ResetPerAttemptBillingForRetry` | For an attempt without provider work: detached balance refund failure or successful balance call plus the separate ledger-update result. An attempt that may have cost work keeps its hold as an estimated consume log |
 | `billingAuditSafetyNet`, possibly forwarded request | Retained reservation requiring investigation |
 | `billingAuditSafetyNet`, emergency refund | No newly invented completion: its existing wrapper does not return a result |
 | Audio/video `goRollbackPreConsumed` and `RefundQuotaWithRecovery` | Existing durable intent/recovery workflow; not covered by the new completion schema |

@@ -16,6 +16,7 @@ import (
 // Its callbacks can race a Client.Do return, so every update and snapshot is synchronized.
 type transportObservation struct {
 	mu                sync.Mutex
+	native            bool // the transport reports connections and writes
 	gotConn           int
 	reusedConn        int
 	writeCompleted    int
@@ -36,6 +37,7 @@ func observeTransportRequest(req *http.Request, transport http.RoundTripper) (*h
 	if _, native := transport.(*http.Transport); !native || req == nil {
 		return req, observation
 	}
+	observation.native = true
 	trace := &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) {
 			observation.mu.Lock()

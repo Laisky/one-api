@@ -318,7 +318,6 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 			return execErr
 		}
 		applyOutputImageCharges(c, &usage, meta)
-		applyOutputAudioCharges(c, &usage, meta)
 		applyOutputVideoCharges(c, &usage, meta)
 		tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
 		recordMCPSummary(c, mcpSummary)
@@ -467,7 +466,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		}
 		return wrapDoRequestError(err)
 	}
-	upstreamCapture := wrapUpstreamResponse(resp)
+	upstreamCapture, receipt := wrapUpstreamResponse(resp), observeAnswerReceipt(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
 	answer := observeAnswer(meta, resp)
 
@@ -484,13 +483,15 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	// like any errored response with usage instead of refunding or replaying it.
 	var paidErrorUsage *relaymodel.Usage
 	if isErrorHappened(meta, resp) {
-		paidErrorUsage = paidUpstreamErrorUsage(c, meta, requestAdaptor, resp)
+		if paidErrorUsage = paidUpstreamErrorUsage(c, meta, requestAdaptor, resp); paidErrorUsage == nil {
+			paidErrorUsage = receipt.peek(c, resp)
+		}
 	}
 	if paidErrorUsage == nil && isErrorHappened(meta, resp) {
 		if retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "upstream_http_error") {
 			return RelayErrorHandlerWithContext(c, resp)
 		}
-		recordUpstreamClientRejection(c, resp.StatusCode)
+		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "upstream_http_error")
 		// Reconcile the provisional request cost like the Chat, Responses and
 		// Claude Messages controllers; it previously kept the admission estimate.
@@ -507,6 +508,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
 		usage = openai_compatible.CompleteDeliveredUsage(c, usage)
+		usage = receipt.recover(c, usage, respErr)
 	}
 	answer.attach(c, meta, usage)
 	applyNativeGoogleUsageEvidence(c, usage)
@@ -543,7 +545,6 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 	if !imageChargedBeforeFinalization {
 		applyOutputImageCharges(c, &usage, meta)
 	}
-	applyOutputAudioCharges(c, &usage, meta)
 	applyOutputVideoCharges(c, &usage, meta)
 	dropTokenBilledAdvisorCalls(c, channelRecord)
 	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)

@@ -517,6 +517,7 @@ func postConsumeQuota(ctx context.Context,
 	if retainUnpricedUsage(ctx, usage, computeResult) {
 		unmeasured.retain(usage, meta, computeResult, reservation)
 	}
+	// An output media charge (applyOutputImageCharges) may already carry a reason.
 	usage.BillingUpperBoundReason = cmp.Or(computeResult.UpperBoundReason, usage.BillingUpperBoundReason)
 
 	quota = exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, reservation,

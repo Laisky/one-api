@@ -149,14 +149,6 @@ const (
 	// Set by: adaptors that parse image outputs (e.g., Gemini inlineData).
 	// Read in: controllers to apply per-image billing for image-capable models.
 	OutputImageCount = "output_image_count"
-	// OutputAudioSeconds stores the total output audio duration in seconds for billing.
-	// Set by: adaptors that parse output audio payloads (e.g., base64 audio responses).
-	// Read in: controllers to apply per-second audio billing when output audio is produced.
-	OutputAudioSeconds = "output_audio_seconds"
-	// OutputAudioTokens stores the output audio token count when per-token billing is required.
-	// Set by: adaptors that parse output audio usage details.
-	// Read in: controllers to apply fallback audio billing when duration is unavailable.
-	OutputAudioTokens = "output_audio_tokens"
 	// OutputVideoSeconds stores the total output video duration in seconds for billing.
 	// Set by: adaptors that parse video generation outputs.
 	// Read in: controllers to apply per-second video billing.

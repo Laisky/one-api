@@ -3,7 +3,6 @@ package controller
 import (
 	"bytes"
 	"context"
-	"net"
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
@@ -101,7 +100,7 @@ func RelayDecisionsHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	} else {
 		usage = paidUpstreamErrorUsage(c, m, requestAdaptor, resp)
 		if usage == nil {
-			recordUpstreamClientRejection(c, resp.StatusCode)
+			recordUpstreamErrorAnswer(c, resp)
 			scheduleConservativeRefund(c, reserved, m.TokenId, upstreamHTTPErrorReason)
 			if err := recordZeroCostAfterFailure(c, userID, requestID); err != nil {
 				lg.Warn("update user request cost to zero failed", zap.Error(err))
@@ -184,7 +183,7 @@ func buildDecisionsBody(c *gin.Context, m *metalib.Meta, raw []byte, request *op
 // describe the attempt, reserved is its hold and err the DoRequest error. It
 // returns the API error to answer.
 func settleDecisionsTransportFailure(c *gin.Context, m *metalib.Meta, reserved int64, err error) *relaymodel.ErrorWithStatusCode {
-	if connectionNeverEstablished(err) {
+	if adaptor.ConnectionNeverEstablished(err) {
 		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
 	}
 	if !c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) {
@@ -199,12 +198,4 @@ func settleDecisionsTransportFailure(c *gin.Context, m *metalib.Meta, reserved i
 			"decisions_transport_uncertain", "settleDecisionsTransportFailure")
 	}
 	return wrapDoRequestError(err)
-}
-
-// connectionNeverEstablished reports whether err proves that no connection to the
-// provider was opened, so the request was never sent. Parameters: err is a
-// DoRequest error. It returns true for a failed dial, including name resolution.
-func connectionNeverEstablished(err error) bool {
-	var opErr *net.OpError
-	return errors.As(err, &opErr) && opErr.Op == "dial"
 }

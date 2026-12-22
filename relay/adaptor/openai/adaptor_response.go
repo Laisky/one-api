@@ -193,17 +193,22 @@ func (a *Adaptor) convertToClaudeResponse(c *gin.Context, resp *http.Response) (
 }
 
 // convertNonStreamingToClaudeResponse converts a non-streaming OpenAI response
-// (Responses object or Chat Completion) to a Claude Messages response. A body in
-// neither shape is passed through unchanged for the controller's error handling.
+// (Responses object or Chat Completion) to a Claude Messages response. A body without
+// an answer (neither shape, no choices, or a failed response without output) becomes the
+// error that it states, or is passed through unchanged for the controller to report.
 func (a *Adaptor) convertNonStreamingToClaudeResponse(c *gin.Context, resp *http.Response, body []byte) (*http.Response, *model.ErrorWithStatusCode) {
 	var responseAPIResp ResponseAPIResponse
-	if err := json.Unmarshal(body, &responseAPIResp); err == nil && responseAPIResp.Object == "response" {
+	if err := json.Unmarshal(body, &responseAPIResp); err == nil && responseAPIResp.Object == "response" &&
+		(len(responseAPIResp.Output) > 0 || responseAPIResp.Status != "failed") {
 		return a.ConvertResponseAPIToClaudeResponse(c, resp, &responseAPIResp)
 	}
 
 	var openaiResp TextResponse
-	if err := json.Unmarshal(body, &openaiResp); err != nil {
+	if err := json.Unmarshal(body, &openaiResp); err != nil || len(openaiResp.Choices) == 0 {
 		openai_compatible.SetConvertedClaudeUsage(c, nil)
+		if failure := openai_compatible.ReportedFailure(body); failure != nil {
+			return nil, failure
+		}
 		newResp := &http.Response{
 			StatusCode: resp.StatusCode,
 			Header:     resp.Header,

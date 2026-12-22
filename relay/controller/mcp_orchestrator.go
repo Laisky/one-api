@@ -440,7 +440,7 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 
 		started := time.Now().UTC()
 		response, usage, respErr := doChatRequestOnce(c, meta, adaptorInstance, request, prepared)
-		if respErr != nil && deferUnansweredFirstRound(c, accumulated, usage, basePreConsumedQuota+incrementalCharged) {
+		if deferFailedFirstRound(c, accumulated, usage, respErr, basePreConsumedQuota+incrementalCharged) {
 			return nil, nil, summary, incrementalCharged, respErr
 		}
 		if isNativeGoogleChannel(meta) {
@@ -582,7 +582,7 @@ func doChatRequestOnce(c *gin.Context, meta *metalib.Meta, adaptorInstance adapt
 		// this round; the loop retains it instead of refunding the round.
 		paid := paidUpstreamErrorUsage(c, meta, adaptorInstance, resp)
 		if paid == nil {
-			recordRoundError(c, resp.StatusCode)
+			recordRoundError(c, resp)
 		}
 		return nil, paid, RelayErrorHandlerWithContext(c, resp)
 	}

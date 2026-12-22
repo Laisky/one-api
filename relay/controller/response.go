@@ -245,7 +245,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		}
 		return wrapDoRequestError(err)
 	}
-	upstreamCapture := wrapUpstreamResponse(resp)
+	upstreamCapture, receipt := wrapUpstreamResponse(resp), observeAnswerReceipt(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
 	answer := observeAnswer(meta, resp)
 	// Immediately record a provisional request cost even if pre-consume was skipped (trusted path)
@@ -284,7 +284,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "upstream_http_error") {
 			return RelayErrorHandlerWithContext(c, resp)
 		}
-		recordUpstreamClientRejection(c, resp.StatusCode)
+		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "upstream_http_error")
 		// Reconcile provisional record to 0 since upstream returned error
 		quotaId := c.GetInt(ctxkey.Id)
@@ -315,6 +315,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		}
 	} else {
 		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
+		usage = receipt.recover(c, usage, respErr)
 	}
 	answer.attach(c, meta, usage)
 	lg.Debug("response api DoResponse returned",
@@ -357,7 +358,6 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	commitNativeResponseState(c, meta)
 
 	applyOutputImageCharges(c, &usage, meta)
-	applyOutputAudioCharges(c, &usage, meta)
 	applyOutputVideoCharges(c, &usage, meta)
 	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
 

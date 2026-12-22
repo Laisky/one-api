@@ -314,7 +314,11 @@ func TestBillingTransportAuditIntegration(t *testing.T) {
 						require.EqualValues(t, 1, secondReceived.Load())
 						require.Positive(t, secondBytes.Load())
 						require.Equal(t, http.StatusOK, response.Code)
-						billingTransportAuditAssert(t, logs, 15, 2, false, kind == "custom_dial_refused" || kind == "after_write_close")
+						charged := int64(15)
+						if kind == "after_write_close" {
+							charged += hold // the first provider read the request and may have worked
+						}
+						billingTransportAuditAssert(t, logs, charged, 2, false, kind == "custom_dial_refused" || kind == "after_write_close")
 					} else if kind == "success" {
 						require.Equal(t, http.StatusOK, response.Code)
 						billingTransportAuditAssert(t, logs, 15, 1, false, false)

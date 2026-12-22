@@ -263,6 +263,7 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		cancel()
 		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
+	recordUpstreamErrorAnswer(c, resp) // before the adaptor consumes the body
 
 	var promptTokens, completionTokens int
 	// Capture IDs from gin context before switching to a background context in defer
@@ -282,9 +283,6 @@ func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 		defer cancel()
 
 		if imageResponseRequiresFailureReconciliation(resp) || c.GetBool(relayadaptor.ImageReceiptRejectedKey) {
-			if resp != nil {
-				recordUpstreamClientRejection(c, resp.StatusCode)
-			}
 			reconcileImageFailureBilling(c, bgCtx, meta.TokenId, preConsumedQuota, provLogID, "upstream_http_error")
 			return
 		}

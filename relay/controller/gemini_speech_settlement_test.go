@@ -156,7 +156,7 @@ func TestGeminiSpeechSettlesEveryAnswer(t *testing.T) {
 
 // TestGeminiSpeechLostAnswer verifies the books after a failed round trip: a request
 // that never left is free, and one that Google may have worked on costs its estimate,
-// not the whole output limit, unless another channel takes the request over.
+// not the whole output limit, also when another channel takes the request over.
 func TestGeminiSpeechLostAnswer(t *testing.T) {
 	const balance = int64(100000)
 	hangUp := func(w http.ResponseWriter, r *http.Request) {
@@ -182,17 +182,21 @@ func TestGeminiSpeechLostAnswer(t *testing.T) {
 		require.EqualValues(t, 250, logs[0].Quota)
 		require.Equal(t, "retained_reservation_do_request_failed", logs[0].Metadata["billing_estimate_reason"])
 	})
-	t.Run("refunded when another channel takes over", func(t *testing.T) {
+	t.Run("charged once when another channel takes over", func(t *testing.T) {
 		c, id := geminiSpeechFixture(t, balance, false, 1000, hangUp)
 		require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
 		drainCriticalTasks(t)
-		require.Less(t, reloadUserQuota(t), balance)
+		require.Less(t, reloadUserQuota(t), balance-250, "control: the hold covers the whole output limit")
 		ResetPerAttemptBillingForRetry(gmw.Ctx(c), c)
 		drainCriticalTasks(t)
 		SettleTerminalRetainedReservation(c)
 		drainCriticalTasks(t)
-		require.Equal(t, balance, reloadUserQuota(t))
-		require.Zero(t, requestCostQuota(t, id))
+		require.Equal(t, balance-250, reloadUserQuota(t))
+		require.EqualValues(t, 250, requestCostQuota(t, id))
+		logs := geminiSpeechLogs(t, id)
+		require.Len(t, logs, 1)
+		require.EqualValues(t, 250, logs[0].Quota)
+		require.Equal(t, "abandoned_attempt_connection_lost", logs[0].Metadata["billing_estimate_reason"])
 	})
 	t.Run("never sent", func(t *testing.T) {
 		c, id := geminiSpeechFixture(t, balance, false, 1000, hangUp)

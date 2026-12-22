@@ -97,7 +97,8 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		Ratio:           veoRatioFromUsdPerSecond(0.20),
 		CompletionRatio: 1,
 		Video: veoVideoPricingConfig(0.20, map[string]float64{
-			"4k": 2,
+			"1080p": 1, // same price as 720p; an unlisted resolution costs the highest multiplier
+			"4k":    2,
 		}),
 		InputModalities: veoTextImageInputs, OutputModalities: veoVideoOutputs,
 		Description: "Google Veo 3.1 video generation on Vertex AI (4k surcharge applies).",
@@ -106,7 +107,8 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		Ratio:           veoRatioFromUsdPerSecond(0.20),
 		CompletionRatio: 1,
 		Video: veoVideoPricingConfig(0.20, map[string]float64{
-			"4k": 2,
+			"1080p": 1, // same price as 720p; an unlisted resolution costs the highest multiplier
+			"4k":    2,
 		}),
 		InputModalities: veoTextImageInputs, OutputModalities: veoVideoOutputs,
 		Description: "Google Veo 3.1 preview video generation on Vertex AI (4k surcharge applies). Discontinued 2026-04-02.",

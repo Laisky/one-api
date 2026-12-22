@@ -39,7 +39,7 @@ The built-in Imagine Video 1.5 prices are $0.08/second at 480p, $0.14/second at 
 {"grok-imagine-video-1.5":{"video":{"per_second_usd":0.08,"input_image_usd":0.01,"base_resolution":"480p","resolution_multipliers":{"480p":1,"720p":1.75,"1080p":3.125}}}}
 ```
 
-A rejected HTTP creation or invalid creation envelope does not settle a successful generation charge; pre-consumed quota is refunded. A valid accepted receipt is billed even if the downstream connection breaks. Creation is **not automatically retried once it may have reached xAI**, because another POST could create a second paid job. A transport failure can be ambiguous; investigate instead of blindly recreating work.
+A creation that xAI refuses (for example HTTP 400, 401, 403, 404 or 429), or that never reached it, is refunded in full. After HTTP 408, 409 or 5xx, a lost connection or an unreadable answer the job may exist: the price stays charged as an estimate (`video_creation_outcome_unknown` or `video_creation_connection_lost`). A valid accepted receipt is billed even if the downstream connection breaks. Creation is **not automatically retried once it may have reached xAI**, because another POST could create a second paid job. A transport failure can be ambiguous; investigate instead of blindly recreating work.
 
 Polling is quota-free and never settles the creation fee a second time. This change retains the gateway's existing charge-on-accepted-creation policy; it does not add a background billing/refund worker for a job that fails later. A later `failed` or `expired` status is surfaced as native status data, not falsely reported as a successful video.
 

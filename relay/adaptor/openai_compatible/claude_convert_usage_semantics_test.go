@@ -90,7 +90,7 @@ func TestConvertOpenAIResponseToClaudeResponseReceiptLifecycle(t *testing.T) {
 		c, _ := newGinTestContext()
 		c.Set(ctxkey.ConvertedResponseUsage, &relaymodel.Usage{PromptTokens: 999999})
 		_, failure := ConvertOpenAIResponseToClaudeResponse(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))})
-		require.Nil(t, failure)
+		require.Equal(t, strings.Contains(body, "bad gateway"), failure != nil, "only a stated error is reported: %s", body)
 		raw, exists := c.Get(ctxkey.ConvertedResponseUsage)
 		require.Nil(t, convertedClaudeReceipt(t, raw, exists), "body %s must not leave a stale receipt", body)
 	}

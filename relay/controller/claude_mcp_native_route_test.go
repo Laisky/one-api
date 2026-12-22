@@ -455,16 +455,12 @@ func TestMCPRoundWithoutAnswerKeepsItsHold(t *testing.T) {
 				require.Len(t, result.rounds, len(replies))
 				require.GreaterOrEqual(t, result.charged, result.rounds[len(replies)-1].held)
 
-				// Another channel may still answer when nothing was paid for certain. The
-				// whole hold then returns, and paid rounds never do.
+				// Another channel may still answer when nothing was paid for certain, but
+				// neither a possibly paid round nor a finished one returns its quota.
 				ResetPerAttemptBillingForRetry(result.c.Request.Context(), result.c)
 				drainCriticalTasks(t)
-				kept := result.charged
-				if name == "first_round" {
-					kept = 0
-				}
-				require.Equal(t, claudeWireBalance-kept, reloadUserQuota(t))
-				require.Equal(t, claudeWireBalance-kept, tokenRemainQuotaForAudit(t, fallbackTokenID))
+				require.Equal(t, claudeWireBalance-result.charged, reloadUserQuota(t))
+				require.Equal(t, claudeWireBalance-result.charged, tokenRemainQuotaForAudit(t, fallbackTokenID))
 			})
 		}
 	}

@@ -1,14 +1,9 @@
 package controller
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"mime"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -288,56 +283,13 @@ func liveUnreachable(err error) *rmodel.ErrorWithStatusCode {
 		Code: "upstream_connect_failed", RawError: err}}
 }
 
-// liveUnsentReasons are the reasons for which an Envoy proxy reports that a request never
-// reached the provider.
-var liveUnsentReasons = []string{"connection failure", "overflow", "connection timeout"}
-
-// lostLiveAnswer reports whether an error status may hide a created session: only the
-// provider itself can say that it started none. An intermediary that lost the provider's
-// answer writes its own, usually an HTML page or a line of text, under various statuses.
+// lostLiveAnswer reports whether an error status may hide a created session. For calls
+// the provider itself documents 502 and 504, as JSON or plain text, for a call that it
+// could not place; for other sessions these statuses only come from an intermediary.
 // Parameters: resp is the answer, whose body is left readable, and transport the session
 // transport. Returns: true when a session may exist.
 func lostLiveAnswer(resp *http.Response, transport string) bool {
-	if resp.StatusCode < http.StatusInternalServerError && resp.StatusCode != http.StatusRequestTimeout {
-		return false
-	}
-	// For calls the provider itself documents 502 and 504, as JSON or plain text, for a
-	// call that it could not place.
-	gateway := transport != model.LiveTransportSIP &&
-		(resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout)
-	media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	switch {
-	case err != nil:
-		return true
-	case media == "application/json":
-		return gateway
-	case media == "text/plain":
-		return gateway || intermediaryLiveAnswer(resp)
-	default:
-		return true
-	}
-}
-
-// intermediaryLiveAnswer reports whether a proxy between the gateway and the provider
-// wrote a plain-text error after it may have forwarded the request. Parameters: resp is
-// the answer, whose body is left readable. Returns: the verdict.
-func intermediaryLiveAnswer(resp *http.Response) bool {
-	head := make([]byte, 512)
-	// A short or failed read leaves the text that arrived, which is all there is to judge.
-	n, _ := io.ReadFull(resp.Body, head)
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(head[:n]), resp.Body), resp.Body}
-	text := strings.ToLower(strings.TrimSpace(string(head[:n])))
-	switch {
-	case text == "" || strings.HasPrefix(text, "error code: ") || strings.HasPrefix(text, "upstream request timeout"):
-		return true
-	case strings.Contains(text, "upstream connect error") || strings.Contains(text, "reset before headers"):
-		return !slices.ContainsFunc(liveUnsentReasons, func(reason string) bool { return strings.Contains(text, reason) })
-	default:
-		return false
-	}
+	return relaycontroller.LostProviderAnswer(resp, transport == model.LiveTransportSIP)
 }
 
 // respondLiveRefusal answers a request that ended before a provider session existed.

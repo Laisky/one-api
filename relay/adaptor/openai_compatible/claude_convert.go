@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -22,7 +23,9 @@ import (
 )
 
 // ConvertOpenAIResponseToClaudeResponse converts an OpenAI-compatible response
-// (Chat Completions or Response API) into Claude Messages JSON http.Response.
+// (Chat Completions or Response API) into Claude Messages JSON http.Response. A body
+// without an answer (no choices, or a failed response without output) becomes the error
+// that it states, or is returned unchanged, which the controller reports as unusable.
 func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) (*http.Response, *relaymodel.ErrorWithStatusCode) {
 	body, err, closeErr := readAndCloseResponseBody(c, resp)
 	if err != nil {
@@ -35,7 +38,8 @@ func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) 
 
 	// 1) Try Response API format first
 	var responseAPIResp responseAPIResponse
-	if err := json.Unmarshal(body, &responseAPIResp); err == nil && responseAPIResp.Object == "response" {
+	if err := json.Unmarshal(body, &responseAPIResp); err == nil && responseAPIResp.Object == "response" &&
+		(len(responseAPIResp.Output) > 0 || responseAPIResp.Status != "failed") {
 		claudeResp := responseAPIResponseToClaude(c, &responseAPIResp)
 		claudeResp.Usage = PresentConvertedClaudeUsage(c, responseAPIUsageToUsage(responseAPIResp.Usage), responseAPIResp.Model)
 		return MarshalClaudeHTTPResponse(resp, claudeResp)
@@ -50,14 +54,35 @@ func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) 
 		return MarshalClaudeHTTPResponse(resp, claudeResp)
 	}
 
-	// 3) Unknown format – return original payload (controller may handle error)
+	// 3) No answer: report the stated error, or return the original payload
 	SetConvertedClaudeUsage(c, nil)
+	if failure := ReportedFailure(body); failure != nil {
+		return nil, failure
+	}
 	newResp := &http.Response{
 		StatusCode: resp.StatusCode,
 		Header:     resp.Header.Clone(),
 		Body:       io.NopCloser(bytes.NewReader(body)),
 	}
 	return newResp, nil
+}
+
+// ReportedFailure returns the error that a provider states in a success answer that holds
+// no message, for a client that would otherwise see an empty success. Parameters: body is
+// the raw answer. Returns: the provider's error as HTTP 502, or nil when body states none.
+func ReportedFailure(body []byte) *relaymodel.ErrorWithStatusCode {
+	var envelope struct {
+		Error *relaymodel.Error `json:"error"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil || envelope.Error == nil || envelope.Error.Message == "" {
+		return nil
+	}
+	failure := &relaymodel.ErrorWithStatusCode{Error: *envelope.Error, StatusCode: http.StatusBadGateway}
+	failure.FromUpstream = true
+	if failure.RawError == nil {
+		failure.RawError = errors.New("the provider reported a failure in a success answer")
+	}
+	return failure
 }
 
 // SetConvertedClaudeUsage records usage as the authoritative OpenAI-semantics
@@ -410,8 +435,9 @@ func ConvertOpenAIStreamToClaudeSSE(c *gin.Context, resp *http.Response, promptT
 	default:
 		// The Claude Messages API does not use [DONE]; the stream simply closes
 		// after message_stop. If upstream dropped without any completion signal,
-		// do not fabricate a stop reason or message_stop (honest proxy).
-		lg.Warn("upstream stream ended without a completion signal, not emitting message_delta/message_stop for Claude SSE conversion")
+		// do not fabricate a stop reason or message_stop: report the failure.
+		lg.Warn("upstream stream ended without a completion signal; emitted Claude error event instead of message_stop")
+		em.Fail("api_error", "The provider's stream ended before the answer was complete")
 	}
 	if dropped := em.Dropped(); dropped > 0 {
 		lg.Debug("suppressed out-of-order Claude stream events", zap.Int("dropped", dropped))
