@@ -435,7 +435,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "convert_request_failed")
 		return wrapConvertRequestError(err)
 	}
-	convertedRequest = sanitizeConvertedChatFields(convertedRequest)
+	convertedRequest = scopeReplayedReasoning(c, meta, sanitizeConvertedChatFields(convertedRequest))
 	c.Set(ctxkey.ConvertedRequest, convertedRequest)
 
 	jsonData, err := json.Marshal(convertedRequest)

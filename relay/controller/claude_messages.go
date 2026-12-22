@@ -169,7 +169,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if err != nil {
 		return wrapConvertRequestError(err)
 	}
-	convertedRequest = sanitizeConvertedChatFields(convertedRequest)
+	convertedRequest = scopeReplayedReasoning(c, meta, sanitizeConvertedChatFields(convertedRequest))
 	if choiceErr := planModelChoice(c, meta); choiceErr != nil {
 		return choiceErr
 	}
@@ -195,7 +195,7 @@ func RelayClaudeMessagesHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if err != nil {
 			return wrapConvertRequestError(err)
 		}
-		convertedRequest = sanitizeConvertedChatFields(convertedRequest)
+		convertedRequest = scopeReplayedReasoning(c, meta, sanitizeConvertedChatFields(convertedRequest))
 	}
 	admissionMeta := meta
 	if mcpPlan.registry != nil {

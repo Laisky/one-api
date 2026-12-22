@@ -740,7 +740,7 @@ func prepareMCPChatRound(c *gin.Context, meta *metalib.Meta, adaptorInstance ada
 	if err != nil {
 		return nil, wrapConvertRequestError(err)
 	}
-	converted = sanitizeConvertedChatFields(converted)
+	converted = scopeReplayedReasoning(c, meta, sanitizeConvertedChatFields(converted))
 	c.Set(ctxkey.ConvertedRequest, converted)
 	body, err := json.Marshal(converted)
 	if err != nil {

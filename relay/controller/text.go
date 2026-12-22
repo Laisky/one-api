@@ -557,10 +557,13 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 				zap.Int("scoped_carriers", scopedCarriers),
 			)
 		}
+		if passthroughBody != nil {
+			passthroughBody = scopePassthroughReasoning(c, meta, passthroughBody)
+		}
 		if passthroughBody != nil && (c.Request == nil || c.Request.URL == nil || !c.Request.URL.Query().Has("thinking")) && chatRawPassthroughSafe(passthroughBody) {
 			return finalizeChatProviderBody(c, meta, passthroughBody)
 		}
-		jsonData, err := json.Marshal(textRequest)
+		jsonData, err := json.Marshal(scopeReplayedReasoning(c, meta, textRequest))
 		if err != nil {
 			return nil, errors.Wrap(err, "marshal chat request for passthrough normalization")
 		}
@@ -585,7 +588,7 @@ func getRequestBody(c *gin.Context, meta *metalib.Meta, textRequest *relaymodel.
 	if err != nil {
 		return nil, errors.Wrap(err, "convert request failed")
 	}
-	convertedRequest = sanitizeConvertedChatFields(convertedRequest)
+	convertedRequest = scopeReplayedReasoning(c, meta, sanitizeConvertedChatFields(convertedRequest))
 	c.Set(ctxkey.ConvertedRequest, convertedRequest)
 
 	jsonData, err := json.Marshal(convertedRequest)
