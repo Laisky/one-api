@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -60,6 +61,27 @@ func TestRelayErrorEnvelopeMetadata(t *testing.T) {
 		require.Contains(t, got.Message, "upstream returned HTTP 429 with an unrecognized error body")
 		require.NotContains(t, got.Message, "busy")
 	}
+}
+
+// TestRelayErrorEnvelopeErrorList requires the message and code of the first
+// readable entry of Cloudflare's "errors" list, after every other known shape,
+// and nothing of an entry that is not in that form.
+func TestRelayErrorEnvelopeErrorList(t *testing.T) {
+	const secret = "internal-account-123"
+	upstream, defaultCode := string(model.ErrorTypeUpstream), "bad_response_status_code"
+	generic := func(body string) string {
+		return fmt.Sprintf("upstream returned HTTP 429 with an unrecognized error body (%d bytes)", len(body))
+	}
+	strange := `{"errors":["` + secret + `",{"message":{"account":"` + secret + `"}},7,null]}`
+	object := `{"errors":{"message":"` + secret + `"}}`
+	runRelayErrorEnvelopeCases(t, []relayErrorEnvelopeCase{
+		{"cloudflare", `{"errors":[{"message":"AiError: This model is deprecated","code":5028}],"success":false,"result":{},"messages":[]}`, "AiError: This model is deprecated", upstream, "429", float64(5028), false},
+		{"first_readable_entry", `{"errors":[{"code":1},{"message":"second","code":2},{"message":"third","code":3}]}`, "second", upstream, "429", float64(2), false},
+		{"entry_without_code", `{"errors":[{"message":"capacity","code":{"account":"` + secret + `"}}]}`, "capacity", upstream, "429", defaultCode, false},
+		{"after_other_shapes", `{"message":"capacity","errors":[{"message":"listed","code":7}]}`, "capacity", upstream, "429", defaultCode, false},
+		{"unreadable_entries", strange, generic(strange), upstream, "429", defaultCode, false},
+		{"not_a_list", object, generic(object), upstream, "429", defaultCode, false},
+	})
 }
 
 // TestRelayErrorEnvelopeTolerantMetadata is the regression suite for optional

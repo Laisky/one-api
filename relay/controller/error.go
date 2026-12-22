@@ -176,6 +176,11 @@ func relayErrorFromUpstreamBody(resp *http.Response, body []byte, readErr error)
 	}
 
 	result.Message = errResponse.ToMessage()
+	// The code of a listed error describes that entry only.
+	if result.Message != "" && result.Message == errResponse.Listed.Message && errResponse.Listed.Code != nil &&
+		errResponse.Error.Code == nil && errResponse.Code == nil {
+		result.Code = errResponse.Listed.Code
+	}
 	if result.Message == "" {
 		result.Message = model.UnrecognizedUpstreamErrorMessage(status, contentType, len(body), false)
 		result.RawError = errors.Errorf("upstream HTTP %d error body has no recognizable message", status)
