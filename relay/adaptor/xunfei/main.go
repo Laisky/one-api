@@ -22,6 +22,8 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -45,6 +47,37 @@ func searchesByDefault(domain string) bool {
 	}
 }
 
+// chatAPI names the native API in refusals.
+const chatAPI = "iFlytek Spark websocket"
+
+// callsFunctions reports whether a Spark version takes function declarations. Parameters:
+// domain is the provider's name of the version. Returns: true for Pro, Max and 4.0 Ultra.
+func callsFunctions(domain string) bool {
+	return strings.HasPrefix(domain, "generalv3") || domain == "4.0Ultra"
+}
+
+// checkChatRequest refuses what Spark's websocket API cannot take. It lets the model
+// decide about calls and documents no message for the result of one. Parameters: request
+// is the Chat request and domain the provider's name of the version. Returns: nil or a
+// refusal (HTTP 400).
+func checkChatRequest(request *model.GeneralOpenAIRequest, domain string) error {
+	if err := adaptor.RefuseMedia(request, chatAPI); err != nil {
+		return errors.Wrap(err, "check messages")
+	}
+	if !callsFunctions(domain) {
+		return errors.Wrap(adaptor.RefuseFunctionTools(request, chatAPI), "check tools")
+	}
+	if adaptor.UsesToolHistory(request) {
+		return adaptor.UnbillableRequestControl(errors.Errorf(
+			"tool calls and tool results in the history are not supported by the %s API of this channel", chatAPI))
+	}
+	tools, err := adaptor.ReadFunctionTools(request, chatAPI)
+	if err != nil {
+		return errors.Wrap(err, "check tools")
+	}
+	return errors.Wrap(adaptor.RefuseForcedToolChoice(tools, chatAPI), "check tool choice")
+}
+
 // requestOpenAI2Xunfei converts a Chat request to iFlytek's WebSocket format. Parameters:
 // request is the canonical request, xunfeiAppId the account's application and domain the
 // provider's name of the model. Returns: the provider request.
@@ -60,7 +93,7 @@ func requestOpenAI2Xunfei(request model.GeneralOpenAIRequest, xunfeiAppId string
 	xunfeiRequest.Header.AppId = xunfeiAppId
 	xunfeiRequest.Parameter.Chat.Domain = domain
 	xunfeiRequest.Parameter.Chat.Temperature = request.Temperature
-	xunfeiRequest.Parameter.Chat.MaxTokens = request.MaxTokens
+	xunfeiRequest.Parameter.Chat.MaxTokens = request.ExplicitMaxOutputTokens()
 	if xunfeiRequest.Parameter.Chat.MaxTokens == 0 {
 		xunfeiRequest.Parameter.Chat.MaxTokens = request.FallbackMaxTokens()
 	}
@@ -75,20 +108,26 @@ func requestOpenAI2Xunfei(request model.GeneralOpenAIRequest, xunfeiAppId string
 		xunfeiRequest.Parameter.Chat.TopK = 1
 	}
 
-	if strings.HasPrefix(domain, "generalv3") || domain == "4.0Ultra" {
-		functions := make([]model.Function, len(request.Tools))
-		for i, tool := range request.Tools {
+	forbidden, _ := request.ToolChoice.(string)
+	if callsFunctions(domain) && !strings.EqualFold(strings.TrimSpace(forbidden), adaptor.ToolChoiceNone) {
+		functions := make([]model.Function, 0, len(request.Tools))
+		for _, tool := range request.Tools {
 			if tool.Function != nil {
-				functions[i] = *tool.Function
+				functions = append(functions, model.Function{Name: tool.Function.Name, Description: tool.Function.Description, Parameters: tool.Function.Parameters})
 			}
 		}
-		xunfeiRequest.Payload.Functions = &Functions{Text: functions}
+		if len(functions) > 0 {
+			xunfeiRequest.Payload.Functions = &Functions{Text: functions}
+		}
 	}
 
 	return &xunfeiRequest
 }
 
-func getToolCalls(response *ChatResponse) []model.Tool {
+// getToolCalls returns the function call of a frame, which is always complete.
+// Parameters: c holds the caller's names of the tools and response is the frame. Returns:
+// the call with a new id, because Spark gives it none, or nil.
+func getToolCalls(c *gin.Context, response *ChatResponse) []model.Tool {
 	var toolCalls []model.Tool
 	if len(response.Payload.Choices.Text) == 0 {
 		return toolCalls
@@ -103,6 +142,7 @@ func getToolCalls(response *ChatResponse) []model.Tool {
 		Function: item.FunctionCall,
 	}
 	toolCalls = append(toolCalls, toolCall)
+	toolnamesafe.RestoreToolCallNames(c, toolCalls)
 	return toolCalls
 }
 
@@ -119,9 +159,12 @@ func responseXunfei2OpenAI(c *gin.Context, response *ChatResponse) *openai.TextR
 		Message: model.Message{
 			Role:      "assistant",
 			Content:   response.Payload.Choices.Text[0].Content,
-			ToolCalls: getToolCalls(response),
+			ToolCalls: getToolCalls(c, response),
 		},
 		FinishReason: constant.StopFinishReason,
+	}
+	if len(choice.Message.ToolCalls) > 0 {
+		choice.FinishReason = "tool_calls"
 	}
 	fullTextResponse := openai.TextResponse{
 		Id:      tracing.GenerateChatCompletionID(c),
@@ -133,18 +176,25 @@ func responseXunfei2OpenAI(c *gin.Context, response *ChatResponse) *openai.TextR
 	return &fullTextResponse
 }
 
-func streamResponseXunfei2OpenAI(c *gin.Context, xunfeiResponse *ChatResponse) *openai.ChatCompletionsStreamResponse {
+// streamResponseXunfei2OpenAI converts one frame to a Chat chunk. Parameters: c is the
+// request context, xunfeiResponse the frame and called the number of calls in the stream
+// so far, which grows by that of the frame. Returns: the chunk.
+func streamResponseXunfei2OpenAI(c *gin.Context, xunfeiResponse *ChatResponse, called *int) *openai.ChatCompletionsStreamResponse {
 	if len(xunfeiResponse.Payload.Choices.Text) == 0 {
 		xunfeiResponse.Payload.Choices.Text = []ChatResponseTextItem{{Content: ""}}
 	}
 	var choice openai.ChatCompletionsStreamResponseChoice
 	choice.Delta.Content = xunfeiResponse.Payload.Choices.Text[0].Content
-	choice.Delta.ToolCalls = getToolCalls(xunfeiResponse)
+	choice.Delta.ToolCalls = getToolCalls(c, xunfeiResponse)
 	for i := range choice.Delta.ToolCalls {
-		choice.Delta.ToolCalls[i].Index = &i
+		choice.Delta.ToolCalls[i].Index = new(*called)
+		*called++
 	}
 	if xunfeiResponse.Payload.Choices.Status == 2 {
 		choice.FinishReason = &constant.StopFinishReason
+		if *called > 0 {
+			choice.FinishReason = new("tool_calls")
+		}
 	}
 	response := openai.ChatCompletionsStreamResponse{
 		Id:      tracing.GenerateChatCompletionID(c),
@@ -207,7 +257,7 @@ func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 	lg := gmw.GetLogger(c)
 	common.SetEventStreamHeaders(c)
 	var usage model.Usage
-	providerEnded := false
+	called, providerEnded := 0, false
 	c.Stream(func(w io.Writer) bool {
 		select {
 		case xunfeiResponse := <-dataChan:
@@ -215,7 +265,7 @@ func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 			usage.PromptTokens += xunfeiResponse.Payload.Usage.Text.PromptTokens
 			usage.CompletionTokens += xunfeiResponse.Payload.Usage.Text.CompletionTokens
 			usage.TotalTokens += xunfeiResponse.Payload.Usage.Text.TotalTokens
-			response := streamResponseXunfei2OpenAI(c, &xunfeiResponse)
+			response := streamResponseXunfei2OpenAI(c, &xunfeiResponse, &called)
 			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
 				lg.Error("error rendering stream response", zap.Error(err))
 				return true

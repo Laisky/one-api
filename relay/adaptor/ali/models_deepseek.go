@@ -290,7 +290,7 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 				Ranges:  []adaptor.ClockRange{{Start: "08:00", End: "22:00"}},
 				Overlay: adaptor.ModelConfig{Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04)},
 			}},
-			Description: "Alibaba-deployed DeepSeek V4.1 Flash 1017, Beijing tariff. CNY/M input/cache/output is 2/0.04/8 from 08:00 to 22:00 Asia/Shanghai, otherwise 1/0.02/4. Native Ali forwards text only; direct DeepSeek USD tariffs, holidays and tool protocols do not apply.",
+			Description: "Alibaba-deployed DeepSeek V4.1 Flash 1017, Beijing tariff. CNY/M input/cache/output is 2/0.04/8 from 08:00 to 22:00 Asia/Shanghai, otherwise 1/0.02/4. Native Ali forwards text and tools, no images; direct DeepSeek USD tariffs, holidays and tool protocols do not apply.",
 		},
 		"siliconflow/deepseek-r1-0528": {
 			Ratio:           nativeRate(4),

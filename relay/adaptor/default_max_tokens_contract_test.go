@@ -76,13 +76,19 @@ var defaultMaxTokensConverters = map[string]func(t *testing.T, req relaymodel.Ge
 		return cloudflareConvertedMaxTokens(t, relaymode.Completions, req)
 	},
 	"ali": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return ali.ConvertRequest(req).Parameters.MaxTokens
+		converted, err := ali.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.Parameters.MaxTokens
 	},
 	"baidu": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return baidu.ConvertRequest(req).MaxOutputTokens
+		converted, err := baidu.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.MaxOutputTokens
 	},
 	"ollama": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return ollama.ConvertRequest(req).Options.NumPredict
+		converted, err := ollama.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.Options.NumPredict
 	},
 	"aws_llama3": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
 		return awsllama3.ConvertRequest(req).MaxTokens

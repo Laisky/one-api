@@ -7,11 +7,6 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-type Message struct {
-	Content string `json:"content"`
-	Role    string `json:"role"`
-}
-
 type Input struct {
 	//Prompt   string       `json:"prompt"`
 	Messages []Message `json:"messages"`
@@ -29,6 +24,14 @@ type Parameters struct {
 	Temperature       *float64        `json:"temperature,omitempty"`
 	ResultFormat      string          `json:"result_format,omitempty"`
 	Tools             []model.Tool    `json:"tools,omitempty"`
+	// ToolChoice is a word or a named function; the default is auto.
+	ToolChoice        any                   `json:"tool_choice,omitempty"`
+	ParallelToolCalls *bool                 `json:"parallel_tool_calls,omitempty"`
+	PresencePenalty   *float64              `json:"presence_penalty,omitempty"`
+	Stop              []string              `json:"stop,omitempty"`
+	ResponseFormat    *model.ResponseFormat `json:"response_format,omitempty"`
+	EnableThinking    *bool                 `json:"enable_thinking,omitempty"`
+	ThinkingBudget    int                   `json:"thinking_budget,omitempty"`
 }
 
 type ChatRequest struct {

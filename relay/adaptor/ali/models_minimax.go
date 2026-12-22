@@ -53,7 +53,7 @@ func minimaxModels() map[string]adaptor.ModelConfig {
 			ContextLength:   1_000_000,
 			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
 			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens"},
-			Description: "MiniMax M3.1 Flash supplied through Alibaba Model Studio. Beijing CNY 1 input, 0.1 cached input and 4 output per million tokens. Native Ali forwards text only; its converter does not expose this model's upstream effort controls. Hosted output limits are not inferred from MiniMax's direct API.",
+			Description: "MiniMax M3.1 Flash supplied through Alibaba Model Studio. Beijing CNY 1 input, 0.1 cached input and 4 output per million tokens. Native Ali forwards text and tools, no images and no effort level. Hosted output limits are not inferred from MiniMax's direct API.",
 		},
 	}
 }

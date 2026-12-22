@@ -15,53 +15,11 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
 	commonsse "github.com/Laisky/one-api/common/sse"
+	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/model"
 )
-
-// https://help.aliyun.com/document_detail/613695.html?spm=a2c4g.2399480.0.0.1adb778fAdzP9w#341800c0f8w0r
-
-const EnableSearchModelSuffix = "-internet"
-
-func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
-	messages := make([]Message, 0, len(request.Messages))
-	for i := 0; i < len(request.Messages); i++ {
-		message := request.Messages[i]
-		messages = append(messages, Message{
-			Content: message.StringContent(),
-			Role:    strings.ToLower(message.Role),
-		})
-	}
-	enableSearch := false
-	aliModel := request.Model
-	if strings.HasSuffix(aliModel, EnableSearchModelSuffix) {
-		enableSearch = true
-		aliModel = strings.TrimSuffix(aliModel, EnableSearchModelSuffix)
-	}
-	request.TopP = helper.Float64PtrMax(request.TopP, 0.9999)
-	chatRequest := &ChatRequest{
-		Model: aliModel,
-		Input: Input{
-			Messages: messages,
-		},
-		Parameters: Parameters{
-			EnableSearch:      enableSearch,
-			IncrementalOutput: request.Stream,
-			Seed:              uint64(request.Seed),
-			MaxTokens:         request.MaxTokens,
-			Temperature:       request.Temperature,
-			TopP:              request.TopP,
-			TopK:              request.TopK,
-			ResultFormat:      "message",
-			Tools:             request.Tools,
-		},
-	}
-	if chatRequest.Parameters.MaxTokens == 0 {
-		chatRequest.Parameters.MaxTokens = request.FallbackMaxTokens()
-	}
-	return chatRequest
-}
 
 // ConvertEmbeddingRequest converts an OpenAI embeddings request to the
 // DashScope text-embedding body. The endpoint accepts only text, so any
@@ -225,14 +183,18 @@ func aliStreamEnded(aliResponse *ChatResponse) bool {
 	return reason != "" && reason != "null"
 }
 
-func streamResponseAli2OpenAI(aliResponse *ChatResponse) *openai.ChatCompletionsStreamResponse {
+// streamResponseAli2OpenAI converts one stream event to a Chat chunk. Parameters:
+// aliResponse is the event and calls numbers the tool calls of the stream. Returns: the
+// chunk, or nil for an event without a choice.
+func streamResponseAli2OpenAI(aliResponse *ChatResponse, calls *openai_compatible.NativeStreamCalls) *openai.ChatCompletionsStreamResponse {
 	if len(aliResponse.Output.Choices) == 0 {
 		return nil
 	}
 	aliChoice := aliResponse.Output.Choices[0]
 	var choice openai.ChatCompletionsStreamResponseChoice
 	choice.Delta = aliChoice.Message
-	if aliChoice.FinishReason != "null" {
+	calls.Number(choice.Delta.ToolCalls)
+	if aliStreamEnded(aliResponse) {
 		finishReason := aliChoice.FinishReason
 		choice.FinishReason = &finishReason
 	}
@@ -246,6 +208,9 @@ func streamResponseAli2OpenAI(aliResponse *ChatResponse) *openai.ChatCompletions
 	return &response
 }
 
+// StreamHandler converts a DashScope stream to Chat Completions chunks. Parameters: c is
+// the request context and resp the provider stream. Returns: a relay error or nil, and
+// the usage to charge, which DashScope repeats with the running counts in every event.
 func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var usage model.Usage
 	lg := gmw.GetLogger(c)
@@ -254,68 +219,49 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	common.SetEventStreamHeaders(c)
 
 	var streamErr error
+	var calls openai_compatible.NativeStreamCalls
 	providerEnded := false
 	for {
 		line, err := lineReader.Next()
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
+			if !errors.Is(err, io.EOF) {
+				streamErr = err
 			}
-
-			streamErr = err
 			break
 		}
 
-		if line.Oversized {
-			var aliResponse ChatResponse
-			if err := json.NewDecoder(line.Large).Decode(&aliResponse); err != nil {
-				lg.Error("error unmarshalling oversized stream response", zap.Error(err))
-				continue
-			}
-			providerEnded = providerEnded || aliStreamEnded(&aliResponse)
-			if aliResponse.Usage.InputTokens != 0 || aliResponse.Usage.OutputTokens != 0 {
-				applyAliStreamUsage(&usage, aliResponse.Usage)
-			}
-			response := streamResponseAli2OpenAI(&aliResponse)
-			if response == nil {
-				continue
-			}
-			response.Model = openai_compatible.ResponseModelName(c, response.Model)
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("error rendering response: ", zap.Error(err))
-			}
-			continue
-		}
-
-		data := line.Text()
-		if len(data) < 5 || data[:5] != "data:" {
-			continue
-		}
-		data = data[5:]
-
 		var aliResponse ChatResponse
-		err = json.Unmarshal([]byte(data), &aliResponse)
+		if line.Oversized {
+			err = json.NewDecoder(line.Large).Decode(&aliResponse)
+		} else {
+			data, isData := strings.CutPrefix(line.Text(), "data:")
+			if !isData {
+				continue
+			}
+			err = json.Unmarshal([]byte(data), &aliResponse)
+		}
 		if err != nil {
-			lg.Error("error unmarshalling stream response: ", zap.Error(err))
+			lg.Error("error unmarshalling stream response", zap.Error(err))
 			continue
 		}
 		providerEnded = providerEnded || aliStreamEnded(&aliResponse)
 		if aliResponse.Usage.InputTokens != 0 || aliResponse.Usage.OutputTokens != 0 {
 			applyAliStreamUsage(&usage, aliResponse.Usage)
 		}
-		response := streamResponseAli2OpenAI(&aliResponse)
+		response := streamResponseAli2OpenAI(&aliResponse, &calls)
 		if response == nil {
 			continue
 		}
 		response.Model = openai_compatible.ResponseModelName(c, response.Model)
-		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
-		if err != nil {
-			lg.Error("error rendering response: ", zap.Error(err))
+		toolnamesafe.RestoreToolCallNames(c, response.Choices[0].Delta.ToolCalls)
+		openai_compatible.ApplyReasoningFormat(c, &response.Choices[0].Delta)
+		if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
+			lg.Error("error rendering response", zap.Error(err))
 		}
 	}
 
 	if streamErr != nil {
-		lg.Error("error reading stream: ", zap.Error(streamErr))
+		lg.Error("error reading stream", zap.Error(streamErr))
 	}
 	// A read error or EOF before the provider's end event is an interruption;
 	// report it so a Claude client never sees the stream as complete.
@@ -359,6 +305,12 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 	}
 	fullTextResponse := responseAli2OpenAI(&aliResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "qwen")
+	for i := range fullTextResponse.Choices {
+		calls := fullTextResponse.Choices[i].Message.ToolCalls
+		openai_compatible.CompleteNativeCalls(calls)
+		toolnamesafe.RestoreToolCallNames(c, calls)
+		openai_compatible.ApplyReasoningFormat(c, &fullTextResponse.Choices[i].Message)
+	}
 	openai.CompleteAnswerUsage(c, fullTextResponse)
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {

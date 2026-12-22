@@ -1,7 +1,6 @@
 package cohere
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -120,7 +119,7 @@ func ConvertRequest(textRequest model.GeneralOpenAIRequest) (*ChatRequest, error
 		Messages:         make([]ChatMessage, 0, len(textRequest.Messages)),
 		Stream:           textRequest.Stream,
 		MaxTokens:        textRequest.ExplicitMaxOutputTokens(),
-		StopSequences:    stopSequences(textRequest.Stop),
+		StopSequences:    adaptor.StopSequences(textRequest.Stop),
 		Temperature:      clamp(textRequest.Temperature, 0, 1),
 		P:                clamp(textRequest.TopP, 0.01, 0.99),
 		K:                textRequest.TopK,
@@ -156,28 +155,6 @@ func clamp(value *float64, low, high float64) *float64 {
 	return helper.Float64PtrMin(helper.Float64PtrMax(value, high), low)
 }
 
-// stopSequences reads Chat's stop, a string or a list of strings. Parameters: stop is
-// the caller's value. Returns: the sequences, nil without any.
-func stopSequences(stop any) []string {
-	switch value := stop.(type) {
-	case string:
-		if value != "" {
-			return []string{value}
-		}
-	case []string:
-		return value
-	case []any:
-		sequences := make([]string, 0, len(value))
-		for _, item := range value {
-			if text, ok := item.(string); ok {
-				sequences = append(sequences, text)
-			}
-		}
-		return sequences
-	}
-	return nil
-}
-
 // convertResponseFormat maps Chat's response format. Cohere has one JSON type whose
 // schema is optional. Parameters: format is the caller's format or nil. Returns: nil
 // for text, which is the default.
@@ -200,33 +177,17 @@ func convertResponseFormat(format *model.ResponseFormat) *ChatResponseFormat {
 }
 
 // convertThinking maps the reasoning controls of the client formats. Cohere switches
-// reasoning on or off and takes a token budget; it has no effort levels, so every
-// effort but "none" means on. A listed model without reasoning gets no control, which
-// it would refuse. Parameters: request is the Chat request. Returns: nil when the
-// caller stated no control, so that the model decides.
+// reasoning on or off and takes a token budget. Parameters: request is the Chat request. Returns: nil when
+// the caller stated no control, so that the model decides.
 func convertThinking(request *model.GeneralOpenAIRequest) *ChatThinking {
-	effort := request.ReasoningEffort
-	if effort == nil && request.Reasoning != nil {
-		effort = request.Reasoning.Effort
-	}
-	if config, listed := ModelRatios[request.Model]; listed && !slices.Contains(config.SupportedFeatures, "reasoning") {
-		return nil
-	}
+	controls := adaptor.ReadThinkingControls(request, ModelRatios)
 	switch {
-	case request.Thinking != nil && strings.EqualFold(request.Thinking.Type, "disabled"):
-		return &ChatThinking{Type: "disabled"}
-	case request.Thinking != nil:
-		thinking := &ChatThinking{Type: "enabled"}
-		if budget := request.Thinking.BudgetTokens; budget != nil {
-			thinking.TokenBudget = *budget
-		}
-		return thinking
-	case effort == nil:
+	case controls.On == nil:
 		return nil
-	case strings.EqualFold(strings.TrimSpace(*effort), "none"):
+	case !*controls.On:
 		return &ChatThinking{Type: "disabled"}
 	default:
-		return &ChatThinking{Type: "enabled"}
+		return &ChatThinking{Type: "enabled", TokenBudget: controls.Budget}
 	}
 }
 
@@ -291,57 +252,27 @@ func convertMessage(message *model.Message) (ChatMessage, error) {
 // offering that one only. Parameters: request is the Chat request. Returns: a refusal
 // for a tool that is no function or a choice that cannot be expressed.
 func (r *ChatRequest) setTools(request *model.GeneralOpenAIRequest) error {
-	strict := len(request.Tools) > 0
-	for i := range request.Tools {
-		tool := &request.Tools[i]
-		if tool.Function == nil || tool.CustomDefinition() != nil {
-			return errors.WithStack(adaptor.UnsupportedTool(tool.CallerType()))
-		}
+	tools, err := adaptor.ReadFunctionTools(request, "Cohere chat")
+	if err != nil {
+		return errors.Wrap(err, "read tools")
+	}
+	switch tools.Choice {
+	case adaptor.ToolChoiceNone:
+		r.ToolChoice = "NONE"
+	case adaptor.ToolChoiceRequired:
+		r.ToolChoice = "REQUIRED"
+	case adaptor.ToolChoiceFunction:
+		r.ToolChoice, tools.Functions = "REQUIRED", []*model.Function{tools.Forced}
+	}
+	r.StrictTools = len(tools.Functions) > 0
+	for _, function := range tools.Functions {
 		native := ChatTool{Type: "function"}
-		native.Function.Name, native.Function.Description = tool.Function.Name, tool.Function.Description
-		if native.Function.Parameters = tool.Function.Parameters; native.Function.Parameters == nil {
+		native.Function.Name, native.Function.Description = function.Name, function.Description
+		if native.Function.Parameters = function.Parameters; native.Function.Parameters == nil {
 			native.Function.Parameters = map[string]any{"type": "object", "properties": map[string]any{}}
 		}
-		strict = strict && tool.Function.Strict != nil && *tool.Function.Strict
+		r.StrictTools = r.StrictTools && function.Strict != nil && *function.Strict
 		r.Tools = append(r.Tools, native)
 	}
-	r.StrictTools = strict
-	if len(r.Tools) == 0 || request.ToolChoice == nil {
-		return nil
-	}
-	if mode, ok := request.ToolChoice.(string); ok {
-		switch strings.ToLower(strings.TrimSpace(mode)) {
-		case "", "auto":
-			return nil
-		case "none":
-			r.ToolChoice = "NONE"
-			return nil
-		case "required", "any":
-			r.ToolChoice = "REQUIRED"
-			return nil
-		}
-	}
-	name := chosenFunction(request.ToolChoice)
-	for _, tool := range r.Tools {
-		if name != "" && tool.Function.Name == name {
-			r.Tools, r.ToolChoice = []ChatTool{tool}, "REQUIRED"
-			return nil
-		}
-	}
-	return adaptor.UnbillableRequestControl(errors.New(
-		"this tool_choice is not supported by Cohere's chat API; use auto, none, required or the name of a declared function"))
-}
-
-// chosenFunction returns the function that a tool_choice object names. Parameters:
-// choice is the caller's value, in Chat's or in the flat form. Returns: the name or "".
-func chosenFunction(choice any) string {
-	fields, ok := choice.(map[string]any)
-	if !ok {
-		return ""
-	}
-	if function, nested := fields["function"].(map[string]any); nested {
-		fields = function
-	}
-	name, _ := fields["name"].(string)
-	return name
+	return nil
 }

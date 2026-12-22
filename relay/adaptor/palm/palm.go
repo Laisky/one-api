@@ -29,7 +29,9 @@ func ConvertRequest(textRequest model.GeneralOpenAIRequest) *ChatRequest {
 		},
 		Temperature: textRequest.Temperature,
 		TopP:        textRequest.TopP,
-		TopK:        textRequest.MaxTokens,
+	}
+	if textRequest.TopK != nil {
+		palmRequest.TopK = *textRequest.TopK
 	}
 
 	if textRequest.N != nil {

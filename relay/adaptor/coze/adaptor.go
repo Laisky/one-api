@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -50,6 +48,12 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
+	if err := adaptor.RefuseFunctionTools(request, "Coze V2 chat"); err != nil {
+		return nil, errors.Wrap(err, "convert tools")
+	}
+	if err := adaptor.RefuseMedia(request, "Coze V2 chat"); err != nil {
+		return nil, errors.Wrap(err, "convert messages")
+	}
 	request.User = a.meta.Config.UserID
 	return ConvertRequest(*request), nil
 }
@@ -61,72 +65,13 @@ func (a *Adaptor) ConvertImageRequest(_ *gin.Context, request *model.ImageReques
 	return request, nil
 }
 
+// ConvertClaudeRequest converts a Claude Messages request through the shared Chat
+// conversion and ConvertRequest. Parameters: c is the request context and request the
+// Claude request. Returns: the provider request or a wrapped conversion error.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	if request == nil {
-		return nil, errors.New("request is nil")
-	}
-
-	// Convert Claude Messages API request to OpenAI format first
-	openaiRequest := &model.GeneralOpenAIRequest{
-		Model:       request.Model,
-		MaxTokens:   request.MaxTokens,
-		Temperature: request.Temperature,
-		TopP:        request.TopP,
-		Stream:      request.Stream != nil && *request.Stream,
-		Stop:        request.StopSequences,
-		User:        a.meta.Config.UserID, // Coze requires UserID
-	}
-
-	// Add system message if present
-	// An absent system prompt adds no turn; block prompts become their text.
-	if system := openai_compatible.ClaudeSystemText(request.System); system != "" {
-		systemMessage := model.Message{
-			Role:    "system",
-			Content: system,
-		}
-		openaiRequest.Messages = append(openaiRequest.Messages, systemMessage)
-	}
-
-	// Convert messages
-	for _, msg := range request.Messages {
-		openaiMessage := model.Message{
-			Role: msg.Role,
-		}
-
-		// Convert content based on type
-		switch content := msg.Content.(type) {
-		case string:
-			openaiMessage.Content = content
-		case []any:
-			// Extract text from structured content (Coze mainly supports text)
-			var textParts []string
-			for _, block := range content {
-				if blockMap, ok := block.(map[string]any); ok {
-					if blockType, exists := blockMap["type"]; exists && blockType == "text" {
-						if text, exists := blockMap["text"]; exists {
-							if textStr, ok := text.(string); ok {
-								textParts = append(textParts, textStr)
-							}
-						}
-					}
-				}
-			}
-			if len(textParts) > 0 {
-				openaiMessage.Content = strings.Join(textParts, "\n")
-			}
-		default:
-			openaiMessage.Content = fmt.Sprintf("%v", content)
-		}
-
-		openaiRequest.Messages = append(openaiRequest.Messages, openaiMessage)
-	}
-
-	// Mark this as a Claude Messages conversion for response handling
-	c.Set(ctxkey.ClaudeMessagesConversion, true)
-	c.Set(ctxkey.OriginalClaudeRequest, request)
-
-	// Now convert using Coze's existing logic
-	return a.ConvertRequest(c, relaymode.ChatCompletions, openaiRequest)
+	return openai_compatible.ConvertClaudeRequestThroughChat(c, request, func(chatRequest *model.GeneralOpenAIRequest) (any, error) {
+		return a.ConvertRequest(c, relaymode.ChatCompletions, chatRequest)
+	})
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Reader) (*http.Response, error) {

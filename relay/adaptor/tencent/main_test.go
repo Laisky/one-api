@@ -8,6 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 )
 
 // TestResponseTencent2OpenAI_EmptyChoicesEmitsArray verifies that an upstream
@@ -39,7 +41,7 @@ func TestResponseTencent2OpenAI_PopulatedRoundTrips(t *testing.T) {
 		Choices: []ResponseChoices{
 			{
 				FinishReason: "stop",
-				Messages:     Message{Role: "assistant", Content: "hello"},
+				Message:      Answer{Role: "assistant", Content: "hello"},
 			},
 		},
 		Usage: Usage{PromptTokens: 1, CompletionTokens: 2, TotalTokens: 3},
@@ -60,7 +62,7 @@ func TestStreamResponseTencent2OpenAI_EmptyDeltaEmitsArray(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 
-	out := streamResponseTencent2OpenAI(c, &ChatResponse{})
+	out := streamResponseTencent2OpenAI(c, &ChatResponse{}, &openai_compatible.NativeStreamCalls{})
 	require.NotNil(t, out.Choices, "stream Choices must be non-nil")
 	require.Len(t, out.Choices, 0)
 
@@ -82,12 +84,12 @@ func TestStreamResponseTencent2OpenAI_PopulatedDeltaSerializes(t *testing.T) {
 		Choices: []ResponseChoices{
 			{
 				FinishReason: "stop",
-				Delta:        Message{Role: "assistant", Content: "hi"},
+				Delta:        Answer{Role: "assistant", Content: "hi"},
 			},
 		},
 	}
 
-	out := streamResponseTencent2OpenAI(c, in)
+	out := streamResponseTencent2OpenAI(c, in, &openai_compatible.NativeStreamCalls{})
 	require.Len(t, out.Choices, 1)
 	require.Equal(t, "hi", out.Choices[0].Delta.StringContent())
 	require.NotNil(t, out.Choices[0].FinishReason)

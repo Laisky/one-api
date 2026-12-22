@@ -79,6 +79,7 @@ func TestAnswerUsage(t *testing.T) {
 				require.Equal(t, tc.estimated, usage.BillingEstimateReason != "")
 				if label == "tool_call" {
 					require.Contains(t, recorder.Body.String(), "Llanfairpwllgwyngyll", "the client receives the tool call")
+					require.Contains(t, recorder.Body.String(), `"finish_reason":"tool_calls"`, "the client knows that the answer asks for a result")
 				}
 			})
 		}

@@ -14,68 +14,38 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
-	"github.com/Laisky/one-api/common/image"
+	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
 	"github.com/Laisky/one-api/relay/model"
 )
 
-func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
-	ollamaRequest := ChatRequest{
-		Model: request.Model,
-		Options: &Options{
-			Seed:             int(request.Seed),
-			Temperature:      request.Temperature,
-			TopP:             request.TopP,
-			FrequencyPenalty: request.FrequencyPenalty,
-			PresencePenalty:  request.PresencePenalty,
-			NumPredict:       request.MaxTokens,
-			NumCtx:           request.NumCtx,
-		},
-		Stream: request.Stream,
+// finishReason maps the end of an answer to Chat's reason. Parameters: response is the
+// last event and called tells whether the answer has tool calls. Returns: the reason.
+func finishReason(response *ChatResponse, called bool) string {
+	switch {
+	case response.DoneReason == "length":
+		return "length"
+	case called:
+		return "tool_calls"
+	default:
+		return constant.StopFinishReason
 	}
-	if ollamaRequest.Options.NumPredict == 0 {
-		ollamaRequest.Options.NumPredict = request.FallbackMaxTokens()
-	}
-	for _, message := range request.Messages {
-		openaiContent := message.ParseContent()
-		var imageUrls []string
-		var contentText string
-		for _, part := range openaiContent {
-			switch part.Type {
-			case model.ContentTypeText:
-				if part.Text != nil {
-					contentText = *part.Text
-				}
-			case model.ContentTypeImageURL:
-				_, data, _ := image.GetImageFromUrl(part.ImageURL.Url)
-				imageUrls = append(imageUrls, data)
-			}
-		}
-		ollamaRequest.Messages = append(ollamaRequest.Messages, Message{
-			Role:    message.Role,
-			Content: contentText,
-			Images:  imageUrls,
-		})
-	}
-	return &ollamaRequest
 }
 
+// responseOllama2OpenAI converts a buffered answer. Parameters: c is the request context
+// and response the provider answer. Returns: the chat completion with the reported counts.
 func responseOllama2OpenAI(c *gin.Context, response *ChatResponse) *openai.TextResponse {
-	choice := openai.TextResponseChoice{
-		Index: 0,
-		Message: model.Message{
-			Role:    response.Message.Role,
-			Content: response.Message.Content,
-		},
-	}
-	if response.Message.Thinking != "" {
-		choice.Message.ReasoningContent = &response.Message.Thinking
-	}
+	choice := openai.TextResponseChoice{Message: response.Message.toChat(0)}
+	calls := choice.Message.ToolCalls
+	openai_compatible.CompleteNativeCalls(calls)
+	toolnamesafe.RestoreToolCallNames(c, calls)
+	openai_compatible.ApplyReasoningFormat(c, &choice.Message)
 	if response.Done {
-		choice.FinishReason = "stop"
+		choice.FinishReason = finishReason(response, len(calls) > 0)
 	}
 	fullTextResponse := openai.TextResponse{
 		Id:      tracing.GenerateChatCompletionID(c),
@@ -92,15 +62,22 @@ func responseOllama2OpenAI(c *gin.Context, response *ChatResponse) *openai.TextR
 	return &fullTextResponse
 }
 
-func streamResponseOllama2OpenAI(c *gin.Context, ollamaResponse *ChatResponse) *openai.ChatCompletionsStreamResponse {
-	var choice openai.ChatCompletionsStreamResponseChoice
-	choice.Delta.Role = ollamaResponse.Message.Role
-	choice.Delta.Content = ollamaResponse.Message.Content
-	if ollamaResponse.Message.Thinking != "" {
-		choice.Delta.ReasoningContent = &ollamaResponse.Message.Thinking
+// streamResponseOllama2OpenAI converts one stream event to a Chat chunk. Parameters: c is
+// the request context, ollamaResponse the event and called the number of tool calls in the
+// stream so far, which grows by those of the event. Returns: the chunk.
+func streamResponseOllama2OpenAI(c *gin.Context, ollamaResponse *ChatResponse, called *int) *openai.ChatCompletionsStreamResponse {
+	choice := openai.ChatCompletionsStreamResponseChoice{Delta: ollamaResponse.Message.toChat(*called)}
+	calls := choice.Delta.ToolCalls
+	for i := range calls {
+		if calls[i].Id == "" { // the client answers the call by its id
+			calls[i].Id = "call_" + random.GetUUID()
+		}
 	}
+	toolnamesafe.RestoreToolCallNames(c, calls)
+	openai_compatible.ApplyReasoningFormat(c, &choice.Delta)
+	*called += len(calls)
 	if ollamaResponse.Done {
-		choice.FinishReason = &constant.StopFinishReason
+		choice.FinishReason = new(finishReason(ollamaResponse, *called > 0))
 	}
 	response := openai.ChatCompletionsStreamResponse{
 		Id:      tracing.GenerateChatCompletionID(c),
@@ -120,7 +97,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	common.SetEventStreamHeaders(c)
 
 	var streamErr error
-	providerEnded := false
+	called, providerEnded := 0, false
 	for {
 		data, readErr := reader.ReadString('\n')
 		if readErr != nil {
@@ -154,7 +131,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			usage.TotalTokens = ollamaResponse.PromptEvalCount + ollamaResponse.EvalCount
 		}
 
-		response := streamResponseOllama2OpenAI(c, &ollamaResponse)
+		response := streamResponseOllama2OpenAI(c, &ollamaResponse, &called)
 		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
 		if err != nil {
 			lg.Error("error rendering response", zap.Error(err))

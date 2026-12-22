@@ -30,12 +30,13 @@ var textOnlyOutputs = []string{"text"}
 var visionTextInputs = []string{"text", "image"}
 
 // chatFeatures is the baseline feature set for OpenAI-compatible chat models
-// hosted on Replicate (tool calling + JSON / structured outputs).
-var chatFeatures = []string{"tools", "json_mode", "structured_outputs"}
+// hosted on Replicate (JSON / structured outputs). A prediction has no field for the
+// caller's tools, so the gateway refuses them.
+var chatFeatures = []string{"json_mode", "structured_outputs"}
 
-// reasoningFeatures advertises tools, JSON mode, structured outputs and
-// reasoning for thinking-style models (DeepSeek-R1, GPT-5, Grok-4, Kimi-K2, …).
-var reasoningFeatures = []string{"tools", "json_mode", "structured_outputs", "reasoning"}
+// reasoningFeatures advertises JSON mode, structured outputs and reasoning
+// for thinking-style models (DeepSeek-R1, GPT-5, Grok-4, Kimi-K2, …).
+var reasoningFeatures = []string{"json_mode", "structured_outputs", "reasoning"}
 
 // basicChatFeatures covers older open-weight chat models that do not natively
 // support tool calling or JSON mode (Llama 2, Mistral 7B, …).

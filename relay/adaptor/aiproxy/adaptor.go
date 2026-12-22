@@ -38,6 +38,12 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
+	if err := adaptor.RefuseFunctionTools(request, "AIProxy library"); err != nil {
+		return nil, errors.Wrap(err, "convert tools")
+	}
+	if err := adaptor.RefuseMedia(request, "AIProxy library"); err != nil {
+		return nil, errors.Wrap(err, "convert messages")
+	}
 	aiProxyLibraryRequest := ConvertRequest(*request)
 	aiProxyLibraryRequest.LibraryId = a.meta.Config.LibraryID
 	return aiProxyLibraryRequest, nil

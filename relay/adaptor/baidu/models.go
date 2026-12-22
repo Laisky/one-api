@@ -14,12 +14,13 @@ var (
 	// ernieTextOutputs lists the output modalities for ERNIE chat completions.
 	ernieTextOutputs = []string{"text"}
 
-	// ernieChatFeatures advertises the capability set for ERNIE chat models that
-	// support tool-calling and JSON responses on the Qianfan v1 endpoint.
-	ernieChatFeatures = []string{"tools", "json_mode"}
+	// ernieChatFeatures advertises the capability set for ERNIE chat models that support
+	// JSON responses on the Qianfan v1 endpoint. The gateway refuses tools there; the
+	// Baidu V2 channel has them.
+	ernieChatFeatures = []string{"json_mode"}
 	// ernieSpeedFeatures lists the capability set for the Speed/Lite/Tiny/Character
-	// tiers, which expose tool-calling but not structured JSON mode in the public docs.
-	ernieSpeedFeatures = []string{"tools"}
+	// tiers, which have no structured JSON mode in the public docs.
+	ernieSpeedFeatures = []string{}
 
 	// ernieSamplingParameters lists the OpenAI-compatible sampling parameters Baidu
 	// Qianfan accepts for ERNIE chat models. Baidu also exposes top_k and

@@ -19,35 +19,16 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/conv"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
 	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
-	"github.com/Laisky/one-api/relay/constant"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 )
-
-func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
-	messages := make([]*Message, 0, len(request.Messages))
-	for i := 0; i < len(request.Messages); i++ {
-		message := request.Messages[i]
-		messages = append(messages, &Message{
-			Content: message.StringContent(),
-			Role:    message.Role,
-		})
-	}
-	return &ChatRequest{
-		Model:       &request.Model,
-		Stream:      &request.Stream,
-		Messages:    messages,
-		TopP:        request.TopP,
-		Temperature: request.Temperature,
-	}
-}
 
 func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) *EmbeddingRequest {
 	return &EmbeddingRequest{
@@ -116,6 +97,8 @@ func embeddingResponseTencent2OpenAI(response *EmbeddingResponse) *openai.Embedd
 	return &openAIEmbeddingResponse
 }
 
+// responseTencent2OpenAI converts a buffered Hunyuan answer. Parameters: response is the
+// provider answer. Returns: the chat completion with the reported counts.
 func responseTencent2OpenAI(response *ChatResponse) *openai.TextResponse {
 	// Initialize Choices to a non-nil empty slice so JSON-encoded responses always
 	// emit `"choices":[]` instead of `null` when upstream returns no choices.
@@ -131,20 +114,29 @@ func responseTencent2OpenAI(response *ChatResponse) *openai.TextResponse {
 		},
 	}
 	if len(response.Choices) > 0 {
-		choice := openai.TextResponseChoice{
-			Index: 0,
-			Message: model.Message{
-				Role:    "assistant",
-				Content: response.Choices[0].Messages.Content,
-			},
-			FinishReason: response.Choices[0].FinishReason,
-		}
-		fullTextResponse.Choices = append(fullTextResponse.Choices, choice)
+		message := response.Choices[0].Message.toChat()
+		message.Role = "assistant"
+		openai_compatible.CompleteNativeCalls(message.ToolCalls)
+		fullTextResponse.Choices = append(fullTextResponse.Choices, openai.TextResponseChoice{
+			Message: message, FinishReason: chatFinishReason(response.Choices[0].FinishReason),
+		})
 	}
 	return &fullTextResponse
 }
 
-func streamResponseTencent2OpenAI(c *gin.Context, TencentResponse *ChatResponse) *openai.ChatCompletionsStreamResponse {
+// chatFinishReason maps Hunyuan's end reason to Chat's. Parameters: reason is stop,
+// tool_calls, sensitive, or empty before the end. Returns: the Chat reason.
+func chatFinishReason(reason string) string {
+	if reason == "sensitive" {
+		return "content_filter"
+	}
+	return reason
+}
+
+// streamResponseTencent2OpenAI converts one stream event to a Chat chunk. Parameters: c is
+// the request context, TencentResponse the event and calls numbers the tool calls of the
+// stream. Returns: the chunk, whose choices are empty for an event without a choice.
+func streamResponseTencent2OpenAI(c *gin.Context, TencentResponse *ChatResponse, calls *openai_compatible.NativeStreamCalls) *openai.ChatCompletionsStreamResponse {
 	// Pre-size Choices to capacity 1 since each Tencent stream chunk carries at most
 	// one choice; ensures `"choices":[]` on the wire for empty frames.
 	response := openai.ChatCompletionsStreamResponse{
@@ -155,10 +147,10 @@ func streamResponseTencent2OpenAI(c *gin.Context, TencentResponse *ChatResponse)
 		Choices: make([]openai.ChatCompletionsStreamResponseChoice, 0, 1),
 	}
 	if len(TencentResponse.Choices) > 0 {
-		var choice openai.ChatCompletionsStreamResponseChoice
-		choice.Delta.Content = TencentResponse.Choices[0].Delta.Content
-		if TencentResponse.Choices[0].FinishReason == "stop" {
-			choice.FinishReason = &constant.StopFinishReason
+		choice := openai.ChatCompletionsStreamResponseChoice{Delta: TencentResponse.Choices[0].Delta.toChat()}
+		calls.Number(choice.Delta.ToolCalls)
+		if reason := chatFinishReason(TencentResponse.Choices[0].FinishReason); reason != "" {
+			choice.FinishReason = &reason
 		}
 		response.Choices = append(response.Choices, choice)
 	}
@@ -172,8 +164,9 @@ func streamResponseTencent2OpenAI(c *gin.Context, TencentResponse *ChatResponse)
 // estimate.
 // Returns: a relay error or nil, and the usage to charge.
 func StreamHandler(c *gin.Context, resp *http.Response, modelName string, promptTokens int) (*model.ErrorWithStatusCode, *model.Usage) {
-	var responseText string
+	var generated strings.Builder
 	var reported Usage
+	var calls openai_compatible.NativeStreamCalls
 	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
 
 	common.SetEventStreamHeaders(c)
@@ -184,42 +177,22 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string, prompt
 	for {
 		line, err := lineReader.Next()
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
+			if !errors.Is(err, io.EOF) {
+				streamErr = err
 			}
-
-			streamErr = err
 			break
 		}
 
+		var tencentResponse ChatResponse
 		if line.Oversized {
-			var tencentResponse ChatResponse
-			if err := json.NewDecoder(line.Large).Decode(&tencentResponse); err != nil {
-				lg.Error("error unmarshalling oversized stream response", zap.Error(err))
+			err = json.NewDecoder(line.Large).Decode(&tencentResponse)
+		} else {
+			data, isData := strings.CutPrefix(line.Text(), "data:")
+			if !isData {
 				continue
 			}
-
-			providerEnded = providerEnded || (len(tencentResponse.Choices) > 0 && tencentResponse.Choices[0].FinishReason != "")
-			reported = tencentResponse.Usage.latest(reported)
-			response := streamResponseTencent2OpenAI(c, &tencentResponse)
-			if len(response.Choices) != 0 {
-				responseText += conv.AsString(response.Choices[0].Delta.Content)
-			}
-
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("error rendering stream response", zap.Error(err))
-			}
-			continue
+			err = json.Unmarshal([]byte(data), &tencentResponse)
 		}
-
-		data := line.Text()
-		if len(data) < 5 || !strings.HasPrefix(data, "data:") {
-			continue
-		}
-		data = strings.TrimPrefix(data, "data:")
-
-		var tencentResponse ChatResponse
-		err = json.Unmarshal([]byte(data), &tencentResponse)
 		if err != nil {
 			lg.Error("error unmarshalling stream response", zap.Error(err))
 			continue
@@ -227,13 +200,14 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string, prompt
 
 		providerEnded = providerEnded || (len(tencentResponse.Choices) > 0 && tencentResponse.Choices[0].FinishReason != "")
 		reported = tencentResponse.Usage.latest(reported)
-		response := streamResponseTencent2OpenAI(c, &tencentResponse)
+		response := streamResponseTencent2OpenAI(c, &tencentResponse, &calls)
 		if len(response.Choices) != 0 {
-			responseText += conv.AsString(response.Choices[0].Delta.Content)
+			delta := &response.Choices[0].Delta
+			toolnamesafe.RestoreToolCallNames(c, delta.ToolCalls)
+			generated.WriteString(generatedText(delta))
+			openai_compatible.ApplyReasoningFormat(c, delta)
 		}
-
-		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
-		if err != nil {
+		if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
 			lg.Error("error rendering stream response", zap.Error(err))
 		}
 	}
@@ -248,7 +222,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string, prompt
 	}
 
 	receipt := model.Usage{PromptTokens: reported.PromptTokens, CompletionTokens: reported.CompletionTokens, TotalTokens: reported.TotalTokens}
-	usage := openai.CompleteTextUsage(c, receipt, responseText, false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
+	usage := openai.CompleteTextUsage(c, receipt, generated.String(), false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
 	openai_compatible.FinalizeStreamWithBridge(c, usage)
 
 	err := resp.Body.Close()
@@ -257,6 +231,20 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string, prompt
 	}
 
 	return nil, usage
+}
+
+// generatedText returns everything that the model generated in a message or a delta, for
+// the estimate of a missing count. Parameters: message is the Chat form. Returns: the
+// reasoning, the text and the arguments of the calls.
+func generatedText(message *model.Message) string {
+	text := message.StringContent()
+	if message.ReasoningContent != nil {
+		text = *message.ReasoningContent + text
+	}
+	for i := range message.ToolCalls {
+		text += message.ToolCalls[i].CallText()
+	}
+	return text
 }
 
 // latest merges the token counts of one stream event with the earlier ones. Parameters:
@@ -301,8 +289,10 @@ func Handler(c *gin.Context, resp *http.Response, modelName string, promptTokens
 	fullTextResponse := responseTencent2OpenAI(&TencentResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "hunyuan")
 	if len(fullTextResponse.Choices) > 0 {
-		text := fullTextResponse.Choices[0].Message.StringContent()
-		fullTextResponse.Usage = *openai.CompleteTextUsage(c, fullTextResponse.Usage, text, false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
+		message := &fullTextResponse.Choices[0].Message
+		toolnamesafe.RestoreToolCallNames(c, message.ToolCalls)
+		fullTextResponse.Usage = *openai.CompleteTextUsage(c, fullTextResponse.Usage, generatedText(message), false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
+		openai_compatible.ApplyReasoningFormat(c, message)
 	}
 	jsonResponse, err := json.Marshal(fullTextResponse)
 	if err != nil {

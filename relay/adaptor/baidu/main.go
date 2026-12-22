@@ -17,6 +17,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/client"
 	commonsse "github.com/Laisky/one-api/common/sse"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -55,7 +56,19 @@ type Error struct {
 
 var baiduTokenStore sync.Map
 
-func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
+// chatAPI names the retired v1 API in refusals, with the channel that replaces it.
+const chatAPI = "Baidu Qianfan V1 (the Baidu V2 channel supports more)"
+
+// ConvertRequest converts a Chat request to the text-only Qianfan V1 API. Parameters:
+// request is the mapped request. Returns: the body, or a refusal (HTTP 400) for tools,
+// images and other media.
+func ConvertRequest(request model.GeneralOpenAIRequest) (*ChatRequest, error) {
+	if err := adaptor.RefuseFunctionTools(&request, chatAPI); err != nil {
+		return nil, errors.Wrap(err, "convert tools")
+	}
+	if err := adaptor.RefuseMedia(&request, chatAPI); err != nil {
+		return nil, errors.Wrap(err, "convert messages")
+	}
 	baiduRequest := ChatRequest{
 		Messages:        make([]Message, 0, len(request.Messages)),
 		Temperature:     request.Temperature,
@@ -64,15 +77,18 @@ func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
 		Stream:          request.Stream,
 		DisableSearch:   false,
 		EnableCitation:  false,
-		MaxOutputTokens: request.MaxTokens,
+		MaxOutputTokens: request.ExplicitMaxOutputTokens(),
 		UserId:          request.User,
 	}
 	if baiduRequest.MaxOutputTokens == 0 {
 		baiduRequest.MaxOutputTokens = request.FallbackMaxTokens()
 	}
 	for _, message := range request.Messages {
-		if message.Role == "system" {
-			baiduRequest.System = message.StringContent()
+		if message.Role == "system" || message.Role == "developer" {
+			if baiduRequest.System != "" {
+				baiduRequest.System += "\n"
+			}
+			baiduRequest.System += message.StringContent()
 		} else {
 			baiduRequest.Messages = append(baiduRequest.Messages, Message{
 				Role:    message.Role,
@@ -80,7 +96,7 @@ func ConvertRequest(request model.GeneralOpenAIRequest) *ChatRequest {
 			})
 		}
 	}
-	return &baiduRequest
+	return &baiduRequest, nil
 }
 
 func responseBaidu2OpenAI(response *ChatResponse) *openai.TextResponse {

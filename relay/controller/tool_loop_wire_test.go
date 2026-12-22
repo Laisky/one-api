@@ -262,7 +262,8 @@ func parseToolLoopChat(t *testing.T, stream bool, raw string) toolLoopAnswer {
 			text, _ := message["content"].(string)
 			answer.text += text
 			thought, _ := message["reasoning"].(string)
-			answer.thought += thought
+			native, _ := message["reasoning_content"].(string) // what native handlers send
+			answer.thought += thought + native
 			calls, _ := message["tool_calls"].([]any)
 			for position, rawCall := range calls {
 				call := rawCall.(map[string]any)
