@@ -56,8 +56,8 @@ func TestGPTLiveSIPOutboundCall(t *testing.T) {
 	code, body := env.post(strings.Replace(sipOutbound, `"model":"gpt-live-1.2"`, `"model":"gpt-live-1.2","delegation":{"type":"responses","responses":{"model":"gpt-6-sol"}}`, 1))
 	require.Equal(t, http.StatusCreated, code, body)
 	used, row := env.settled(model.LiveSessionSettled)
-	// 70 s = 29,166.7 quota plus the 1,320-quota receipt, rounded once.
-	require.Equal(t, int64(30_487), used)
+	// 70 s = 29,166.7 quota plus the 1,320-quota receipt, rounded once, and the warm-up.
+	require.Equal(t, 30_487+liveTestWarmUp, used)
 	require.Equal(t, model.LiveTransportSIP, row.Transport)
 	require.Equal(t, int64(1), env.creates.Load())
 	received, _ := env.received.Load().(string)
@@ -110,8 +110,8 @@ func TestGPTLiveSIPLostAnswerAssumesBackendCalls(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, code, body)
 	used, row := env.settled(model.LiveSessionSettled)
 	// 750 calls of 32,768 cache-writing input tokens and 1,000 output tokens.
-	require.Equal(t, int64(3_131_250+750*(40_960+5_000)), used)
-	require.Contains(t, row.SettlementLog, `"estimated_charge":true`)
+	require.Equal(t, 3_131_250+750*(40_960+5_000)+liveTestWarmUp, used)
+	require.Contains(t, row.SettlementLog, "backend_work_unobserved")
 }
 
 // TestGPTLiveAcceptFindsTheProject checks that an inbound call is accepted through the
@@ -288,7 +288,7 @@ func TestGPTLiveAttach(t *testing.T) {
 	require.Equal(t, model.LiveSessionActive, env.row().State, "the session keeps running")
 	close(release)
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(25_000), used, "a second sideband is not billed")
+	require.Equal(t, 25_000+liveTestWarmUp, used, "a second sideband is not billed")
 	code, body = env.call(http.MethodGet, liveOwnedPath+"/attach", "", 0)
 	require.Equal(t, http.StatusBadRequest, code, body)
 	_, response, err = websocket.DefaultDialer.Dial(env.gatewayWS+liveOwnedPath+"/attach", nil)
@@ -360,7 +360,8 @@ func TestGPTLiveFork(t *testing.T) {
 		require.Equal(t, "priority", sent.Session.Delegation.Responses.ServiceTier)
 		used, _ := env.settled(model.LiveSessionSettled)
 		// 60 s and one receipt without a reported tier, charged at the requested 2x rate.
-		require.Equal(t, int64(25_000+2*1_320), used)
+		// So is the warm-up, which reads the source's 72-byte configuration and the fork's.
+		require.Equal(t, int64(25_000+2*1_320+2*(512+29+29)), used)
 	}
 	source := `{"type":"session.started","session":{"id":"live_test_1","delegation":{"type":"responses","responses":{"model":"gpt-6-sol","max_output_tokens":4096,"service_tier":"priority"}}}}`
 	t.Run("webrtc", func(t *testing.T) {

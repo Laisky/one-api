@@ -80,6 +80,10 @@ const (
 	// liveDecisionTypicalInput prices an assumed Decisions evaluation, unless the
 	// session already showed a larger one.
 	liveDecisionTypicalInput = 8 << 10
+	// liveWarmUpTypicalInput is the part of a hidden backend warm-up that the caller did
+	// not write. The first delegated response of a session without instructions and tools
+	// reported 424 and 445 input tokens, its question included.
+	liveWarmUpTypicalInput = 512
 )
 
 // liveEngine is the controller-owned accounting of one GPT-Live session on any

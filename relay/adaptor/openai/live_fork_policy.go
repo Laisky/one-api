@@ -20,6 +20,8 @@ type LiveInheritance struct {
 	// delegation.
 	ClientBackend string
 	Backend       realtime.OpenAILiveCall
+	// Configuration is the estimated input of the delegated configuration.
+	Configuration int64
 	// Deciding reports settings that start Decisions evaluations.
 	Deciding bool
 }
@@ -33,7 +35,7 @@ func (p *LiveSessionPolicy) Inherit(from LiveInheritance) {
 	p.clientModel, p.upstreamModel = from.ClientModel, from.UpstreamModel
 	// Nobody recorded whether the caller chose the limit, so a new model gets its default.
 	p.latest = liveBackendSettings{request: LiveBackendRequest{Model: from.ClientBackend, ServiceTier: from.Backend.ServiceTier},
-		granted: from.Backend.Model, maxOutput: from.Backend.MaxOutput}
+		granted: from.Backend.Model, maxOutput: from.Backend.MaxOutput, configuration: from.Configuration}
 	p.acked, p.deciding = p.latest, from.Deciding
 	p.rememberName(from.Backend.Model, from.ClientBackend)
 }

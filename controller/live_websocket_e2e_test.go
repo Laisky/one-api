@@ -35,7 +35,7 @@ func liveClosed(active, paused float64) string {
 
 // TestGPTLiveSessionSettlesDurationAndBackendExactly drives a complete session with a
 // delegated receipt and checks the exact durable charge: 70 active s + 20 paused s =
-// 32,500 quota, plus a 1,320-quota gpt-6-sol receipt.
+// 32,500 quota, plus a 1,320-quota gpt-6-sol receipt and the hidden backend warm-up.
 func TestGPTLiveSessionSettlesDurationAndBackendExactly(t *testing.T) {
 	env := newLiveEnv(t, liveTestQuota)
 	env.primary = play([]string{liveStarted, `{"type":"session.usage.updated","usage":{"seconds":30,"active_seconds":30,"paused_seconds":0}}`,
@@ -52,7 +52,7 @@ func TestGPTLiveSessionSettlesDurationAndBackendExactly(t *testing.T) {
 	require.Equal(t, websocket.CloseNormalClosure, closeErr.Code)
 
 	used, row := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(33_820), used)
+	require.Equal(t, int64(33_820+512+60), used, "the 148-byte configuration makes 60 tokens")
 	require.Equal(t, liveTestSessionID, row.ProviderSessionID, "the provider session is linked for support")
 	started, _ := env.received.Load().(string)
 	require.Contains(t, started, `"model":"gpt-live-1.2"`)
@@ -79,8 +79,8 @@ func TestGPTLiveSessionHostedToolsAndTiersBilled(t *testing.T) {
 	require.NoError(t, client.Close())
 	used, _ := env.settled(model.LiveSessionSettled)
 	// 60 s = 25,000; (1000 + 100*5) * 2 = 3,000; two searches = 10,000. ws_2 only opened
-	// a page and ws_1 is listed twice.
-	require.Equal(t, int64(38_000), used)
+	// a page and ws_1 is listed twice. The warm-up has the same rate.
+	require.Equal(t, 38_000+2*liveTestSearchWarmUp, used)
 	started, _ := env.received.Load().(string)
 	require.Contains(t, started, `"model":"gpt-6-sol"`, "the channel's model mapping applies to the backend")
 	require.NotContains(t, started, "alias-sol")
@@ -105,7 +105,7 @@ func TestGPTLiveSessionStopsWhenBudgetExhausted(t *testing.T) {
 	require.Equal(t, websocket.ClosePolicyViolation, closeErr.Code)
 	used, _ := env.settled(model.LiveSessionSettled)
 	require.Equal(t, int64(1), env.closes.Load(), "the provider was asked to close")
-	require.Equal(t, 2_500+2*liveTestCallEstimate, used)
+	require.Equal(t, 2_500+2*liveTestCallEstimate+liveTestWarmUp, used)
 	require.EqualValues(t, 2, env.lookups.Load(), "the provider was asked for the missing receipts")
 }
 
@@ -134,7 +134,7 @@ func TestGPTLiveSessionRecoversMissingReceipt(t *testing.T) {
 	env.primary = play([]string{liveStarted, liveDelegation1, liveClosed(6, 0)}, false)
 	_, _ = readUntilClose(env.dial(liveStartBackend))
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(2_500+1_320), used)
+	require.Equal(t, 2_500+1_320+liveTestWarmUp, used)
 }
 
 // TestGPTLiveSessionMissingFinalUsageChargesElapsedTime checks that an upstream that
@@ -301,7 +301,7 @@ func TestGPTLiveSettlementSurvivesTransientFailures(t *testing.T) {
 	_, _ = readUntilClose(env.dial(liveStartBackend))
 	used, _ := env.settled(model.LiveSessionSettled)
 	require.Equal(t, int64(3), refused.Load())
-	require.Equal(t, int64(25_000+1_320), used)
+	require.Equal(t, 25_000+1_320+liveTestWarmUp, used)
 }
 
 // TestGPTLiveSessionStopsWithItsLease checks that a WebSocket session which cannot be
@@ -377,6 +377,6 @@ func TestGPTLiveSessionUnpricedSnapshotModel(t *testing.T) {
 	env.primary = play([]string{liveStarted, liveDelegation1, strings.Replace(liveReceipt1, `"model":"gpt-6-sol"`, `"model":"gpt-6-sol-snapshot-x"`, 1), liveClosed(6, 0)}, false)
 	_, _ = readUntilClose(env.dial(liveStartBackend))
 	used, row := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(2_500+1_320), used)
+	require.Equal(t, 2_500+1_320+liveTestWarmUp, used)
 	require.Contains(t, row.SettlementLog, liveModelRepriced)
 }

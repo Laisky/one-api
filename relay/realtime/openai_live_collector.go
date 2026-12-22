@@ -39,18 +39,20 @@ type OpenAILiveCall struct {
 // OpenAILiveProgress is what one observed frame changed. Records are newly
 // accepted receipts, Started and Finished list backend calls whose work began
 // or ended (with or without usage), and Closed is true once session.closed
-// confirmed the final duration.
+// confirmed the final duration. WarmedUp is true when a changed backend
+// configuration caused a hidden warm-up.
 type OpenAILiveProgress struct {
 	Records  []Record
 	Started  []OpenAILiveCall
 	Finished []string
 	Closed   bool
+	WarmedUp bool
 }
 
 // Changed reports whether the frame altered billable state worth persisting.
 // It takes no parameters and returns true for any receipt or lifecycle change.
 func (p OpenAILiveProgress) Changed() bool {
-	return len(p.Records) > 0 || len(p.Started) > 0 || len(p.Finished) > 0 || p.Closed
+	return len(p.Records) > 0 || len(p.Started) > 0 || len(p.Finished) > 0 || p.Closed || p.WarmedUp
 }
 
 // OpenAILiveLedger collects the billable usage of one OpenAI GPT-Live session
@@ -107,6 +109,7 @@ func (l *OpenAILiveLedger) SetStarted() { l.state.Started = true }
 func (l *OpenAILiveLedger) SetBackend(call OpenAILiveCall) {
 	call.ID = ""
 	l.state.Backend = call
+	l.startBackend()
 }
 
 // Observe accepts one trusted upstream text frame. Parameters: message is the
@@ -130,7 +133,9 @@ func (l *OpenAILiveLedger) Observe(message []byte) (OpenAILiveProgress, error) {
 	switch event.Type {
 	case "session.started", "session.updated":
 		l.state.Started = true
-		return progress, l.observeSession(event.Session)
+		var err error
+		progress.WarmedUp, err = l.observeSession(event.Type, event.EventID, event.Session)
+		return progress, err
 	case "error":
 		// A provider refusal before the session started bills no duration.
 		l.state.Rejected = l.state.Rejected || !l.state.Started
@@ -171,27 +176,24 @@ func (l *OpenAILiveLedger) Observe(message []byte) (OpenAILiveProgress, error) {
 }
 
 // observeSession records acknowledged backend settings and the provider's own
-// session identity and expiry. Parameters: raw is a session snapshot. Returns:
+// session identity and expiry. Parameters: kind and eventID name the event and
+// raw is its session snapshot. Returns: whether it caused a backend warm-up, and
 // an accounting error for an invalid snapshot.
-func (l *OpenAILiveLedger) observeSession(raw json.RawMessage) error {
+func (l *OpenAILiveLedger) observeSession(kind, eventID string, raw json.RawMessage) (bool, error) {
 	if len(raw) == 0 {
-		return nil
+		return false, nil
 	}
 	var session struct {
 		ID         string          `json:"id"`
 		ExpiresAt  float64         `json:"expires_at"`
 		Triggers   json.RawMessage `json:"triggers"`
 		Delegation *struct {
-			Type      string `json:"type"`
-			Responses *struct {
-				Model       string `json:"model"`
-				MaxOutput   int64  `json:"max_output_tokens"`
-				ServiceTier string `json:"service_tier"`
-			} `json:"responses"`
+			Type      string          `json:"type"`
+			Responses json.RawMessage `json:"responses"`
 		} `json:"delegation"`
 	}
 	if err := json.Unmarshal(raw, &session); err != nil {
-		return l.issue("invalid GPT-Live session snapshot")
+		return false, l.issue("invalid GPT-Live session snapshot")
 	}
 	if session.ID != "" && len(session.ID) <= MaxIdentifierBytes {
 		l.state.SessionID = session.ID
@@ -204,17 +206,28 @@ func (l *OpenAILiveLedger) observeSession(raw json.RawMessage) error {
 		l.DeclareDecisions()
 	}
 	if session.Delegation == nil {
-		return nil
+		return false, nil
 	}
 	if session.Delegation.Type == "decisions" {
 		l.DeclareDecisions()
 	}
-	if session.Delegation.Responses == nil {
-		return nil
+	responses := session.Delegation.Responses
+	if len(responses) == 0 || string(responses) == "null" {
+		if session.Delegation.Type != "" && session.Delegation.Type != "responses" {
+			l.state.Configuration = liveNotDelegated
+		}
+		return false, nil
 	}
-	acked := session.Delegation.Responses
+	var acked struct {
+		Model       string `json:"model"`
+		MaxOutput   int64  `json:"max_output_tokens"`
+		ServiceTier string `json:"service_tier"`
+	}
+	if err := json.Unmarshal(responses, &acked); err != nil {
+		return false, l.issue("invalid GPT-Live backend settings")
+	}
 	if len(acked.Model) > MaxModelBytes || len(acked.ServiceTier) > MaxModelBytes {
-		return l.issue("GPT-Live backend settings exceed billing limits")
+		return false, l.issue("GPT-Live backend settings exceed billing limits")
 	}
 	if acked.Model != "" {
 		l.state.Backend.Model = acked.Model
@@ -225,7 +238,7 @@ func (l *OpenAILiveLedger) observeSession(raw json.RawMessage) error {
 	if acked.ServiceTier != "" {
 		l.state.Backend.ServiceTier = acked.ServiceTier
 	}
-	return nil
+	return l.observeConfiguration(kind, eventID, responses)
 }
 
 // observeUsage replaces the cumulative duration snapshot. Parameters: raw is
@@ -318,6 +331,7 @@ func (l *OpenAILiveLedger) observeBackend(progress OpenAILiveProgress, delegatio
 		Model       string                `json:"model"`
 		ServiceTier string                `json:"service_tier"`
 		MaxOutput   int64                 `json:"max_output_tokens"`
+		Previous    string                `json:"previous_response_id"`
 		Usage       *openAIResponsesUsage `json:"usage"`
 		Output      []json.RawMessage     `json:"output"`
 		ToolUsage   *struct {
@@ -331,6 +345,7 @@ func (l *OpenAILiveLedger) observeBackend(progress OpenAILiveProgress, delegatio
 		next, _ := l.startCall(progress, delegationID, response.ID, l.state.Backend)
 		return next, l.issue("invalid GPT-Live backend response")
 	}
+	l.continueFrom(response.Previous)
 	settings := l.state.Backend
 	if response.Model != "" && len(response.Model) <= MaxModelBytes {
 		settings.Model = response.Model
@@ -418,6 +433,7 @@ func (l *OpenAILiveLedger) observeBackend(progress OpenAILiveProgress, delegatio
 		return next, l.record(err)
 	}
 	record.Tokens = tokens
+	l.boundWarmUp(response.ID, response.Previous, tokens, nested.Type == "response.completed")
 	return l.finishCall(progress, response.ID, &record)
 }
 
@@ -557,12 +573,14 @@ func (l *OpenAILiveLedger) Refused() bool {
 
 // OpenAILiveEstimates supplies the conservative substitutes used for work whose
 // receipt is missing. Seconds bounds the whole session duration, Call prices one
-// backend call from its settings and DecisionInput is the input of one Decisions
-// evaluation.
+// backend call from its settings, DecisionInput is the input of one Decisions
+// evaluation and WarmUpInput that of a backend warm-up beyond the caller's own
+// configuration. Work whose substitute is empty is left out.
 type OpenAILiveEstimates struct {
 	Seconds       float64
 	Call          func(OpenAILiveCall) Record
 	DecisionInput int64
+	WarmUpInput   int64
 }
 
 // Final returns the complete billable ledger. Confirmed receipts are used as
@@ -621,6 +639,9 @@ func (l *OpenAILiveLedger) Final(estimates OpenAILiveEstimates) (*Ledger, bool) 
 	for _, record := range l.unobservedDecisions(estimates.DecisionInput) {
 		add(record)
 	}
+	for _, record := range l.warmUps(estimates.WarmUpInput) {
+		add(record)
+	}
 	return out, estimated
 }
 
@@ -641,7 +662,7 @@ func (l *OpenAILiveLedger) record(err error) error {
 // capacity reports whether the retained keys reached the ledger bound. It takes
 // no parameters and returns ErrLedgerLimit when the session must stop.
 func (l *OpenAILiveLedger) capacity() error {
-	if len(l.seen)+len(l.state.Decisions) >= maxLiveKeys {
+	if len(l.seen)+len(l.state.Decisions) >= maxLiveKeys || len(l.state.WarmUps) >= maxLiveWarmUps {
 		return l.stop()
 	}
 	return nil

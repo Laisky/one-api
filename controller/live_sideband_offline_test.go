@@ -21,8 +21,9 @@ import (
 func TestLiveSidebandFundsAndCheckpointsWhileDisconnected(t *testing.T) {
 	// The assumed calls of an outage have their own tests.
 	useFastLiveTimings(t, func(timings *liveEngineTimings) { timings.ReplayWindow = time.Hour })
-	// The balance covers the admission with one backend call, its receipt and 0.6 s.
-	env := newLiveEnv(t, liveTestDurationHold+liveTestCallEstimate+1_320+250)
+	// The balance covers the admission with the warm-up and one backend call, its receipt
+	// and 0.6 s.
+	env := newLiveEnv(t, liveTestDurationHold+liveTestWarmUp+liveTestCallEstimate+1_320+250)
 	env.sideband = func(conn *websocket.Conn, env *liveEnv) error {
 		if env.attaches.Load() == 1 {
 			env.attachCode.Store(http.StatusServiceUnavailable)
@@ -63,8 +64,8 @@ func TestLiveSidebandFundsAndCheckpointsWhileDisconnected(t *testing.T) {
 	used, row := env.settled(model.LiveSessionSettled)
 	require.Equal(t, int64(1), env.closes.Load())
 	require.Equal(t, last.ReservedQuota, row.ReservedQuota, "nothing more was reserved")
-	// 10 s = 4,166.7 quota and one receipt of 1,320, rounded once.
-	require.Equal(t, int64(5_487), used)
+	// 10 s = 4,166.7 quota and one receipt of 1,320, rounded once, and the warm-up.
+	require.Equal(t, 5_487+liveTestWarmUp, used)
 	require.Contains(t, row.SettlementLog, `"live_stop_reason":"insufficient_quota"`)
 }
 

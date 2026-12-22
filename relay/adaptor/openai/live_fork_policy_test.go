@@ -82,6 +82,50 @@ func TestLiveForkWithoutInheritedBackend(t *testing.T) {
 	require.Equal(t, realtime.OpenAILiveCall{Model: "gpt-6-sol", MaxOutput: 2048, ServiceTier: "default"}, policy.Backend())
 }
 
+// TestLiveBackendConfigurationSize checks the size that a hidden backend warm-up is charged
+// for: everything that the provider receives, and for a fork also what it inherits.
+func TestLiveBackendConfigurationSize(t *testing.T) {
+	t.Parallel()
+	size := func(frame []byte) int64 {
+		var sent struct {
+			Session struct {
+				Delegation struct {
+					Responses json.RawMessage `json:"responses"`
+				} `json:"delegation"`
+			} `json:"session"`
+		}
+		require.NoError(t, json.Unmarshal(frame, &sent))
+		return realtime.LiveConfigurationTokens(sent.Session.Delegation.Responses)
+	}
+	instructions := strings.Repeat("Be brief. ", 500)
+	start, err := ParseLiveSessionStart([]byte(`{"type":"session.start","session":{"model":"alias","delegation":{"type":"responses","responses":{"model":"gpt-6-sol","instructions":"` + instructions + `","tools":[{"type":"web_search"}]}}}}`))
+	require.NoError(t, err)
+	policy := testLivePolicy(nil)
+	frame, err := start.Admit("gpt-live-1.2", policy)
+	require.NoError(t, err)
+	require.Greater(t, policy.Configuration(), int64(6_000), "instructions and the hosted tool count")
+	require.Equal(t, size(frame), policy.Configuration())
+
+	inherited := liveSource
+	inherited.Configuration = policy.Configuration()
+	for _, override := range []string{`{}`, `{"delegation":{"responses":{"instructions":"` + instructions + `"}}}`} {
+		fork, err := ParseLiveForkStart([]byte(`{"type":"session.start","session":` + override + `}`))
+		require.NoError(t, err)
+		forked := testLivePolicy(nil)
+		forked.Inherit(inherited)
+		frame, err := fork.Admit(forked)
+		require.NoError(t, err)
+		require.Equal(t, policy.Configuration()+size(frame), forked.Configuration())
+	}
+
+	client, err := ParseLiveSessionStart([]byte(`{"type":"session.start","session":{"model":"alias","delegation":{"type":"client"}}}`))
+	require.NoError(t, err)
+	policy = testLivePolicy(nil)
+	_, err = client.Admit("gpt-live-1.2", policy)
+	require.NoError(t, err)
+	require.Zero(t, policy.Configuration())
+}
+
 // TestLiveForkRefusals covers forks the gateway cannot bill or that would change the
 // source's model.
 func TestLiveForkRefusals(t *testing.T) {

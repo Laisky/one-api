@@ -47,7 +47,7 @@ func TestGPTLiveRecoveryKeepsToolAttribution(t *testing.T) {
 	})
 	recoverLiveSessions(context.Background())
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(25_000+1_320+1_250), used)
+	require.Equal(t, 25_000+1_320+1_250+liveTestStatedWarmUp, used)
 }
 
 // TestGPTLiveGapAssumesDeclaredTools checks that a call assumed for an unobserved period
@@ -69,7 +69,7 @@ func TestGPTLiveGapAssumesDeclaredTools(t *testing.T) {
 	recoverLiveSessions(context.Background())
 	used, _ := env.settled(model.LiveSessionSettled)
 	// Two calls with one $0.01 search and one $0.12 container session each.
-	require.Equal(t, 25_000+2*(liveAssumedCall+5_000+60_000), used)
+	require.Equal(t, 25_000+2*(liveAssumedCall+5_000+60_000)+liveTestStatedWarmUp, used)
 }
 
 // TestGPTLiveMalformedChannelConfig checks a channel whose config has one member of the
@@ -140,8 +140,8 @@ func TestGPTLiveSilentLinkAssumesWork(t *testing.T) {
 	code, body := env.post(webrtcBackend)
 	require.Equal(t, http.StatusCreated, code, body)
 	used, row := env.settled(model.LiveSessionSettled)
-	require.Equal(t, 25_000+liveAssumedCall, used)
-	require.Contains(t, row.SettlementLog, `"estimated_charge":true`)
+	require.Equal(t, 25_000+liveAssumedCall+liveTestWarmUp, used)
+	require.Contains(t, row.SettlementLog, "backend_work_unobserved")
 }
 
 // TestGPTLiveGapAssumesDecisions checks that Decisions which can have run while no
@@ -299,13 +299,13 @@ func TestGPTLivePricesSurviveChannelEdits(t *testing.T) {
 			recoverLiveSessions(context.Background())
 			used, _ := env.settled(model.LiveSessionSettled)
 			if !env.channelGone {
-				require.Equal(t, int64(25_000+observed), used)
+				require.Equal(t, 25_000+observed+10*liveTestSearchWarmUp, used)
 				return
 			}
 			// The session can run unobserved for 30 minutes: 1,815 s of session time and one
 			// assumed call with one search per started 10 s, all at the admitted prices.
 			call := float64(10*liveAssumedCall + 250_000)
-			require.InDelta(t, observed+756_250+180.5*call, float64(used), call/2+5_000)
+			require.InDelta(t, float64(observed+756_250+10*liveTestSearchWarmUp)+180.5*call, float64(used), call/2+5_000)
 		})
 	}
 }

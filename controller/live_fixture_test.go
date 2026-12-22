@@ -42,6 +42,13 @@ const (
 	// liveTestCallEstimate is one gpt-6-sol call without a receipt: 131,072 written
 	// input tokens and the default 2,048 output tokens.
 	liveTestCallEstimate = int64(131_072*5/4 + 2_048*5)
+	// liveTestWarmUp is the hidden backend warm-up of a gpt-6-sol session without
+	// instructions and tools: 512 input tokens and 29 for its 71-byte configuration.
+	// liveTestStatedWarmUp knows only the 21 bytes that liveStarted states, and
+	// liveTestSearchWarmUp adds the web_search tool.
+	liveTestWarmUp       = int64(512 + 29)
+	liveTestStatedWarmUp = int64(512 + 9)
+	liveTestSearchWarmUp = int64(512 + 42 + 4_096)
 	liveTestUserUUID     = "018f0000-0000-7000-8000-000000009701"
 	liveTestTokenUUID    = "018f0000-0000-7000-8000-000000009702"
 	liveTestChannelUUID  = "018f0000-0000-7000-8000-000000009703"

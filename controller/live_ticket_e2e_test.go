@@ -42,11 +42,13 @@ func TestGPTLiveTicketSessionSettlesExactly(t *testing.T) {
 
 	env.connect(sent[0].app)
 	used, row := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(33_820), used)
+	require.Equal(t, 33_820+liveTestWarmUp, used)
 	require.Equal(t, liveTestSessionID, row.ProviderSessionID)
 	require.Equal(t, liveTestModel, row.Model)
 	require.Equal(t, "live-user", row.Username)
-	require.NotContains(t, row.SettlementLog, "estimated_charge", "the whole session was observed")
+	for _, label := range []string{"unconfirmed_session_duration", "backend_work_unobserved", "backend_receipt_missing"} {
+		require.NotContains(t, row.SettlementLog, label, "the whole session was observed")
+	}
 }
 
 // TestGPTLiveUnusedTicketIsFree checks that a ticket neither debits nor holds quota,
@@ -205,10 +207,10 @@ func TestGPTLiveTicketRefresh(t *testing.T) {
 		first  bool
 		want   int64
 	}{
-		// 60 s cost 25,000; the refreshed settings add a delegated backend whose
-		// 1,320-quota receipt is charged.
-		"kept":                    {http.StatusOK, liveTicketID, false, 26_320},
-		"replaced":                {http.StatusCreated, "lvc_test_2", false, 26_320},
+		// 60 s cost 25,000; the refreshed settings add a delegated backend whose warm-up
+		// and 1,320-quota receipt are charged.
+		"kept":                    {http.StatusOK, liveTicketID, false, 26_320 + liveTestWarmUp},
+		"replaced":                {http.StatusCreated, "lvc_test_2", false, 26_320 + liveTestWarmUp},
 		"replaced, old one races": {http.StatusCreated, "lvc_test_2", true, 25_000},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -300,7 +302,7 @@ func TestGPTLiveTicketUnfundedPayerIsClosedAndCharged(t *testing.T) {
 	env.connect(app)
 	used, row := env.settled(model.LiveSessionSettled)
 	require.Equal(t, int64(1), env.closes.Load())
-	require.Equal(t, int64(2_084), used)
+	require.Equal(t, 2_084+liveTestStatedWarmUp, used)
 	require.Contains(t, row.SettlementLog, `"live_stop_reason":"insufficient_quota"`)
 }
 
@@ -338,13 +340,13 @@ func TestGPTLiveTicketRedeliveredConcurrently(t *testing.T) {
 		require.Equal(t, http.StatusOK, code)
 	}
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(33_820), used)
+	require.Equal(t, 33_820+liveTestWarmUp, used)
 	code, _ := env.deliver(delivery{event: event})
 	require.Equal(t, http.StatusOK, code)
 	require.NoError(t, model.WaitForBackgroundWorkers(context.Background()))
 	require.Equal(t, int64(1), env.sessions())
 	require.Equal(t, int64(1), env.attaches.Load())
-	env.requireWallet(33_820)
+	env.requireWallet(33_820 + liveTestWarmUp)
 }
 
 // TestGPTLiveTicketLateWebhook checks a webhook that arrives after the session ended and
@@ -361,8 +363,8 @@ func TestGPTLiveTicketLateWebhook(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, body)
 	used, row := env.settled(model.LiveSessionSettled)
 	// 125 minutes and 15 s of initialization, and one assumed call per 10 s of them.
-	require.Equal(t, int64(3_131_250+750*(40_960+2_048*5)), used)
-	require.Contains(t, row.SettlementLog, `"estimated_charge":true`)
+	require.Equal(t, 3_131_250+750*(40_960+2_048*5)+liveTestWarmUp, used)
+	require.Contains(t, row.SettlementLog, "backend_work_unobserved")
 }
 
 // TestGPTLiveTicketStartIsBounded checks that an implausible event time neither stretches a
@@ -411,7 +413,7 @@ func TestGPTLiveTicketCrashBeforeMonitorIsRecovered(t *testing.T) {
 	env.sideband = play([]string{liveStarted, liveDelegation1, liveReceipt1, liveClosed(70, 20)}, false)
 	recoverLiveSessions(context.Background())
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(33_820), used)
+	require.Equal(t, 33_820+liveTestWarmUp, used)
 }
 
 // TestGPTLiveTicketsDuringShutdown checks a stopping gateway: it issues no ticket and
@@ -462,7 +464,7 @@ func TestGPTLiveLoggingDisabledStaysDisabled(t *testing.T) {
 	require.NoError(t, model.LOG_DB.Where("1 = 1").Delete(&model.Log{}).Error)
 	recoverLiveSessions(context.Background())
 	row := env.awaitRow("the session must settle", func(row model.LiveSession) bool { return row.State == model.LiveSessionSettled })
-	require.Equal(t, int64(25_000), row.FinalQuota)
+	require.Equal(t, 25_000+liveTestStatedWarmUp, row.FinalQuota)
 	var logs int64
 	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Count(&logs).Error)
 	require.Zero(t, logs)

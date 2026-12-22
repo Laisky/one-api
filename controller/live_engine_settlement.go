@@ -49,7 +49,7 @@ func (e *liveEngine) quoteLocked(end time.Time, extra time.Duration) liveQuote {
 	}
 	elapsed := max(end.Sub(e.started), 0) + extra + liveSessionInit
 	ledger, estimated := e.ledger.Final(realtime.OpenAILiveEstimates{Seconds: elapsed.Seconds(), Call: e.estimateCall(e.largestCallLocked()),
-		DecisionInput: max(liveDecisionTypicalInput, e.ledger.LargestDecision())})
+		DecisionInput: max(liveDecisionTypicalInput, e.ledger.LargestDecision()), WarmUpInput: liveWarmUpTypicalInput})
 	if extra > 0 {
 		e.reserveNextCallLocked(ledger)
 	}
@@ -349,9 +349,10 @@ func (e *liveEngine) settlementDetail(quote liveQuote, end time.Time, total int6
 	var active, paused, video float64
 	calls := 0
 	for _, record := range quote.usage.Realtime.Records {
-		if record.Duration {
+		switch {
+		case record.Duration:
 			active, paused, video = active+record.Seconds, paused+record.PausedSeconds, video+record.VideoSeconds
-		} else {
+		case record.Estimate != realtime.LiveWarmUpEstimate:
 			calls++
 		}
 	}

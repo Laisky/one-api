@@ -46,7 +46,7 @@ func TestGPTLiveWebRTCSessionSettlesExactly(t *testing.T) {
 	require.Contains(t, body, liveTestSessionID)
 	require.Contains(t, body, "m=audio")
 	used, row := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(33_820), used)
+	require.Equal(t, 33_820+liveTestWarmUp, used)
 	require.Equal(t, liveTestSessionID, row.ProviderSessionID)
 
 	received, _ := env.received.Load().(string)
@@ -109,7 +109,7 @@ func TestGPTLiveWebRTCExhaustionClosesThroughSideband(t *testing.T) {
 	require.Equal(t, http.StatusCreated, code, body)
 	used, row := env.settled(model.LiveSessionSettled)
 	require.Equal(t, int64(1), env.closes.Load(), "the sideband asked the provider to close")
-	require.Equal(t, 2_084+2*liveTestCallEstimate, used)
+	require.Equal(t, 2_084+2*liveTestCallEstimate+liveTestWarmUp, used)
 	require.Contains(t, row.SettlementLog, `"live_stop_reason":"insufficient_quota"`)
 }
 
@@ -132,15 +132,15 @@ func TestGPTLiveWebRTCCreationOutcomes(t *testing.T) {
 	}{
 		"refused":   {reply(400, `{"error":{"type":"invalid_request_error","code":"invalid_sdp","message":"The SDP offer is invalid."}}`), 400, 0, model.LiveSessionFailed, "The SDP offer is invalid."},
 		"provider":  {reply(500, `{"error":{"message":"server error"}}`), 500, 0, model.LiveSessionFailed, ""},
-		"gateway":   {reply(502, `bad gateway`), 502, liveTestDurationHold, model.LiveSessionSettled, "did not confirm"},
-		"no id":     {reply(201, `{"session":{},"transport":{"type":"webrtc","sdp":"v=0"}}`), 502, liveTestDurationHold, model.LiveSessionSettled, "did not confirm"},
-		"unsafe id": {reply(201, `{"session":{"id":"../x"},"transport":{"type":"webrtc","sdp":"v=0"}}`), 502, liveTestDurationHold, model.LiveSessionSettled, "did not confirm"},
+		"gateway":   {reply(502, `bad gateway`), 502, liveTestDurationHold + liveTestWarmUp, model.LiveSessionSettled, "did not confirm"},
+		"no id":     {reply(201, `{"session":{},"transport":{"type":"webrtc","sdp":"v=0"}}`), 502, liveTestDurationHold + liveTestWarmUp, model.LiveSessionSettled, "did not confirm"},
+		"unsafe id": {reply(201, `{"session":{"id":"../x"},"transport":{"type":"webrtc","sdp":"v=0"}}`), 502, liveTestDurationHold + liveTestWarmUp, model.LiveSessionSettled, "did not confirm"},
 		"cut": {func(w http.ResponseWriter, _ *http.Request) {
 			conn, _, err := w.(http.Hijacker).Hijack()
 			if err == nil {
 				_ = conn.Close()
 			}
-		}, 502, liveTestDurationHold, model.LiveSessionSettled, "did not confirm"},
+		}, 502, liveTestDurationHold + liveTestWarmUp, model.LiveSessionSettled, "did not confirm"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newLiveEnv(t, liveTestQuota)
@@ -226,11 +226,11 @@ func TestGPTLiveWebRTCReconnectGap(t *testing.T) {
 			code, body := env.post(webrtcBackend)
 			require.Equal(t, http.StatusCreated, code, body)
 			used, row := env.settled(model.LiveSessionSettled)
-			want := int64(25_000 + 1_320)
+			want := 25_000 + 1_320 + liveTestWarmUp
 			if outage > 0 {
 				// One assumed gpt-6-sol call: 32,768 written input and 2,048 output tokens.
 				want += 32_768*5/4 + 2_048*5
-				require.Contains(t, row.SettlementLog, `"estimated_charge":true`)
+				require.Contains(t, row.SettlementLog, "backend_work_unobserved")
 			}
 			require.Equal(t, want, used)
 		})
@@ -309,6 +309,6 @@ func TestGPTLiveWebRTCShutdownDetachesThenAdopts(t *testing.T) {
 	recoverLiveSessions(context.Background())
 	used, _ := env.settled(model.LiveSessionSettled)
 	require.Equal(t, int64(2), env.attaches.Load())
-	// 80 s = 33,333.3 quota plus the 1,320-quota receipt, rounded once.
-	require.Equal(t, int64(34_654), used)
+	// 80 s = 33,333.3 quota plus the 1,320-quota receipt, rounded once, and the warm-up.
+	require.Equal(t, 34_654+liveTestWarmUp, used)
 }

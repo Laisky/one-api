@@ -98,7 +98,8 @@ func runningLiveSession(c *gin.Context) (*model.LiveSession, *liveAdmission, boo
 // record is the session and ledger its evidence. Returns: the policy, or a refusal when
 // the caller may not use the session's delegated model or its Decisions.
 func (a *liveAdmission) inheritedPolicy(record *model.LiveSession, ledger *realtime.OpenAILiveLedger) (*openai.LiveSessionPolicy, error) {
-	inherited := openai.LiveInheritance{ClientModel: record.OriginModel, UpstreamModel: record.Model, Backend: ledger.Backend()}
+	inherited := openai.LiveInheritance{ClientModel: record.OriginModel, UpstreamModel: record.Model, Backend: ledger.Backend(),
+		Configuration: ledger.Configuration()}
 	if inherited.Backend.Model != "" {
 		name, err := a.callerModel(inherited.Backend.Model)
 		if err != nil {

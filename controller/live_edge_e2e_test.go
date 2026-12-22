@@ -41,7 +41,7 @@ func TestGPTLiveWebRTCAbandonedCreationIsClosed(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	used, _ := env.settled(model.LiveSessionSettled)
 	require.Equal(t, int64(1), env.closes.Load())
-	require.Equal(t, int64(1_250), used)
+	require.Equal(t, 1_250+liveTestStatedWarmUp, used)
 }
 
 // TestGPTLiveForkKeepsSourcePrices checks that a fork is charged for what the provider
@@ -70,7 +70,7 @@ func TestGPTLiveForkKeepsSourcePrices(t *testing.T) {
 	used, row := env.settled(model.LiveSessionSettled)
 	require.Equal(t, "gpt-live-1.2", row.Model, "the provider keeps the source's model")
 	// A 4 GB container session costs $0.12.
-	require.Equal(t, int64(25_000+1_320+60_000), used)
+	require.Equal(t, 25_000+1_320+60_000+liveTestWarmUp, used)
 }
 
 // TestGPTLiveRecoveryOfUnansweredCall checks an outbound call whose owner stopped while

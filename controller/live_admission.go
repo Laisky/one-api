@@ -271,6 +271,7 @@ func (a *liveAdmission) priceTools(modelName string, tools map[string]int64) (ma
 func newLiveLedger(policy *openai.LiveSessionPolicy, video bool) *realtime.OpenAILiveLedger {
 	ledger := realtime.NewOpenAILiveLedger()
 	ledger.SetBackend(policy.Backend())
+	ledger.SetConfiguration(policy.Configuration())
 	ledger.SetVideo(video)
 	if policy.Deciding() {
 		ledger.DeclareDecisions()

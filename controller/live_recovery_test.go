@@ -55,7 +55,7 @@ func TestGPTLiveRecoveryAssumesUnobservedWork(t *testing.T) {
 	})
 	recoverLiveSessions(context.Background())
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(50_000+1_320+3*(32_768*5/4+2_048*5)), used)
+	require.Equal(t, 50_000+1_320+3*(32_768*5/4+2_048*5)+liveTestStatedWarmUp, used)
 }
 
 // TestGPTLiveRecoveryDuringCreation checks a row whose provider answer was never
@@ -69,7 +69,7 @@ func TestGPTLiveRecoveryDuringCreation(t *testing.T) {
 	})
 	recoverLiveSessions(context.Background())
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, liveTestDurationHold, used)
+	require.Equal(t, liveTestDurationHold+512, used, "the configuration of the warm-up is unknown")
 	require.Zero(t, env.attaches.Load())
 }
 
@@ -86,8 +86,9 @@ func TestGPTLiveRecoveryWebSocketCrash(t *testing.T) {
 	})
 	recoverLiveSessions(context.Background())
 	used, _ := env.settled(model.LiveSessionSettled)
-	// Two minutes until the lease ended plus 15 s of initialization = 56,250.
-	require.InDelta(t, 56_250, used, 5)
+	// Two minutes until the lease ended plus 15 s of initialization = 56,250, and the
+	// backend warm-up.
+	require.InDelta(t, 56_250+liveTestStatedWarmUp, used, 5)
 	require.Zero(t, env.attaches.Load())
 }
 
@@ -165,7 +166,7 @@ func TestGPTLiveSettlementCrashIsExactlyOnce(t *testing.T) {
 			}
 			passes.Wait()
 			used, _ := env.settled(model.LiveSessionSettled)
-			require.Equal(t, int64(25_000+1_320), used)
+			require.Equal(t, 25_000+1_320+liveTestWarmUp, used)
 			recoverLiveSessions(context.Background())
 			env.requireWallet(used)
 		})

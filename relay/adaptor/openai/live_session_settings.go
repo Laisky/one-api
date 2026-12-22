@@ -29,6 +29,9 @@ type liveBackendSettings struct {
 	granted   string
 	maxOutput int64
 	ownLimit  bool
+	// configuration is the estimated input of the whole configuration. A sparse change
+	// adds to it, because it need not replace what it states.
+	configuration int64
 }
 
 // equal reports whether two requests are the same. Parameters: other is the second one.

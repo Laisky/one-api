@@ -102,9 +102,9 @@ func TestGPTLiveQuietProviderKeepsRunning(t *testing.T) {
 			env := newLiveEnv(t, liveTestQuota)
 			start(env)
 			used, row := env.settled(model.LiveSessionSettled)
-			require.Equal(t, int64(25_000), used, "nothing is assumed for a quiet session")
+			require.Equal(t, 25_000+liveTestWarmUp, used, "no call is assumed for a quiet session")
 			require.LessOrEqual(t, env.attaches.Load(), int64(1))
-			require.NotContains(t, row.SettlementLog, `"estimated_charge":true`)
+			require.NotContains(t, row.SettlementLog, "backend_work_unobserved")
 		})
 	}
 }
@@ -196,7 +196,7 @@ func TestGPTLiveTicketSessionKeepsPrices(t *testing.T) {
 	require.InDelta(t, 10, restored.pricing.ChannelModelConfigs["gpt-6-sol"].Ratio, 1e-9)
 	close(first)
 	used, settled := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(25_000+13_200), used)
+	require.Equal(t, 25_000+13_200+10*liveTestWarmUp, used)
 	require.Empty(t, settled.ChannelPricing, "a settled session needs no prices")
 }
 

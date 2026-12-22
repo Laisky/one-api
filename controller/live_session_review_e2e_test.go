@@ -54,7 +54,7 @@ func TestReviewLiveSparseAndExactEventE2E(t *testing.T) {
 	types, _ := readUntilClose(client)
 	require.Contains(t, types, "session.closed")
 	used, _ := env.settled(model.LiveSessionSettled)
-	require.Equal(t, int64(417), used)
+	require.Equal(t, 417+liveTestWarmUp, used)
 }
 
 // TestGPTLiveWebRTCDrainIsBoundedWhenProviderIgnoresClose checks a session that is closed

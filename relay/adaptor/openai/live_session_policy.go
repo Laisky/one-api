@@ -94,6 +94,14 @@ func (p *LiveSessionPolicy) Backend() realtime.OpenAILiveCall {
 	return realtime.OpenAILiveCall{Model: p.latest.granted, MaxOutput: p.latest.maxOutput, ServiceTier: p.latest.request.ServiceTier}
 }
 
+// Configuration returns the estimated input tokens of the delegated Responses
+// configuration, 0 without one. It takes no parameters.
+func (p *LiveSessionPolicy) Configuration() int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.latest.configuration
+}
+
 // Deciding reports whether the admitted settings start Decisions evaluations by
 // themselves. It takes no parameters.
 func (p *LiveSessionPolicy) Deciding() bool {
@@ -374,7 +382,8 @@ func (p *LiveSessionPolicy) admitResponses(delegation map[string]json.RawMessage
 	if err := setLiveMember(delegation, "responses", responses); err != nil {
 		return err
 	}
-	p.latest = liveBackendSettings{request: next, granted: grant.Model, maxOutput: limit, ownLimit: own}
+	p.latest = liveBackendSettings{request: next, granted: grant.Model, maxOutput: limit, ownLimit: own,
+		configuration: p.latest.configuration + realtime.LiveConfigurationTokens(delegation["responses"])}
 	p.rememberName(grant.Model, next.Model)
 	return nil
 }

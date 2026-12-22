@@ -29,15 +29,21 @@ type openAILiveState struct {
 	// Orphan counts the hosted tools of calls that could not be identified.
 	Orphan *liveCallState `json:"orphan,omitempty"`
 	// Deciding is documented on DeclareDecisions.
-	Deciding            bool              `json:"deciding,omitempty"`
-	LargestDecision     int64             `json:"largest_decision,omitempty"`
-	UnobservedDecisions int               `json:"unobserved_decisions,omitempty"`
-	Snapshot            bool              `json:"snapshot,omitempty"`
-	Started             bool              `json:"started,omitempty"`
-	Rejected            bool              `json:"rejected,omitempty"`
-	Closed              bool              `json:"closed,omitempty"`
-	Video               bool              `json:"video,omitempty"`
-	Carried             int64             `json:"carried,omitempty"`
+	Deciding            bool  `json:"deciding,omitempty"`
+	LargestDecision     int64 `json:"largest_decision,omitempty"`
+	UnobservedDecisions int   `json:"unobserved_decisions,omitempty"`
+	Snapshot            bool  `json:"snapshot,omitempty"`
+	Started             bool  `json:"started,omitempty"`
+	Rejected            bool  `json:"rejected,omitempty"`
+	Closed              bool  `json:"closed,omitempty"`
+	Video               bool  `json:"video,omitempty"`
+	Carried             int64 `json:"carried,omitempty"`
+	// Configuration identifies the backend configuration that the provider stated last,
+	// ConfigurationTokens is the estimated size of the one in force and WarmUps lists the
+	// hidden warm-ups in their order.
+	Configuration       string            `json:"configuration,omitempty"`
+	ConfigurationTokens int64             `json:"configuration_tokens,omitempty"`
+	WarmUps             []liveWarmUp      `json:"warm_ups,omitempty"`
 	ToolPrices          map[string]string `json:"tool_prices,omitempty"`
 }
 
@@ -77,6 +83,11 @@ func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 		state.LargestDecision < 0 || len(state.Delegations) > maxLiveDelegations {
 		return nil, errors.WithStack(ErrLedgerLimit)
 	}
+	if err := l.validateWarmUps(); err != nil {
+		return nil, err
+	}
+	// Evidence of an older version lists none.
+	l.startBackend()
 	var input, output int64
 	for _, record := range append(append([]Record(nil), state.Records...), state.Decisions...) {
 		if err := record.Tokens.Validate(); err != nil {
