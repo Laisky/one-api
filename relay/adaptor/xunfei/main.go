@@ -1,6 +1,7 @@
 package xunfei
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
+	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -238,21 +241,39 @@ func buildXunfeiAuthUrl(hostUrl string, apiKey, apiSecret string) (string, error
 	return callUrl, nil
 }
 
+// StreamHandler asks Spark and streams its answer. Parameters: c is the request context,
+// meta the attempt, textRequest the Chat request, and appId, apiSecret and apiKey the
+// account. Returns: any error, and the usage of the answer.
 func StreamHandler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpenAIRequest, appId string, apiSecret string, apiKey string) (*model.ErrorWithStatusCode, *model.Usage) {
 	domain, authUrl, err := getXunfeiAuthUrl(meta.Config.APIVersion, apiKey, apiSecret)
 	if err != nil {
 		return openai.ErrorWrapper(err, "xunfei_auth_url_failed", http.StatusInternalServerError), nil
 	}
-	dataChan, stopChan, err := xunfeiMakeRequest(textRequest, domain, authUrl, appId)
+	return relayAnswer(c, textRequest, domain, authUrl, appId, true)
+}
+
+// relayAnswer sends the request to Spark and renders the answer. The provider connection
+// ends with this call, also when the client leaves before the answer is complete.
+// Parameters: c is the request context, textRequest the Chat request, domain Spark's
+// name of the model, authUrl the signed address, appId the application and stream
+// whether the client asked for a stream. Returns: any error, and the usage.
+func relayAnswer(c *gin.Context, textRequest model.GeneralOpenAIRequest, domain, authUrl, appId string, stream bool) (*model.ErrorWithStatusCode, *model.Usage) {
+	ctx, cancel := context.WithCancel(c.Request.Context())
+	defer cancel()
+	dataChan, stopChan, err := xunfeiMakeRequest(ctx, gmw.GetLogger(c), textRequest, domain, authUrl, appId)
 	if err != nil {
 		return openai.ErrorWrapper(err, "xunfei_request_failed", http.StatusInternalServerError), nil
 	}
-	return streamAnswer(c, dataChan, stopChan)
+	if stream {
+		return streamAnswer(c, dataChan, stopChan)
+	}
+	return bufferAnswer(c, dataChan, stopChan)
 }
 
 // streamAnswer renders the frames of a Spark answer as a Chat stream. Parameters: c is
 // the request context, dataChan delivers the frames and stopChan the end of the
-// connection. Returns: no error, and the usage that Spark reports in its last frame.
+// connection. Returns: no error, and the usage that Spark reports in its last frame,
+// which is empty when the client leaves before it.
 func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan bool) (*model.ErrorWithStatusCode, *model.Usage) {
 	lg := gmw.GetLogger(c)
 	common.SetEventStreamHeaders(c)
@@ -280,21 +301,22 @@ func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 			}
 			openai_compatible.FinalizeStreamWithBridge(c, &usage)
 			return false
+		case <-c.Request.Context().Done():
+			return false // nobody reads the rest
 		}
 	})
 	return nil, &usage
 }
 
+// Handler asks Spark and renders its answer as one chat completion. Parameters: c is the
+// request context, meta the attempt, textRequest the Chat request, and appId, apiSecret
+// and apiKey the account. Returns: any error, and the usage of the answer.
 func Handler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpenAIRequest, appId string, apiSecret string, apiKey string) (*model.ErrorWithStatusCode, *model.Usage) {
 	domain, authUrl, err := getXunfeiAuthUrl(meta.Config.APIVersion, apiKey, apiSecret)
 	if err != nil {
 		return openai.ErrorWrapper(err, "xunfei_auth_url_failed", http.StatusInternalServerError), nil
 	}
-	dataChan, stopChan, err := xunfeiMakeRequest(textRequest, domain, authUrl, appId)
-	if err != nil {
-		return openai.ErrorWrapper(err, "xunfei_request_failed", http.StatusInternalServerError), nil
-	}
-	return bufferAnswer(c, dataChan, stopChan)
+	return relayAnswer(c, textRequest, domain, authUrl, appId, false)
 }
 
 // bufferAnswer collects the frames of a Spark answer and renders one chat completion.
@@ -322,6 +344,8 @@ func bufferAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 				call = requested
 			}
 		case stop = <-stopChan:
+		case <-c.Request.Context().Done():
+			stop = true // the client left, and what arrived is paid
 		}
 	}
 	empty := len(xunfeiResponse.Payload.Choices.Text) == 0
@@ -351,17 +375,29 @@ func bufferAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 	return nil, &response.Usage
 }
 
-func xunfeiMakeRequest(textRequest model.GeneralOpenAIRequest, domain, authUrl, appId string) (chan ChatResponse, chan bool, error) {
+// xunfeiMakeRequest opens a Spark connection, sends the request and reads the answer in
+// the background. The connection and its reader end with the answer or with ctx,
+// whichever comes first. Parameters: ctx is the lifetime of the connection, which the
+// caller must cancel, lg the request's logger, textRequest the Chat request, domain
+// Spark's name of the model, authUrl the signed address and appId the application.
+// Returns: a channel with the frames, one that reports the end of the answer, and any
+// error up to the first frame.
+func xunfeiMakeRequest(ctx context.Context, lg glog.Logger, textRequest model.GeneralOpenAIRequest, domain, authUrl, appId string) (<-chan ChatResponse, <-chan bool, error) {
 	d := websocket.Dialer{
 		HandshakeTimeout: 5 * time.Second,
 	}
-	conn, resp, err := d.Dial(authUrl, nil)
-	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+	conn, _, err := d.DialContext(ctx, authUrl, nil)
+	if err != nil {
 		return nil, nil, errors.Wrap(err, "dial xunfei websocket")
 	}
-	data := requestOpenAI2Xunfei(textRequest, appId, domain)
-	err = conn.WriteJSON(data)
-	if err != nil {
+	closeConn := func() {
+		if err := conn.Close(); err != nil {
+			lg.Debug("close xunfei websocket", zap.Error(err))
+		}
+	}
+	// A blocked read ends only when the connection is closed.
+	stillOpen := context.AfterFunc(ctx, closeConn)
+	if err = conn.WriteJSON(requestOpenAI2Xunfei(textRequest, appId, domain)); err != nil {
 		return nil, nil, errors.Wrap(err, "write xunfei request")
 	}
 	_, msg, err := conn.ReadMessage()
@@ -372,31 +408,36 @@ func xunfeiMakeRequest(textRequest model.GeneralOpenAIRequest, domain, authUrl, 
 	dataChan := make(chan ChatResponse)
 	stopChan := make(chan bool)
 	go func() {
-		for {
-			if msg == nil {
-				_, msg, err = conn.ReadMessage()
-				if err != nil {
-					// cannot use request-scoped logger in this helper without context
-					break
-				}
+		defer func() {
+			if stillOpen() {
+				closeConn()
 			}
+		}()
+		for {
 			var response ChatResponse
-			err = json.Unmarshal(msg, &response)
-			if err != nil {
-				// cannot use request-scoped logger in this helper without context
+			if err := json.Unmarshal(msg, &response); err != nil {
+				lg.Warn("decode xunfei frame", zap.Error(logger.RedactJSONErrorValue(err)))
 				break
 			}
-			msg = nil
-			dataChan <- response
+			select {
+			case dataChan <- response:
+			case <-ctx.Done():
+				return
+			}
 			if response.Payload.Choices.Status == 2 {
-				err := conn.Close()
-				if err != nil {
-					// cannot use request-scoped logger in this helper without context
+				break
+			}
+			if _, msg, err = conn.ReadMessage(); err != nil {
+				if ctx.Err() == nil {
+					lg.Warn("xunfei connection ended before the last frame", zap.Error(err))
 				}
 				break
 			}
 		}
-		stopChan <- true
+		select {
+		case stopChan <- true:
+		case <-ctx.Done():
+		}
 	}()
 
 	return dataChan, stopChan, nil
