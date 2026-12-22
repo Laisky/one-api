@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/deepseek"
 	"github.com/Laisky/one-api/relay/adaptor/groq"
@@ -31,6 +32,7 @@ const (
 // with which a provider explains its answer, buffered and streamed, and that a member of
 // another kind neither breaks a paid answer nor is passed on when the answer is rebuilt.
 func TestChatKeepsProviderAnswerFields(t *testing.T) {
+	longPage := strings.Repeat("page ", commonsse.DefaultLineBufferSize/4) // a line that is decoded as a stream
 	for name, tc := range map[string]struct {
 		channel             int
 		message, root, want string
@@ -40,6 +42,7 @@ func TestChatKeepsProviderAnswerFields(t *testing.T) {
 		"openrouter_reasoning_details":  {channel: channeltype.OpenRouter, message: `,"reasoning_details":` + openRouterReasoning, want: `"reasoning_details":` + openRouterReasoning},
 		"openrouter_annotation_content": {channel: channeltype.OpenRouter, message: `,"annotations":` + openRouterCitedContent, want: `"content":"excerpt"`},
 		"zhipu_web_search":              {channel: channeltype.Zhipu, root: `"web_search":` + zhipuSearchResults + `,`, want: `"web_search":` + zhipuSearchResults},
+		"zhipu_long_web_search":         {channel: channeltype.Zhipu, root: `"web_search":[{"content":"` + longPage + `"}],`, want: longPage},
 		"no_list":                       {channel: channeltype.Groq, message: `,"executed_tools":{"note":"odd"},"reasoning_details":"odd"`, want: `"Done."`, absent: "odd"},
 		"no_member":                     {channel: channeltype.Zhipu, want: `"Done."`, absent: "web_search"},
 	} {
