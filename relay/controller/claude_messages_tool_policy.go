@@ -155,9 +155,10 @@ func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
 }
 
 // collectClaudeServerCapabilities classifies every capability requested by a
-// raw Claude Messages body, including tools that its messages define. Parameters: raw is the request JSON. Returns: the
-// reservation use bound per canonical capability, the unknown tool types, or a
-// validation error for malformed tool declarations.
+// raw Claude Messages body, including tools that its messages define.
+// Parameters: raw is the request JSON. Returns: the reservation use bound per
+// canonical capability, the unknown tool types, or a validation error for
+// malformed tool declarations.
 func collectClaudeServerCapabilities(raw []byte) (map[string]int64, []string, error) {
 	fields, err := scanExactJSONFields(raw, claudeCapabilityRootFields)
 	if err != nil {

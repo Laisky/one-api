@@ -17,7 +17,8 @@ import (
 // at the scanned level, while escaped exact spellings and nested keys are fine.
 func TestScanExactJSONFields(t *testing.T) {
 	t.Parallel()
-	values, err := scanExactJSONFields([]byte(`{"tools":[{"Tools":1}],"model":"x","container":null,"metadata":{"TOOLS":true}}`), claudeCapabilityRootFields)
+	fields := []string{"tools", "mcp_servers", "container"}
+	values, err := scanExactJSONFields([]byte(`{"tools":[{"Tools":1}],"model":"x","container":null,"metadata":{"TOOLS":true}}`), fields)
 	require.NoError(t, err)
 	require.JSONEq(t, `[{"Tools":1}]`, string(values["tools"]))
 	require.Equal(t, "null", string(values["container"]))
@@ -26,8 +27,10 @@ func TestScanExactJSONFields(t *testing.T) {
 		`{"mcp-servers":[]}`, `{"MCP_SERVERS":[]}`, `{"mcpServers":[]}`, `{"Container":"x"}`,
 		`{"tools":[],"tools":[]}`, `{"toolſ":[]}`, `[]`, `{"tools":`,
 	} {
-		_, err := scanExactJSONFields([]byte(body), claudeCapabilityRootFields)
+		_, err := scanExactJSONFields([]byte(body), fields)
 		require.Error(t, err, body)
+		_, _, err = collectClaudeServerCapabilities([]byte(body))
+		require.Error(t, err, "admission must refuse %s", body)
 	}
 }
 
