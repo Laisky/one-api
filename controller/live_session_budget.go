@@ -57,6 +57,12 @@ type gptLiveSpendGate struct {
 	exhausted bool
 	unfunded  int64
 	evidence  int64
+	// video bills every active second with the video-input surcharge.
+	video bool
+	// reserve debits a reservation increment; it defaults to the plain
+	// user-and-token debit and is replaced by a durable, row-tracked debit
+	// for monitored WebRTC sessions.
+	reserve func(ctx context.Context, chunk, delta int64) (int64, error)
 }
 
 // newGPTLiveSpendGate prices the admission reservation of a session.
@@ -64,8 +70,22 @@ type gptLiveSpendGate struct {
 // inputs without usage. Returns: the gate with its initial reservation (not
 // yet debited), or an error when session time has no price.
 func newGPTLiveSpendGate(c *gin.Context, m *meta.Meta, pricing quota.ComputeInput) (*gptLiveSpendGate, error) {
-	g := &gptLiveSpendGate{ctx: relayctx.Detach(c), lg: gmw.GetLogger(c), tokenID: m.TokenId, userID: m.UserId, pricing: pricing}
+	return newDetachedGPTLiveSpendGate(relayctx.Detach(c), gmw.GetLogger(c), m.TokenId, m.UserId, pricing, false)
+}
+
+// newDetachedGPTLiveSpendGate prices the admission reservation without a gin
+// context. Parameters: ctx is a detached context for reservation writes, lg
+// logs, tokenID/userID identify the payer, pricing holds the settlement
+// inputs and video bills active seconds with the video surcharge. Returns:
+// the gate with its initial reservation (not yet debited), or an error when
+// session time (or video input) has no price.
+func newDetachedGPTLiveSpendGate(ctx context.Context, lg glog.Logger, tokenID, userID int, pricing quota.ComputeInput,
+	video bool) (*gptLiveSpendGate, error) {
+	g := &gptLiveSpendGate{ctx: ctx, lg: lg, tokenID: tokenID, userID: userID, pricing: pricing, video: video}
 	g.pricing.Usage = nil
+	g.reserve = func(ctx context.Context, chunk, delta int64) (int64, error) {
+		return extendRealtimeReservation(ctx, g.lg, g.tokenID, g.userID, chunk, delta)
+	}
 	initial, err := g.durationQuota(liveSessionLookahead.Seconds() + liveSessionInitSeconds)
 	if err != nil {
 		return nil, err
@@ -74,10 +94,15 @@ func newGPTLiveSpendGate(c *gin.Context, m *meta.Meta, pricing quota.ComputeInpu
 	return g, nil
 }
 
-// durationQuota prices active session seconds. Parameters: seconds is the
-// duration. Returns: grouped quota, or an error when duration is unpriced.
+// durationQuota prices active session seconds, with the video surcharge for
+// a video session. Parameters: seconds is the duration. Returns: grouped
+// quota, or an error when duration (or video input) is unpriced.
 func (g *gptLiveSpendGate) durationQuota(seconds float64) (int64, error) {
-	cost, unpriced := priceRealtimeRecord(g.pricing, realtime.Record{Duration: true, Seconds: seconds}, g.pricing.GroupRatio)
+	record := realtime.Record{Duration: true, Seconds: seconds}
+	if g.video {
+		record.VideoSeconds = seconds
+	}
+	cost, unpriced := priceRealtimeRecord(g.pricing, record, g.pricing.GroupRatio)
 	if unpriced {
 		return 0, errors.Wrap(realtime.ErrInvalidPrice, "GPT-Live session duration has no price")
 	}
@@ -133,7 +158,7 @@ func (g *gptLiveSpendGate) ensureLocked(need int64) error {
 	}
 	ctx, cancel := context.WithTimeout(g.ctx, liveSpendTopUpTimeout)
 	defer cancel()
-	amount, err := extendRealtimeReservation(ctx, g.lg, g.tokenID, g.userID, g.initial, need-g.reserved)
+	amount, err := g.reserve(ctx, g.initial, need-g.reserved)
 	if err != nil {
 		g.exhausted, g.unfunded = true, need-g.reserved
 		// Insufficient quota is a client condition: WARN without a stack.
@@ -221,6 +246,46 @@ func (g *gptLiveSpendGate) Finish(end time.Time) {
 		return
 	}
 	g.evidence = evidence
+}
+
+// restore resumes an adopted session's funding state. Parameters: started is
+// the provider session start, initial/reserved/committed the persisted
+// quotas, backend and maxOutput the delegation, pending the unreceipted
+// backend calls. Returns: none.
+func (g *gptLiveSpendGate) restore(started time.Time, initial, reserved, committed int64, backend string, maxOutput int64, pending int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.started, g.initial, g.reserved, g.committed = started, initial, reserved, committed
+	g.backend, g.maxOutput, g.pending = backend, maxOutput, int64(pending)
+}
+
+// snapshot returns the persisted funding counters. Parameters: none.
+// Returns: reserved and committed quota.
+func (g *gptLiveSpendGate) snapshot() (int64, int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.reserved, g.committed
+}
+
+// goneSettlement returns the funding state of a session that ended while
+// unobserved (the provider no longer knows it, or it was never confirmed).
+// Its floor is NOT capped by the reservation: elapsed wall-clock time until
+// end, at the active (and video) rate, plus committed and pending backend
+// work is an upper bound of the provider charge, settled as an estimate that
+// may exceed the prepaid amount. Parameters: end bounds the session. Returns:
+// the funding state.
+func (g *gptLiveSpendGate) goneSettlement(end time.Time) realtimeReservation {
+	g.mu.Lock()
+	evidence, err := g.needLocked(end, 0)
+	g.mu.Unlock()
+	state := g.settlement()
+	if err != nil {
+		g.lg.Warn("GPT-Live unobserved session is unpriceable; keeping the reservation", zap.String("error", err.Error()))
+		return state
+	}
+	state.EstimateFloor = max(g.initial, evidence)
+	state.Metadata["live_session_unobserved_end"] = true
+	return state
 }
 
 // settlement returns the funding state for the final ledger. Parameters: none.

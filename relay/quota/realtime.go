@@ -20,6 +20,10 @@ var ErrRealtimePriceUnavailable = errors.New("realtime price unavailable")
 // active rate because the tariff has no paused price.
 const pausedDurationUpperBoundReason = "paused_duration_priced_at_active_rate"
 
+// videoInputUpperBoundReason labels a video-input surcharge billed on every
+// active second because the provider reports no video duration.
+const videoInputUpperBoundReason = "video_input_surcharge_on_all_active_seconds"
+
 // computeRealtime prices each authoritative receipt under its own model and
 // context tier, then rounds the session once. Unpriceable buckets stay explicitly
 // unresolved but cannot erase the priceable portions of the same receipt.
@@ -127,6 +131,20 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 		if record.PausedSeconds > 0 && audio.PausedUsdPerSecond <= 0 {
 			rates.PausedSecond = rates.Second
 			resolved.UpperBoundReason = pausedDurationUpperBoundReason
+		}
+		// Video input adds a surcharge to each active second that carries it.
+		// Without a positive surcharge price those seconds are an unpriced
+		// modality, never free: the known active and paused charge is kept as a
+		// lower bound and settlement retains the funded estimate.
+		if audio.VideoInputUsdPerSecond > 0 {
+			rates.VideoInputSecond = audio.VideoInputUsdPerSecond * billingratio.QuotaPerUsd
+			if record.VideoSeconds > 0 {
+				// The provider reports no video duration: the surcharge covers
+				// every active second of a session whose answer accepted video.
+				resolved.UpperBoundReason = strings.TrimPrefix(resolved.UpperBoundReason+";"+videoInputUpperBoundReason, ";")
+			}
+		} else if record.VideoSeconds > 0 {
+			return rates, resolved, errors.Wrapf(errLiveModalityUnpriced, "video input surcharge for model %q", modelName)
 		}
 		return rates, resolved, nil
 	}

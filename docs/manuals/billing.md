@@ -175,7 +175,7 @@ In Modern UI (`web/modern/src/pages/channels`), billing-relevant fields are:
      - `time_windows`
      - `max_tokens`
      - `video` (`per_second_usd`, `base_resolution`, `resolution_multipliers`)
-     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`, `paused_usd_per_second`)
+     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`, `paused_usd_per_second`, `video_input_usd_per_second`)
      - `image` (`price_per_image_usd`, `prompt_ratio`, size/quality multipliers, min/max images, etc.)
      - `embedding` (`text_token_ratio`, modality token ratios, direct USD-per-unit fields)
    - Example:
@@ -234,6 +234,7 @@ Per-model object keys currently accepted/persisted by channel config (`model.Mod
   - `completion_tokens_per_second` (`number`, `>=0`)
   - `usd_per_second` (`number`, `>=0`)
   - `paused_usd_per_second` (`number`, `>=0`): USD per paused (standby) second of a duration-priced session such as GPT-Live; zero or omitted means paused time is unpriced (the receipt is flagged as an estimate), never free.
+  - `video_input_usd_per_second` (`number`, `>=0`): USD surcharge per active second that carries video input, added to `usd_per_second` for those seconds (GPT-Live 1.2: `0.02/60`, so a video second costs `$0.07/min`). OpenAI reports no video duration, so a GPT-Live WebRTC session whose SDP answer accepts video bills the surcharge on every active second, an upper bound. Zero or omitted means the surcharge is unpriced, never free: video seconds keep the funded estimate instead of settling at the audio-only rate.
 - `image` (`object`):
   - `price_per_image_usd` (`number`, `>=0`)
   - `prompt_ratio` (`number`, `>=0`)

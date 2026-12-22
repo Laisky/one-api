@@ -98,16 +98,16 @@ func TestE2EGPTLiveSDKHandshakeWithoutModel(t *testing.T) {
 	require.Equal(t, before.UserQuota-25_000, after.UserQuota)
 }
 
-// TestE2EGPTLiveUnsupportedTransportsRefused checks that WebRTC session
-// creation and session-control endpoints answer the documented refusal
-// without reaching any provider.
+// TestE2EGPTLiveUnsupportedTransportsRefused checks that the session-control,
+// sideband and connection endpoints answer the documented refusal without
+// reaching any provider. WebRTC session creation (POST /v1/live/sessions) is
+// served and is covered by its own tests.
 func TestE2EGPTLiveUnsupportedTransportsRefused(t *testing.T) {
 	env := newE2EEnv(t, func(call e2eCall) e2eReply {
 		t.Errorf("unexpected provider call %s %s", call.Method, call.Path)
 		return e2eReply{}
 	}, e2eChannel{ID: 939702, Type: channeltype.OpenAI, Key: "sk-live-provider", BaseURL: e2eNativeOpenAIBase, Models: "gpt-live-1.2"})
 	for _, tc := range []struct{ method, path string }{
-		{http.MethodPost, "/v1/live/sessions"},
 		{http.MethodPost, "/v1/live/sessions/live_1/hangup"},
 		{http.MethodGet, "/v1/live/sessions/live_1/attach"},
 		{http.MethodPost, "/v1/live/connections"},

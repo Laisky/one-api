@@ -33,9 +33,20 @@ describe('ModelsPage duration-priced models', () => {
                 input_price: 0,
                 cached_input_price: 0,
                 output_price: 0,
-                audio_pricing: { usd_per_second: 0.05 / 60, paused_usd_per_second: 0.02 / 60 },
+                audio_pricing: { usd_per_second: 0.05 / 60, paused_usd_per_second: 0.02 / 60, video_input_usd_per_second: 0.02 / 60 },
               },
-              'paused-only-session': { input_price: 0, cached_input_price: 0, output_price: 0, audio_pricing: { paused_usd_per_second: 0.0003 } },
+              'paused-only-session': {
+                input_price: 0,
+                cached_input_price: 0,
+                output_price: 0,
+                audio_pricing: { paused_usd_per_second: 0.0003 },
+              },
+              'video-surcharge-only-session': {
+                input_price: 0,
+                cached_input_price: 0,
+                output_price: 0,
+                audio_pricing: { video_input_usd_per_second: 0.0003 },
+              },
               'free-model': { input_price: 0, cached_input_price: 0, output_price: 0 },
             },
           },
@@ -49,6 +60,7 @@ describe('ModelsPage duration-priced models', () => {
     );
     expect((await rowCells('gpt-live-1.2')).slice(1, 4)).toEqual(['—', '—', '—']);
     expect((await rowCells('paused-only-session')).slice(1, 4)).toEqual(['—', '—', '—']);
+    expect((await rowCells('video-surcharge-only-session')).slice(1, 4)).toEqual(['—', '—', '—']);
     expect((await rowCells('free-model')).slice(1, 4)).toEqual(['Free', 'Free', 'Free']);
   });
 });

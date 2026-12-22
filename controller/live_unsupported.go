@@ -11,25 +11,28 @@ import (
 )
 
 // liveUnsupportedTransportCode is the machine-readable error code returned for
-// every GPT-Live endpoint other than the metered WebSocket transport.
+// every GPT-Live endpoint other than the metered WebSocket transport and WebRTC
+// session creation.
 const liveUnsupportedTransportCode = "unsupported_live_transport"
 
-// liveUnsupportedTransportMessage explains why only the WebSocket transport is
-// served: with WebRTC or SIP the media flows directly between the caller and
-// OpenAI, and the session-control, sideband, fork, connection and recording
-// endpoints act on sessions with the channel's upstream key, so the gateway can
-// neither meter nor stop the billable session time they create.
+// liveUnsupportedTransportMessage tells the caller which GPT-Live endpoints are
+// served (WebRTC session creation and the WebSocket transport) and why the rest
+// are refused: SIP, sideband attach, forks, Instant Connect connections, call
+// control and recording download would let a caller control or read provider
+// sessions with the channel's upstream key, or create billable session time the
+// gateway can neither meter nor stop.
 const liveUnsupportedTransportMessage = "This GPT-Live endpoint is not supported by this gateway. " +
-	"Only the WebSocket transport (GET /v1/live/sessions) is supported, because WebRTC and SIP media " +
-	"and the session control, sideband, fork, connection and recording endpoints bypass the gateway's " +
-	"metering and could not be billed or stopped by it."
+	"WebRTC session creation is served at POST /v1/live/sessions and the WebSocket transport at " +
+	"GET /v1/live/sessions. SIP, sideband attach, forks, Instant Connect connections, call control " +
+	"and recording download are not supported, because they would let a caller control or read " +
+	"provider sessions with the gateway's provider key or bypass the gateway's metering."
 
-// RelayLiveUnsupportedTransport answers every GPT-Live endpoint except the
-// WebSocket transport (WebRTC session creation, SIP call control, sideband and
-// fork attachment, Instant Connect connections and recording download) with an
-// HTTP 400 invalid_request_error whose code is "unsupported_live_transport". It
-// runs outside the relay middleware chain, so it never authenticates, reads the
-// body or selects a channel.
+// RelayLiveUnsupportedTransport answers every GPT-Live endpoint except WebRTC
+// session creation and the WebSocket transport (SIP call control, sideband and
+// fork attachment, session retrieval, Instant Connect connections and recording
+// download) with an HTTP 400 invalid_request_error whose code is
+// "unsupported_live_transport". It runs outside the relay middleware chain, so
+// it never authenticates, reads the body or selects a channel.
 //
 // Parameters:
 //   - c: the request context; the JSON error response is written to it.

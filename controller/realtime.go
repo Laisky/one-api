@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -257,12 +258,84 @@ func settleRealtimeQuota(
 	provisionalLogId int,
 ) float64 {
 	lg := gmw.GetLogger(c)
-	preConsumedQuota := reservation.Reserved
+	input := quotautil.ComputeInput{
+		ModelName:              relayMeta.ActualModelName,
+		ModelRatio:             modelRatio,
+		ChannelModelRatio:      channelModelRatio,
+		GroupRatio:             groupRatio,
+		ChannelModelConfigs:    channelModelConfigs,
+		ChannelCompletionRatio: channelCompletionRatio,
+		PricingAdaptor:         pricingAdaptor,
+		RequestTime:            relayMeta.StartTime,
+	}
+	identity := realtimeSettlementIdentity{RequestID: c.GetString(ctxkey.RequestId), TraceID: tracing.GetTraceID(c),
+		ProvisionalLogID: provisionalLogId}
+	detail, total, bill := buildRealtimeSettlement(lg, relayMeta, usage, reservation, input, identity)
+	if !bill {
+		if total >= 0 {
+			rtMarkBillingReconciled(c)
+		}
+		return float64(max(total, 0))
+	}
+	// Mark billing reconciled so the safety net doesn't fire
+	rtMarkBillingReconciled(c)
 
+	// Run billing in a critical goroutine so graceful shutdown waits for it. Detach
+	// gives it a non-cancelled, c-free context; all identifiers it bills with are
+	// value-captured in detail before the spawn.
+	graceful.GoCritical(relayctx.Detach(c), "realtimePostBilling", func(ctx context.Context) {
+		billingTimeout := time.Duration(config.BillingTimeoutSec) * time.Second
+		ctx, cancel := context.WithTimeout(ctx, billingTimeout)
+		defer cancel()
+		detail.Ctx = ctx
+		billing.PostConsumeQuotaDetailed(detail)
+	})
+	return float64(total)
+}
+
+// realtimeSettlementIdentity carries the request identifiers a settlement
+// records, captured on the request goroutine or restored from durable state.
+type realtimeSettlementIdentity struct {
+	RequestID        string
+	TraceID          string
+	ProvisionalLogID int
+}
+
+// settleRealtimeQuotaDetached settles a realtime session without a gin
+// context, synchronously, for monitors that outlive their HTTP request.
+// Parameters: ctx carries the logger and identity (it is re-rooted without
+// cancellation), relayMeta the billed user/token/channel/model, usage the
+// ledger, reservation the funding state, input the prices and identity the
+// request identifiers. Returns: the final charged quota, or -1 when meta is
+// incomplete and nothing could be settled.
+func settleRealtimeQuotaDetached(ctx context.Context, relayMeta *meta.Meta, usage *rmodel.Usage,
+	reservation realtimeReservation, input quotautil.ComputeInput, identity realtimeSettlementIdentity) int64 {
+	lg := gmw.GetLogger(ctx)
+	detail, total, bill := buildRealtimeSettlement(lg, relayMeta, usage, reservation, input, identity)
+	if !bill {
+		return total
+	}
+	billingTimeout := time.Duration(config.BillingTimeoutSec) * time.Second
+	billingCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), billingTimeout)
+	defer cancel()
+	detail.Ctx = billingCtx
+	billing.PostConsumeQuotaDetailed(detail)
+	return total
+}
+
+// buildRealtimeSettlement prices a finished session and prepares its billing
+// record. Parameters: lg logs, relayMeta identifies the payer and model,
+// usage is the ledger (nil for legacy providers), reservation the funding
+// state, input the prices (Usage is overwritten) and identity the request
+// identifiers. Returns: the billing detail without Ctx, the final quota, and
+// whether billing must be posted; false with total -1 means incomplete meta.
+func buildRealtimeSettlement(lg glog.Logger, relayMeta *meta.Meta, usage *rmodel.Usage, reservation realtimeReservation,
+	input quotautil.ComputeInput, identity realtimeSettlementIdentity) (billing.QuotaConsumeDetail, int64, bool) {
+	preConsumedQuota := reservation.Reserved
 	if relayMeta.TokenId <= 0 || relayMeta.UserId <= 0 || relayMeta.ChannelId <= 0 {
 		// The request-scoped logger already carries user/token/channel identity.
 		lg.Error("realtime billing: meta information incomplete, cannot post consume quota")
-		return 0
+		return billing.QuotaConsumeDetail{}, -1, false
 	}
 
 	// Do not change the legacy no-ledger provider contract as part of the
@@ -273,26 +346,15 @@ func settleRealtimeQuota(
 			lg.Warn("realtime billing: retaining legacy no-usage reservation",
 				zap.Int64("pre_consumed_quota", preConsumedQuota))
 		}
-		rtMarkBillingReconciled(c)
-		return float64(preConsumedQuota)
+		return billing.QuotaConsumeDetail{}, preConsumedQuota, false
 	}
 
 	modelName := relayMeta.ActualModelName
 	if usage == nil {
 		usage = &rmodel.Usage{}
 	}
-
-	computeResult, metadata := prepareRealtimeReceiptSettlement(quotautil.ComputeInput{
-		Usage:                  usage,
-		ModelName:              modelName,
-		ModelRatio:             modelRatio,
-		ChannelModelRatio:      channelModelRatio,
-		GroupRatio:             groupRatio,
-		ChannelModelConfigs:    channelModelConfigs,
-		ChannelCompletionRatio: channelCompletionRatio,
-		PricingAdaptor:         pricingAdaptor,
-		RequestTime:            relayMeta.StartTime,
-	}, reservation.EstimateFloor, lg)
+	input.Usage = usage
+	computeResult, metadata := prepareRealtimeReceiptSettlement(input, reservation.EstimateFloor, lg)
 	if len(reservation.Metadata) > 0 {
 		if metadata == nil {
 			metadata = model.LogMetadata{}
@@ -312,9 +374,6 @@ func settleRealtimeQuota(
 	// Positive means we need to charge more; negative means we over-reserved.
 	quotaDelta := totalQuota - preConsumedQuota
 
-	requestId := c.GetString(ctxkey.RequestId)
-	traceId := tracing.GetTraceID(c)
-
 	lg.Info("realtime session billing",
 		zap.String("model", modelName),
 		zap.Int("prompt_tokens", computeResult.PromptTokens),
@@ -323,57 +382,42 @@ func settleRealtimeQuota(
 		zap.Int64("pre_consumed_quota", preConsumedQuota),
 		zap.Int64("quota_delta", quotaDelta),
 		zap.Float64("model_ratio", computeResult.UsedModelRatio),
-		zap.Float64("group_ratio", groupRatio),
+		zap.Float64("group_ratio", input.GroupRatio),
 		zap.Float64("completion_ratio", computeResult.UsedCompletionRatio),
-		zap.String("trace_id", traceId))
+		zap.String("trace_id", identity.TraceID))
 
-	// Mark billing reconciled so the safety net doesn't fire
-	rtMarkBillingReconciled(c)
-
-	// Run billing in a critical goroutine so graceful shutdown waits for it. Detach
-	// gives it a non-cancelled, c-free context; all identifiers it bills with
-	// (relayMeta, requestId, traceId) are value-captured above before the spawn.
-	graceful.GoCritical(relayctx.Detach(c), "realtimePostBilling", func(ctx context.Context) {
-		billingTimeout := time.Duration(config.BillingTimeoutSec) * time.Second
-		ctx, cancel := context.WithTimeout(ctx, billingTimeout)
-		defer cancel()
-
-		userAPIFormat := ""
-		if relayMeta.Mode != relaymode.Unknown {
-			userAPIFormat = relaymode.String(relayMeta.Mode)
-		}
-		billing.PostConsumeQuotaDetailed(billing.QuotaConsumeDetail{
-			Metadata:           metadata,
-			CachedPromptTokens: computeResult.CachedPromptTokens,
-			ToolsCost:          usage.ToolsCost,
-			Ctx:                ctx,
-			TokenId:            relayMeta.TokenId,
-			QuotaDelta:         quotaDelta,
-			TotalQuota:         totalQuota,
-			UserId:             relayMeta.UserId,
-			UserUUID:           relayMeta.UserUUID,
-			ChannelId:          relayMeta.ChannelId,
-			ChannelUUID:        relayMeta.ChannelUUID,
-			PromptTokens:       computeResult.PromptTokens,
-			CompletionTokens:   computeResult.CompletionTokens,
-			ModelRatio:         computeResult.UsedModelRatio,
-			GroupRatio:         groupRatio,
-			ModelName:          modelName,
-			TokenUUID:          relayMeta.TokenUUID,
-			TokenName:          relayMeta.TokenName,
-			IsStream:           true,
-			StartTime:          relayMeta.StartTime,
-			CompletionRatio:    computeResult.UsedCompletionRatio,
-			RequestId:          requestId,
-			TraceId:            traceId,
-			ProvisionalLogId:   provisionalLogId,
-			UserAPIFormat:      userAPIFormat,
-			UpstreamAPIFormat:  apitype.String(relayMeta.APIType),
-			UpstreamEndpoint:   relayMeta.UpstreamRequestURL,
-		})
-	})
-
-	return float64(totalQuota)
+	userAPIFormat := ""
+	if relayMeta.Mode != relaymode.Unknown {
+		userAPIFormat = relaymode.String(relayMeta.Mode)
+	}
+	return billing.QuotaConsumeDetail{
+		Metadata:           metadata,
+		CachedPromptTokens: computeResult.CachedPromptTokens,
+		ToolsCost:          usage.ToolsCost,
+		TokenId:            relayMeta.TokenId,
+		QuotaDelta:         quotaDelta,
+		TotalQuota:         totalQuota,
+		UserId:             relayMeta.UserId,
+		UserUUID:           relayMeta.UserUUID,
+		ChannelId:          relayMeta.ChannelId,
+		ChannelUUID:        relayMeta.ChannelUUID,
+		PromptTokens:       computeResult.PromptTokens,
+		CompletionTokens:   computeResult.CompletionTokens,
+		ModelRatio:         computeResult.UsedModelRatio,
+		GroupRatio:         input.GroupRatio,
+		ModelName:          modelName,
+		TokenUUID:          relayMeta.TokenUUID,
+		TokenName:          relayMeta.TokenName,
+		IsStream:           true,
+		StartTime:          relayMeta.StartTime,
+		CompletionRatio:    computeResult.UsedCompletionRatio,
+		RequestId:          identity.RequestID,
+		TraceId:            identity.TraceID,
+		ProvisionalLogId:   identity.ProvisionalLogID,
+		UserAPIFormat:      userAPIFormat,
+		UpstreamAPIFormat:  apitype.String(relayMeta.APIType),
+		UpstreamEndpoint:   relayMeta.UpstreamRequestURL,
+	}, totalQuota, true
 }
 
 // realtimeRouting is the routing identity of one realtime attempt. RelayRealtime

@@ -224,7 +224,7 @@
         },
         "label": "Endpoints compatibles",
         "live": {
-          "description": "La API GPT-Live ofrece sesiones de voz de baja latencia mediante un WebSocket en /v1/live/sessions; el modelo se elige en el primer mensaje session.start. Solo se retransmite el transporte WebSocket: WebRTC, SIP y los endpoints de control de sesión eluden la medición del gateway y se rechazan.",
+          "description": "La API GPT-Live ofrece sesiones de voz de baja latencia en /v1/live/sessions: un WebSocket (GET; el modelo se elige en el primer mensaje session.start) o la creación de sesiones WebRTC (POST con una oferta SDP). Las sesiones WebRTC se miden y controlan mediante un sideband del servidor; SIP y los endpoints de control de sesión se rechazan.",
           "label": "GPT-Live"
         },
         "modal": {

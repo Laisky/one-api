@@ -401,7 +401,7 @@ func TestChannelDefaultPricingAllPersistableFields(t *testing.T) {
   "max_tokens":8192,"context_length":16384,
   "tiers":[{"ratio":3,"completion_ratio":4,"cached_input_ratio":0.5,"cache_write_5m_ratio":0.6,"cache_write_1h_ratio":0.7,"input_token_threshold":100,"output_token_threshold":50}],
   "video":{"per_second_usd":0.01,"input_image_usd":0.02,"base_resolution":"720p","resolution_multipliers":{"1080p":2}},
-  "audio":{"prompt_ratio":2,"completion_ratio":3,"prompt_tokens_per_second":4,"completion_tokens_per_second":5,"usd_per_second":0.1,"paused_usd_per_second":0.05,"input_unit":"seconds","input_price_usd":0.2,"input_price_quantity":10,"minimum_billable_seconds":2,"billing_increment_seconds":1},
+  "audio":{"prompt_ratio":2,"completion_ratio":3,"prompt_tokens_per_second":4,"completion_tokens_per_second":5,"usd_per_second":0.1,"paused_usd_per_second":0.05,"video_input_usd_per_second":0.03,"input_unit":"seconds","input_price_usd":0.2,"input_price_quantity":10,"minimum_billable_seconds":2,"billing_increment_seconds":1},
   "image":{"price_per_image_usd":0.1,"prompt_ratio":2,"default_size":"1024x1024","default_quality":"standard","prompt_token_limit":100,"min_images":1,"max_images":4,"size_multipliers":{"1024x1024":1},"quality_multipliers":{"hd":2},"quality_size_multipliers":{"hd":{"1024x1024":2}}},
   "embedding":{"text_token_ratio":0.1,"image_token_ratio":0.2,"audio_token_ratio":0.3,"video_token_ratio":0.4,"document_token_ratio":0.5,"usd_per_image":0.6,"usd_per_audio_second":0.7,"usd_per_video_frame":0.8,"usd_per_document_page":0.9},
   "per_call":{"usd_per_thousand_calls":0},"per_page":{"usd_per_thousand_pages":0},

@@ -28,7 +28,7 @@ func TestAudioExactTariffRoundTrip(t *testing.T) {
 // before a malformed rate can enter quota arithmetic or be persisted.
 func TestAudioExactTariffRejectsInvalid(t *testing.T) {
 	for _, bad := range []float64{-1, math.NaN(), math.Inf(1)} {
-		for _, field := range []string{"price", "quantity", "seconds", "paused_seconds", "minimum", "increment"} {
+		for _, field := range []string{"price", "quantity", "seconds", "paused_seconds", "video_input_seconds", "minimum", "increment"} {
 			cfg := &AudioPricingLocal{InputUnit: "seconds", InputPriceQuantity: 60, InputPriceUsd: .003}
 			switch field {
 			case "price":
@@ -39,6 +39,8 @@ func TestAudioExactTariffRejectsInvalid(t *testing.T) {
 				cfg.UsdPerSecond = bad
 			case "paused_seconds":
 				cfg.PausedUsdPerSecond = bad
+			case "video_input_seconds":
+				cfg.VideoInputUsdPerSecond = bad
 			case "minimum":
 				cfg.MinimumBillableSeconds = bad
 			case "increment":
@@ -79,4 +81,27 @@ func TestAudioPausedDurationTariffRoundTrip(t *testing.T) {
 	encoded, err := json.Marshal(decoded)
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"paused_usd_per_second":0.0005`)
+}
+
+// TestAudioVideoInputSurchargeRoundTrip proves the video-input per-second
+// surcharge is recognized as pricing data even on its own, persists through
+// channel configuration unchanged, and is decoded from its JSON key.
+func TestAudioVideoInputSurchargeRoundTrip(t *testing.T) {
+	surchargeOnly := &AudioPricingLocal{VideoInputUsdPerSecond: 0.02 / 60}
+	require.True(t, hasAudioPricingData(surchargeOnly), "a surcharge-only price is pricing data")
+	hasData, err := validateAudioPricingLocal(surchargeOnly, "gpt-live-1.2")
+	require.NoError(t, err)
+	require.True(t, hasData)
+
+	input := &AudioPricingLocal{UsdPerSecond: 0.05 / 60, PausedUsdPerSecond: 0.02 / 60, VideoInputUsdPerSecond: 0.02 / 60}
+	channel := &Channel{}
+	require.NoError(t, channel.SetModelPriceConfigs(map[string]ModelConfigLocal{"gpt-live-1.2": {Audio: input}}))
+	require.Equal(t, input, channel.GetModelPriceConfigs()["gpt-live-1.2"].Audio)
+
+	var decoded ModelConfigLocal
+	require.NoError(t, json.Unmarshal([]byte(`{"audio":{"usd_per_second":0.001,"video_input_usd_per_second":0.0004}}`), &decoded))
+	require.Equal(t, 0.0004, decoded.Audio.VideoInputUsdPerSecond)
+	encoded, err := json.Marshal(decoded)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"video_input_usd_per_second":0.0004`)
 }

@@ -94,6 +94,10 @@ func SetRelayRouter(router *gin.Engine) {
 	// name the model in the first session.start frame, so Distribute defers channel
 	// selection to the handler for a model-less handshake.
 	relayV1Router.GET("/live/sessions", controller.RelayLiveSession)
+	// GPT-Live WebRTC session creation. The model is read from session.model of the
+	// JSON body, so TokenAuth enforces the token allow-list and Distribute selects a
+	// live-capable channel before the handler creates and meters the session.
+	relayV1Router.POST("/live/sessions", controller.RelayLiveWebRTCSession)
 	// Ephemeral credentials authorize upstream usage that this gateway cannot bill.
 	// Keep Realtime traffic on the metered WebSocket relay only.
 	relayV1Router.Any("/oneapi/proxy/:channelid/*target", controller.Relay)
@@ -168,13 +172,13 @@ func SetRelayRouter(router *gin.Engine) {
 
 	// -------------------------------------
 	// Every other GPT-Live endpoint is refused before authentication, body parsing
-	// or channel selection. WebRTC (POST /v1/live/sessions) and SIP carry media
-	// directly between the caller and OpenAI, a sideband disconnect does not end a
-	// session, and the session control, sideband, fork, connection and recording
-	// endpoints would act on sessions with the channel's upstream key, so the
-	// gateway could neither meter nor stop the billable time they create.
+	// or channel selection. SIP calls, sideband attach, forks, Instant Connect
+	// connections, call control and recording download would act on or read
+	// provider sessions with the channel's upstream key, or create billable time
+	// outside the gateway's metering, so the gateway could neither bill nor stop
+	// it. Only the WebSocket transport and WebRTC session creation (GET and POST
+	// /v1/live/sessions, above) are served.
 	liveUnsupported := append(slices.Clone(relayEntryMws), controller.RelayLiveUnsupportedTransport)
-	router.POST("/v1/live/sessions", liveUnsupported...)
 	router.Any("/v1/live/sessions/:session_id", liveUnsupported...)
 	router.Any("/v1/live/sessions/:session_id/*action", liveUnsupported...)
 	router.Any("/v1/live/connections", liveUnsupported...)

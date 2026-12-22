@@ -157,6 +157,7 @@ type AudioDisplayPricing struct {
 	CompletionTokensPerSecond float64 `json:"completion_tokens_per_second,omitempty"` // Tokens generated per second of completion audio
 	UsdPerSecond              float64 `json:"usd_per_second,omitempty"`               // Direct USD per second pricing
 	PausedUsdPerSecond        float64 `json:"paused_usd_per_second,omitempty"`        // USD per paused (standby) session second; zero is unpriced, not free
+	VideoInputUsdPerSecond    float64 `json:"video_input_usd_per_second,omitempty"`   // USD surcharge per active second with video input; zero is unpriced, not free
 }
 
 // ImageDisplayPricing represents detailed image pricing for display
@@ -306,6 +307,7 @@ func buildAudioDisplayPricing(cfg *adaptorpkg.AudioPricingConfig) *AudioDisplayP
 		CompletionTokensPerSecond: cfg.CompletionTokensPerSecond,
 		UsdPerSecond:              cfg.UsdPerSecond,
 		PausedUsdPerSecond:        cfg.PausedUsdPerSecond,
+		VideoInputUsdPerSecond:    cfg.VideoInputUsdPerSecond,
 		InputUnit:                 cfg.InputUnit,
 		InputPriceUsd:             cfg.InputPriceUsd,
 		InputPriceQuantity:        cfg.InputPriceQuantity,
@@ -507,6 +509,7 @@ func convertLocalDisplayConfig(cfg model.ModelConfigLocal) adaptorpkg.ModelConfi
 			CompletionTokensPerSecond: cfg.Audio.CompletionTokensPerSecond,
 			UsdPerSecond:              cfg.Audio.UsdPerSecond,
 			PausedUsdPerSecond:        cfg.Audio.PausedUsdPerSecond,
+			VideoInputUsdPerSecond:    cfg.Audio.VideoInputUsdPerSecond,
 			InputUnit:                 cfg.Audio.InputUnit,
 			InputPriceUsd:             cfg.Audio.InputPriceUsd,
 			InputPriceQuantity:        cfg.Audio.InputPriceQuantity,

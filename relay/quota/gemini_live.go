@@ -9,11 +9,13 @@ import (
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
-// errLiveModalityUnpriced marks a native Live receipt that reports usage in a
-// modality its tariff cannot price. The session budget refuses such work
-// before forwarding, so only provider-initiated usage reaches settlement, which
-// then keeps the funded estimate instead of a lower bound.
-var errLiveModalityUnpriced = errors.Wrap(ErrRealtimePriceUnavailable, "Gemini Live usage in an unpriced modality")
+// errLiveModalityUnpriced marks a native Live receipt (Gemini Live, or a
+// GPT-Live session with video input but no video-input surcharge price) that
+// reports usage in a modality its tariff cannot price. The Gemini Live session
+// budget refuses such work before forwarding, so only provider-initiated usage
+// reaches settlement, which then keeps the funded estimate instead of a lower
+// bound.
+var errLiveModalityUnpriced = errors.Wrap(ErrRealtimePriceUnavailable, "Live usage in an unpriced modality")
 
 // resolveGeminiLiveRecordRates prices one native Live receipt with the tariff
 // ResolveLiveTariff also gives admission and the session budget. Parameters:

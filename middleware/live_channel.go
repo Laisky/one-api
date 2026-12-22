@@ -50,7 +50,7 @@ func deferLiveChannelSelection(c *gin.Context) {
 	lg := gmw.GetLogger(c)
 	if !isLiveWebSocketHandshake(c) {
 		AbortWithError(c, http.StatusBadRequest, errkind.InvalidRequestErr(errors.New(
-			"GPT-Live is only served over the WebSocket transport: upgrade GET /v1/live/sessions and send the model in the session.start frame")))
+			"GPT-Live sessions use either the WebSocket transport (upgrade GET /v1/live/sessions and send the model in the session.start frame) or WebRTC creation (POST /v1/live/sessions with session.model)")))
 		return
 	}
 

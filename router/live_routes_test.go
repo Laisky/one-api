@@ -26,9 +26,9 @@ func newLiveRoutesTestRouter(t *testing.T) *gin.Engine {
 }
 
 // TestLiveUnsupportedEndpointsAreRefused verifies that every GPT-Live endpoint
-// other than the WebSocket transport answers HTTP 400 with the
-// unsupported_live_transport code, with or without credentials, and never
-// reaches authentication, body parsing or channel selection.
+// other than the WebSocket transport and WebRTC session creation answers HTTP
+// 400 with the unsupported_live_transport code, with or without credentials,
+// and never reaches authentication, body parsing or channel selection.
 // Parameters: t is the test handle.
 func TestLiveUnsupportedEndpointsAreRefused(t *testing.T) {
 	r := newLiveRoutesTestRouter(t)
@@ -37,7 +37,6 @@ func TestLiveUnsupportedEndpointsAreRefused(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodPost, "/v1/live/sessions"},
 		{http.MethodPost, "/v1/live/sessions/sess_123/accept"},
 		{http.MethodPost, "/v1/live/sessions/sess_123/reject"},
 		{http.MethodPost, "/v1/live/sessions/sess_123/refer"},
@@ -82,6 +81,8 @@ func TestLiveUnsupportedEndpointsAreRefused(t *testing.T) {
 			require.Equal(t, "invalid_request_error", payload.Error.Type, label)
 			require.Contains(t, payload.Error.Message, "GET /v1/live/sessions", label)
 			require.Contains(t, payload.Error.Message, "WebSocket", label)
+			require.Contains(t, payload.Error.Message, "POST /v1/live/sessions", label)
+			require.Contains(t, payload.Error.Message, "WebRTC", label)
 		}
 	}
 }
@@ -113,4 +114,38 @@ func TestLiveWebSocketTransportIsRouted(t *testing.T) {
 	}
 	require.True(t, strings.HasSuffix(liveHandler, "controller.RelayLiveSession"),
 		"GET /v1/live/sessions must be served by RelayLiveSession, got %q", liveHandler)
+}
+
+// TestLiveWebRTCSessionCreationIsRouted verifies that POST /v1/live/sessions is
+// served by the relay chain and RelayLiveWebRTCSession: the route table binds
+// that handler, and a request without valid credentials is rejected by token
+// authentication rather than by the unsupported-transport handler or as an
+// unknown route. Parameters: t is the test handle.
+func TestLiveWebRTCSessionCreationIsRouted(t *testing.T) {
+	r := newLiveRoutesTestRouter(t)
+
+	var webrtcHandler string
+	for _, route := range r.Routes() {
+		if route.Method == http.MethodPost && route.Path == "/v1/live/sessions" {
+			webrtcHandler = route.Handler
+		}
+	}
+	require.True(t, strings.HasSuffix(webrtcHandler, "controller.RelayLiveWebRTCSession"),
+		"POST /v1/live/sessions must be served by RelayLiveWebRTCSession, got %q", webrtcHandler)
+
+	for _, auth := range []string{"", "Bearer invalid-fixture-token"} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/live/sessions",
+			strings.NewReader(`{"session":{"model":"gpt-live-1.2"},"transport":{"type":"webrtc","sdp":"v=0"}}`))
+		req.Header.Set("Content-Type", "application/json")
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		label := "auth=" + auth
+		require.NotEqual(t, http.StatusNotFound, w.Code, label)
+		require.Equal(t, http.StatusUnauthorized, w.Code, "the relay chain must authenticate WebRTC session creation: %s", label)
+		require.NotContains(t, w.Body.String(), "unsupported_live_transport", label)
+	}
 }

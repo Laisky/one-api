@@ -159,3 +159,68 @@ func TestOpenAILiveDurationCost(t *testing.T) {
 	_, err = Cost(Record{Duration: true, Seconds: 1, PausedSeconds: -1}, Rates{Second: 1, PausedSecond: 1})
 	require.ErrorIs(t, err, ErrInvalidUsage)
 }
+
+// TestOpenAILiveLedgerReplayedDelegationFundedOnce checks that a sideband
+// replay of session.delegation.created does not report the same backend call
+// twice, before or after its receipt.
+func TestOpenAILiveLedgerReplayedDelegationFundedOnce(t *testing.T) {
+	t.Parallel()
+	l := NewOpenAILiveLedger()
+	created := `{"type":"session.delegation.created","delegation":{"target":"responses","response_id":"resp_r"}}`
+	progress := observeAll(t, l, created, created,
+		`{"type":"response.event","event":{"type":"response.completed","response":{"id":"resp_r","model":"gpt-6-sol","usage":{"input_tokens":2,"output_tokens":1}}}}`,
+		created)
+	require.True(t, progress[0].Delegated)
+	require.False(t, progress[1].Delegated, "a replayed notice must not fund the call twice")
+	require.Len(t, progress[2].NewRecords, 1)
+	require.False(t, progress[3].Delegated, "a notice after the receipt is a replay")
+}
+
+// TestOpenAILiveLedgerStateRoundTrip checks that an adopted ledger keeps
+// receipts, dedup keys, pending calls and the usage snapshot.
+func TestOpenAILiveLedgerStateRoundTrip(t *testing.T) {
+	t.Parallel()
+	l := NewOpenAILiveLedger()
+	observeAll(t, l,
+		`{"type":"session.started","session":{"delegation":{"type":"responses","responses":{"model":"gpt-6-sol"}}}}`,
+		`{"type":"session.delegation.created","delegation":{"target":"responses","response_id":"resp_1"}}`,
+		`{"type":"response.event","event":{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":10,"output_tokens":4}}}}`,
+		`{"type":"session.delegation.created","delegation":{"target":"responses","response_id":"resp_2"}}`,
+		`{"type":"session.usage.updated","usage":{"seconds":40,"active_seconds":30,"paused_seconds":10}}`,
+	)
+	state, err := l.ExportState()
+	require.NoError(t, err)
+	restored, err := RestoreOpenAILiveLedger(state)
+	require.NoError(t, err)
+	require.Equal(t, 1, restored.PendingBackend())
+	progress := observeAll(t, restored,
+		`{"type":"response.event","event":{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":10,"output_tokens":4}}}}`,
+		`{"type":"session.delegation.created","delegation":{"target":"responses","response_id":"resp_2"}}`,
+		`{"type":"response.event","event":{"type":"response.completed","response":{"id":"resp_2","usage":{"input_tokens":3,"output_tokens":1}}}}`,
+		`{"type":"session.closed","usage":{"seconds":50,"active_seconds":40,"paused_seconds":10}}`,
+	)
+	require.Empty(t, progress[0].NewRecords, "a replayed receipt is not billed twice after adoption")
+	require.False(t, progress[1].Delegated, "a replayed delegation is not funded twice after adoption")
+	require.Len(t, progress[2].NewRecords, 1)
+	restored.Finish()
+	require.False(t, restored.Ledger.HasUsageGap())
+	require.Len(t, restored.Ledger.Records, 3)
+	require.Equal(t, Record{Duration: true, Seconds: 40, PausedSeconds: 10}, restored.Ledger.Records[2])
+
+	_, err = RestoreOpenAILiveLedger([]byte(`{"records":[{"tokens":{"input_tokens":1,"output_tokens":0,"text_tokens":1}}],"input_tokens":5}`))
+	require.Error(t, err, "inconsistent totals are refused, never restored as a cheaper ledger")
+}
+
+// TestOpenAILiveLedgerVideoSurchargeUpperBound checks that a video session
+// bills the surcharge on every active second, never on paused time.
+func TestOpenAILiveLedgerVideoSurchargeUpperBound(t *testing.T) {
+	t.Parallel()
+	l := NewOpenAILiveLedger()
+	l.SetVideo(true)
+	observeAll(t, l, `{"type":"session.closed","usage":{"seconds":100,"active_seconds":80,"paused_seconds":20}}`)
+	state, err := NewOpenAILiveLedger().ExportState()
+	require.NoError(t, err)
+	require.NotContains(t, string(state), "video")
+	l.Finish()
+	require.Equal(t, []Record{{Duration: true, Seconds: 80, PausedSeconds: 20, VideoSeconds: 80}}, l.Ledger.Records)
+}

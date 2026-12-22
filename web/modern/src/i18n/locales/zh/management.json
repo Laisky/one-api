@@ -224,7 +224,7 @@
         },
         "label": "支持的端点",
         "live": {
-          "description": "GPT-Live API 通过 /v1/live/sessions 上的 WebSocket 提供低延迟语音会话，模型在首条 session.start 消息中指定。网关仅转发 WebSocket 传输：WebRTC、SIP 以及会话控制端点会绕过网关计费，因此会被拒绝。",
+          "description": "GPT-Live API 在 /v1/live/sessions 提供低延迟语音会话：WebSocket（GET，模型在首条 session.start 消息中指定）或 WebRTC 会话创建（POST，携带 SDP offer）。WebRTC 会话通过服务端 sideband 计费和控制；SIP 与会话控制端点会被拒绝。",
           "label": "GPT-Live"
         },
         "modal": {

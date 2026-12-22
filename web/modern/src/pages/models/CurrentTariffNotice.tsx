@@ -141,6 +141,14 @@ function inactivePriceEntries(tariff: ModelDisplayTariffData, tr: TrFn): Inactiv
       unit: tr('per_second', 'per second'),
     });
   }
+  if (tariff.audio_pricing?.video_input_usd_per_second !== undefined && tariff.audio_pricing.video_input_usd_per_second > 0) {
+    entries.push({
+      key: 'audio_video_input',
+      label: tr('video_input_surcharge', 'Video Input Surcharge'),
+      value: formatUsdRaw(tariff.audio_pricing.video_input_usd_per_second),
+      unit: tr('per_second', 'per second'),
+    });
+  }
   if (tariff.embedding_pricing?.text_token_price !== undefined && tariff.embedding_pricing.text_token_price > 0) {
     entries.push({
       key: 'embedding_text',

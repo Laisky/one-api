@@ -13,7 +13,7 @@ func validateAudioRates(cfg *AudioPricingLocal) error {
 	for name, value := range map[string]float64{
 		"prompt_ratio": cfg.PromptRatio, "completion_ratio": cfg.CompletionRatio,
 		"prompt_tokens_per_second": cfg.PromptTokensPerSecond, "completion_tokens_per_second": cfg.CompletionTokensPerSecond,
-		"usd_per_second": cfg.UsdPerSecond, "paused_usd_per_second": cfg.PausedUsdPerSecond,
+		"usd_per_second": cfg.UsdPerSecond, "paused_usd_per_second": cfg.PausedUsdPerSecond, "video_input_usd_per_second": cfg.VideoInputUsdPerSecond,
 		"input_price_usd": cfg.InputPriceUsd, "input_price_quantity": cfg.InputPriceQuantity,
 		"minimum_billable_seconds": cfg.MinimumBillableSeconds, "billing_increment_seconds": cfg.BillingIncrementSeconds,
 	} {
@@ -39,12 +39,13 @@ func validateAudioRates(cfg *AudioPricingLocal) error {
 
 // hasAudioPricingData reports whether cfg carries any audio tariff or unit
 // metadata. Parameters: cfg is the persisted audio block and may be nil.
-// Returns: true when any field, including the paused duration price, is set.
+// Returns: true when any field, including the paused duration price and the
+// video-input surcharge, is set.
 func hasAudioPricingData(cfg *AudioPricingLocal) bool {
 	if cfg == nil {
 		return false
 	}
 	return cfg.PromptRatio != 0 || cfg.CompletionRatio != 0 || cfg.PromptTokensPerSecond != 0 ||
 		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.PausedUsdPerSecond != 0 ||
-		cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
+		cfg.VideoInputUsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
 }

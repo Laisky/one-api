@@ -77,6 +77,10 @@ type AudioPricingLocal struct {
 	// PausedUsdPerSecond is the USD per billable second while a duration-priced
 	// session's inference is paused (standby); zero is unpriced, never free.
 	PausedUsdPerSecond float64 `json:"paused_usd_per_second,omitempty"`
+	// VideoInputUsdPerSecond is the USD surcharge per billable active second
+	// while the session carries video input; added to UsdPerSecond for those
+	// seconds. Zero means a video-input surcharge is unpriced, never free.
+	VideoInputUsdPerSecond float64 `json:"video_input_usd_per_second,omitempty"`
 }
 
 // ImagePricingLocal mirrors adaptor.ImagePricingConfig for persistence.

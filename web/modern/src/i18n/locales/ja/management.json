@@ -224,7 +224,7 @@
         },
         "label": "サポートされるエンドポイント",
         "live": {
-          "description": "GPT-Live API は /v1/live/sessions の WebSocket で低遅延の音声セッションを提供し、モデルは最初の session.start メッセージで指定します。中継されるのは WebSocket トランスポートのみです。WebRTC、SIP、セッション制御エンドポイントはゲートウェイの計測を迂回するため拒否されます。",
+          "description": "GPT-Live API は /v1/live/sessions で低遅延の音声セッションを提供します。WebSocket（GET、モデルは最初の session.start メッセージで指定）または WebRTC セッションの作成（SDP オファー付きの POST）です。WebRTC セッションはサーバー側の sideband で計測・制御されます。SIP とセッション制御エンドポイントは拒否されます。",
           "label": "GPT-Live"
         },
         "modal": {

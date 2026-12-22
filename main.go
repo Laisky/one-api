@@ -67,6 +67,9 @@ func main() {
 	// logger.Logger.Fatal below calls os.Exit and no defer would run anyway.
 	workerCtx, stopBackgroundWorkers := context.WithCancel(ctx)
 	controller.SetDashboardAggregateLifecycleContext(workerCtx)
+	// GPT-Live WebRTC monitors run under workerCtx so shutdown detaches them and
+	// releases their leases for adoption instead of waiting for hour-long sessions.
+	controller.SetLiveSessionLifecycleContext(workerCtx)
 
 	// Started after the enhanced logger is installed: the worker captures the
 	// logger it will use for the life of the process, and starting it earlier
@@ -206,6 +209,9 @@ func main() {
 	// Initialize global pricing manager
 	relay.InitializeGlobalPricing()
 	asyncvideo.StartWorkers(workerCtx, relaycontroller.ResolveAsyncVideoProvider, config.AsyncVideoWorkers)
+	// Every replica (not only the master) adopts GPT-Live WebRTC sessions whose
+	// owning instance stopped renewing its database lease.
+	model.StartBackgroundWorker(workerCtx, controller.RunLiveSessionRecovery)
 
 	// Initialize HTTP server
 	server := gin.New()

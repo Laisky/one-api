@@ -57,13 +57,20 @@ func ParseLiveSessionStart(message []byte) (*LiveSessionStart, error) {
 	if err := json.Unmarshal(root["type"], &eventType); err != nil || eventType != "session.start" {
 		return nil, liveRefusal("invalid_first_event", "the first GPT-Live client event must be session.start")
 	}
+	return parseLiveSessionConfig(root)
+}
+
+// parseLiveSessionConfig validates the session object of a session.start
+// frame or a WebRTC creation request. Parameters: root is the decoded outer
+// object holding "session". Returns: the parsed start or a LiveControlError.
+func parseLiveSessionConfig(root map[string]json.RawMessage) (*LiveSessionStart, error) {
 	session, err := decodeLiveObject(root["session"], "session")
 	if err != nil {
 		return nil, err
 	}
 	var model string
 	if err := json.Unmarshal(session["model"], &model); err != nil || strings.TrimSpace(model) == "" || len(model) > 256 {
-		return nil, liveRefusal("invalid_model", "session.start requires session.model")
+		return nil, liveRefusal("invalid_model", "the GPT-Live session requires session.model")
 	}
 	if raw, ok := session["triggers"]; ok && !isLiveEmpty(raw) {
 		return nil, liveRefusal("unsupported_live_control", "GPT-Live Decisions triggers are not supported by this gateway")

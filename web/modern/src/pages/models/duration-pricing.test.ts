@@ -7,15 +7,16 @@ const gptLive: ModelDisplayTariffData = {
   input_price: 0,
   cached_input_price: 0,
   output_price: 0,
-  audio_pricing: { usd_per_second: 0.05 / 60, paused_usd_per_second: 0.02 / 60 },
+  audio_pricing: { usd_per_second: 0.05 / 60, paused_usd_per_second: 0.02 / 60, video_input_usd_per_second: 0.02 / 60 },
 };
 
 describe('duration pricing predicates', () => {
-  it('recognizes active or paused per-second prices as duration pricing', () => {
+  it('recognizes active, paused or video-input per-second prices as duration pricing', () => {
     expect(hasDurationPricing(gptLive.audio_pricing)).toBe(true);
     expect(hasDurationPricing({ paused_usd_per_second: 0.001 })).toBe(true);
     expect(hasDurationPricing({ usd_per_second: 0.001 })).toBe(true);
-    expect(hasDurationPricing({ usd_per_second: 0, paused_usd_per_second: 0 })).toBe(false);
+    expect(hasDurationPricing({ video_input_usd_per_second: 0.001 })).toBe(true);
+    expect(hasDurationPricing({ usd_per_second: 0, paused_usd_per_second: 0, video_input_usd_per_second: 0 })).toBe(false);
     expect(hasDurationPricing(undefined)).toBe(false);
   });
 
@@ -25,6 +26,13 @@ describe('duration pricing predicates', () => {
     const pausedOnly: ModelDisplayTariffData = { input_price: 0, output_price: 0, audio_pricing: { paused_usd_per_second: 0.0003 } };
     expect(isDurationOnlyTariff(pausedOnly)).toBe(true);
     expect(hasNonTokenPricing(pausedOnly)).toBe(true);
+    const surchargeOnly: ModelDisplayTariffData = {
+      input_price: 0,
+      output_price: 0,
+      audio_pricing: { video_input_usd_per_second: 0.0003 },
+    };
+    expect(isDurationOnlyTariff(surchargeOnly)).toBe(true);
+    expect(hasNonTokenPricing(surchargeOnly)).toBe(true);
   });
 
   it('keeps token-priced and truly free models out of the duration-only kind', () => {

@@ -1100,10 +1100,10 @@ GPT-6 tool calling uses the Responses API; one-api converts Chat Completions and
 ##### GPT-Live
 
 - gpt-live-1.2 / gpt-live-1.1 / ~~gpt-live-1~~ (retires 2027-06-01; use gpt-live-1.1)
-- Served only over the WebSocket transport `GET /v1/live/sessions`; WebRTC and SIP are not supported, so gpt-live-1.2's video input (and its video surcharge) does not apply.
-- Connect with the one-api key and send `session.start` as the first frame (no query parameters are needed; the channel is selected from `session.model`). Session time is billed per second from OpenAI's usage snapshots ($0.05/min active, $0.02/min standby) and funded ahead of time, so a session that runs out of quota is closed gracefully.
+- **WebSocket** — `GET /v1/live/sessions` with the one-api key; send `session.start` as the first frame (no query parameters are needed; the channel is selected from `session.model`).
+- **WebRTC** — your server calls `POST /v1/live/sessions` with `{"session":{...},"transport":{"type":"webrtc","sdp":"<offer>"}}` and returns the SDP answer to the browser. one-api locks the browser data channel to safe client events (no `session.update` or Decisions events), then meters, funds and, when quota runs out or after 2 hours, closes the session through a server-side sideband. Active sessions are persisted, so a restarted or redeployed gateway adopts them; a session that ended while no gateway was watching is settled at an upper bound (elapsed wall-clock time). SIP, sideband/fork endpoints and Instant Connect are not supported.
+- Session time is billed per second from OpenAI's usage snapshots: $0.05/min active, $0.02/min standby. A gpt-live-1.2 WebRTC session whose SDP answer accepts video adds $0.02/min to every active second (an upper bound, because OpenAI reports no video duration).
 - Delegated Responses backends (`session.delegation.type: "responses"`) are billed at the backend model's own token price; only `function`/`custom` tools and the default service tier are accepted, and Decisions delegation and triggers are refused.
-- Billed per second of session time: $0.05/min active, $0.02/min standby (paused inference). Delegated Responses backend usage is billed separately at the backend model's price.
 
 #### Support o3-deep-research & o4-mini-deep-research
 

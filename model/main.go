@@ -463,6 +463,9 @@ func migrateDB() error {
 	if err = DB.AutoMigrate(&AsyncTaskBinding{}); err != nil {
 		return errors.Wrapf(err, "failed to migrate AsyncTaskBinding")
 	}
+	if err = DB.AutoMigrate(&LiveSession{}); err != nil {
+		return errors.Wrap(err, "migrate GPT-Live WebRTC sessions")
+	}
 	if err = DB.AutoMigrate(&MCPServer{}); err != nil {
 		if !shouldIgnoreDuplicateColumn(err, "priority") {
 			return errors.Wrapf(err, "failed to migrate MCPServer")

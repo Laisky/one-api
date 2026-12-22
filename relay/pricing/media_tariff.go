@@ -33,7 +33,7 @@ func ValidateTariffProvenance(cfg adaptor.ModelConfig, at time.Time) error {
 			return errors.New("media tariff provenance is incomplete")
 		}
 		if p.State == adaptor.TariffStateFree || p.State == adaptor.TariffStatePromotionalFree {
-			if cfg.Ratio != 0 || (cfg.PerCall != nil && cfg.PerCall.UsdPerThousandCalls != 0) || (cfg.Audio != nil && (cfg.Audio.InputPriceUsd != 0 || cfg.Audio.UsdPerSecond != 0 || cfg.Audio.PausedUsdPerSecond != 0)) {
+			if cfg.Ratio != 0 || (cfg.PerCall != nil && cfg.PerCall.UsdPerThousandCalls != 0) || (cfg.Audio != nil && (cfg.Audio.InputPriceUsd != 0 || cfg.Audio.UsdPerSecond != 0 || cfg.Audio.PausedUsdPerSecond != 0 || cfg.Audio.VideoInputUsdPerSecond != 0)) {
 				return errors.New("free media provenance conflicts with a paid tariff")
 			}
 		}

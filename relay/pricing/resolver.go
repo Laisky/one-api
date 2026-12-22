@@ -212,6 +212,7 @@ func convertLocalAudio(local *model.AudioPricingLocal) *adaptor.AudioPricingConf
 		CompletionTokensPerSecond: local.CompletionTokensPerSecond,
 		UsdPerSecond:              local.UsdPerSecond,
 		PausedUsdPerSecond:        local.PausedUsdPerSecond,
+		VideoInputUsdPerSecond:    local.VideoInputUsdPerSecond,
 		InputUnit:                 local.InputUnit,
 		InputPriceUsd:             local.InputPriceUsd,
 		InputPriceQuantity:        local.InputPriceQuantity,

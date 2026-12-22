@@ -46,25 +46,29 @@ type Tokens struct {
 // conversation model. Seconds is used only for authoritative duration usage;
 // transcript length is never a duration proxy. PausedSeconds is the part of a
 // duration receipt the provider bills at its paused (standby) rate, reported
-// separately from Seconds rather than included in it.
+// separately from Seconds rather than included in it. VideoSeconds is the
+// subset of Seconds that also carries the video-input surcharge.
 type Record struct {
 	Model         string  `json:"model,omitempty"`
 	Tokens        Tokens  `json:"tokens"`
 	Seconds       float64 `json:"seconds,omitempty"`
 	PausedSeconds float64 `json:"paused_seconds,omitempty"`
+	VideoSeconds  float64 `json:"video_seconds,omitempty"`
 	Duration      bool    `json:"duration,omitempty"`
 }
 
 // Rates contains final, ungrouped quota-per-token rates, plus quota per second.
 // All modality rates are absolute, not completion or cache multipliers.
 // OutputVideo zero means video output is unpriced, never free. PausedSecond is
-// the quota per paused (standby) session second.
+// the quota per paused (standby) session second, and VideoInputSecond the
+// surcharge per active second with video input.
 type Rates struct {
 	Video, CachedVideo                   float64
 	Text, Audio, Image                   float64
 	CachedText, CachedAudio, CachedImage float64
 	OutputText, OutputAudio, Second      float64
 	OutputVideo, PausedSecond            float64
+	VideoInputSecond                     float64
 }
 
 // Cost returns the unrounded cost of record using rates. For unallocated cache
@@ -76,7 +80,7 @@ type Rates struct {
 func Cost(record Record, rates Rates) (float64, error) {
 	values := []float64{rates.Text, rates.Audio, rates.Image, rates.CachedText,
 		rates.CachedAudio, rates.CachedImage, rates.OutputText, rates.OutputAudio, rates.Second, rates.Video, rates.CachedVideo,
-		rates.OutputVideo, rates.PausedSecond}
+		rates.OutputVideo, rates.PausedSecond, rates.VideoInputSecond}
 	for _, value := range values {
 		if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
 			return 0, errors.WithStack(ErrInvalidPrice)
@@ -85,12 +89,15 @@ func Cost(record Record, rates Rates) (float64, error) {
 	t := record.Tokens
 	var cost float64
 	if record.Duration {
-		for _, seconds := range []float64{record.Seconds, record.PausedSeconds} {
+		for _, seconds := range []float64{record.Seconds, record.PausedSeconds, record.VideoSeconds} {
 			if seconds < 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
 				return 0, errors.Wrap(ErrInvalidUsage, "invalid realtime duration")
 			}
 		}
-		cost = record.Seconds*rates.Second + record.PausedSeconds*rates.PausedSecond
+		if record.VideoSeconds > record.Seconds {
+			return 0, errors.Wrap(ErrInvalidUsage, "realtime video duration exceeds active duration")
+		}
+		cost = record.Seconds*rates.Second + record.PausedSeconds*rates.PausedSecond + record.VideoSeconds*rates.VideoInputSecond
 	} else {
 		if err := t.Validate(); err != nil {
 			return 0, err

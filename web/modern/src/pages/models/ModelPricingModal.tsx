@@ -87,6 +87,8 @@ interface AudioPricingData extends AudioInputTariff {
   usd_per_second?: number;
   /** USD per paused (standby) second of a duration-priced session; absent or zero is unpriced, never free. */
   paused_usd_per_second?: number;
+  /** USD surcharge per active second with video input, added to usd_per_second; absent or zero is unpriced, never free. */
+  video_input_usd_per_second?: number;
 }
 
 interface ImagePricingData {

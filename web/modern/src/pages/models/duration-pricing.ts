@@ -3,8 +3,9 @@
  *
  * A zero token price is only "Free" when the model has no other billing
  * surface. Duration-priced models (for example GPT-Live sessions) are billed
- * per active and paused (standby) second; their zero token prices are missing
- * token pricing, never an authoritative free tariff.
+ * per active and paused (standby) second, plus a video-input surcharge on
+ * active seconds that carry video; their zero token prices are missing token
+ * pricing, never an authoritative free tariff.
  */
 import type { ModelDisplayTariffData } from './ModelPricingModal';
 
@@ -12,6 +13,8 @@ import type { ModelDisplayTariffData } from './ModelPricingModal';
 export interface DurationTariff {
   usd_per_second?: number;
   paused_usd_per_second?: number;
+  /** USD surcharge per active second with video input, added to usd_per_second for those seconds. */
+  video_input_usd_per_second?: number;
 }
 
 /** SECONDS_PER_MINUTE converts a per-second price to its published per-minute form. */
@@ -20,10 +23,10 @@ export const SECONDS_PER_MINUTE = 60;
 /**
  * hasDurationPricing reports whether an audio tariff bills by time.
  * @param audio - The audio tariff, possibly absent.
- * @returns True when the active or the paused (standby) per-second price is positive.
+ * @returns True when the active, paused (standby) or video-input per-second price is positive.
  */
 export function hasDurationPricing(audio?: DurationTariff): boolean {
-  return (audio?.usd_per_second ?? 0) > 0 || (audio?.paused_usd_per_second ?? 0) > 0;
+  return (audio?.usd_per_second ?? 0) > 0 || (audio?.paused_usd_per_second ?? 0) > 0 || (audio?.video_input_usd_per_second ?? 0) > 0;
 }
 
 /**
@@ -46,7 +49,7 @@ export function isDurationOnlyTariff(tariff: ModelDisplayTariffData): boolean {
 /**
  * hasNonTokenPricing reports whether a model carries pricing that is not per
  * input/output token: flat per-call, per-processed-page, per-image, per-second
- * (video, or active and paused audio), or per-unit embedding billing. It
+ * (video, or active, paused and video-input session time), or per-unit embedding billing. It
  * distinguishes "truly free" from "non-token billed" when token-price columns
  * would otherwise show $0 as "Free".
  * @param data - A complete display tariff.

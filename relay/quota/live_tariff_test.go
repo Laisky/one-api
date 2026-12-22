@@ -133,6 +133,10 @@ func TestResolveLiveTariffRefusals(t *testing.T) {
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: audio, Image: &dbmodel.ImagePricingLocal{PromptRatio: -6}}},
 		{name: "duration_audio", model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5, UsdPerSecond: 0.01}}},
+		{name: "paused_duration_audio", model: "operator-configured-live-id",
+			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5, PausedUsdPerSecond: 0.01}}},
+		{name: "video_input_duration_audio", model: "operator-configured-live-id",
+			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5, VideoInputUsdPerSecond: 0.01}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var configs map[string]dbmodel.ModelConfigLocal

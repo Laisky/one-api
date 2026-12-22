@@ -468,6 +468,10 @@ type AudioPricingConfig struct {
 	// session's inference is paused (standby); zero means paused time is
 	// unpriced, never free.
 	PausedUsdPerSecond float64 `json:"paused_usd_per_second,omitempty"`
+	// VideoInputUsdPerSecond is the USD surcharge per billable active second
+	// while the session carries video input; added to UsdPerSecond for those
+	// seconds. Zero means a video-input surcharge is unpriced, never free.
+	VideoInputUsdPerSecond float64 `json:"video_input_usd_per_second,omitempty"`
 }
 
 // HasData reports whether the audio configuration carries any non-zero metadata.
@@ -476,7 +480,7 @@ func (cfg *AudioPricingConfig) HasData() bool {
 		return false
 	}
 	return cfg.PromptRatio != 0 || cfg.CompletionRatio != 0 || cfg.PromptTokensPerSecond != 0 ||
-		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.PausedUsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
+		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.PausedUsdPerSecond != 0 || cfg.VideoInputUsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
 }
 
 // Clone returns a copy of the audio pricing configuration.

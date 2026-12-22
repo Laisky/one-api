@@ -29,7 +29,15 @@ type OpenAILiveLedger struct {
 	closed                  bool
 	finished                bool
 	backendModel            string
+	// video marks a session whose WebRTC answer accepted video input. The
+	// provider reports no video duration, so every active second carries the
+	// video surcharge (an upper bound).
+	video bool
 }
+
+// SetVideo marks the session as carrying video input. Parameters: video is
+// whether the SDP answer accepted video. Returns: none.
+func (l *OpenAILiveLedger) SetVideo(video bool) { l.video = video }
 
 // OpenAILiveProgress is the funding-relevant state after one observed frame.
 // Parameters are not applicable. Fields: NewRecords are backend receipts
@@ -124,6 +132,10 @@ func (l *OpenAILiveLedger) Observe(message []byte) (OpenAILiveProgress, error) {
 			return progress, l.Ledger.issue("GPT-Live backend delegation lacks a valid response ID")
 		}
 		if _, done := l.Ledger.seen["live:"+id]; done {
+			return progress, nil
+		}
+		if _, pending := l.Ledger.pendingResponses["live:"+id]; pending {
+			// A replayed or repeated notice funds the same backend call once.
 			return progress, nil
 		}
 		progress.Delegated = true
@@ -348,7 +360,11 @@ func (l *OpenAILiveLedger) Finish() {
 	}
 	l.finished = true
 	if l.snapshot && (l.active > 0 || l.paused > 0) {
-		if err := l.Ledger.appendRecord(Record{Duration: true, Seconds: l.active, PausedSeconds: l.paused}); err != nil {
+		record := Record{Duration: true, Seconds: l.active, PausedSeconds: l.paused}
+		if l.video {
+			record.VideoSeconds = l.active
+		}
+		if err := l.Ledger.appendRecord(record); err != nil {
 			l.Ledger.unkeyedUsageGap = true
 		}
 	}

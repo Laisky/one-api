@@ -173,6 +173,15 @@ export function ModelPricingWindows({
                 raw
               />
             )}
+            {(window.overlay.audio_pricing?.video_input_usd_per_second ?? 0) > 0 && (
+              <PriceCell
+                label={tr('video_input_surcharge', 'Video Input Surcharge')}
+                sublabel={tr('per_second', 'per second')}
+                value={window.overlay.audio_pricing?.video_input_usd_per_second ?? 0}
+                tr={tr}
+                raw
+              />
+            )}
           </PriceGrid>
           {overlayEmbeddingPriced && (
             <div className="mt-3 rounded-lg border bg-muted/30 p-3 text-xs">

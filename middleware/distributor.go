@@ -247,7 +247,10 @@ func channelSupportsResponseWebSocket(channel *model.Channel, relayMode int, isR
 // priority/endpoint selection) and binds its context. A model-less GPT-Live
 // WebSocket handshake is the one request that continues without a channel: it
 // is flagged with ctxkey.LiveDeferredChannelSelection and its handler selects the
-// channel via SelectLiveSessionChannel after reading session.start.
+// channel via SelectLiveSessionChannel after reading session.start. GPT-Live
+// WebRTC session creation (POST /v1/live/sessions) carries its model in the body
+// and takes the normal selection path, limited to channels serving the live
+// endpoint.
 // Returns: the gin handler.
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
@@ -316,6 +319,14 @@ func Distribute() func(c *gin.Context) {
 		} else {
 			requestModel = c.GetString(ctxkey.RequestModel)
 			if relayMode == relaymode.Live && strings.TrimSpace(requestModel) == "" {
+				if isLiveWebRTCSessionCreate(c) {
+					// TokenAuth already rejects a WebRTC session-creation body without
+					// session.model; refuse here too rather than defer selection, which
+					// only a WebSocket upgrade can complete.
+					AbortWithError(c, http.StatusBadRequest,
+						errkind.InvalidRequestErr(errors.New("POST /v1/live/sessions must specify session.model")))
+					return
+				}
 				deferLiveChannelSelection(c)
 				return
 			}
