@@ -188,15 +188,13 @@ func legacyClaudeFixtures() []legacyClaudeFixture {
 		},
 		{
 			name: "cohere", channel: channeltype.Cohere, model: "command-r", key: "cohere-fixture-key",
-			chatPath: "/v1/chat", receiptUsage: true,
-			reply: legacyReplyByPath("/v1/chat",
-				`{"response_id":"r1","text":"ack","generation_id":"g1","finish_reason":"COMPLETE","meta":{"tokens":{"input_tokens":11,"output_tokens":2}}}`,
-				"{\"is_finished\":false,\"event_type\":\"text-generation\",\"text\":\"ack\"}\n{\"is_finished\":true,\"event_type\":\"stream-end\",\"finish_reason\":\"COMPLETE\",\"response\":{\"response_id\":\"r1\",\"finish_reason\":\"COMPLETE\",\"meta\":{\"tokens\":{\"input_tokens\":11,\"output_tokens\":2}}}}\n",
-				"application/stream+json"),
+			chatPath: "/v2/chat", receiptUsage: true,
+			reply: legacyReplyByPath("/v2/chat", cohereTextReply(false, cohereUsageFixture).Body, cohereTextReply(true, cohereUsageFixture).Body, "text/event-stream"),
 			wire: func(t *testing.T, stream bool, body map[string]any) {
-				requireNoOpenAIChatFields(t, body)
-				require.Equal(t, "Say ack", body["message"], "Cohere chat takes the last user turn as message: %v", body)
-				require.NotContains(t, body, "messages")
+				require.Equal(t, []any{map[string]any{"role": "user", "content": "Say ack"}}, body["messages"])
+				require.EqualValues(t, 64, body["max_tokens"])
+				require.NotContains(t, body, "max_completion_tokens")
+				require.NotContains(t, body, "stream_options")
 			},
 		},
 		legacyReplicateFixture(),

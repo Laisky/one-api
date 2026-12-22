@@ -2106,7 +2106,7 @@
 33	aws	qwen3-coder-480b	src=provider ratio=0.11 completion_ratio=8.18 context_length=256000 max_output_tokens=8192 input_modalities=["text"] output_modalities=["text"]
 34	coze	*	advertised=1 src.provider=1
 34	coze	coze-chat	src=provider ratio=0.05 completion_ratio=1 context_length=32000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
-35	Cohere	*	advertised=43 src.provider=43
+35	Cohere	*	advertised=37 src.provider=37
 35	Cohere	c4ai-aya-expanse-32b	src=provider ratio=0.25 completion_ratio=3 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	c4ai-aya-vision-32b	src=provider ratio=0.25 completion_ratio=3 context_length=16000 max_output_tokens=4096 input_modalities=["text","image"] output_modalities=["text"]
 35	Cohere	cohere-transcribe-03-2026	src=provider ratio=0 completion_ratio=1 audio={} context_length=32768 input_modalities=["audio"]
@@ -2116,19 +2116,13 @@
 35	Cohere	command-a-reasoning-08-2025	src=provider ratio=0 completion_ratio=1 context_length=256000 max_output_tokens=32768 input_modalities=["text"] output_modalities=["text"] max_reasoning_tokens=32000
 35	Cohere	command-a-translate-08-2025	src=provider ratio=0 completion_ratio=1 context_length=16000 max_output_tokens=8192 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-a-vision-07-2025	src=provider ratio=0 completion_ratio=1 context_length=128000 max_output_tokens=8192 input_modalities=["text","image"] output_modalities=["text"]
-35	Cohere	command-internet	src=provider ratio=0.5 completion_ratio=2 context_length=4096 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-light	src=provider ratio=0.15 completion_ratio=2 context_length=4096 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
-35	Cohere	command-light-internet	src=provider ratio=0.15 completion_ratio=2 context_length=4096 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-light-nightly	src=provider ratio=0.15 completion_ratio=2 context_length=4096 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
-35	Cohere	command-light-nightly-internet	src=provider ratio=0.15 completion_ratio=2 context_length=4096 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-nightly	src=provider ratio=0.5 completion_ratio=2 context_length=4096 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
-35	Cohere	command-nightly-internet	src=provider ratio=0.5 completion_ratio=2 context_length=4096 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-r	src=provider ratio=0.25 completion_ratio=3 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-r-08-2024	src=provider ratio=0.075 completion_ratio=4 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
-35	Cohere	command-r-internet	src=provider ratio=0.25 completion_ratio=3 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-r-plus	src=provider ratio=1.5 completion_ratio=5 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-r-plus-08-2024	src=provider ratio=1.25 completion_ratio=4 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
-35	Cohere	command-r-plus-internet	src=provider ratio=1.5 completion_ratio=5 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	command-r7b-12-2024	src=provider ratio=0.01875 completion_ratio=4 context_length=128000 max_output_tokens=4096 input_modalities=["text"] output_modalities=["text"]
 35	Cohere	embed-english-light-v3.0	src=provider ratio=0.05 completion_ratio=1 embedding.text_token_ratio=0.05 context_length=512 input_modalities=["text"]
 35	Cohere	embed-english-v3.0	src=provider ratio=0.05 completion_ratio=1 embedding.text_token_ratio=0.05 context_length=512 input_modalities=["text"]

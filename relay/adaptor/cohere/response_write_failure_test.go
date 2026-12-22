@@ -33,7 +33,7 @@ func TestHandlerResponseWriteFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name, payload string
 		run           func(*gin.Context, *http.Response) (*model.ErrorWithStatusCode, *model.Usage)
-	}{{name: "chat", payload: `{"response_id":"response-1","text":"hello","meta":{"tokens":{"input_tokens":7,"output_tokens":3}}}`, run: func(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
+	}{{name: "chat", payload: `{"id":"response-1","finish_reason":"COMPLETE","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]},"usage":{"tokens":{"input_tokens":7,"output_tokens":3}}}`, run: func(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 		return Handler(c, resp, 5, "fixture")
 	}}} {
 		t.Run(tc.name, func(t *testing.T) {

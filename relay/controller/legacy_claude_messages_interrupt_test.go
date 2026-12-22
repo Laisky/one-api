@@ -64,9 +64,9 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 			stream: "data:{\"event\":\"message\",\"message\":{\"role\":\"assistant\",\"type\":\"answer\",\"content\":\"ack\",\"content_type\":\"text\"},\"is_finish\":false,\"index\":0,\"conversation_id\":\"c1\"}\n\n",
 		},
 		{
-			// A clean EOF before Cohere's stream-end event.
-			name: "cohere eof before stream-end", fixture: "cohere", truncate: false,
-			stream: "{\"is_finished\":false,\"event_type\":\"text-generation\",\"text\":\"ack\"}\n",
+			// A clean EOF before Cohere's message-end event.
+			name: "cohere eof before message-end", fixture: "cohere", truncate: false,
+			stream: cohereEvent("content-delta", `{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"ack"}}}}`),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

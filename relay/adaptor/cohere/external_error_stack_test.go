@@ -90,7 +90,7 @@ func TestExternalStreamCloseStack(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	cause := &externalFailure{}
 	body := &externalFailureBody{reader: strings.NewReader(""), closeErr: cause}
-	failure, usage := StreamHandler(c, &http.Response{StatusCode: 200, Body: body})
+	failure, usage := StreamHandler(c, &http.Response{StatusCode: 200, Body: body}, 5, "fixture")
 	require.Nil(t, usage)
 	require.NotNil(t, failure)
 	require.Equal(t, 500, failure.StatusCode)

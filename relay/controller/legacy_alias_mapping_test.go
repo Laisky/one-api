@@ -149,16 +149,9 @@ func TestLegacyAliasMistralLargeLatestEffortAndTariff(t *testing.T) {
 	}
 }
 
-// cohereLegacyNorthReply is a native Cohere v1 chat reply with 10,000 input and
-// 5,000 output tokens.
-const cohereLegacyNorthReply = `{"response_id":"resp-fixture","text":"Bonjour","generation_id":"gen-fixture","finish_reason":"COMPLETE","meta":{"tokens":{"input_tokens":10000,"output_tokens":5000}}}`
-
-// cohereLegacyNorthStream is a native Cohere v1 newline-delimited chat stream
-// with the same usage receipt as cohereLegacyNorthReply.
-const cohereLegacyNorthStream = `{"is_finished":false,"event_type":"stream-start","generation_id":"gen-fixture"}
-{"is_finished":false,"event_type":"text-generation","text":"Bonjour"}
-{"is_finished":true,"event_type":"stream-end","finish_reason":"COMPLETE","response":{"response_id":"resp-fixture","text":"Bonjour","generation_id":"gen-fixture","finish_reason":"COMPLETE","meta":{"tokens":{"input_tokens":10000,"output_tokens":5000}}}}
-`
+// cohereNorthUsage is the receipt of a Cohere v2 answer with 10,000 billed input and
+// 5,000 billed output tokens.
+const cohereNorthUsage = `{"billed_units":{"input_tokens":10000,"output_tokens":5000},"tokens":{"input_tokens":10400,"output_tokens":5000}}`
 
 // TestLegacyAliasCohereNorthMappingsReachCanonicalIDs verifies that channel
 // mappings (and direct requests) that still name the historical hyphenated North
@@ -186,11 +179,8 @@ func TestLegacyAliasCohereNorthMappingsReachCanonicalIDs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			const balance = int64(1_000_000)
 			xaiVideoSetup(t, balance, false)
-			reply, contentType := cohereLegacyNorthReply, "application/json"
-			if tc.stream {
-				reply, contentType = cohereLegacyNorthStream, "application/stream+json"
-			}
-			base, observations, calls := legacyAliasUpstream(t, contentType, reply)
+			reply := cohereTextReply(tc.stream, cohereNorthUsage)
+			base, observations, calls := legacyAliasUpstream(t, reply.ContentType, reply.Body)
 			path, body := legacyAliasMistralBody(tc.protocol, "")
 			body = `{"model":"` + tc.requested + `"` + body[len(`{"model":"alias"`):]
 			if tc.stream {
@@ -209,10 +199,10 @@ func TestLegacyAliasCohereNorthMappingsReachCanonicalIDs(t *testing.T) {
 
 			observed := <-observations
 			require.NoError(t, observed.Err)
-			require.Equal(t, "/v1/chat", observed.Path)
+			require.Equal(t, "/v2/chat", observed.Path)
 			require.Equal(t, tc.wire, observed.Body["model"], "the provider receives its published model ID")
-			require.Equal(t, "Say hello.", observed.Body["message"])
-			require.Contains(t, w.Body.String(), "Bonjour", "the provider answer is delivered")
+			require.Equal(t, []any{map[string]any{"role": "user", "content": "Say hello."}}, observed.Body["messages"])
+			require.Contains(t, w.Body.String(), "ck", "the provider answer is delivered")
 
 			require.Equal(t, balance-tc.charge, reloadUserQuota(t))
 			if tc.charge > 0 {

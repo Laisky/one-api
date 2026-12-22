@@ -65,7 +65,9 @@ var defaultMaxTokensConverters = map[string]func(t *testing.T, req relaymodel.Ge
 		return gemini.ConvertRequest(req).GenerationConfig.MaxOutputTokens
 	},
 	"cohere": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return cohere.ConvertRequest(req).MaxTokens
+		converted, err := cohere.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.MaxTokens
 	},
 	"cloudflare_chat": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
 		return cloudflareConvertedMaxTokens(t, relaymode.ChatCompletions, req)

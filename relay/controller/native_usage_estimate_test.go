@@ -38,10 +38,10 @@ var nativeAnswerWires = map[string]nativeAnswerWire{
 		promptOnly: `,"usage":{"prompt_tokens":11}`,
 	},
 	"cohere": {
-		buffered:   `{"response_id":"r1","text":"%s","finish_reason":"COMPLETE"%s}`,
-		delta:      `{"is_finished":false,"event_type":"text-generation","text":"%s"}` + "\n",
-		end:        `{"is_finished":true,"event_type":"stream-end","response":{"response_id":"r1"%s}}` + "\n",
-		promptOnly: `,"meta":{"tokens":{"input_tokens":11}}`,
+		buffered:   `{"id":"r1","finish_reason":"COMPLETE","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}%s}`,
+		delta:      "event: content-delta\n" + `data: {"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"%s"}}}}` + "\n\n",
+		end:        "event: message-end\n" + `data: {"type":"message-end","delta":{"finish_reason":"COMPLETE"%s}}` + "\n\n",
+		promptOnly: `,"usage":{"tokens":{"input_tokens":11}}`,
 	},
 	"ollama": {
 		buffered:   `{"model":"llama3","message":{"role":"assistant","content":"%s"},"done":true%s}`,
