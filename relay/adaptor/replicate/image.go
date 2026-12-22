@@ -90,6 +90,7 @@ func ImageHandler(c *gin.Context, resp *http.Response) (
 			switch taskData.Status {
 			case "succeeded":
 			case "failed", "canceled":
+				recordUnpaidPrediction(c, taskData.Status, taskData.Metrics.ImageCount > 0)
 				return errors.Errorf("task failed, [%s]%s", taskData.Status, taskData.Error)
 			default:
 				time.Sleep(time.Second * 3)

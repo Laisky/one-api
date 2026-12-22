@@ -138,6 +138,9 @@ func buildImageWireRequest(c *gin.Context, meta *metalib.Meta, provider relayada
 	case channeltype.Replicate:
 		finalRequest, err := convertImageRequestForUpstream(c, req, replicate.ConvertImageRequest)
 		if err != nil {
+			if shouldTreatConvertRequestErrorAsBadRequest(err) {
+				return wire, openai.ErrorWrapper(err, "invalid_image_request", http.StatusBadRequest)
+			}
 			return wire, openai.ErrorWrapper(err, "convert_image_request_failed", http.StatusInternalServerError)
 		}
 		converted = finalRequest

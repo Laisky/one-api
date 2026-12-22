@@ -389,7 +389,7 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		// If usage is available even though writing to client failed (e.g., client cancelled),
 		// proceed to billing to ensure forwarded requests are charged; do not refund pre-consumed quota.
 		// Otherwise, refund pre-consumed quota and return error.
-		if usage == nil && (tracker == nil || !c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)) {
+		if usage == nil && (tracker == nil || !shouldSkipPreConsumedRefund(c)) {
 			if refundClaudeAdmission(c, respErr, preConsumedQuota, meta.TokenId) {
 				return respErr
 			}

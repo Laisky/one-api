@@ -20,6 +20,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/cohere"
 	"github.com/Laisky/one-api/relay/adaptor/jina"
+	"github.com/Laisky/one-api/relay/adaptor/replicate"
 	"github.com/Laisky/one-api/relay/billing"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -320,6 +321,9 @@ func ResetPerAttemptBillingForRetry(ctx context.Context, c *gin.Context) {
 	c.Set(retainedReservationPendingKey, "")
 	c.Set(retainedReservationChargeKey, int64(0))
 	c.Set(upstreamClientRejectionKey, false)
+	replicate.ClearPredictionUnpaid(c)
+	// The refusal of one provider must not refund the image the next one renders.
+	c.Set(relayadaptor.ImageReceiptRejectedKey, false)
 	// Built-in tool counters describe the abandoned attempt's upstream receipts;
 	// the retry must bill only the invocations its own provider reports.
 	c.Set(ctxkey.ToolInvocationCounts, map[string]int{})
@@ -563,6 +567,8 @@ func providerRejectedBeforeInference(c *gin.Context) bool {
 		return jina.RejectedBeforeInference(c)
 	case channeltype.Cohere:
 		return cohere.RejectedBeforeInference(c)
+	case channeltype.Replicate:
+		return replicate.PredictionUnpaid(c) || c.GetBool(upstreamClientRejectionKey)
 	default:
 		return c.GetBool(upstreamClientRejectionKey)
 	}

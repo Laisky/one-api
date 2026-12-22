@@ -23,14 +23,13 @@ import (
 // Both OpenAI's Image and Mask are browser-native ImageData,
 // which need to be converted to base64 dataURI format.
 func Convert2FluxRemixRequest(req *model.OpenaiImageEditRequest) (*InpaintingImageByFlusReplicateRequest, error) {
-	if req.ResponseFormat != "b64_json" {
-		return nil, errors.New("response_format must be b64_json for replicate models")
+	if err := validateResponseFormat(req.ResponseFormat); err != nil {
+		return nil, err
 	}
 
 	fluxReq := &InpaintingImageByFlusReplicateRequest{
 		Input: FluxInpaintingInput{
 			Prompt:           req.Prompt,
-			Seed:             int(time.Now().UnixNano()),
 			Steps:            30,
 			Guidance:         3,
 			SafetyTolerance:  5,
@@ -122,7 +121,8 @@ type DrawImageRequest struct {
 	Input ImageInput `json:"input"`
 }
 
-// ImageInput is input of DrawImageByFluxProRequest
+// ImageInput is input of DrawImageByFluxProRequest. It has no seed: Replicate then
+// picks a random one, and it answers HTTP 500 to a seed longer than 32 bits.
 //
 // https://replicate.com/black-forest-labs/flux-1.1-pro/api/schema
 type ImageInput struct {
@@ -136,7 +136,6 @@ type ImageInput struct {
 	Interval        int     `json:"interval" binding:"required,min=1,max=4"`
 	AspectRatio     string  `json:"aspect_ratio" binding:"required,oneof=1:1 16:9 2:3 3:2 4:5 5:4 9:16"`
 	SafetyTolerance int     `json:"safety_tolerance" binding:"required,min=1,max=5"`
-	Seed            int     `json:"seed"`
 	NImages         int     `json:"n_images" binding:"required,min=1,max=8"`
 	Width           int     `json:"width" binding:"required,min=256,max=1440"`
 	Height          int     `json:"height" binding:"required,min=256,max=1440"`
@@ -149,13 +148,13 @@ type InpaintingImageByFlusReplicateRequest struct {
 	Input FluxInpaintingInput `json:"input"`
 }
 
-// FluxInpaintingInput is input of DrawImageByFluxProRequest
+// FluxInpaintingInput is input of DrawImageByFluxProRequest. It has no seed, like
+// ImageInput.
 //
 // https://replicate.com/black-forest-labs/flux-fill-pro/api/schema
 type FluxInpaintingInput struct {
 	Mask             string `json:"mask" binding:"required"`
 	Image            string `json:"image" binding:"required"`
-	Seed             int    `json:"seed"`
 	Steps            int    `json:"steps" binding:"required,min=1"`
 	Prompt           string `json:"prompt" binding:"required,min=5"`
 	Guidance         int    `json:"guidance" binding:"required,min=2,max=5"`
@@ -226,7 +225,9 @@ type ReplicateChatRequest struct {
 	Input ChatInput `json:"input" form:"input" binding:"required"`
 }
 
-// ChatInput is input of ChatByReplicateRequest
+// ChatInput is input of ChatByReplicateRequest. The optional texts are left out when
+// empty: Replicate fails a prediction whose prompt_template is an empty string, and an
+// absent one selects the model's own default.
 //
 // https://replicate.com/meta/meta-llama-3.1-405b-instruct/api/schema
 type ChatInput struct {
@@ -236,9 +237,9 @@ type ChatInput struct {
 	MaxTokens        int     `json:"max_tokens"`
 	MinTokens        int     `json:"min_tokens"`
 	Temperature      float64 `json:"temperature"`
-	SystemPrompt     string  `json:"system_prompt"`
-	StopSequences    string  `json:"stop_sequences"`
-	PromptTemplate   string  `json:"prompt_template"`
+	SystemPrompt     string  `json:"system_prompt,omitempty"`
+	StopSequences    string  `json:"stop_sequences,omitempty"`
+	PromptTemplate   string  `json:"prompt_template,omitempty"`
 	PresencePenalty  float64 `json:"presence_penalty"`
 	FrequencyPenalty float64 `json:"frequency_penalty"`
 }

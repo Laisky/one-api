@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -34,14 +33,21 @@ func (a *Adaptor) ConvertImageRequest(_ *gin.Context, request *model.ImageReques
 	return nil, errors.New("should call replicate.ConvertImageRequest instead")
 }
 
+// ConvertImageRequest renders an Images API request as a Replicate prediction. An
+// omitted response_format means b64_json, the only format this channel answers in.
+// Parameters: c is the request context and request the normalized image request.
+// Returns: the prediction body, or a "validation failed" error, which callers answer
+// with HTTP 400, for a format or count the channel cannot serve.
 func ConvertImageRequest(c *gin.Context, request *model.ImageRequest) (any, error) {
 	meta := meta.GetByContext(c)
 
-	if request.ResponseFormat == nil || *request.ResponseFormat != "b64_json" {
-		return nil, errors.New("only support b64_json response format")
+	if request.ResponseFormat != nil {
+		if err := validateResponseFormat(*request.ResponseFormat); err != nil {
+			return nil, err
+		}
 	}
 	if request.N != 1 && request.N != 0 {
-		return nil, errors.New("only support N=1")
+		return nil, errors.New("validation failed: Replicate models generate one image per request, n must be 1")
 	}
 
 	switch meta.Mode {
@@ -54,13 +60,22 @@ func ConvertImageRequest(c *gin.Context, request *model.ImageRequest) (any, erro
 	}
 }
 
+// validateResponseFormat checks the image format a caller asked for. Parameters:
+// format is the response_format, empty when omitted. Returns: nil for b64_json and an
+// omitted format, otherwise a "validation failed" error.
+func validateResponseFormat(format string) error {
+	if format == "" || format == "b64_json" {
+		return nil
+	}
+	return errors.Errorf("validation failed: Replicate models support only response_format b64_json, got %q", format)
+}
+
 func convertImageCreateRequest(request *model.ImageRequest) (any, error) {
 	convertedReq := DrawImageRequest{
 		Input: ImageInput{
 			Steps:           25,
 			Prompt:          request.Prompt,
 			Guidance:        3,
-			Seed:            int(time.Now().UnixNano()),
 			SafetyTolerance: 5,
 			NImages:         1, // replicate will always return 1 image
 			Width:           1440,
@@ -301,16 +316,23 @@ func (a *Adaptor) Init(meta *meta.Meta) {
 
 // GetRequestURL resolves the upstream model URL only when the relay mode uses
 // the matching billing unit. This also protects callers bypassing conversion.
+// Parameters: meta names the model after channel mapping, which is also the billed
+// one, and the relay mode. Returns: the prediction URL, or an error for a model
+// outside the catalog or in the wrong mode.
 func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
-	if !slices.Contains(ModelList, meta.OriginModelName) {
-		return "", errors.Errorf("model %s not supported", meta.OriginModelName)
+	name := meta.ActualModelName
+	if name == "" {
+		name = meta.OriginModelName
 	}
-	if pricing, ok := ModelRatios[meta.OriginModelName]; ok && pricing.Image != nil &&
+	if !slices.Contains(ModelList, name) {
+		return "", errors.Errorf("model %s not supported", name)
+	}
+	if pricing, ok := ModelRatios[name]; ok && pricing.Image != nil &&
 		meta.Mode != relaymode.ImagesGenerations && meta.Mode != relaymode.ImagesEdits {
-		return "", errors.Errorf("model %s is an image model, please use image API", meta.OriginModelName)
+		return "", errors.Errorf("model %s is an image model, please use image API", name)
 	}
 
-	return fmt.Sprintf("https://api.replicate.com/v1/models/%s/predictions", meta.OriginModelName), nil
+	return fmt.Sprintf("https://api.replicate.com/v1/models/%s/predictions", name), nil
 }
 
 func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *meta.Meta) error {

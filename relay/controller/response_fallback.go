@@ -510,7 +510,7 @@ func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPI
 		if usage == nil && tooling.ConservativeDeepSeekToolQuota(c) > 0 {
 			usage = &relaymodel.Usage{BillingEstimateReason: "deepseek_tool_response_missing_usage"}
 		}
-		if usage == nil && (tracker == nil || !c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)) {
+		if usage == nil && (tracker == nil || !shouldSkipPreConsumedRefund(c)) {
 			if refundClaudeAdmission(c, respErr, preConsumedQuota, meta.TokenId) {
 				return respErr
 			}
