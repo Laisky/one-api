@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"sync"
 
 	"github.com/Laisky/errors/v2"
 
 	"github.com/Laisky/one-api/common"
+	"github.com/Laisky/one-api/relay/realtime"
 )
 
 // LiveControlError is a client control the gateway refuses on the GPT-Live
@@ -110,18 +112,106 @@ func (s *LiveSessionStart) Admit(upstreamModel string, admit LiveBackendAdmissio
 	return frame, errors.Wrap(err, "encode GPT-Live session.start")
 }
 
-// FilterLiveClientEvent validates one later client frame. Parameters: message
-// is the raw text frame and admit decides delegation backends. Returns: the
-// frame to forward (possibly rewritten), the newly admitted backend model when
-// a session.update changes it, and a LiveControlError that drops the frame.
+// liveClientPolicy retains only acknowledged billing-relevant delegation
+// settings. Provider acknowledgements, not client writes, advance the state.
+type liveClientPolicy struct {
+	mu          sync.RWMutex
+	kind, model string
+	maxOutput   int64
+}
+
+// newLiveClientPolicy starts with the already admitted first frame.
+func newLiveClientPolicy(startFrame []byte) *liveClientPolicy {
+	p := &liveClientPolicy{kind: "client"}
+	p.observeSessionFrame(startFrame)
+	return p
+}
+
+// observeSessionFrame updates the retained configuration from session.start
+// or a provider session.started/session.updated acknowledgement. Omitted
+// fields retain their value. No prompts or tools are retained by the gateway.
+func (p *liveClientPolicy) observeSessionFrame(frame []byte) {
+	if p == nil {
+		return
+	}
+	var event struct {
+		Type    string `json:"type"`
+		Session struct {
+			Delegation *struct {
+				Type      string `json:"type"`
+				Responses *struct {
+					Model           *string `json:"model"`
+					MaxOutputTokens *int64  `json:"max_output_tokens"`
+				} `json:"responses"`
+			} `json:"delegation"`
+		} `json:"session"`
+	}
+	if json.Unmarshal(frame, &event) != nil ||
+		(event.Type != "session.start" && event.Type != "session.started" && event.Type != "session.updated") ||
+		event.Session.Delegation == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	d := event.Session.Delegation
+	if d.Type != "" {
+		p.kind = d.Type
+	}
+	if d.Responses != nil {
+		if d.Responses.Model != nil {
+			p.model = *d.Responses.Model
+		}
+		if d.Responses.MaxOutputTokens != nil {
+			p.maxOutput = *d.Responses.MaxOutputTokens
+		}
+	}
+}
+
+// observeBackend advances the policy from the collector's acknowledged
+// settings; hot-path audio frames do not require a second JSON decode.
+func (p *liveClientPolicy) observeBackend(settings *realtime.OpenAILiveBackendSettings) {
+	if p == nil || settings == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if settings.Model != "" {
+		p.model = settings.Model
+	}
+	if settings.MaxOutput > 0 {
+		p.maxOutput = settings.MaxOutput
+	}
+}
+
+// FilterLiveClientEvent validates a later frame without a retained session.
+// The standalone form still admits fully specified updates; the production
+// pump uses liveClientPolicy.filter to validate sparse updates.
 func FilterLiveClientEvent(message []byte, admit LiveBackendAdmission) ([]byte, string, error) {
-	var head struct {
-		Type string `json:"type"`
+	return filterLiveClientEvent(message, admit, nil)
+}
+
+func (p *liveClientPolicy) filter(message []byte, admit LiveBackendAdmission) ([]byte, string, error) {
+	if p == nil {
+		return FilterLiveClientEvent(message, admit)
 	}
-	if err := json.Unmarshal(message, &head); err != nil {
-		return nil, "", liveRefusal("invalid_event", "GPT-Live client events must be JSON objects")
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return filterLiveClientEvent(message, admit, p)
+}
+
+// filterLiveClientEvent dispatches on the exact, unambiguous root type.  When
+// current is present its lock is held and validation uses a temporary merged
+// view; the wire patch never gains fields that the caller omitted.
+func filterLiveClientEvent(message []byte, admit LiveBackendAdmission, current *liveClientPolicy) ([]byte, string, error) {
+	root, err := decodeLiveObject(message, "event")
+	if err != nil {
+		return nil, "", err
 	}
-	switch head.Type {
+	var eventType string
+	if err := json.Unmarshal(root["type"], &eventType); err != nil || eventType == "" {
+		return nil, "", liveRefusal("invalid_event", "GPT-Live client events require a string type")
+	}
+	switch eventType {
 	case "session.start":
 		return nil, "", liveRefusal("invalid_event", "session.start may only be sent once")
 	case "decision.create", "decision.item.create", "decision.item.delete":
@@ -129,10 +219,6 @@ func FilterLiveClientEvent(message []byte, admit LiveBackendAdmission) ([]byte, 
 	case "session.update":
 	default:
 		return message, "", nil
-	}
-	root, err := decodeLiveObject(message, "event")
-	if err != nil {
-		return nil, "", err
 	}
 	session, err := decodeLiveObject(root["session"], "session")
 	if err != nil {
@@ -145,17 +231,112 @@ func FilterLiveClientEvent(message []byte, admit LiveBackendAdmission) ([]byte, 
 	if !ok {
 		return message, "", nil
 	}
-	backend, err := liveDelegationBackendModel(raw)
-	if err != nil {
-		return nil, "", err
-	}
-	if backend == "" {
+	if current != nil && isLiveEmpty(raw) {
+		if current.kind != "client" {
+			return nil, "", liveRefusal("immutable_field_update", "GPT-Live delegation type cannot change")
+		}
 		return message, "", nil
 	}
-	delegation, err := admitLiveResponsesDelegation(raw, admit)
+	if current == nil {
+		backend, err := liveDelegationBackendModel(raw)
+		if err != nil {
+			return nil, "", err
+		}
+		if backend == "" {
+			return message, "", nil
+		}
+		delegation, err := admitLiveResponsesDelegation(raw, admit)
+		if err != nil {
+			return nil, "", err
+		}
+		return encodeLiveUpdate(root, session, delegation, backend)
+	}
+	delegation, err := decodeLiveObject(raw, "session.delegation")
 	if err != nil {
 		return nil, "", err
 	}
+	// The shadow only fills omitted billing settings. The original patch is
+	// emitted unchanged except when an explicit null output cap needs bounding.
+	shadow := make(map[string]json.RawMessage, len(delegation)+1)
+	for key, value := range delegation {
+		shadow[key] = value
+	}
+	kind := current.kind
+	if rawKind, supplied := delegation["type"]; supplied {
+		if json.Unmarshal(rawKind, &kind) != nil || kind == "" {
+			return nil, "", liveRefusal("invalid_delegation", "session.delegation.type must be a string")
+		}
+	} else {
+		shadow["type"], _ = json.Marshal(kind)
+	}
+	if kind == "decisions" {
+		return nil, "", liveRefusal("unsupported_live_control", "GPT-Live Decisions delegation is not supported by this gateway")
+	}
+	if kind != current.kind {
+		return nil, "", liveRefusal("immutable_field_update", "GPT-Live delegation type cannot change")
+	}
+	if kind != "responses" {
+		return message, "", nil
+	}
+	rawResponses, supplied := delegation["responses"]
+	if !supplied {
+		return message, "", nil
+	}
+	responses, err := decodeLiveObject(rawResponses, "session.delegation.responses")
+	if err != nil {
+		return nil, "", err
+	}
+	effective := make(map[string]json.RawMessage, len(responses)+2)
+	for key, value := range responses {
+		effective[key] = value
+	}
+	if _, supplied := effective["model"]; !supplied {
+		effective["model"], _ = json.Marshal(current.model)
+	}
+	if _, supplied := effective["max_output_tokens"]; !supplied && current.maxOutput > 0 {
+		effective["max_output_tokens"], _ = json.Marshal(current.maxOutput)
+	}
+	effectiveRaw, err := json.Marshal(effective)
+	if err != nil {
+		return nil, "", errors.Wrap(err, "encode effective delegated settings")
+	}
+	shadow["responses"] = effectiveRaw
+	shadowRaw, err := json.Marshal(shadow)
+	if err != nil {
+		return nil, "", errors.Wrap(err, "encode effective delegation")
+	}
+	backend, err := liveDelegationBackendModel(shadowRaw)
+	if err != nil {
+		return nil, "", err
+	}
+	admitted, err := admitLiveResponsesDelegation(shadowRaw, admit)
+	if err != nil {
+		return nil, "", err
+	}
+	if max, explicit := responses["max_output_tokens"]; explicit && isLiveEmpty(max) {
+		// Null would remove a funded cap. Retain the existing gateway rule
+		// that explicit null receives the admitted model's default cap.
+		var accepted struct {
+			Responses map[string]json.RawMessage `json:"responses"`
+		}
+		if err := json.Unmarshal(admitted, &accepted); err != nil {
+			return nil, "", errors.Wrap(err, "decode admitted output limit")
+		}
+		responses["max_output_tokens"] = accepted.Responses["max_output_tokens"]
+		delegation["responses"], err = json.Marshal(responses)
+		if err != nil {
+			return nil, "", errors.Wrap(err, "encode delegated update")
+		}
+		raw, err = json.Marshal(delegation)
+		if err != nil {
+			return nil, "", errors.Wrap(err, "encode delegation")
+		}
+		return encodeLiveUpdate(root, session, raw, backend)
+	}
+	return message, backend, nil
+}
+
+func encodeLiveUpdate(root, session map[string]json.RawMessage, delegation json.RawMessage, backend string) ([]byte, string, error) {
 	session["delegation"] = delegation
 	encodedSession, err := json.Marshal(session)
 	if err != nil {
@@ -163,10 +344,7 @@ func FilterLiveClientEvent(message []byte, admit LiveBackendAdmission) ([]byte, 
 	}
 	root["session"] = encodedSession
 	frame, err := json.Marshal(root)
-	if err != nil {
-		return nil, "", errors.Wrap(err, "encode GPT-Live session.update")
-	}
-	return frame, backend, nil
+	return frame, backend, errors.Wrap(err, "encode GPT-Live session.update")
 }
 
 // liveDelegationBackendModel validates a delegation object. Parameters: raw is

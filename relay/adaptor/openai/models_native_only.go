@@ -32,8 +32,16 @@ var nativeOnlyModelIDs = map[string]struct{}{
 	"gpt-live-1":   {},
 }
 
+// genericOperatorTariffModelIDs is the set of launch IDs whose first-party
+// tariff is deliberately excluded from generic compatible channels. Keep the
+// legacy shared tariffs unchanged for existing compatible deployments.
+var genericOperatorTariffModelIDs = map[string]struct{}{
+	gpt63Astra:      {},
+	"gpt-6.2-cyber": {},
+}
+
 // sharedModelRatios preserves the historical fallback catalog without adding
-// Astra 6.3's first-party tariff to channel types lacking a published price.
+// unverified first-party tariffs to channel types lacking a published price.
 var sharedModelRatios = buildSharedModelRatios()
 
 // sharedModelList is the discovery list for generic OpenAI-compatible channels.
@@ -43,7 +51,9 @@ var sharedModelList = adaptor.GetModelListFromPricing(sharedModelRatios)
 // qualified only for the native API on launch.
 func buildSharedModelRatios() map[string]adaptor.ModelConfig {
 	configs := maps.Clone(ModelRatios)
-	delete(configs, gpt63Astra)
+	for name := range genericOperatorTariffModelIDs {
+		delete(configs, name)
+	}
 	// GPT-Live is served only by the native OpenAI channel's /v1/live/sessions
 	// WebSocket; generic OpenAI-compatible channels can never route it.
 	for name := range liveModelRatios {

@@ -16,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/model"
 )
 
@@ -23,34 +24,33 @@ var timeFormat = "2006-01-02T15:04:05.000Z"
 
 var inMemoryRateLimiter common.InMemoryRateLimiter
 
-func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
-	ctx := gmw.Ctx(c)
-
+// rateLimitKeyAndAllowance preserves the same storage keys for ordinary and deferred requests.
+func rateLimitKeyAndAllowance(c *gin.Context, maxRequestNum int, mark string) (string, int) {
 	key := fmt.Sprintf("rateLimit:%s:%s", mark, c.ClientIP())
 
 	switch mark {
-	case "GR":
+	case "GR", "CV":
 		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
 		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
 	case "CR":
 		maxRequestNum = c.GetInt(ctxkey.RateLimit)
 		if maxRequestNum <= 0 {
-			return
+			return "", 0
 		}
 		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
 		key = fmt.Sprintf("rateLimit:%s:%s:%d", mark, hex.EncodeToString(hashedToken[:8]), c.GetInt(ctxkey.ChannelId))
-	case "CV":
-		// Conversations API: key per authenticated token so a single token cannot
-		// flood the quota-free state-write path (row L09).
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
 	}
 
+	return key, maxRequestNum
+}
+
+// redisRateLimitAdmission makes the admission decision without touching the HTTP writer.
+func redisRateLimitAdmission(c *gin.Context, key string, maxRequestNum int, duration int64) (int64, error) {
+	ctx := gmw.Ctx(c)
 	rdb := common.RDB
 	listLength, err := rdb.LLen(ctx, key).Result()
 	if err != nil {
-		AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to get list length"))
-		return
+		return 0, errors.Wrap(err, "failed to get list length")
 	}
 
 	if listLength < int64(maxRequestNum) {
@@ -59,62 +59,94 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 	} else {
 		oldTimeStr, err := rdb.LIndex(ctx, key, -1).Result()
 		if err != nil {
-			AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to get old time"))
-			return
+			return 0, errors.Wrap(err, "failed to get old time")
 		}
 
 		oldTime, err := time.Parse(timeFormat, oldTimeStr)
 		if err != nil {
-			AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to parse old time"))
-			return
+			return 0, errors.Wrap(err, "failed to parse old time")
 		}
 
 		nowTimeStr := time.Now().Format(timeFormat)
 		nowTime, err := time.Parse(timeFormat, nowTimeStr)
 		if err != nil {
-			AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to parse now time"))
-			return
+			return 0, errors.Wrap(err, "failed to parse now time")
 		}
 
 		// time.Since will return negative number!
 		// See: https://stackoverflow.com/questions/50970900/why-is-time-since-returning-negative-durations-on-windows
 		if int64(nowTime.Sub(oldTime).Seconds()) < duration {
-			setRateLimitExceededHeaders(c, mark, maxRequestNum, duration-int64(nowTime.Sub(oldTime).Seconds()))
 			rdb.Expire(ctx, key, config.RateLimitKeyExpirationDuration)
-			AbortWithError(c, http.StatusTooManyRequests, errors.New("rate limit exceeded"))
+			return duration - int64(nowTime.Sub(oldTime).Seconds()), errkind.RateLimitedErr(errors.New("rate limit exceeded"))
 		} else {
 			rdb.LPush(ctx, key, time.Now().Format(timeFormat))
 			rdb.LTrim(ctx, key, 0, int64(maxRequestNum-1))
 			rdb.Expire(ctx, key, config.RateLimitKeyExpirationDuration)
 		}
 	}
+
+	return 0, nil
+}
+
+func memoryRateLimitAdmission(key string, maxRequestNum int, duration int64) (int64, error) {
+	if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
+		return duration, errkind.RateLimitedErr(errors.New("rate limit exceeded"))
+	}
+	return 0, nil
+}
+
+func reportRateLimitAdmission(c *gin.Context, mark string, maxRequestNum int, reset int64, err error) {
+	if err == nil {
+		return
+	}
+	if errkind.Of(err) == errkind.RateLimited {
+		setRateLimitExceededHeaders(c, mark, maxRequestNum, reset)
+		AbortWithError(c, http.StatusTooManyRequests, err)
+	} else {
+		AbortWithError(c, http.StatusInternalServerError, err)
+	}
+}
+
+func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
+	key, maxRequestNum := rateLimitKeyAndAllowance(c, maxRequestNum, mark)
+	if maxRequestNum <= 0 {
+		return
+	}
+	reset, err := redisRateLimitAdmission(c, key, maxRequestNum, duration)
+	reportRateLimitAdmission(c, mark, maxRequestNum, reset, err)
 }
 
 func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
-	key := fmt.Sprintf("rateLimit:%s:%s", mark, c.ClientIP())
-
-	switch mark {
-	case "GR":
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
-	case "CR":
-		maxRequestNum = c.GetInt(ctxkey.RateLimit)
-		if maxRequestNum <= 0 {
-			return
-		}
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s:%d", mark, hex.EncodeToString(hashedToken[:8]), c.GetInt(ctxkey.ChannelId))
-	case "CV":
-		// Conversations API: key per authenticated token (row L09).
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
-	}
-
-	if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
-		setRateLimitExceededHeaders(c, mark, maxRequestNum, duration)
-		AbortWithError(c, http.StatusTooManyRequests, errors.New("rate limit exceeded"))
+	key, maxRequestNum := rateLimitKeyAndAllowance(c, maxRequestNum, mark)
+	if maxRequestNum <= 0 {
 		return
 	}
+	reset, err := memoryRateLimitAdmission(key, maxRequestNum, duration)
+	reportRateLimitAdmission(c, mark, maxRequestNum, reset, err)
+}
+
+// admitDeferredChannelRateLimit enforces the same channel bucket after binding
+// a deferred Live request. The caller owns the upgraded transport, so errors
+// are returned rather than written to the HTTP response.
+func admitDeferredChannelRateLimit(c *gin.Context) error {
+	if config.RateLimitDisabled || !config.ChannelRateLimitEnabled {
+		return nil
+	}
+	key, maxRequestNum := rateLimitKeyAndAllowance(c, 1, "CR")
+	if maxRequestNum <= 0 {
+		return nil
+	}
+	var err error
+	if common.IsRedisEnabled() {
+		_, err = redisRateLimitAdmission(c, key, maxRequestNum, config.ChannelRateLimitDuration)
+	} else {
+		inMemoryRateLimiter.Init(config.RateLimitKeyExpirationDuration)
+		_, err = memoryRateLimitAdmission(key, maxRequestNum, config.ChannelRateLimitDuration)
+	}
+	if errkind.Of(err) == errkind.RateLimited {
+		c.Set(ctxkey.RateLimitMark, "CR")
+	}
+	return err
 }
 
 // setRateLimitExceededHeaders attaches standard rate-limit metadata for a

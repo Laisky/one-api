@@ -171,11 +171,12 @@ type liveSDPMediaSection struct {
 // offer or answer. Returns: each section's media kind, port and direction.
 func liveSDPMediaSections(sdp string) []liveSDPMediaSection {
 	var sections []liveSDPMediaSection
+	var sessionDirection string
 	for _, line := range strings.Split(strings.ReplaceAll(sdp, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "m=") {
 			fields := strings.Fields(strings.TrimPrefix(line, "m="))
-			section := liveSDPMediaSection{}
+			section := liveSDPMediaSection{direction: sessionDirection}
 			if len(fields) > 0 {
 				section.kind = strings.ToLower(fields[0])
 			}
@@ -185,12 +186,14 @@ func liveSDPMediaSections(sdp string) []liveSDPMediaSection {
 			sections = append(sections, section)
 			continue
 		}
-		if len(sections) == 0 {
-			continue
-		}
 		switch line {
 		case "a=sendrecv", "a=sendonly", "a=recvonly", "a=inactive":
-			sections[len(sections)-1].direction = strings.TrimPrefix(line, "a=")
+			direction := strings.TrimPrefix(line, "a=")
+			if len(sections) == 0 {
+				sessionDirection = direction
+			} else {
+				sections[len(sections)-1].direction = direction
+			}
 		}
 	}
 	return sections

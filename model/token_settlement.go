@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"math"
+	"time"
 
 	"github.com/Laisky/errors/v2"
 	"gorm.io/gorm"
@@ -77,4 +78,74 @@ func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 		return errors.New("missing token or token balance overflow in settlement")
 	}
 	return nil
+}
+
+// SettleLiveSessionQuota atomically commits the frozen session receipt, signed
+// wallet adjustment and terminal state under the active lease. The session row
+// is locked first, so adoption cannot overtake the transaction. An exact replay
+// of a committed receipt returns false without charging or refunding twice.
+// Cache invalidation occurs only after commit and does not affect its outcome.
+func SettleLiveSessionQuota(ctx context.Context, id, owner string, tokenID, userID int, totalQuota int64, terminalState string) (bool, error) {
+	if DB == nil {
+		return false, errors.New("live session database unavailable")
+	}
+	if err := validateLiveSessionKey(id, owner); err != nil {
+		return false, errors.Wrap(err, "settle live session")
+	}
+	if err := validateLiveSessionQuota(totalQuota); err != nil {
+		return false, errors.Wrap(err, "settle live session total quota")
+	}
+	if tokenID <= 0 || userID <= 0 || (terminalState != LiveSessionSettled && terminalState != LiveSessionFailed) {
+		return false, errors.New("invalid live session settlement")
+	}
+	var tokenKey string
+	var applied bool
+	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
+		applied = false
+		tokenKey = ""
+		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// Acquire the session-row write lock before touching any wallet row.
+			result := tx.Model(&LiveSession{}).Where("id = ? AND state = ? AND lease_owner = ? AND lease_until_ms > ? AND token_id = ? AND user_id = ? AND final_quota = ?", id, LiveSessionSettling, owner, time.Now().UTC().UnixMilli(), tokenID, userID, totalQuota).Updates(map[string]any{"state": terminalState, "lease_until_ms": int64(0)})
+			if result.Error != nil {
+				return errors.Wrap(result.Error, "commit live session receipt")
+			}
+			if result.RowsAffected != 1 {
+				var count int64
+				if err := tx.Model(&LiveSession{}).Where("id = ? AND state = ? AND lease_owner = ? AND token_id = ? AND user_id = ? AND final_quota = ?", id, terminalState, owner, tokenID, userID, totalQuota).Count(&count).Error; err != nil {
+					return errors.Wrap(err, "read committed live session receipt")
+				}
+				if count == 1 {
+					return nil
+				}
+				return errors.WithStack(ErrLiveSessionLeaseLost)
+			}
+			var row LiveSession
+			if err := tx.Select("reserved_quota").Where("id = ?", id).Take(&row).Error; err != nil {
+				return errors.Wrap(err, "load live session reservation")
+			}
+			if err := validateLiveSessionQuota(row.ReservedQuota); err != nil {
+				return errors.Wrap(err, "validate live session reservation")
+			}
+			var token Token
+			if err := tx.Where("id = ? AND user_id = ?", tokenID, userID).Take(&token).Error; err != nil {
+				return errors.Wrap(err, "load live session settlement token")
+			}
+			delta := totalQuota - row.ReservedQuota
+			if delta != 0 {
+				if err := adjustSettledQuota(tx, &token, delta); err != nil {
+					return errors.Wrap(err, "settle live session wallet")
+				}
+				tokenKey = token.Key
+			}
+			applied = true
+			return nil
+		}))
+	})
+	if err != nil {
+		return false, errors.Wrap(err, "commit live session settlement")
+	}
+	if applied && tokenKey != "" {
+		clearTokenCache(ctx, tokenKey)
+	}
+	return applied, nil
 }

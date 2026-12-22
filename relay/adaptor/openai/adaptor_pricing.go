@@ -68,14 +68,16 @@ func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig
 	return a.pricingTable()
 }
 
-// RequiresOperatorTariff marks the Astra 6.3 launch ID as operator-priced
-// on generic compatible channels. Keep legacy compatible model pricing
-// unchanged and let dedicated adaptors enforce their own tariff policies.
+// RequiresOperatorTariff marks launch IDs with only a verified first-party
+// tariff as operator-priced on generic compatible channels. Keep legacy
+// compatible model pricing unchanged; dedicated adaptors enforce their own
+// tariff policies.
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
-	return channeltype.IsOpenAICompatible(a.ChannelType) && normalizedModelName(modelName) == gpt63Astra
+	_, required := genericOperatorTariffModelIDs[normalizedModelName(modelName)]
+	return channeltype.IsOpenAICompatible(a.ChannelType) && required
 }
 
-// ValidateRequestPricing admits a generic compatible Astra deployment only
+// ValidateRequestPricing admits a generic compatible native-tariff-only deployment only
 // after the mapped model has a complete operator price in this channel.
 func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
 	if !channeltype.IsOpenAICompatible(a.ChannelType) {

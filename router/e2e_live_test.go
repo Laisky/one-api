@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
 )
 
@@ -142,4 +143,33 @@ func TestE2EGPTLiveRESTRefusedBeforeDispatch(t *testing.T) {
 	after := env.ledger(t)
 	require.Equal(t, before.TokenUsed, after.TokenUsed)
 	require.Equal(t, before.UserQuota, after.UserQuota)
+}
+
+func TestE2EGPTLiveDelegatedModelPermission(t *testing.T) {
+	var calls atomic.Int64
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "fixture refused", http.StatusBadRequest)
+	}))
+	t.Cleanup(upstream.Close)
+	env := newE2EEnv(t, func(call e2eCall) e2eReply {
+		t.Errorf("unexpected REST provider call %s", call.Path)
+		return e2eReply{}
+	}, e2eChannel{ID: 939705, Type: channeltype.OpenAI, Key: "sk-live-provider", BaseURL: upstream.URL, Models: "gpt-live-1.2"})
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", e2eTokenID).Update("models", "gpt-live-1.2").Error)
+	before := env.ledger(t)
+	gateway := httptest.NewServer(env.engine)
+	t.Cleanup(gateway.Close)
+	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gateway.URL, "http")+"/v1/live/sessions", http.Header{"Authorization": []string{"Bearer sk-" + env.key}})
+	require.NoError(t, err)
+	defer client.Close()
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(10*time.Second)))
+	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.start","session":{"model":"gpt-live-1.2","delegation":{"type":"responses","responses":{"model":"gpt-6-sol"}}}}`)))
+	_, message, err := client.ReadMessage()
+	require.NoError(t, err)
+	require.Contains(t, string(message), "model_not_allowed")
+	require.Zero(t, calls.Load())
+	after := env.ledger(t)
+	require.Equal(t, before.UserQuota, after.UserQuota)
+	require.Equal(t, before.TokenUsed, after.TokenUsed)
 }

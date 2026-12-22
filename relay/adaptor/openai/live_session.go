@@ -176,16 +176,29 @@ func RunLiveSession(ctx context.Context, lg glog.Logger, client *websocket.Conn,
 	defer func() { _ = upstream.Close() }()
 	upstream.SetReadLimit(liveMessageReadLimit)
 	client.SetReadLimit(liveMessageReadLimit)
-	if err := upstream.WriteMessage(websocket.TextMessage, startFrame); err != nil {
+	if err := writeLiveUpstreamFrame(upstream, startFrame); err != nil {
 		return &rmodel.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: rmodel.Error{
 			Message: "forward GPT-Live session.start failed", Type: rmodel.ErrorTypeOneAPI,
 			Code: "upstream_connect_failed", RawError: errors.Wrap(err, "write GPT-Live session.start")}}, nil
 	}
 	pump := &livePump{lg: lg, client: client, upstream: upstream, funding: funding, admit: admit,
-		ledger: realtime.NewOpenAILiveLedger(), stop: make(chan struct{}), upstreamDone: make(chan struct{})}
+		ledger: realtime.NewOpenAILiveLedger(), policy: newLiveClientPolicy(startFrame), stop: make(chan struct{}), upstreamDone: make(chan struct{})}
+	pump.ledger.SetBackend(pump.policy.model, pump.policy.maxOutput)
 	funding.Start(time.Now())
 	pump.run()
 	return nil, pump.ledger
+}
+
+// writeLiveUpstreamFrame bounds every provider data write, including the
+// initial session.start before the session pump and timers exist.
+func writeLiveUpstreamFrame(upstream *websocket.Conn, frame []byte) error {
+	if err := upstream.SetWriteDeadline(time.Now().Add(liveWriteTimeout)); err != nil {
+		return errors.Wrap(err, "set GPT-Live upstream write deadline")
+	}
+	if err := upstream.WriteMessage(websocket.TextMessage, frame); err != nil {
+		return errors.Wrap(err, "write GPT-Live upstream frame")
+	}
+	return nil
 }
 
 // livePump owns one session's relay goroutines. The ledger is written only by
@@ -197,6 +210,7 @@ type livePump struct {
 	funding      LiveFunding
 	admit        LiveBackendAdmission
 	ledger       *realtime.OpenAILiveLedger
+	policy       *liveClientPolicy
 	clientMu     sync.Mutex
 	upstreamMu   sync.Mutex
 	stopOnce     sync.Once
@@ -249,8 +263,10 @@ func (p *livePump) terminate(term *liveTermination) {
 		if term != nil && !gone {
 			p.writeClientError(term.code, term.message)
 		}
-		p.writeUpstream([]byte(`{"type":"session.close"}`))
-		_ = p.upstream.SetReadDeadline(time.Now().Add(liveDrainTimeout))
+		p.closeUpstream()
+		// The underlying net.Conn permits changing deadlines while the
+		// WebSocket reader is blocked, including from the funding goroutine.
+		_ = p.upstream.NetConn().SetReadDeadline(time.Now().Add(liveDrainTimeout))
 		p.lg.Info("GPT-Live session stopping", zap.Bool("gateway_initiated", term != nil))
 	})
 }
@@ -270,13 +286,15 @@ func (p *livePump) copyClient() {
 		select {
 		case <-p.upstreamDone:
 			return
+		case <-p.stop:
+			return
 		default:
 		}
 		if kind != websocket.TextMessage {
 			p.writeClientError("invalid_event", "GPT-Live client events must be JSON text frames")
 			continue
 		}
-		frame, backend, err := FilterLiveClientEvent(message, p.admit)
+		frame, _, err := p.policy.filter(message, p.admit)
 		if err != nil {
 			var refusal *LiveControlError
 			if errors.As(err, &refusal) {
@@ -287,11 +305,16 @@ func (p *livePump) copyClient() {
 			p.writeClientError("invalid_event", "the client event could not be processed")
 			continue
 		}
-		if backend != "" {
-			limit, _ := LiveDelegatedOutputLimit(frame)
-			p.funding.SetBackend(backend, limit)
-		}
 		if !p.writeUpstream(frame) {
+			// A concurrent termination or provider close is already draining.
+			// An independent write failure must also stop funding and bound
+			// the upstream reader, even if session.close cannot be written.
+			select {
+			case <-p.stop:
+			case <-p.upstreamDone:
+			default:
+				p.terminate(&liveTermination{code: "upstream_write_failed", message: "the GPT-Live provider connection failed"})
+			}
 			return
 		}
 	}
@@ -313,6 +336,7 @@ func (p *livePump) copyUpstream() {
 		}
 		if kind == websocket.TextMessage {
 			progress, observeErr := p.ledger.Observe(message)
+			p.policy.observeBackend(progress.Backend)
 			if observeErr != nil {
 				p.lg.Warn("GPT-Live usage accounting issue", zap.String("error", observeErr.Error()))
 				if errors.Is(observeErr, realtime.ErrLedgerLimit) {
@@ -371,13 +395,39 @@ func (p *livePump) fund() {
 	}
 }
 
-// writeUpstream serializes one provider write. Parameters: frame is a text
-// frame. Returns: false when the provider connection failed.
+// writeUpstream serializes one caller event. The stop check is made under
+// the same lock as the write so a previously admitted event cannot slip past
+// termination while waiting for the provider writer. An already in-flight
+// write can finish, but no later event starts after stop is published.
 func (p *livePump) writeUpstream(frame []byte) bool {
 	p.upstreamMu.Lock()
 	defer p.upstreamMu.Unlock()
-	_ = p.upstream.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-	if err := p.upstream.WriteMessage(websocket.TextMessage, frame); err != nil {
+	select {
+	case <-p.stop:
+		return false
+	case <-p.upstreamDone:
+		return false
+	default:
+	}
+	return p.writeUpstreamLocked(frame)
+}
+
+// closeUpstream is the gateway-owned final event; it bypasses the caller
+// stop gate while retaining the same serialized, bounded write.
+func (p *livePump) closeUpstream() {
+	p.upstreamMu.Lock()
+	defer p.upstreamMu.Unlock()
+	select {
+	case <-p.upstreamDone:
+		return
+	default:
+	}
+	p.writeUpstreamLocked([]byte(`{"type":"session.close"}`))
+}
+
+// writeUpstreamLocked writes one provider event while the caller holds upstreamMu.
+func (p *livePump) writeUpstreamLocked(frame []byte) bool {
+	if err := writeLiveUpstreamFrame(p.upstream, frame); err != nil {
 		p.lg.Debug("GPT-Live upstream write failed", zap.Error(err))
 		return false
 	}

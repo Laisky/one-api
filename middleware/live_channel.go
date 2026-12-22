@@ -36,7 +36,7 @@ func isLiveWebSocketHandshake(c *gin.Context) bool {
 		relaymode.GetByPath(c.Request.URL.Path) == relaymode.Live
 }
 
-// deferLiveChannelSelection lets a model-less, unpinned GPT-Live handshake reach
+// deferLiveChannelSelection lets a model-less GPT-Live handshake reach
 // its handler without a selected channel. GPT-Live clients connect with no query
 // parameters and name the model only in the first session.start frame, so the
 // channel can be chosen only after the upgrade, by SelectLiveSessionChannel.
@@ -130,6 +130,11 @@ func SelectLiveSessionChannel(c *gin.Context, requestModel string) error {
 		zap.Int("channel_id", channel.Id),
 	)
 	SetupContextForSelectedChannel(c, channel, requestModel)
+	if c.GetBool(ctxkey.LiveDeferredChannelSelection) {
+		if err := admitDeferredChannelRateLimit(c); err != nil {
+			return errors.Wrap(err, "admit deferred live channel")
+		}
+	}
 	c.Set(ctxkey.LiveDeferredChannelSelection, false)
 	return nil
 }

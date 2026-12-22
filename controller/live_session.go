@@ -52,8 +52,11 @@ func RelayLiveSession(c *gin.Context) {
 	if c.GetBool(ctxkey.LiveDeferredChannelSelection) || c.GetInt(ctxkey.ChannelId) == 0 {
 		if err := middleware.SelectLiveSessionChannel(c, startEvent.Model); err != nil {
 			closeCode := websocket.ClosePolicyViolation
-			if errkind.Of(err) == errkind.Config {
+			switch errkind.Of(err) {
+			case errkind.Config, errkind.RateLimited:
 				closeCode = websocket.CloseTryAgainLater
+			case errkind.Unknown, errkind.Server:
+				closeCode = websocket.CloseInternalServerErr
 			}
 			refuseLiveSession(c, client, err, closeCode)
 			return
@@ -87,7 +90,7 @@ func RelayLiveSession(c *gin.Context) {
 		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
 		return
 	}
-	admit := liveBackendAdmission(pricingInput)
+	admit := liveBackendAdmission(pricingInput, c.GetString(ctxkey.AvailableModels))
 	startFrame, err := startEvent.Admit(relayMeta.ActualModelName, admit)
 	if err != nil {
 		refuseLiveSession(c, client, err, websocket.ClosePolicyViolation)
@@ -185,11 +188,15 @@ func liveSessionPricing(c *gin.Context, relayMeta *meta.Meta) quotautil.ComputeI
 }
 
 // liveBackendAdmission admits a delegated Responses backend model only when
-// the gateway can price its tokens. Parameters: input carries the channel and
-// provider prices. Returns: the admission policy, which answers the default
+// the token may use it and the gateway can price its tokens. Parameters: input
+// carries the channel and provider prices; availableModels is the authenticated
+// token allow-list (empty for an unrestricted token). Returns: the admission policy, which answers the default
 // output limit min(model maximum output, DEFAULT_MAX_TOKEN).
-func liveBackendAdmission(input quotautil.ComputeInput) openai.LiveBackendAdmission {
+func liveBackendAdmission(input quotautil.ComputeInput, availableModels string) openai.LiveBackendAdmission {
 	return func(backend string) (int, error) {
+		if availableModels != "" && !middleware.IsModelInList(backend, availableModels) {
+			return 0, errors.WithStack(&openai.LiveControlError{Code: "model_not_allowed", Message: "This API key does not have permission to use the model: " + backend})
+		}
 		if openai.IsLiveModel(backend) {
 			return 0, errors.New("a GPT-Live model cannot be a delegated Responses backend")
 		}
@@ -217,6 +224,8 @@ func refuseLiveSession(c *gin.Context, client *websocket.Conn, err error, closeC
 		code, message = refusal.Code, refusal.Message
 	case errkind.Of(err) == errkind.Forbidden:
 		code = "model_not_allowed"
+	case errkind.Of(err) == errkind.RateLimited:
+		code = "rate_limit_exceeded"
 	case errkind.Of(err) == errkind.Config:
 		code = "model_not_available"
 	case errkind.Of(err) == errkind.InsufficientQuota:

@@ -55,3 +55,26 @@ func ValidateProviderWebSocketURL(candidate string) (string, error) {
 	}
 	return candidate, nil
 }
+
+// ValidateProviderHTTPURL applies the same provider dial-site grammar to HTTP
+// creation requests; it deliberately permits administrator-configured
+// private/loopback endpoints and does not accept userinfo or opaque URLs.
+func ValidateProviderHTTPURL(candidate string) (string, error) {
+	parsed, err := url.Parse(candidate)
+	if err != nil || parsed == nil || parsed.Host == "" || parsed.User != nil || parsed.Opaque != "" || parsed.Fragment != "" {
+		return "", errors.Wrap(ErrInvalidProviderWebSocketURL, "URL is not a credential-free HTTP target")
+	}
+	var scheme string
+	switch parsed.Scheme {
+	case "http":
+		scheme = "ws"
+	case "https":
+		scheme = "wss"
+	default:
+		return "", errors.Wrap(ErrInvalidProviderWebSocketURL, "unsupported HTTP provider scheme")
+	}
+	if !providerWebSocketURLPattern.MatchString(scheme + candidate[len(parsed.Scheme):]) {
+		return "", errors.Wrap(ErrInvalidProviderWebSocketURL, "URL contains characters outside the provider URL grammar")
+	}
+	return candidate, nil
+}

@@ -35,6 +35,8 @@ func TestE2EGPTLiveWebRTCSessionCreateAdmission(t *testing.T) {
 	}{
 		{"model outside allow-list", `{"session":{"model":"gpt-live-1.2"},"transport":{"type":"webrtc","sdp":"v=0"}}`, nil,
 			http.StatusForbidden, "does not have permission to use the model: gpt-live-1.2"},
+		{"delegated model outside allow-list", `{"session":{"model":"gpt-live-1","delegation":{"type":"responses","responses":{"model":"gpt-6-sol"}}},"transport":{"type":"webrtc","sdp":"v=0"}}`, nil,
+			http.StatusBadRequest, "model_not_allowed"},
 		{"missing session.model", `{"session":{},"transport":{"type":"webrtc","sdp":"v=0"}}`, nil,
 			http.StatusBadRequest, "session.model"},
 		{"non-JSON body", "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\n", http.Header{"Content-Type": []string{"application/sdp"}},
@@ -52,7 +54,12 @@ func TestE2EGPTLiveWebRTCSessionCreateAdmission(t *testing.T) {
 	require.Equal(t, before.UserQuota, after.UserQuota)
 
 	res := env.do(t, http.MethodPost, "/v1/live/sessions", `{"session":{"model":"gpt-live-1"},"transport":{"type":"webrtc","sdp":"v=0"}}`, nil)
-	require.NotEqual(t, http.StatusNotFound, res.Code, res.Body)
+	require.Equal(t, http.StatusBadRequest, res.Code, res.Body)
+	require.Contains(t, res.Body, "fixture refusal")
+	require.Equal(t, 1, env.upstream.total())
+	after = env.ledger(t)
+	require.Equal(t, before.TokenUsed, after.TokenUsed)
+	require.Equal(t, before.UserQuota, after.UserQuota)
 	require.NotEqual(t, http.StatusUnauthorized, res.Code, res.Body)
 	require.NotEqual(t, http.StatusForbidden, res.Code, res.Body)
 	require.NotContains(t, res.Body, "unsupported_live_transport", "WebRTC session creation must reach RelayLiveWebRTCSession")

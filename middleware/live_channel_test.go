@@ -10,12 +10,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
+	miniredis "github.com/alicebob/miniredis/v2"
+	"github.com/go-redis/redis/v8"
 )
 
 // liveTestModel is the GPT-Live model used by these tests.
@@ -312,5 +315,88 @@ func TestSelectLiveSessionChannelPinnedChannel(t *testing.T) {
 		require.Equal(t, tc.kind, errkind.Of(err), tc.name)
 		require.Zero(t, c.GetInt(ctxkey.ChannelId), tc.name)
 		require.Zero(t, rec.Body.Len(), tc.name)
+	}
+}
+
+func TestDistributeDefersPinnedModelLessLiveHandshake(t *testing.T) {
+	db := setupLiveChannelTestDB(t)
+	user := createLiveTestUser(t, db, 880)
+	pinned := createLiveTestChannel(t, db, 881, channeltype.OpenAI, liveTestModel, 100, "")
+	c, _ := newLiveRequestContext(t, "/v1/live/sessions", true, user.Id)
+	c.Set(ctxkey.SpecificChannelId, pinned.Id)
+	Distribute()(c)
+	require.True(t, c.GetBool(ctxkey.LiveDeferredChannelSelection))
+	require.Zero(t, c.GetInt(ctxkey.ChannelId))
+	require.NoError(t, SelectLiveSessionChannel(c, liveTestModel))
+	require.Equal(t, pinned.Id, c.GetInt(ctxkey.ChannelId))
+}
+
+func TestDeferredLiveChannelRateLimitMatchesHinted(t *testing.T) {
+	for _, useRedis := range []bool{false, true} {
+		name := "memory"
+		if useRedis {
+			name = "redis"
+		}
+		t.Run(name, func(t *testing.T) {
+			oldRedis, oldRDB := common.IsRedisEnabled(), common.RDB
+			common.SetRedisEnabled(useRedis)
+			t.Cleanup(func() { common.SetRedisEnabled(oldRedis); common.RDB = oldRDB })
+			if useRedis {
+				server := miniredis.RunT(t)
+				client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
+				common.RDB = client
+				t.Cleanup(func() { require.NoError(t, client.Close()) })
+			}
+			db := setupLiveChannelTestDB(t)
+			user := createLiveTestUser(t, db, 882)
+			channel := createLiveTestChannel(t, db, 883, channeltype.OpenAI, liveTestModel, 100, "")
+			require.NoError(t, db.Model(channel).Updates(map[string]any{"ratelimit": 1, "key": "sk-live-rate-fixture-883"}).Error)
+			oldEnabled, oldDisabled, oldDuration := config.ChannelRateLimitEnabled, config.RateLimitDisabled, config.ChannelRateLimitDuration
+			config.ChannelRateLimitEnabled, config.RateLimitDisabled, config.ChannelRateLimitDuration = true, false, 60
+			t.Cleanup(func() {
+				config.ChannelRateLimitEnabled, config.RateLimitDisabled, config.ChannelRateLimitDuration = oldEnabled, oldDisabled, oldDuration
+			})
+			c, rec := newLiveRequestContext(t, "/v1/live/sessions?model="+liveTestModel, true, user.Id)
+			c.Set(ctxkey.RequestModel, liveTestModel)
+			Distribute()(c)
+			ChannelRateLimit()(c)
+			require.False(t, c.IsAborted())
+			require.Zero(t, rec.Body.Len())
+			deferred, rec := newLiveRequestContext(t, "/v1/live/sessions", true, user.Id)
+			Distribute()(deferred)
+			require.True(t, deferred.GetBool(ctxkey.LiveDeferredChannelSelection))
+			err := SelectLiveSessionChannel(deferred, liveTestModel)
+			require.Error(t, err)
+			require.Equal(t, errkind.RateLimited, errkind.Of(err))
+			require.Zero(t, rec.Body.Len(), "deferred admission cannot write an HTTP response")
+			require.False(t, deferred.IsAborted())
+			// Reverse order with a fresh channel. Deferred admission consumes exactly
+			// one request; the query-hinted path consumes the next, then both refuse.
+			channel2 := createLiveTestChannel(t, db, 884, channeltype.OpenAI, liveTestModel, 100, "")
+			require.NoError(t, db.Model(channel2).Updates(map[string]any{"ratelimit": 2, "key": "sk-live-rate-fixture-884"}).Error)
+			makeRequest := func(hinted bool) (*gin.Context, *httptest.ResponseRecorder) {
+				target := "/v1/live/sessions"
+				if hinted {
+					target += "?model=" + liveTestModel
+				}
+				c, rec := newLiveRequestContext(t, target, true, user.Id)
+				c.Set(ctxkey.SpecificChannelId, channel2.Id)
+				if hinted {
+					c.Set(ctxkey.RequestModel, liveTestModel)
+				}
+				Distribute()(c)
+				ChannelRateLimit()(c)
+				return c, rec
+			}
+			first, firstRec := makeRequest(false)
+			require.NoError(t, SelectLiveSessionChannel(first, liveTestModel))
+			require.Zero(t, firstRec.Body.Len())
+			second, _ := makeRequest(true)
+			require.False(t, second.IsAborted())
+			third, thirdRec := makeRequest(false)
+			require.Equal(t, errkind.RateLimited, errkind.Of(SelectLiveSessionChannel(third, liveTestModel)))
+			require.Zero(t, thirdRec.Body.Len())
+
+		})
 	}
 }

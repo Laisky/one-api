@@ -85,7 +85,7 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
 		return
 	}
-	admit := liveBackendAdmission(pricingInput)
+	admit := liveBackendAdmission(pricingInput, c.GetString(ctxkey.AvailableModels))
 	upstreamBody, err := request.Start.Admit(relayMeta.ActualModelName, admit)
 	if err != nil {
 		respondLiveWebRTCRefusal(c, err)
@@ -128,7 +128,7 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 		BackendModel: request.Start.BackendModel, GroupRatio: pricingInput.GroupRatio,
 		RequestID: identity.RequestID, TraceID: identity.TraceID, ProvisionalLogID: provisionalLogID,
 		StartedAtMs: sessionStart.UnixMilli(), InitialQuota: reservation, ReservedQuota: reservation,
-		LeaseOwner: liveSessionOwner, LeaseUntilMs: sessionStart.Add(liveSessionLease).UnixMilli(),
+		LeaseOwner: newLiveSessionOwner(), LeaseUntilMs: sessionStart.Add(liveWebRTCCreateTimeout + liveSessionLease).UnixMilli(),
 	}
 	if limit, ok := openai.LiveDelegatedOutputLimit(upstreamBody); ok {
 		record.BackendMaxOutput = limit
@@ -149,8 +149,8 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 	if refused != nil {
 		// The provider refused the session or was never reached: nothing exists.
 		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
-		rtReturnPreConsumedQuota(ctx, c, reservation, relayMeta.TokenId, "live_session_refused")
-		monitor.finishState(model.LiveSessionFailed)
+		rtMarkBillingReconciled(c)
+		monitor.refundRefused()
 		c.JSON(refused.StatusCode, gin.H{"error": refused.Error})
 		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
 		return
@@ -167,10 +167,20 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 
 	videoAccepted := request.OfferHasVideo && openai.LiveSDPAcceptsVideo(response.Transport.SDP)
 	monitor.setVideo(videoAccepted)
-	if err := model.ActivateLiveSession(ctx, record.ID, liveSessionOwner, response.Session.ID, videoAccepted,
-		time.Now().UTC().Add(liveSessionLease).UnixMilli()); err != nil {
-		// The session runs either way; only crash adoption is degraded.
+	if err := activateLiveWebRTCSession(ctx, record, response.Session.ID, videoAccepted); err != nil {
+		// Never expose the SDP while activation is uncertain: a creating row
+		// cannot be monitored, and another acquisition may already own it.
 		lg.Error("GPT-Live WebRTC: activate session record failed", zap.Error(err))
+		closeCtx, cancelClose := context.WithTimeout(context.WithoutCancel(ctx), liveSpendTopUpTimeout)
+		if closeErr := openai.CloseUnactivatedLiveSession(closeCtx, openai.LiveSidebandTargetFromMeta(relayMeta, response.Session.ID)); closeErr != nil {
+			lg.Warn("GPT-Live WebRTC: close unactivated provider session failed", zap.Error(closeErr))
+		}
+		cancelClose()
+		rtMarkBillingReconciled(c)
+		monitor.settleUnstarted()
+		respondLiveWebRTCError(c, http.StatusBadGateway, "upstream_error", "the GPT-Live session could not be activated")
+		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
+		return
 	}
 	record.ProviderSessionID, record.Video, record.State = response.Session.ID, videoAccepted, model.LiveSessionActive
 	rtMarkBillingReconciled(c)
@@ -180,6 +190,29 @@ func RelayLiveWebRTCSession(c *gin.Context) {
 		zap.Bool("video", videoAccepted), zap.String("model", relayMeta.ActualModelName))
 	PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, true, 0, 0, 0)
 	c.Data(http.StatusCreated, "application/json", response.raw)
+}
+
+// activateLiveWebRTCSession retries transient activation errors in a bounded
+// detached context. An ambiguous commit is accepted only if an authoritative
+// read proves the exact provider ID and acquisition were activated.
+func activateLiveWebRTCSession(ctx context.Context, record *model.LiveSession, providerID string, video bool) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveSpendTopUpTimeout)
+	defer cancel()
+	var last error
+	for range 3 {
+		last = model.ActivateLiveSession(ctx, record.ID, record.LeaseOwner, providerID, video, time.Now().UTC().Add(liveSessionLease).UnixMilli())
+		if last == nil {
+			return nil
+		}
+		stored, err := model.GetLiveSession(ctx, record.ID)
+		if err == nil && stored.LeaseOwner == record.LeaseOwner && stored.State == model.LiveSessionActive && stored.ProviderSessionID == providerID && stored.Video == video && stored.LeaseUntilMs > time.Now().UTC().UnixMilli() {
+			return nil
+		}
+		if errors.Is(last, model.ErrLiveSessionLeaseLost) || ctx.Err() != nil {
+			break
+		}
+	}
+	return errors.Wrap(last, "activate durable GPT-Live session")
 }
 
 // liveWebRTCResponse is the provider's session-creation answer.

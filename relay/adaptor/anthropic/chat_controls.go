@@ -7,6 +7,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -22,6 +23,26 @@ func decodeClaudeJSON(raw []byte, value any) error {
 
 // prepareClaudeChatControls normalizes request-local controls without mutating caller-owned data.
 func prepareClaudeChatControls(c *gin.Context, request model.GeneralOpenAIRequest) (model.GeneralOpenAIRequest, error) {
+	// The portable extra_body extension might otherwise be silently omitted
+	// during conversion. Check the same Claude speed policy before doing any
+	// upstream preparation, without copying unrelated extension values.
+	if len(request.ExtraBody) > 0 {
+		speed := make(map[string]any, 1)
+		for key, value := range request.ExtraBody {
+			if common.JSONKeyMatches(key, claudeSpeedField) {
+				speed[key] = value
+			}
+		}
+		if len(speed) > 0 {
+			raw, err := json.Marshal(speed)
+			if err != nil {
+				return request, errors.Wrap(err, "validation failed: encode Claude speed extension")
+			}
+			if err := ValidateStandardSpeed(raw); err != nil {
+				return request, errors.Wrap(err, "validate Claude speed extension")
+			}
+		}
+	}
 	if request.MaxCompletionTokens != nil && *request.MaxCompletionTokens > 0 {
 		request.MaxTokens = *request.MaxCompletionTokens
 	}

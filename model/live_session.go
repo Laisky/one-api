@@ -87,6 +87,10 @@ type LiveSession struct {
 	InitialQuota      int64   `gorm:"column:initial_quota" json:"-"`
 	ReservedQuota     int64   `gorm:"column:reserved_quota" json:"-"`
 	CommittedQuota    int64   `gorm:"column:committed_quota" json:"-"`
+	// FinalQuota is the frozen settlement plan while settling and the durable
+	// wallet receipt once the row becomes terminal. Nil means not yet planned
+	// (including rows written by the previous schema).
+	FinalQuota *int64 `gorm:"column:final_quota" json:"-"`
 	// LedgerState uses a size above 64 KiB (like AsyncTask payloads) so GORM
 	// emits MEDIUMTEXT on MySQL, varchar(2097152) on PostgreSQL and TEXT on
 	// SQLite; a plain TEXT column holds only 64 KiB on MySQL.
@@ -135,6 +139,7 @@ func CreateLiveSession(ctx context.Context, s *LiveSession) error {
 		return errors.Wrap(err, "validate new live session")
 	}
 	s.State = LiveSessionCreating
+	s.FinalQuota = nil
 	s.CreatedAtMs, s.UpdatedAtMs = now, now
 	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
 		return errors.WithStack(DB.WithContext(ctx).Create(s).Error)
@@ -163,7 +168,7 @@ func ActivateLiveSession(ctx context.Context, id, owner, providerSessionID strin
 		return errors.Wrap(err, "activate live session")
 	}
 	return guardedLiveSessionUpdate(ctx, "activate live session",
-		"id = ? AND state = ? AND lease_owner = ?", []any{id, LiveSessionCreating, owner},
+		"id = ? AND state = ? AND lease_owner = ? AND lease_until_ms > ?", []any{id, LiveSessionCreating, owner, time.Now().UTC().UnixMilli()},
 		map[string]any{"provider_session_id": providerSessionID, "video": video, "state": LiveSessionActive, "lease_until_ms": leaseUntilMs})
 }
 
@@ -226,8 +231,8 @@ func ExtendLiveSessionReservation(ctx context.Context, id, owner string, tokenID
 			// The session row is written first: a lost lease never touches the
 			// wallet, and SQLite takes its write lock before the reads below.
 			if err := applyGuardedLiveSessionUpdate(tx,
-				"id = ? AND lease_owner = ? AND state IN ? AND token_id = ? AND user_id = ?",
-				[]any{id, owner, []string{LiveSessionCreating, LiveSessionActive}, tokenID, userID},
+				"id = ? AND lease_owner = ? AND state IN ? AND token_id = ? AND user_id = ? AND lease_until_ms > ?",
+				[]any{id, owner, []string{LiveSessionCreating, LiveSessionActive}, tokenID, userID, time.Now().UTC().UnixMilli()},
 				map[string]any{"reserved_quota": gorm.Expr("reserved_quota + ?", amount)}); err != nil {
 				return err
 			}
@@ -373,7 +378,7 @@ func ReleaseLiveSessionLease(ctx context.Context, id, owner string) error {
 // the session and lease holder, ledgerState is the final ledger JSON and
 // committedQuota the non-negative final quota. Returns: ErrLiveSessionLeaseLost
 // (wrapped) when the fence matches no row, or another wrapped error.
-func MarkLiveSessionSettling(ctx context.Context, id, owner string, ledgerState string, committedQuota int64) error {
+func MarkLiveSessionSettling(ctx context.Context, id, owner string, ledgerState string, committedQuota int64, finalQuota ...int64) error {
 	if err := validateLiveSessionKey(id, owner); err != nil {
 		return errors.Wrap(err, "mark live session settling")
 	}
@@ -383,10 +388,18 @@ func MarkLiveSessionSettling(ctx context.Context, id, owner string, ledgerState 
 	if err := validateLiveSessionLedger(ledgerState); err != nil {
 		return errors.Wrap(err, "mark live session settling")
 	}
-	return guardedLiveSessionUpdate(ctx, "mark live session settling",
-		"id = ? AND lease_owner = ? AND state IN ?",
-		[]any{id, owner, []string{LiveSessionCreating, LiveSessionActive, LiveSessionSettling}},
-		map[string]any{"state": LiveSessionSettling, "ledger_state": ledgerState, "committed_quota": committedQuota})
+	guard := "id = ? AND lease_owner = ? AND state IN ? AND lease_until_ms > ?"
+	args := []any{id, owner, []string{LiveSessionCreating, LiveSessionActive, LiveSessionSettling}, time.Now().UTC().UnixMilli()}
+	values := map[string]any{"state": LiveSessionSettling, "ledger_state": ledgerState, "committed_quota": committedQuota}
+	if len(finalQuota) > 0 {
+		if err := validateLiveSessionQuota(finalQuota[0]); err != nil {
+			return errors.Wrap(err, "mark live session final quota")
+		}
+		guard += " AND (final_quota IS NULL OR final_quota = ?)"
+		args = append(args, finalQuota[0])
+		values["final_quota"] = finalQuota[0]
+	}
+	return guardedLiveSessionUpdate(ctx, "mark live session settling", guard, args, values)
 }
 
 // FinishLiveSession moves a session to a terminal state and clears its lease

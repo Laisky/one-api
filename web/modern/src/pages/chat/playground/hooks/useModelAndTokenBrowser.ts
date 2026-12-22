@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { NotificationOptions } from '@/components/ui/notifications';
 import { api } from '@/lib/api';
+import { isLiveSessionModel } from '@/lib/model-capabilities';
 import { STORAGE_KEYS } from '@/lib/storage';
 import { loadFromStorage, saveToStorage } from '@/lib/utils';
 import { formatChannelName, type PlaygroundModel, type SuggestionOption, TOKEN_STATUS, type Token } from '../types';
@@ -41,8 +42,11 @@ export const useModelAndTokenBrowser = (args: UseModelAndTokenBrowserArgs): UseM
   const [isLoadingTokens, setIsLoadingTokens] = useState(true);
 
   const [models, setModels] = useState<PlaygroundModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState(() => loadFromStorage(STORAGE_KEYS.MODEL, ''));
-  const [modelInputValue, setModelInputValue] = useState(() => loadFromStorage(STORAGE_KEYS.MODEL, ''));
+  const [selectedModel, setSelectedModel] = useState(() => {
+    const savedModel = loadFromStorage(STORAGE_KEYS.MODEL, '');
+    return isLiveSessionModel(savedModel) ? '' : savedModel;
+  });
+  const [modelInputValue, setModelInputValue] = useState(selectedModel);
   const [isLoadingModels, setIsLoadingModels] = useState(true);
   const selectedModelRef = useRef(selectedModel);
 
@@ -228,6 +232,7 @@ export const useModelAndTokenBrowser = (args: UseModelAndTokenBrowserArgs): UseM
 
   const handleModelSelect = useCallback(
     (modelId: string) => {
+      if (isLiveSessionModel(modelId)) return;
       const match = models.find((model) => model.id === modelId);
       const label = match?.label ?? modelId;
       setSelectedModel(modelId);
@@ -343,7 +348,7 @@ export const useModelAndTokenBrowser = (args: UseModelAndTokenBrowserArgs): UseM
           ownedBy = 'user-entitlement';
         }
 
-        const baseModels = new Set(modelNames.filter((name) => name.length > 0));
+        const baseModels = new Set(modelNames.filter((name) => name.length > 0 && !isLiveSessionModel(name)));
         if (baseModels.size === 0) {
           setModels([]);
           setSelectedModel('');

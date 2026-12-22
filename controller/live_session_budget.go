@@ -40,23 +40,26 @@ const (
 // resolver and extends the reservation with the same atomic user-and-token
 // debit as admission. It never retains the gin context.
 type gptLiveSpendGate struct {
-	mu        sync.Mutex
-	ctx       context.Context
-	lg        glog.Logger
-	tokenID   int
-	userID    int
-	pricing   quota.ComputeInput
-	initial   int64
-	reserved  int64
-	committed int64
-	pending   int64
-	started   time.Time
-	backend   string
-	maxOutput int64
-	topUps    int
-	exhausted bool
-	unfunded  int64
-	evidence  int64
+	mu                 sync.Mutex
+	ctx                context.Context
+	lg                 glog.Logger
+	tokenID            int
+	userID             int
+	pricing            quota.ComputeInput
+	initial            int64
+	reserved           int64
+	committed          int64
+	pending            int64
+	pendingSettings    []realtime.OpenAILiveBackendSettings
+	closed             bool
+	finalDurationQuota int64
+	started            time.Time
+	backend            string
+	maxOutput          int64
+	topUps             int
+	exhausted          bool
+	unfunded           int64
+	evidence           int64
 	// video bills every active second with the video-input surcharge.
 	video bool
 	// reserve debits a reservation increment; it defaults to the plain
@@ -113,19 +116,30 @@ func (g *gptLiveSpendGate) durationQuota(seconds float64) (int64, error) {
 // Parameters: none; the caller holds g.mu. Returns: grouped quota, or an error
 // when the admitted backend model cannot be priced.
 func (g *gptLiveSpendGate) backendEstimateLocked() (int64, error) {
-	if g.backend == "" || g.pending == 0 {
-		return 0, nil
+	total := int64(0)
+	// Every outstanding response retains the configuration in effect when
+	// it started. Legacy state without a detailed snapshot uses the saved
+	// defaults, not a later client update.
+	for i := int64(0); i < g.pending; i++ {
+		settings := realtime.OpenAILiveBackendSettings{Model: g.backend, MaxOutput: g.maxOutput}
+		if i < int64(len(g.pendingSettings)) {
+			settings = g.pendingSettings[i]
+		}
+		if settings.Model == "" {
+			continue
+		}
+		output := settings.MaxOutput
+		if output <= 0 {
+			output = int64(config.DefaultMaxToken)
+		}
+		tokens := realtime.Tokens{Input: liveBackendInputEstimate, Text: liveBackendInputEstimate, Output: output, OutputText: output}
+		cost, unpriced := priceRealtimeRecord(g.pricing, realtime.Record{Model: settings.Model, Tokens: tokens}, g.pricing.GroupRatio)
+		if unpriced {
+			return 0, errors.Wrapf(realtime.ErrInvalidPrice, "delegated backend model %q has no price", settings.Model)
+		}
+		total += min(cost, math.MaxInt64/4-total)
 	}
-	output := g.maxOutput
-	if output <= 0 {
-		output = int64(config.DefaultMaxToken)
-	}
-	tokens := realtime.Tokens{Input: liveBackendInputEstimate, Text: liveBackendInputEstimate, Output: output, OutputText: output}
-	cost, unpriced := priceRealtimeRecord(g.pricing, realtime.Record{Model: g.backend, Tokens: tokens}, g.pricing.GroupRatio)
-	if unpriced {
-		return 0, errors.Wrapf(realtime.ErrInvalidPrice, "delegated backend model %q has no price", g.backend)
-	}
-	return min(cost*g.pending, math.MaxInt64/4), nil
+	return total, nil
 }
 
 // needLocked returns the reservation required at now. Parameters: now is the
@@ -135,9 +149,13 @@ func (g *gptLiveSpendGate) needLocked(now time.Time, lookahead time.Duration) (i
 	if !g.started.IsZero() {
 		elapsed = max(now.Sub(g.started).Seconds(), 0)
 	}
-	duration, err := g.durationQuota(elapsed + lookahead.Seconds() + liveSessionInitSeconds)
-	if err != nil {
-		return 0, err
+	duration := g.finalDurationQuota
+	if !g.closed {
+		var err error
+		duration, err = g.durationQuota(elapsed + lookahead.Seconds() + liveSessionInitSeconds)
+		if err != nil {
+			return 0, err
+		}
 	}
 	backend, err := g.backendEstimateLocked()
 	if err != nil {
@@ -186,6 +204,9 @@ func (g *gptLiveSpendGate) Start(at time.Time) {
 func (g *gptLiveSpendGate) Tick(now time.Time) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.closed {
+		return nil
+	}
 	need, err := g.needLocked(now, liveSessionLookahead)
 	if err != nil {
 		g.exhausted = true
@@ -199,21 +220,60 @@ func (g *gptLiveSpendGate) Tick(now time.Time) error {
 // Parameters: progress is the result of one upstream frame. Returns: an error
 // when the session must stop.
 func (g *gptLiveSpendGate) Observe(progress realtime.OpenAILiveProgress) error {
-	if len(progress.NewRecords) == 0 && !progress.Delegated {
+	if len(progress.NewRecords) == 0 && !progress.Delegated && progress.Pending == nil && progress.Backend == nil && !progress.Closed {
 		return nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if progress.Backend != nil {
+		if progress.Backend.Model != "" {
+			g.backend = progress.Backend.Model
+		}
+		if progress.Backend.MaxOutput > 0 {
+			g.maxOutput = progress.Backend.MaxOutput
+		}
+	}
 	for _, record := range progress.NewRecords {
 		cost, unpriced := priceRealtimeRecord(g.pricing, record, g.pricing.GroupRatio)
 		if unpriced {
 			g.lg.Warn("GPT-Live backend receipt is a pricing lower bound", zap.String("backend_model", record.Model))
 		}
-		g.committed = min(g.committed+cost, math.MaxInt64/2)
-		g.pending = max(g.pending-1, 0)
+		g.committed += min(cost, math.MaxInt64/2-g.committed)
 	}
-	if progress.Delegated {
-		g.pending++
+	if progress.Pending != nil {
+		g.setPendingLocked(progress.Pending)
+	} else {
+		// Compatibility for older callers without a keyed snapshot.
+		for range progress.NewRecords {
+			g.pending = max(g.pending-1, 0)
+			if len(g.pendingSettings) > 0 {
+				g.pendingSettings = g.pendingSettings[1:]
+			}
+		}
+		if progress.Delegated {
+			g.pending++
+			g.pendingSettings = append(g.pendingSettings, realtime.OpenAILiveBackendSettings{Model: g.backend, MaxOutput: g.maxOutput})
+		}
+	}
+	if progress.Closed {
+		g.closed = true
+		if progress.FinalDuration != nil {
+			cost, unpriced := priceRealtimeRecord(g.pricing, *progress.FinalDuration, g.pricing.GroupRatio)
+			if unpriced {
+				g.finalDurationQuota = g.reserved
+			} else {
+				g.finalDurationQuota = cost
+			}
+		}
+		// Final usage is authoritative. Do not initiate an extra duration
+		// top-up while the transport drains after session.closed.
+		if len(progress.NewRecords) == 0 && !progress.Delegated {
+			return nil
+		}
+	}
+	if !progress.Delegated && progress.Pending == nil && len(progress.NewRecords) == 0 {
+		// Acknowledgement alone changes defaults, never funds old work.
+		return nil
 	}
 	need, err := g.needLocked(time.Now(), liveSessionLookahead)
 	if err != nil {
@@ -222,6 +282,22 @@ func (g *gptLiveSpendGate) Observe(progress realtime.OpenAILiveProgress) error {
 		return errors.Wrap(realtime.ErrBudgetExhausted, "unpriceable GPT-Live backend work")
 	}
 	return g.ensureLocked(need)
+}
+
+// setPendingLocked records a complete backend snapshot from the collector.
+// Fill missing metadata only when observing the response, not on later ticks.
+func (g *gptLiveSpendGate) setPendingLocked(pending []realtime.OpenAILiveBackendSettings) {
+	g.pending = int64(len(pending))
+	g.pendingSettings = append(g.pendingSettings[:0], pending...)
+	for i := range g.pendingSettings {
+		settings := &g.pendingSettings[i]
+		if settings.Model == "" {
+			settings.Model = g.backend
+		}
+		if settings.MaxOutput <= 0 {
+			settings.MaxOutput = g.maxOutput
+		}
+	}
 }
 
 // SetBackend records the admitted delegated model. Parameters: model is the
@@ -257,6 +333,35 @@ func (g *gptLiveSpendGate) restore(started time.Time, initial, reserved, committ
 	defer g.mu.Unlock()
 	g.started, g.initial, g.reserved, g.committed = started, initial, reserved, committed
 	g.backend, g.maxOutput, g.pending = backend, maxOutput, int64(pending)
+	g.pendingSettings = nil
+	for i := 0; i < pending; i++ {
+		g.pendingSettings = append(g.pendingSettings, realtime.OpenAILiveBackendSettings{Model: backend, MaxOutput: maxOutput})
+	}
+}
+
+// restoreLedger seeds a new or adopted ledger from admitted settings and
+// restores its per-response funding state and any confirmed final duration.
+func (g *gptLiveSpendGate) restoreLedger(ledger *realtime.OpenAILiveLedger) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	settings := ledger.BackendSettings()
+	if settings.Model != "" {
+		g.backend = settings.Model
+	}
+	if settings.MaxOutput > 0 {
+		g.maxOutput = settings.MaxOutput
+	}
+	ledger.SetBackend(g.backend, g.maxOutput)
+	g.setPendingLocked(ledger.PendingBackendSettings())
+	if final, ok := ledger.FinalDuration(); ok {
+		g.closed = true
+		cost, unpriced := priceRealtimeRecord(g.pricing, final, g.pricing.GroupRatio)
+		if unpriced {
+			g.finalDurationQuota = g.reserved
+		} else {
+			g.finalDurationQuota = cost
+		}
+	}
 }
 
 // snapshot returns the persisted funding counters. Parameters: none.

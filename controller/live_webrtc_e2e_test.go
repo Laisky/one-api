@@ -192,6 +192,7 @@ func (e *webrtcEnv) awaitSession(state string) (int64, int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	require.NoError(e.t, graceful.Drain(ctx))
+	require.NoError(e.t, model.WaitForBackgroundWorkers(ctx))
 	var token model.Token
 	var user model.User
 	require.NoError(e.t, model.DB.First(&token, e.tokenID).Error)
@@ -461,4 +462,106 @@ func TestGPTLiveWebRTCShutdownDetachesThenAdopts(t *testing.T) {
 	require.Equal(t, int64(2), env.attaches.Load())
 	// 80 s * $0.05/60 = 33,333.33 quota plus the 1,320-quota receipt, rounded once.
 	require.Equal(t, int64(34_654), used)
+}
+
+func TestGPTLiveWebRTCActivationFailureDoesNotReturnSDP(t *testing.T) {
+	env := newWebRTCEnv(t, 10_000_000)
+	env.sideband = sidebandFrames([]string{`{"type":"session.closed","reason":"remote_hangup","usage":{"seconds":2,"active_seconds":2,"paused_seconds":0}}`}, false, nil)
+	require.NoError(t, model.DB.Exec(`CREATE TRIGGER fail_live_activation BEFORE UPDATE OF state ON live_sessions WHEN NEW.state='active' BEGIN SELECT RAISE(ABORT,'injected activation failure'); END`).Error)
+	w := env.create(webrtcAudioRequest)
+	require.NotEqual(t, http.StatusCreated, w.Code, "an unactivated session must not hand out its SDP")
+	require.NotContains(t, w.Body.String(), "live_webrtc_1")
+}
+
+func TestGPTLiveWebRTCWalletTransactionFailureIsRecoverable(t *testing.T) {
+	env := newWebRTCEnv(t, 10_000_000)
+	// Session admission happens before the provider sideband. The injected failure
+	// affects the settlement's user-wallet delta only, not the initial hold.
+	env.sideband = func(conn *websocket.Conn, env *webrtcEnv) error {
+		if err := model.DB.Exec(`CREATE TRIGGER fail_live_wallet BEFORE UPDATE OF quota ON users BEGIN SELECT RAISE(ABORT,'injected settlement failure'); END`).Error; err != nil {
+			return err
+		}
+		return sidebandFrames([]string{`{"type":"session.closed","reason":"remote_hangup","usage":{"seconds":120,"active_seconds":120,"paused_seconds":0}}`}, false, nil)(conn, env)
+	}
+	w := env.create(webrtcAudioRequest)
+	require.Equal(t, http.StatusCreated, w.Code)
+	var row model.LiveSession
+	require.Eventually(t, func() bool {
+		var stored model.LiveSession
+		if err := model.DB.Where("channel_id = ?", env.channelID).Take(&stored).Error; err != nil {
+			return false
+		}
+		row = stored
+		return stored.State == model.LiveSessionSettling || stored.State == model.LiveSessionSettled
+	}, 10*time.Second, 20*time.Millisecond)
+	require.Never(t, func() bool {
+		var stored model.LiveSession
+		if err := model.DB.Where("id = ?", row.ID).Take(&stored).Error; err != nil {
+			return false
+		}
+		return stored.State == model.LiveSessionSettled
+	}, 500*time.Millisecond, 20*time.Millisecond, "a failed wallet transaction must remain recoverable")
+	require.Equal(t, model.LiveSessionSettling, row.State)
+	require.NoError(t, model.DB.Exec("DROP TRIGGER fail_live_wallet").Error)
+	require.NoError(t, model.DB.Model(&model.LiveSession{}).Where("id = ?", row.ID).Update("lease_until_ms", 0).Error)
+	recoverLiveSessions(context.Background())
+	used, userQuota := env.awaitSession(model.LiveSessionSettled)
+	require.Equal(t, int64(50_000), used)
+	require.Equal(t, env.quota-50_000, userQuota)
+}
+
+func TestGPTLiveWebRTCRecoveryProcessesPartialClaimBatch(t *testing.T) {
+	const reserved int64 = 31250
+	env := newWebRTCEnv(t, 10_000_000)
+	now := time.Now().UTC()
+	old := newLiveSessionOwner()
+	makeRow := func(offset time.Duration) *model.LiveSession {
+		require.NoError(t, model.PreConsumeTokenQuota(context.Background(), env.tokenID, reserved))
+		row := &model.LiveSession{UserID: env.userID, TokenID: env.tokenID, ChannelID: env.channelID, ChannelUUID: env.channelUUID, ChannelType: channeltype.OpenAI, Model: "gpt-live-1.2", OriginModel: "gpt-live-1.2", GroupRatio: 1, StartedAtMs: now.Add(-time.Minute).UnixMilli(), InitialQuota: reserved, ReservedQuota: reserved, LeaseOwner: old, LeaseUntilMs: now.Add(offset).UnixMilli()}
+		require.NoError(t, model.CreateLiveSession(context.Background(), row))
+		return row
+	}
+	first := makeRow(-2 * time.Second)
+	second := makeRow(-time.Second)
+	require.NoError(t, model.DB.Exec(fmt.Sprintf(`CREATE TRIGGER fail_second_claim BEFORE UPDATE OF lease_owner ON live_sessions WHEN OLD.id='%s' BEGIN SELECT RAISE(ABORT,'injected second claim failure'); END`, second.ID)).Error)
+	recoverLiveSessions(context.Background())
+	a, err := model.GetLiveSession(context.Background(), first.ID)
+	require.NoError(t, err)
+	require.Equal(t, model.LiveSessionSettled, a.State)
+	require.NotEqual(t, old, a.LeaseOwner)
+	b, err := model.GetLiveSession(context.Background(), second.ID)
+	require.NoError(t, err)
+	require.Equal(t, model.LiveSessionCreating, b.State)
+	require.Equal(t, old, b.LeaseOwner)
+}
+
+func TestGPTLiveWebRTCDrainIsBoundedWhenProviderIgnoresClose(t *testing.T) {
+	env := newWebRTCEnv(t, 40_000)
+	lifecycle, stop := context.WithCancel(context.Background())
+	SetLiveSessionLifecycleContext(lifecycle)
+	t.Cleanup(func() { stop(); SetLiveSessionLifecycleContext(context.Background()) })
+	env.sideband = func(conn *websocket.Conn, env *webrtcEnv) error {
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.started","session":{}}`)); err != nil {
+			return err
+		}
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.delegation.created","delegation":{"target":"responses","response_id":"resp_drain"}}`)); err != nil {
+			return err
+		}
+		for {
+			_, msg, err := conn.ReadMessage()
+			if err != nil {
+				return nil
+			}
+			if strings.Contains(string(msg), "session.close") {
+				env.closes.Add(1)
+			}
+		}
+	}
+	start := time.Now()
+	w := env.create(webrtcAudioRequest)
+	require.Equal(t, http.StatusCreated, w.Code)
+	used, _ := env.awaitSession(model.LiveSessionSettled)
+	require.GreaterOrEqual(t, used, int64(31250))
+	require.Equal(t, int64(1), env.closes.Load())
+	require.Less(t, time.Since(start), 25*time.Second)
 }

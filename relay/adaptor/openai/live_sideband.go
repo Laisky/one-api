@@ -109,7 +109,7 @@ func LiveSessionsRESTURL(m *rmeta.Meta) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return u.String(), nil
+	return ValidateProviderHTTPURL(u.String())
 }
 
 // liveSidebandURL returns the attach URL of target. Parameters: target names
@@ -125,6 +125,25 @@ func liveSidebandURL(target LiveSidebandTarget) (string, error) {
 	u.Path = u.Path + "/" + target.SessionID + "/attach"
 	u.RawQuery = "graceful_close=true"
 	return ValidateProviderWebSocketURL(u.String())
+}
+
+// CloseUnactivatedLiveSession makes a bounded best-effort close request when
+// a provider session was created but its SDP cannot safely be handed out.
+func CloseUnactivatedLiveSession(ctx context.Context, target LiveSidebandTarget) error {
+	sideband := &liveSideband{target: target}
+	conn, _, err := sideband.attach(ctx)
+	if err != nil {
+		return errors.Wrap(err, "attach unactivated GPT-Live session")
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(liveWriteTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := conn.SetWriteDeadline(deadline); err != nil {
+		return errors.Wrap(err, "set unactivated session close deadline")
+	}
+	return errors.Wrap(conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.close"}`)), "close unactivated GPT-Live session")
 }
 
 // RunLiveSideband meters and controls one provider session through its
@@ -143,14 +162,14 @@ func RunLiveSideband(ctx context.Context, lg glog.Logger, target LiveSidebandTar
 
 // liveSideband is the state of one sideband monitor.
 type liveSideband struct {
-	lg          glog.Logger
-	target      LiveSidebandTarget
-	ledger      *realtime.OpenAILiveLedger
-	funding     LiveFunding
-	persist     func()
-	terminating bool
-	closeSentAt time.Time
-	goneStrikes int
+	lg            glog.Logger
+	target        LiveSidebandTarget
+	ledger        *realtime.OpenAILiveLedger
+	funding       LiveFunding
+	persist       func()
+	terminating   bool
+	drainDeadline time.Time
+	goneStrikes   int
 }
 
 // run attaches, relays events into the ledger and reattaches after
@@ -158,6 +177,8 @@ type liveSideband struct {
 // lifetime cap. Returns: the outcome.
 func (s *liveSideband) run(ctx context.Context, deadline time.Time) LiveSidebandOutcome {
 	backoff := liveSidebandBackoffMin
+	ticker := time.NewTicker(LiveFundingInterval)
+	defer ticker.Stop()
 	for {
 		if ctx.Err() != nil {
 			return LiveSidebandDetached
@@ -165,8 +186,23 @@ func (s *liveSideband) run(ctx context.Context, deadline time.Time) LiveSideband
 		if time.Now().After(deadline) {
 			s.terminating = true
 		}
-		conn, status, err := s.attach(ctx)
+		if !s.drainDeadline.IsZero() && !time.Now().Before(s.drainDeadline) {
+			return LiveSidebandGone
+		}
+		attachCtx, cancelAttach := context.WithCancel(ctx)
+		if !s.drainDeadline.IsZero() {
+			cancelAttach()
+			attachCtx, cancelAttach = context.WithDeadline(ctx, s.drainDeadline)
+		}
+		conn, status, err := s.attach(attachCtx)
+		cancelAttach()
 		if err != nil {
+			if !s.drainDeadline.IsZero() {
+				if !time.Now().Before(s.drainDeadline) {
+					return LiveSidebandGone
+				}
+				s.persist()
+			}
 			if status == http.StatusNotFound || status == http.StatusGone || status == http.StatusBadRequest {
 				s.goneStrikes++
 				if s.goneStrikes >= liveSidebandGoneStrikes {
@@ -175,22 +211,72 @@ func (s *liveSideband) run(ctx context.Context, deadline time.Time) LiveSideband
 				}
 			}
 			s.lg.Debug("GPT-Live sideband attach failed", zap.Int("status", status), zap.String("error", err.Error()))
-			if !sleepContext(ctx, backoff) {
+			if !s.waitReconnect(ctx, deadline, s.drainBackoff(backoff), ticker.C) {
 				return LiveSidebandDetached
 			}
 			backoff = min(backoff*2, liveSidebandBackoffMax)
 			continue
 		}
 		s.goneStrikes, backoff = 0, liveSidebandBackoffMin
-		outcome, finished := s.serve(ctx, conn, deadline)
+		outcome, finished := s.serve(ctx, conn, deadline, ticker.C)
 		_ = conn.Close()
 		if finished {
 			return outcome
 		}
-		if !sleepContext(ctx, backoff) {
+		if !s.waitReconnect(ctx, deadline, s.drainBackoff(backoff), ticker.C) {
 			return LiveSidebandDetached
 		}
 	}
+}
+
+// checkpoint reserves elapsed time and renews the durable session lease.
+// Both connected and reconnecting states use the same ticker and this single
+// owner, preventing concurrent or duplicate budget extensions. The return
+// value reports a newly requested termination; a reconnecting monitor sends
+// the close only after successfully attaching.
+func (s *liveSideband) checkpoint(now, deadline time.Time) bool {
+	wasTerminating := s.terminating
+	if !s.terminating {
+		if !now.Before(deadline) {
+			s.lg.Info("GPT-Live session reached the gateway lifetime cap")
+			s.terminating = true
+		} else if err := s.funding.Tick(now); err != nil {
+			s.terminating = true
+		}
+	}
+	s.persist()
+	return !wasTerminating && s.terminating
+}
+
+// waitReconnect waits out backoff without suspending elapsed-time funding
+// or lease ownership. The attach itself has a bounded handshake timeout;
+// a tick that arrives during the dial is processed on its return. Once
+// termination is requested, keep checkpointing but do not reserve more
+// quota; provider-side closure remains best effort until it reconnects.
+func (s *liveSideband) waitReconnect(ctx context.Context, deadline time.Time, backoff time.Duration, ticks <-chan time.Time) bool {
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+	for {
+		if ctx.Err() != nil {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		case <-ticks:
+			s.checkpoint(time.Now(), deadline)
+		}
+	}
+}
+
+// drainBackoff bounds reconnect waits once a close has been attempted.
+func (s *liveSideband) drainBackoff(backoff time.Duration) time.Duration {
+	if s.drainDeadline.IsZero() {
+		return backoff
+	}
+	return max(0, min(backoff, time.Until(s.drainDeadline)))
 }
 
 // attach dials the sideband. Parameters: ctx bounds the dial. Returns: the
@@ -221,17 +307,34 @@ func (s *liveSideband) attach(ctx context.Context) (*websocket.Conn, int, error)
 // serve reads one sideband connection. Parameters: ctx stops monitoring and
 // deadline is the session lifetime cap. Returns: the outcome and whether
 // monitoring finished; false asks the caller to reattach.
-func (s *liveSideband) serve(ctx context.Context, conn *websocket.Conn, deadline time.Time) (LiveSidebandOutcome, bool) {
+func (s *liveSideband) serve(ctx context.Context, conn *websocket.Conn, deadline time.Time, ticks <-chan time.Time) (LiveSidebandOutcome, bool) {
 	var writeMu sync.Mutex
+	var drainTimer *time.Timer
+	var drain <-chan time.Time
+	defer func() {
+		if drainTimer != nil {
+			drainTimer.Stop()
+		}
+	}()
 	sendClose := func() {
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
+		if s.drainDeadline.IsZero() {
+			s.drainDeadline = time.Now().Add(liveDrainTimeout)
+		}
+		if drainTimer == nil {
+			drainTimer = time.NewTimer(max(0, time.Until(s.drainDeadline)))
+			drain = drainTimer.C
+		}
+		writeDeadline := time.Now().Add(liveWriteTimeout)
+		if s.drainDeadline.Before(writeDeadline) {
+			writeDeadline = s.drainDeadline
+		}
+		_ = conn.SetWriteDeadline(writeDeadline)
 		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"session.close"}`)); err != nil {
 			s.lg.Debug("GPT-Live sideband session.close write failed", zap.String("error", err.Error()))
 			return
 		}
-		s.closeSentAt = time.Now()
 	}
 	if s.terminating {
 		sendClose()
@@ -257,8 +360,6 @@ func (s *liveSideband) serve(ctx context.Context, conn *websocket.Conn, deadline
 			}
 		}
 	}()
-	ticker := time.NewTicker(LiveFundingInterval)
-	defer ticker.Stop()
 	lifetime := time.NewTimer(time.Until(deadline))
 	defer lifetime.Stop()
 	for {
@@ -288,18 +389,12 @@ func (s *liveSideband) serve(ctx context.Context, conn *websocket.Conn, deadline
 			if progress.Closed {
 				return LiveSidebandClosed, true
 			}
-		case now := <-ticker.C:
-			if s.terminating {
-				if time.Since(s.closeSentAt) > liveDrainTimeout {
-					sendClose()
-				}
-				continue
-			}
-			if err := s.funding.Tick(now); err != nil {
-				s.terminating = true
+		case <-drain:
+			return LiveSidebandGone, true
+		case <-ticks:
+			if s.checkpoint(time.Now(), deadline) {
 				sendClose()
 			}
-			s.persist()
 		case <-lifetime.C:
 			if !s.terminating {
 				s.lg.Info("GPT-Live session reached the gateway lifetime cap")
@@ -307,18 +402,5 @@ func (s *liveSideband) serve(ctx context.Context, conn *websocket.Conn, deadline
 				sendClose()
 			}
 		}
-	}
-}
-
-// sleepContext waits d unless ctx ends first. Parameters: ctx and d.
-// Returns: false when ctx ended.
-func sleepContext(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
 	}
 }

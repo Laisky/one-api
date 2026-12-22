@@ -301,28 +301,6 @@ type realtimeSettlementIdentity struct {
 	ProvisionalLogID int
 }
 
-// settleRealtimeQuotaDetached settles a realtime session without a gin
-// context, synchronously, for monitors that outlive their HTTP request.
-// Parameters: ctx carries the logger and identity (it is re-rooted without
-// cancellation), relayMeta the billed user/token/channel/model, usage the
-// ledger, reservation the funding state, input the prices and identity the
-// request identifiers. Returns: the final charged quota, or -1 when meta is
-// incomplete and nothing could be settled.
-func settleRealtimeQuotaDetached(ctx context.Context, relayMeta *meta.Meta, usage *rmodel.Usage,
-	reservation realtimeReservation, input quotautil.ComputeInput, identity realtimeSettlementIdentity) int64 {
-	lg := gmw.GetLogger(ctx)
-	detail, total, bill := buildRealtimeSettlement(lg, relayMeta, usage, reservation, input, identity)
-	if !bill {
-		return total
-	}
-	billingTimeout := time.Duration(config.BillingTimeoutSec) * time.Second
-	billingCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), billingTimeout)
-	defer cancel()
-	detail.Ctx = billingCtx
-	billing.PostConsumeQuotaDetailed(detail)
-	return total
-}
-
 // buildRealtimeSettlement prices a finished session and prepares its billing
 // record. Parameters: lg logs, relayMeta identifies the payer and model,
 // usage is the ledger (nil for legacy providers), reservation the funding

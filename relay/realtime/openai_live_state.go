@@ -11,23 +11,26 @@ import (
 // holds only billing evidence (counts, model names and opaque response keys),
 // never transcripts, audio or credentials.
 type openAILiveState struct {
-	Records      []Record `json:"records,omitempty"`
-	Issues       []string `json:"issues,omitempty"`
-	InputTokens  int64    `json:"input_tokens"`
-	OutputTokens int64    `json:"output_tokens"`
-	Seen         []string `json:"seen,omitempty"`
-	Pending      []string `json:"pending,omitempty"`
-	Gap          bool     `json:"gap,omitempty"`
-	Seconds      float64  `json:"seconds,omitempty"`
-	Active       float64  `json:"active,omitempty"`
-	Paused       float64  `json:"paused,omitempty"`
-	Split        bool     `json:"split,omitempty"`
-	Snapshot     bool     `json:"snapshot,omitempty"`
-	Started      bool     `json:"started,omitempty"`
-	Rejected     bool     `json:"rejected,omitempty"`
-	BackendModel string   `json:"backend_model,omitempty"`
-	Video        bool     `json:"video,omitempty"`
-	Closed       bool     `json:"closed,omitempty"`
+	Records          []Record                             `json:"records,omitempty"`
+	Issues           []string                             `json:"issues,omitempty"`
+	InputTokens      int64                                `json:"input_tokens"`
+	OutputTokens     int64                                `json:"output_tokens"`
+	Seen             []string                             `json:"seen,omitempty"`
+	Pending          []string                             `json:"pending,omitempty"`
+	Gap              bool                                 `json:"gap,omitempty"`
+	Seconds          float64                              `json:"seconds,omitempty"`
+	Active           float64                              `json:"active,omitempty"`
+	Paused           float64                              `json:"paused,omitempty"`
+	Split            bool                                 `json:"split,omitempty"`
+	Snapshot         bool                                 `json:"snapshot,omitempty"`
+	Started          bool                                 `json:"started,omitempty"`
+	Rejected         bool                                 `json:"rejected,omitempty"`
+	BackendModel     string                               `json:"backend_model,omitempty"`
+	BackendMaxOutput int64                                `json:"backend_max_output,omitempty"`
+	PendingBackend   map[string]OpenAILiveBackendSettings `json:"pending_backend,omitempty"`
+	Stopped          bool                                 `json:"stopped,omitempty"`
+	Video            bool                                 `json:"video,omitempty"`
+	Closed           bool                                 `json:"closed,omitempty"`
 }
 
 // ExportState serializes the unfinished ledger for adoption by another
@@ -40,7 +43,8 @@ func (l *OpenAILiveLedger) ExportState() ([]byte, error) {
 	state := openAILiveState{Records: l.Ledger.Records, Issues: l.Ledger.Issues, InputTokens: l.Ledger.InputTokens,
 		OutputTokens: l.Ledger.OutputTokens, Gap: l.Ledger.unkeyedUsageGap, Seconds: l.seconds, Active: l.active,
 		Paused: l.paused, Split: l.split, Snapshot: l.snapshot, Started: l.started, Rejected: l.rejected,
-		BackendModel: l.backendModel, Video: l.video, Closed: l.closed}
+		BackendModel: l.backendModel, BackendMaxOutput: l.backendMaxOutput, PendingBackend: l.pendingBackend,
+		Video: l.video, Closed: l.closed, Stopped: l.Ledger.stopped}
 	for key := range l.Ledger.seen {
 		state.Seen = append(state.Seen, key)
 	}
@@ -67,7 +71,7 @@ func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 		return nil, errors.Wrap(err, "decode GPT-Live ledger state")
 	}
 	if len(state.Records) > MaxRecords || len(state.Seen) > MaxRecords || len(state.Pending) > MaxPendingResponses ||
-		len(state.Issues) > MaxIssues || len(state.BackendModel) > MaxModelBytes {
+		len(state.Issues) > MaxIssues || len(state.BackendModel) > MaxModelBytes || len(state.PendingBackend) > MaxPendingResponses {
 		return nil, errors.WithStack(ErrLedgerLimit)
 	}
 	for _, record := range state.Records {
@@ -97,6 +101,17 @@ func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 		}
 		l.Ledger.pendingResponses[key] = struct{}{}
 	}
+	for key, settings := range state.PendingBackend {
+		if _, pending := l.Ledger.pendingResponses[key]; !pending || len(settings.Model) > MaxModelBytes || settings.MaxOutput < 0 {
+			return nil, errors.WithStack(ErrInvalidUsage)
+		}
+	}
+	l.pendingBackend = state.PendingBackend
+	l.backendMaxOutput = state.BackendMaxOutput
+	if l.backendMaxOutput < 0 {
+		return nil, errors.WithStack(ErrInvalidUsage)
+	}
+	l.Ledger.stopped = state.Stopped || len(state.Records) >= MaxRecords-1 || len(state.Seen) >= MaxRecords || len(state.Pending) >= MaxPendingResponses
 	l.Ledger.Issues = append([]string(nil), state.Issues...)
 	l.Ledger.unkeyedUsageGap = state.Gap
 	l.seconds, l.active, l.paused, l.split, l.snapshot = state.Seconds, state.Active, state.Paused, state.Split, state.Snapshot
@@ -108,3 +123,6 @@ func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 // PendingBackend returns the number of started backend calls without a
 // receipt. Parameters: none. Returns: the count.
 func (l *OpenAILiveLedger) PendingBackend() int { return len(l.Ledger.pendingResponses) }
+
+// FinalDuration returns the final provider duration receipt, if confirmed.
+func (l *OpenAILiveLedger) FinalDuration() (Record, bool) { return l.durationRecord(), l.closed }

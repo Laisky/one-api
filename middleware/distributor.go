@@ -275,7 +275,20 @@ func Distribute() func(c *gin.Context) {
 		// Get relay mode for endpoint validation
 		relayMode := relaymode.GetByPath(c.Request.URL.Path)
 
-		var requestModel string
+		requestModel := c.GetString(ctxkey.RequestModel)
+		if relayMode == relaymode.Live && strings.TrimSpace(requestModel) == "" {
+			if isLiveWebRTCSessionCreate(c) {
+				// TokenAuth already rejects a WebRTC session-creation body without
+				// session.model; refuse here too rather than defer selection, which
+				// only a WebSocket upgrade can complete.
+				AbortWithError(c, http.StatusBadRequest,
+					errkind.InvalidRequestErr(errors.New("POST /v1/live/sessions must specify session.model")))
+				return
+			}
+			deferLiveChannelSelection(c)
+			return
+		}
+
 		var channel *model.Channel
 		channelId := c.GetInt(ctxkey.SpecificChannelId)
 		if channelId != 0 {
@@ -292,7 +305,6 @@ func Distribute() func(c *gin.Context) {
 					errkind.ConfigErr(errors.New("The channel has been disabled")))
 				return
 			}
-			requestModel = c.GetString(ctxkey.RequestModel)
 			if requestModel != "" && !channel.SupportsModel(requestModel) {
 				// The channel was pinned by the caller (API key suffix), so the
 				// model/channel mismatch is a property of the request itself.
@@ -317,19 +329,6 @@ func Distribute() func(c *gin.Context) {
 				return
 			}
 		} else {
-			requestModel = c.GetString(ctxkey.RequestModel)
-			if relayMode == relaymode.Live && strings.TrimSpace(requestModel) == "" {
-				if isLiveWebRTCSessionCreate(c) {
-					// TokenAuth already rejects a WebRTC session-creation body without
-					// session.model; refuse here too rather than defer selection, which
-					// only a WebSocket upgrade can complete.
-					AbortWithError(c, http.StatusBadRequest,
-						errkind.InvalidRequestErr(errors.New("POST /v1/live/sessions must specify session.model")))
-					return
-				}
-				deferLiveChannelSelection(c)
-				return
-			}
 			isResponseWSHandshake := isResponseAPIWebSocketHandshake(c, relayMode)
 			if requestModel == "" && isResponseWSHandshake {
 				if hintedModel := strings.TrimSpace(c.Query("model")); hintedModel != "" {

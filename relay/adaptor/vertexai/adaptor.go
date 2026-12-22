@@ -465,7 +465,11 @@ func (a *Adaptor) getDefaultHostAndLocation(meta *meta.Meta) (baseHost, location
 		baseHost = "aiplatform.googleapis.com"
 	} else if meta.Config.Region != "" {
 		location = meta.Config.Region
-		baseHost = fmt.Sprintf("%s-aiplatform.googleapis.com", location)
+		if location == "global" {
+			baseHost = "aiplatform.googleapis.com"
+		} else {
+			baseHost = fmt.Sprintf("%s-aiplatform.googleapis.com", location)
+		}
 	}
 
 	// Handle custom base URL

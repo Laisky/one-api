@@ -82,3 +82,18 @@ func TestProviderWebSocketBuildersFailClosed(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidProviderWebSocketURL)
 	require.Empty(t, resolved)
 }
+
+func TestLiveRESTProviderURLPolicy(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{"https://user:synthetic-secret@example.com", "http:///missing-host", "https:opaque", "ftp://example.com"} {
+		got, err := LiveSessionsRESTURL(&rmeta.Meta{BaseURL: bad})
+		require.Error(t, err)
+		require.Empty(t, got)
+		require.NotContains(t, err.Error(), "synthetic-secret")
+	}
+	for _, good := range []string{"http://127.0.0.1:8080", "https://proxy.example.com", "http://[::1]:8080"} {
+		got, err := LiveSessionsRESTURL(&rmeta.Meta{BaseURL: good})
+		require.NoError(t, err)
+		require.Equal(t, good+"/v1/live/sessions", got)
+	}
+}

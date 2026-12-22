@@ -479,3 +479,68 @@ func TestDeleteFinishedLiveSessionsRetention(t *testing.T) {
 	require.NoError(t, DB.Model(&LiveSession{}).Count(&remaining).Error)
 	require.Equal(t, int64(2), remaining)
 }
+
+func TestLiveSessionExpiredOwnerCannotReserve(t *testing.T) {
+	wallet := liveSessionTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().UnixMilli()
+	id := createLiveSessionFixture(t, wallet, "expired-owner", now-1, LiveSessionActive)
+	user, remain, used, reserved := liveSessionBalances(t, wallet, id)
+	require.ErrorIs(t, ExtendLiveSessionReservation(ctx, id, "expired-owner", wallet.token.Id, wallet.user.Id, 100), ErrLiveSessionLeaseLost)
+	u, r, q, a := liveSessionBalances(t, wallet, id)
+	require.Equal(t, []int64{user, remain, used, reserved}, []int64{u, r, q, a})
+}
+
+// Exercise both signed wallet deltas, a transaction failure after writing the
+// receipt, successful adoption and an exact duplicate settlement.
+func TestLiveSessionDurableSettlementReceipt(t *testing.T) {
+	for _, total := range []int64{100, 1500, 1000} {
+		t.Run(fmt.Sprint(total), func(t *testing.T) {
+			wallet := liveSessionTestStore(t)
+			ctx := context.Background()
+			now := time.Now().UTC().UnixMilli()
+			id := createLiveSessionFixture(t, wallet, "first-acquisition", now+60_000, LiveSessionActive)
+			require.NoError(t, PreConsumeTokenQuota(ctx, wallet.token.Id, 1000))
+			require.NoError(t, MarkLiveSessionSettling(ctx, id, "first-acquisition", "{}", total, total))
+			u, r, q, _ := liveSessionBalances(t, wallet, id)
+			if total != 1000 {
+				require.NoError(t, DB.Exec(`CREATE TRIGGER fail_live_settle BEFORE UPDATE OF quota ON users BEGIN SELECT RAISE(ABORT,'injected wallet failure'); END`).Error)
+				applied, err := SettleLiveSessionQuota(ctx, id, "first-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
+				require.Error(t, err)
+				require.False(t, applied)
+				row, err := GetLiveSession(ctx, id)
+				require.NoError(t, err)
+				require.Equal(t, LiveSessionSettling, row.State)
+				require.Equal(t, total, *row.FinalQuota)
+				a, b, c, _ := liveSessionBalances(t, wallet, id)
+				require.Equal(t, []int64{u, r, q}, []int64{a, b, c})
+				require.NoError(t, DB.Exec("DROP TRIGGER fail_live_settle").Error)
+			}
+			require.NoError(t, DB.Model(&LiveSession{}).Where("id = ?", id).Update("lease_until_ms", 0).Error)
+			claimed, err := ClaimExpiredLiveSessions(ctx, "second-acquisition", now, 60_000, 1)
+			require.NoError(t, err)
+			require.Len(t, claimed, 1)
+			applied, err := SettleLiveSessionQuota(ctx, id, "first-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
+			require.ErrorIs(t, err, ErrLiveSessionLeaseLost)
+			require.False(t, applied)
+			require.ErrorIs(t, MarkLiveSessionSettling(ctx, id, "second-acquisition", "{}", total, total+1), ErrLiveSessionLeaseLost)
+			applied, err = SettleLiveSessionQuota(ctx, id, "second-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
+			require.NoError(t, err)
+			require.True(t, applied)
+			applied, err = SettleLiveSessionQuota(ctx, id, "second-acquisition", wallet.token.Id, wallet.user.Id, total, LiveSessionSettled)
+			require.NoError(t, err)
+			require.False(t, applied, "a lost successful commit response cannot repeat the wallet delta")
+			a, b, c, _ := liveSessionBalances(t, wallet, id)
+			require.Equal(t, int64(1_000_000)-total, a)
+			require.Equal(t, int64(500_000)-total, b)
+			require.Equal(t, total, c)
+			row, err := GetLiveSession(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, LiveSessionSettled, row.State)
+			require.Equal(t, total, *row.FinalQuota)
+			claimed, err = ClaimExpiredLiveSessions(ctx, "third-acquisition", now+100_000, 60_000, 1)
+			require.NoError(t, err)
+			require.Empty(t, claimed)
+		})
+	}
+}
