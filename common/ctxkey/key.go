@@ -136,16 +136,6 @@ const (
 	// Read in: adaptor DoRequest/DoResponse or signing steps that need the converted structure.
 	ConvertedRequest = "converted_request"
 
-	// RelayMode records the relay processing mode (chat, embeddings, etc.) selected for the request.
-	// Set by adaptors when branching on relay behavior.
-	// Read by downstream handlers to adjust response handling.
-	RelayMode = "relay_mode"
-
-	// ImageRequest caches the converted image generation payload for downstream handlers.
-	// Set in: AWS image adaptor when preparing provider-specific requests.
-	// Read in: response handlers that need to inspect the converted structure.
-	ImageRequest = "image_request"
-
 	// ClaudeGeminiImageReceipt carries private Gemini image delivery accounting.
 	ClaudeGeminiImageReceipt = "claude_gemini_image_receipt"
 
@@ -337,11 +327,6 @@ const (
 	// Set in: anthropic adaptor when building/thinking with signatures.
 	// Read in: anthropic adaptor to build cache/signature keys.
 	ConversationId = "conversation_id"
-
-	// TempSignatureKey stores a temporary cache key for Claude "thinking" signatures.
-	// Set in: anthropic adaptor when buffering and stitching thinking segments.
-	// Read nearby in the same flow to finalize signature verification.
-	TempSignatureKey = "temp_signature_key"
 
 	// Additional context keys
 	// ConvertedResponse holds a ClaudeMessages response converted from provider-specific responses
