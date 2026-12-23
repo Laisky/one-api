@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -18,7 +17,6 @@ import (
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
-	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
@@ -225,13 +223,12 @@ func resolveAbandonedAttempt(c *gin.Context) {
 		return
 	}
 	reason := abandonedAttemptEstimate(c)
-	value, _ := c.Get(ctxkey.Meta)
-	m, _ := value.(*metalib.Meta)
 	if reason == "" {
 		refundAbandonedAttempt(c, lg, amount)
 		return
 	}
-	if m == nil || m.UserId <= 0 || m.ChannelId <= 0 || m.ActualModelName == "" || m.TokenId <= 0 {
+	m := chargeableAttempt(c)
+	if m == nil || m.TokenId <= 0 {
 		lg.Error("abandoned attempt keeps its reservation without a consume log: its metadata is incomplete",
 			zap.Int64("retained_quota", amount), zap.String("billing_estimate_reason", reason))
 		return
@@ -274,7 +271,6 @@ func carryRequestCost(c *gin.Context, lg glog.Logger) {
 // a slow database can lose it; the caller waits for it only briefly. Parameters: c is
 // the attempt's context, lg its logger and amount the reservation. It returns nothing.
 func refundAbandonedAttempt(c *gin.Context, lg glog.Logger, amount int64) {
-	const reason = "refunded: superseded by cross-channel retry"
 	userID, tokenID, provID := c.GetInt(ctxkey.Id), c.GetInt(ctxkey.TokenId), c.GetInt(ctxkey.ProvisionalLogId)
 	lg.Info("refunding abandoned attempt pre-consumed quota before cross-channel retry",
 		zap.Int64("pre_consumed_quota", amount),
@@ -289,24 +285,7 @@ func refundAbandonedAttempt(c *gin.Context, lg glog.Logger, amount int64) {
 			return
 		}
 		syncUserQuotaCacheAfterRefund(bctx, userID, "cross_channel_retry")
-		ledgerOutcome := "skipped"
-		if provID > 0 {
-			if err := model.ReconcileConsumeLog(bctx, provID, 0, reason, 0, 0, 0, nil); err != nil {
-				ledgerOutcome = "failed"
-				lg.Warn("failed to void provisional log on cross-channel retry refund",
-					zap.Error(errors.Wrapf(err, "reconcile provisional log %d to zero", provID)),
-					zap.Int("provisional_log_id", provID),
-				)
-			} else {
-				ledgerOutcome = "update_returned_no_error"
-			}
-		}
-		lg.Info("billing refund outcome",
-			append(refundAccountingFields("refund_balance_applied", "call_returned_no_error", ledgerOutcome),
-				zap.Int64("pre_consumed_quota", amount),
-				zap.String("reason", "cross_channel_retry"),
-			)...,
-		)
+		voidProvisionalLog(bctx, lg, provID, amount, "superseded by cross-channel retry", "cross_channel_retry")
 	})
 	if !waitFor(done, abandonedRefundWait) {
 		lg.Warn("refund of the abandoned attempt is still running; the retry reserves without it")

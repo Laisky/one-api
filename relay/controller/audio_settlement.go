@@ -389,29 +389,7 @@ func failAudioAttempt(c *gin.Context, tokenID int, held, owed int64, reason stri
 			lg.Warn("reconcile failed audio consume log", zap.Error(err))
 		}
 	}
-	goAudioRollbackPreConsumed(c, tokenID, held)
-}
-
-// audioTransportFailure reports a failed audio round trip. Parameters: c is the
-// request context, channelID the attempted channel, err the transport error and
-// written whether the provider received the whole request. Returns: the relay error
-// and whether the provider may have worked. A request that was never fully sent did
-// not reach it, so its marker is cleared.
-func audioTransportFailure(c *gin.Context, channelID int, err error, written bool) (*relaymodel.ErrorWithStatusCode, bool) {
-	if !written {
-		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
-	}
-	return openai.ErrorWrapper(errors.Wrapf(adaptor.SanitizeRequestURLError(err), "upstream audio request failed for channel %d", channelID),
-		"do_request_failed", http.StatusInternalServerError), written
-}
-
-// audioAnswerMayHaveCost records the provider's error status for the refund and retry
-// rules and reports whether paid work may precede it (ProviderRefusedBeforeWork).
-// Parameters: c is the attempt's context and status the HTTP status. Returns: true when
-// the reservation must be kept.
-func audioAnswerMayHaveCost(c *gin.Context, status int) bool {
-	recordUpstreamClientRejection(c, status)
-	return !c.GetBool(upstreamClientRejectionKey)
+	goRollbackPreConsumed(c, "audioRollbackPreConsumed", tokenID, held)
 }
 
 // settleAudioWork prices finished audio work and completes its consume log.

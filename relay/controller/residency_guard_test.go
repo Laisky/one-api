@@ -26,11 +26,9 @@ var surchargedLiterals = map[string]string{
 // surchargedElsewhere lists the functions whose literal receives the surcharge in
 // another way.
 var surchargedElsewhere = map[string]string{
-	"relay/controller/ocr_pricing.go:tokenQuota":                       "its group ratio is billedGroup.Ratio",
-	"relay/controller/gemini_speech_billing.go:loadGeminiSpeechPrices": "its group ratio is billedGroup.Ratio",
-	"controller/live_admission.go:liveSessionPricing":                  "assigned at the end of the function",
-	"relay/tooling/hosted_tools.go:hostedToolPolicyFor":                "set in the next statement, for a known route",
-	"relay/tooling/google_tools.go:AdmitGoogleTools":                   "its prices come from hostedToolPolicyFor and contain the surcharge",
+	"controller/live_admission.go:liveSessionPricing":   "assigned at the end of the function",
+	"relay/tooling/hosted_tools.go:hostedToolPolicyFor": "set in the next statement, for a known route",
+	"relay/tooling/google_tools.go:AdmitGoogleTools":    "its prices come from hostedToolPolicyFor and contain the surcharge",
 }
 
 // withResidency explains a reader that passes the plain group ratio on to a pricing

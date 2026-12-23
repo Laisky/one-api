@@ -47,7 +47,9 @@ func TestPR421TransientRefundRecovery(t *testing.T) {
 				c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 				markBillingReconciled(c)
 				gate := make(chan struct{})
-				goRollbackPreConsumed(c, task+"RefundRecovery", fallbackTokenID, hold, gate, nil)
+				refundGoroutineReleaseForTest = gate
+				goRollbackPreConsumed(c, task+"RefundRecovery", fallbackTokenID, hold)
+				refundGoroutineReleaseForTest = nil
 				if retry {
 					ResetPerAttemptBillingForRetry(context.Background(), c)
 				}

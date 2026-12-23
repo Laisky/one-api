@@ -130,7 +130,7 @@ func TestBilling_CrossPathConcurrency_ExactAccounting(t *testing.T) {
 			c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 			scheduleConservativeRefund(c, P, fallbackTokenID, "upstream_http_error")
 		case 3: // audio/video rollback: always refunds the pre-consume.
-			goAudioRollbackPreConsumed(c, fallbackTokenID, P)
+			goRollbackPreConsumed(c, "audioRollbackPreConsumed", fallbackTokenID, P)
 		}
 	})
 

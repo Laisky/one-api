@@ -129,8 +129,8 @@ func TestOCRBillingPlanSettle(t *testing.T) {
 	require.Equal(t, relaymodel.OCRReceiptMissing, missing.estimateReason)
 
 	huge := plan
-	huge.modelRatio = 1e300
-	huge.channelModelRatio = map[string]float64{ocrTestModel: 1e300}
+	huge.prices.ModelRatio = 1e300
+	huge.prices.ChannelModelRatio = map[string]float64{ocrTestModel: 1e300}
 	unpriceable := huge.settle(&relaymodel.OCRReceipt{Usage: &relaymodel.Usage{PromptTokens: 10, CompletionTokens: 1}})
 	require.Equal(t, plan.quote, unpriceable.quota)
 	require.Equal(t, ocrReceiptUnrepresentable, unpriceable.estimateReason)

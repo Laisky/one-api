@@ -67,20 +67,10 @@ func billingIdentityFromGinContext(c *gin.Context) billingIdentity {
 	return id
 }
 
-// billingIdentityFromContext resolves the billing identifiers for a post-billing path.
-//
-// INVARIANT: every ASYNCHRONOUS post-billing goroutine MUST be spawned with a
-// detachForBilling context, so this resolves at the first branch — from the snapshot taken
-// on the request goroutine, never off a *gin.Context that gin has recycled. The audit in
-// docs/proposals/archive/20260608_relay-billing-async-sync-race-fixes.md confirms no async caller
-// reaches the fallback below.
-//
-// The embedded-gin fallback is a SYNCHRONOUS-ONLY escape hatch: a caller that still passes
-// a context embedding the live *gin.Context (gmw.Ctx) and carries no snapshot.
-// Reading c there is safe only because c has not been recycled (the caller is on the request
-// goroutine). A relayctx.Detach/detachForBilling context never reaches this branch:
-// gmw.GetGinCtxFromStdCtx returns (nil, false) for it, so a detached context can never
-// silently degrade into reading a recycled c — it lands on the last branch instead.
+// billingIdentityFromContext returns the billing identifiers of a post-billing path.
+// Parameter ctx should come from detachForBilling, which every goroutine must use. A
+// synchronous caller may pass a context that embeds the live *gin.Context (gmw.Ctx); a
+// detached context never does, so it cannot end up reading a recycled one.
 func billingIdentityFromContext(ctx context.Context) billingIdentity {
 	if id, ok := ctx.Value(billingIdentityKey{}).(billingIdentity); ok {
 		return id

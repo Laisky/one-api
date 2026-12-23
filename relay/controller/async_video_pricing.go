@@ -2,10 +2,8 @@ package controller
 
 import (
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
@@ -18,12 +16,7 @@ import (
 // decimal quota helpers. Explicit administrator per-call/video overrides win;
 // otherwise the adapter must supply a positive request-specific quote.
 func asyncVideoQuotedQuota(c *gin.Context, info *meta.Meta, request *relaymodel.VideoRequest, images int) (int64, string, error) {
-	var overrides map[string]model.ModelConfigLocal
-	if value, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := value.(*model.Channel); ok {
-			overrides = channel.GetModelPriceConfigsWithContext(gmw.Ctx(c))
-		}
-	}
+	_, overrides := getChannelModelPricingFromContext(c)
 	ad := resolvePricingAdaptor(info)
 	cfg, configured := pricing.ResolveModelConfig(info.ActualModelName, overrides, ad, info.StartTime)
 	group := billedGroupFor(c, info).Ratio

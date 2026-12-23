@@ -2,11 +2,11 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -26,33 +26,17 @@ import (
 	"github.com/Laisky/one-api/relay/tooling"
 )
 
-// shouldSkipPreConsumedRefund reports whether a refund should be skipped because
-// the request may already have been forwarded upstream. An explicit Jina
-// pre-inference rejection remains refundable despite the forwarding marker.
-//
-// Parameters:
-//   - c: request context containing forwarding marker.
-//
-// Returns:
-//   - bool: true when conservative policy requires skipping refund.
+// shouldSkipPreConsumedRefund reports whether the reservation must be retained because
+// the request may have reached the provider, which did not provably reject it before
+// inference. Parameter c is the attempt's context and may be nil.
 func shouldSkipPreConsumedRefund(c *gin.Context) bool {
-	if c == nil {
-		return false
-	}
-	if providerRejectedBeforeInference(c) {
-		return false
-	}
-	forwardedAny, exists := c.Get(ctxkey.UpstreamRequestPossiblyForwarded)
-	if !exists {
-		return false
-	}
-	forwarded, ok := forwardedAny.(bool)
-	return ok && forwarded
+	return c != nil && !providerRejectedBeforeInference(c) && c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)
 }
 
-// refundAccountingFields describes observed refund calls without treating a
-// lifecycle flag as financial proof. A no-error ledger update does not verify
-// affected rows, and no field asserts exactly-once processing.
+// refundAccountingFields describes the refund calls that were made. It claims no more
+// than they returned: a ledger update without an error does not prove affected rows.
+// Parameters: outcome, balance and ledger are the values of the three fields. Returns:
+// the log fields.
 func refundAccountingFields(outcome, balance, ledger string) []zap.Field {
 	return []zap.Field{
 		zap.String("log_stage", "accounting"),
@@ -72,11 +56,8 @@ func userVisibleModelName(meta *metalib.Meta, fallback string) string {
 	return strings.TrimSpace(fallback)
 }
 
-// conservativeRefundSnapshot captures every request-scoped value the conservative
-// refund needs, taken on the request goroutine. It lets the refund run later — even
-// on a background goroutine after the handler returns — without ever touching the
-// recycled *gin.Context (gin v1.12.0 pools and reset()s c the instant ServeHTTP
-// returns, so reading c.Keys from a background goroutine is a use-after-return race).
+// conservativeRefundSnapshot holds every request value that a refund needs, so that it
+// can run on a background goroutine after gin has recycled the request's context.
 type conservativeRefundSnapshot struct {
 	skipRefund       bool // request may have been forwarded upstream => no-underbilling skip
 	userID           int
@@ -87,8 +68,9 @@ type conservativeRefundSnapshot struct {
 	quota            int64
 }
 
-// newConservativeRefundSnapshot captures the refund snapshot from c. It must be
-// called on the request goroutine, before any spawn.
+// newConservativeRefundSnapshot captures a refund from c. It must be called on the
+// request goroutine, before any spawn. Parameters: quota is the reservation, tokenID the
+// debited token and reason the refund label. Returns: the snapshot.
 func newConservativeRefundSnapshot(c *gin.Context, quota int64, tokenID int, reason string) conservativeRefundSnapshot {
 	return conservativeRefundSnapshot{
 		skipRefund:       shouldSkipPreConsumedRefund(c),
@@ -101,17 +83,10 @@ func newConservativeRefundSnapshot(c *gin.Context, quota int64, tokenID int, rea
 	}
 }
 
-// refund executes the conservative pre-consumed quota refund using ONLY the
-// snapshotted values — no *gin.Context, no gmw.*(c). The logger is resolved from
-// ctx (relayctx.Detach carries the request logger by value), so this is safe to run
-// on a background goroutine.
-//
-// ctx must be a non-cancelled context (relayctx.Detach) when this runs after the
-// handler returns, so the refund DB write is not aborted by request-context
-// cancellation.
-//
-// Returns true when the refund was executed; false when skipped for no-underbilling
-// safety or when the refund DB write failed.
+// refund returns the reservation, unless the snapshot must retain it. Parameter ctx
+// carries the logger and must be detached from the request (relayctx.Detach) when the
+// handler may have returned, so that its end cannot abort the write. Returns: whether the
+// quota was returned.
 func (s conservativeRefundSnapshot) refund(ctx context.Context) bool {
 	if s.quota <= 0 {
 		return false
@@ -128,11 +103,8 @@ func (s conservativeRefundSnapshot) refund(ctx context.Context) bool {
 		return false
 	}
 
-	// Refund the quota via model.PostConsumeTokenQuota directly rather than
-	// billing.ReturnPreConsumedQuota (which logs and swallows the error). The caller
-	// has already marked billing reconciled SYNCHRONOUSLY, so the deferred
-	// billingAuditSafetyNet can no longer catch a failed refund; emit a CRITICAL audit
-	// signal here instead so a lost refund stays visible for manual reconciliation.
+	// The caller has already marked billing reconciled, so billingAuditSafetyNet cannot
+	// catch a failed refund; the audit error keeps a lost one visible.
 	if err := model.PostConsumeTokenQuota(ctx, s.tokenID, -s.quota); err != nil {
 		lg.Error("CRITICAL BILLING AUDIT: conservative refund failed to return pre-consumed quota; "+
 			"billing was already marked reconciled, manual reconciliation may be required",
@@ -146,57 +118,40 @@ func (s conservativeRefundSnapshot) refund(ctx context.Context) bool {
 		return false
 	}
 
-	// Reconcile provisional log to 0 so it doesn't appear as a duplicate entry.
-	ledgerOutcome := "skipped"
-	if s.provisionalLogID > 0 {
-		if err := model.ReconcileConsumeLog(ctx, s.provisionalLogID, 0,
-			fmt.Sprintf("refunded: %s", s.reason), 0, 0, 0, nil); err != nil {
-			ledgerOutcome = "failed"
-			lg.Warn("failed to reconcile provisional log on refund",
-				zap.Error(err), zap.Int("provisional_log_id", s.provisionalLogID))
-		} else {
-			ledgerOutcome = "update_returned_no_error"
-		}
-	}
-	lg.Info("billing refund outcome",
-		append(refundAccountingFields("refund_balance_applied", "call_returned_no_error", ledgerOutcome),
-			zap.Int64("pre_consumed_quota", s.quota),
-			zap.String("reason", s.reason),
-		)...,
-	)
-
+	voidProvisionalLog(ctx, lg, s.provisionalLogID, s.quota, s.reason, s.reason)
 	if s.userID > 0 {
 		syncUserQuotaCacheAfterRefund(ctx, s.userID, s.reason)
 	}
 	return true
 }
 
-// returnPreConsumedQuotaConservative refunds pre-consumed quota when the request
-// was not potentially forwarded upstream or the provider explicitly rejected it before
-// inference.
-//
-// This is the SYNCHRONOUS chokepoint, called on the request goroutine from terminal
-// error paths; reading c here is safe. For asynchronous refunds spawned into a
-// background goroutine, use scheduleConservativeRefund, which snapshots c up front and
-// runs the same refund body on a detached, c-free context.
-//
-// Parameters:
-//   - ctx: execution context for quota refund operations.
-//   - c: request context carrying forwarding marker and logger.
-//   - preConsumedQuota: amount to refund.
-//   - tokenID: token identifier used for quota accounting.
-//   - reason: short reason label for logs.
-//
-// Returns:
-//   - bool: true when the refund completed; false when no refund was needed, the
-//     charge was retained for safety, or the refund failed.
-func returnPreConsumedQuotaConservative(
-	ctx context.Context,
-	c *gin.Context,
-	preConsumedQuota int64,
-	tokenID int,
-	reason string,
-) bool {
+// voidProvisionalLog completes a refund whose quota was returned: it reconciles the
+// provisional log to zero, so that it does not look like a second charge, and logs the
+// outcome. Parameters: ctx is the refund's context, lg its logger, logID the provisional
+// log or 0, quota the returned amount, note the reason in the voided row and reason the
+// one in the outcome. It returns nothing; a failure to void the row is logged.
+func voidProvisionalLog(ctx context.Context, lg glog.Logger, logID int, quota int64, note, reason string) {
+	outcome := "skipped"
+	if logID > 0 {
+		outcome = "update_returned_no_error"
+		if err := model.ReconcileConsumeLog(ctx, logID, 0, "refunded: "+note, 0, 0, 0, nil); err != nil {
+			outcome = "failed"
+			lg.Warn("failed to reconcile provisional log on refund",
+				zap.Error(err), zap.Int("provisional_log_id", logID))
+		}
+	}
+	lg.Info("billing refund outcome",
+		append(refundAccountingFields("refund_balance_applied", "call_returned_no_error", outcome),
+			zap.Int64("pre_consumed_quota", quota), zap.String("reason", reason))...)
+}
+
+// returnPreConsumedQuotaConservative refunds a failed attempt before it returns, unless
+// the request may have reached the provider: that reservation is retained for the retry
+// loop or the end of the request. Use scheduleConservativeRefund for a refund that nobody
+// waits for. Parameters: ctx bounds the writes, c is the attempt's context,
+// preConsumedQuota the reservation, tokenID the debited token and reason a short label.
+// Returns: whether quota was returned.
+func returnPreConsumedQuotaConservative(ctx context.Context, c *gin.Context, preConsumedQuota int64, tokenID int, reason string) bool {
 	if preConsumedQuota <= 0 {
 		return false
 	}
@@ -212,8 +167,6 @@ func returnPreConsumedQuotaConservative(
 	if snap.skipRefund && settleRetainedRequestAdmission(c, preConsumedQuota, tokenID, reason) {
 		return false
 	}
-	// Mark reconciled on the request goroutine in both the skip and refund cases so the
-	// deferred billingAuditSafetyNet observes it (preserves the previous behavior).
 	markBillingReconciled(c)
 	if snap.skipRefund {
 		markRetainedReservationPending(c, reason)
@@ -221,35 +174,23 @@ func returnPreConsumedQuotaConservative(
 	return snap.refund(ctx)
 }
 
-// ResetPerAttemptBillingForRetry settles the open reservation of a just-failed relay
-// attempt and clears its request-scoped billing state, so that the next cross-channel
-// attempt starts from a clean slate with its own reservation. It leaves the state
-// unchanged when billing forbids replay.
+// ResetPerAttemptBillingForRetry settles the open reservation of a failed attempt
+// (resolveAbandonedAttempt decides who pays) and clears its billing state, so that the
+// attempt on the next channel starts with its own reservation. It changes nothing when
+// billing forbids a replay.
 //
-// It must be called by the retry loop only once a retry channel has been selected and
-// the loop has definitively decided to retry, after RecordAttemptFailure and before
-// middleware.SetupContextForSelectedChannel binds the next channel. Terminal failures
-// never reach this point; SettleTerminalRetainedReservation handles them.
-//
-// resolveAbandonedAttempt decides who pays: an attempt that may have cost provider
-// work becomes one labelled consume log on its own channel, and an attempt that
-// provably cost nothing is refunded. Without this step the next attempt would reserve
-// again on top of a hold that nobody settles. Parameters: ctx is kept for callers and
-// not used, because the billing work must survive a cancelled request; c is the
-// attempt's context. It returns nothing.
+// The retry loop calls it once it has chosen the next channel, after RecordAttemptFailure
+// and before middleware.SetupContextForSelectedChannel binds that channel. Terminal
+// failures belong to SettleTerminalRetainedReservation instead. Parameters: the context is
+// not used, because the billing work must survive a cancelled request; c is the attempt's
+// context. It returns nothing.
 func ResetPerAttemptBillingForRetry(_ context.Context, c *gin.Context) {
-	if c == nil {
-		return
-	}
-
 	if !BillingAllowsRetry(c) {
 		return
 	}
 	jina.ClearBillingBudget(c)
 	resolveAbandonedAttempt(c)
 
-	// Clear the per-attempt billing markers so the next attempt starts clean and
-	// its own pre-consume/refund accounting is independent of this attempt.
 	jina.ClearRejection(c)
 	cohere.ClearRejection(c)
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
@@ -275,10 +216,9 @@ func ResetPerAttemptBillingForRetry(_ context.Context, c *gin.Context) {
 	anthropic.SetConvertedWebSearchTool(c, nil)
 }
 
-// refundGoroutineReleaseForTest, when non-nil, blocks the asynchronous refund
-// goroutine spawned by scheduleConservativeRefund until the channel is closed.
-// It exists solely to make the synchronous-reconcile guarantee deterministically
-// testable and is always nil in production builds.
+// refundGoroutineReleaseForTest, when non-nil, blocks the refund goroutines of
+// scheduleConservativeRefund and goRollbackPreConsumed until the channel is closed. It
+// is always nil in production builds.
 var refundGoroutineReleaseForTest chan struct{}
 
 // refundObservedForTest, when non-nil, receives the context error and the snapshot
@@ -288,14 +228,11 @@ var refundGoroutineReleaseForTest chan struct{}
 // not on a recycled/mutated *gin.Context. Always nil in production builds.
 var refundObservedForTest func(ctxErr error, snap conservativeRefundSnapshot)
 
-// scheduleConservativeRefund arranges a safe pre-consumed quota refund. Generic
-// refunds run in a lifecycle-managed goroutine, while a proven pre-inference
-// rejection by Jina or Cohere is refunded synchronously before replay.
-//
-// The refundable path marks billing reconciled before any asynchronous work so
-// the deferred audit cannot race the refund. Generic refunds use a detached,
-// bounded context and a snapshot of request-scoped values, avoiding cancellation
-// and access to a recycled gin context.
+// scheduleConservativeRefund is returnPreConsumedQuotaConservative on a detached,
+// lifecycle-managed goroutine. Only a proven rejection before inference is refunded
+// before it returns. Billing is marked reconciled before the goroutine starts, so that
+// billingAuditSafetyNet cannot race the refund. Parameters: those of
+// returnPreConsumedQuotaConservative. It returns nothing.
 func scheduleConservativeRefund(c *gin.Context, preConsumedQuota int64, tokenID int, reason string) {
 	if c == nil {
 		return
@@ -306,23 +243,17 @@ func scheduleConservativeRefund(c *gin.Context, preConsumedQuota int64, tokenID 
 	if shouldSkipPreConsumedRefund(c) && settleRetainedRequestAdmission(c, preConsumedQuota, tokenID, reason) {
 		return
 	}
-	// Mark reconciled SYNCHRONOUSLY, before spawning (see the doc note above).
 	markBillingReconciled(c)
 	if preConsumedQuota <= 0 {
 		return
 	}
 
-	// Snapshot every request-scoped value on the REQUEST goroutine, including the
-	// UpstreamRequestPossiblyForwarded marker (via skipRefund) — the most important
-	// no-underbilling decision must not be read off a recycled c inside the goroutine.
 	snap := newConservativeRefundSnapshot(c, preConsumedQuota, tokenID, reason)
 	if snap.skipRefund {
 		markRetainedReservationPending(c, reason)
 	}
-	// Snapshot the test gate on the request goroutine so the spawned goroutine
-	// never reads the package variable concurrently with a test mutating it.
-	gate := refundGoroutineReleaseForTest
-	observe := refundObservedForTest
+	// Read the test seams here, so that the goroutine cannot race a test that resets them.
+	gate, observe := refundGoroutineReleaseForTest, refundObservedForTest
 	goDetachedBillingWork(relayctx.Detach(c), "returnPreConsumedQuota", func(cctx context.Context) {
 		if gate != nil {
 			<-gate
@@ -335,55 +266,31 @@ func scheduleConservativeRefund(c *gin.Context, preConsumedQuota int64, tokenID 
 	})
 }
 
-// goRollbackPreConsumed refunds the pre-consumed quota of a failed audio/video
-// request in a lifecycle-managed critical goroutine. It is shared by the audio and
-// video rollback paths, which are otherwise identical.
-//
-// It runs from a defer that executes after the handler returns, so it goes through
-// goDetachedBillingWork on a detached, non-cancelled, c-free context (relayctx.Detach)
-// bounded by config.BillingTimeoutSec: a refund DB write bound to the cancelled request
-// context could be aborted, silently losing the refund; a goroutine holding c could race
-// gin's sync.Pool recycle; and the timeout keeps a stuck DB from extending graceful drain.
-//
-// tokenID/quotaToReturn are value params captured on the request goroutine. gate and
-// observeCtxErr are test seams (always nil in production) so audio and video can keep
-// their own deterministic reproduce-first tests while sharing this body. They are
-// snapshotted by the caller on the request goroutine and passed in by value.
-// Refund ownership is claimed before spawning, so a concurrent retry cannot
-// credit the same reservation again. The owning user's cache refresh follows
-// the durable refund and uses only a value-captured user identity. A unique
-// durable intent, not the per-attempt Gin marker, owns recovery after failure.
-func goRollbackPreConsumed(
-	c *gin.Context,
-	taskName string,
-	tokenID int,
-	quotaToReturn int64,
-	gate chan struct{},
-	observeCtxErr func(error),
-) {
-	if quotaToReturn <= 0 {
+// rollbackObservedCtxErrForTest, when non-nil, receives the state of the context that a
+// rollback runs with. It is always nil in production builds.
+var rollbackObservedCtxErrForTest func(error)
+
+// goRollbackPreConsumed refunds a failed audio or video attempt from a detached,
+// lifecycle-managed goroutine. The claim is made before the goroutine starts, so that a
+// concurrent retry cannot credit the same reservation again and can tell it from a
+// reservation that was retained on purpose. The durable intent, and not the attempt's
+// marker, owns the recovery of a refund that fails. Parameters: c is the attempt's
+// context, taskName the reason stored with the refund, tokenID the debited token and
+// quotaToReturn the reservation. It returns nothing.
+func goRollbackPreConsumed(c *gin.Context, taskName string, tokenID int, quotaToReturn int64) {
+	if quotaToReturn <= 0 || c.GetBool(ctxkey.PreConsumedQuotaRefundClaimed) {
 		return
 	}
-	userID := 0
-	if c != nil {
-		userID = c.GetInt(ctxkey.Id)
-		if c.GetBool(ctxkey.PreConsumedQuotaRefundClaimed) {
-			return
-		}
-		// Claim synchronously before spawning. The retry reset can now tell an
-		// owned refund from a hold deliberately retained by conservative policy.
-		c.Set(ctxkey.PreConsumedQuotaRefundClaimed, true)
-	}
-	intent := model.QuotaRefund{ID: uuid.NewString(), TokenID: tokenID, UserID: userID, Amount: quotaToReturn, Reason: taskName}
-	if c != nil {
-		intent.RequestID = c.GetString(ctxkey.RequestId)
-	}
+	c.Set(ctxkey.PreConsumedQuotaRefundClaimed, true)
+	intent := model.QuotaRefund{ID: uuid.NewString(), TokenID: tokenID, UserID: c.GetInt(ctxkey.Id), Amount: quotaToReturn,
+		Reason: taskName, RequestID: c.GetString(ctxkey.RequestId)}
+	gate, observe := refundGoroutineReleaseForTest, rollbackObservedCtxErrForTest
 	goDetachedBillingWork(relayctx.Detach(c), taskName, func(ctx context.Context) {
 		if gate != nil {
 			<-gate
 		}
-		if observeCtxErr != nil {
-			observeCtxErr(ctx.Err())
+		if observe != nil {
+			observe(ctx.Err())
 		}
 		if persisted, err := model.RefundQuotaWithRecovery(ctx, intent); err != nil {
 			// A persisted intent stays pending across retry reset, request reuse,
@@ -391,7 +298,7 @@ func goRollbackPreConsumed(
 			// rather than falling back to an unsafe non-idempotent credit.
 			gmw.GetLogger(ctx).Error("CRITICAL BILLING AUDIT: owned refund requires recovery",
 				zap.String("refund_id", intent.ID), zap.Bool("intent_persisted", persisted),
-				zap.Int("user_id", userID), zap.Int("token_id", tokenID), zap.Int64("quota", quotaToReturn),
+				zap.Int("user_id", intent.UserID), zap.Int("token_id", tokenID), zap.Int64("quota", quotaToReturn),
 				zap.String("request_id", intent.RequestID), zap.Error(err))
 		}
 	})
@@ -418,19 +325,8 @@ func markBillingReconciled(c *gin.Context) {
 // settlement that the database refused stays open for manual reconciliation. Parameter
 // c is the request context. It returns nothing.
 func billingAuditSafetyNet(c *gin.Context) {
-	reconciled, _ := c.Get(ctxkey.BillingReconciled)
-	if reconciled != nil {
-		if r, ok := reconciled.(bool); ok && r {
-			return
-		}
-	}
-
-	preConsumedAny, exists := c.Get(ctxkey.PreConsumedQuotaAmount)
-	if !exists {
-		return
-	}
-	preConsumed, ok := preConsumedAny.(int64)
-	if !ok || preConsumed <= 0 {
+	preConsumed := c.GetInt64(ctxkey.PreConsumedQuotaAmount)
+	if c.GetBool(ctxkey.BillingReconciled) || preConsumed <= 0 {
 		return
 	}
 
@@ -443,7 +339,6 @@ func billingAuditSafetyNet(c *gin.Context) {
 		zap.String("request_id", requestId),
 	)
 
-	// Attempt emergency refund if the request was NOT forwarded upstream
 	if !shouldSkipPreConsumedRefund(c) {
 		lg.Warn("billing audit safety net: attempting emergency refund of unreconciled pre-consumed quota",
 			zap.Int64("pre_consumed_quota", preConsumed),
@@ -472,33 +367,28 @@ func billingAuditSafetyNet(c *gin.Context) {
 // unsettledAttemptReason labels a reservation that its handler left open.
 const unsettledAttemptReason = "unsettled_attempt"
 
-// recordProvisionalLog writes a provisional consume log entry at pre-consume time.
-// This ensures every quota deduction has an audit trail in the logs table,
-// even if post-billing never runs. Returns the log ID for later reconciliation.
+// recordProvisionalLog writes the consume log of a reservation, which gives the debit an
+// audit trail even if it is never settled. Parameters: c is the request context, meta the
+// attempt, modelName the logged model and estimatedQuota the reservation. Returns: the
+// log's ID for its reconciliation, or 0 without a reservation.
 func recordProvisionalLog(c *gin.Context, meta *metalib.Meta, modelName string, estimatedQuota int64) int {
 	if estimatedQuota <= 0 || meta == nil {
 		return 0
 	}
 
-	requestId := c.GetString(ctxkey.RequestId)
-	traceId := tracing.GetTraceIDFromContext(gmw.Ctx(c))
-
 	logEntry := &model.Log{
-		UserId:      meta.UserId,
-		UserUUID:    model.StringPtrIfNotEmpty(meta.UserUUID),
-		ChannelId:   meta.ChannelId,
-		ChannelUUID: model.StringPtrIfNotEmpty(meta.ChannelUUID),
-		ModelName:   modelName,
+		UserId:    meta.UserId,
+		ChannelId: meta.ChannelId,
+		ModelName: modelName,
 		// Reconciliation only updates billing columns, so the provisional row
 		// must already carry the client-requested model for dashboards.
 		OriginModelName: meta.OriginModelName,
 		TokenName:       meta.TokenName,
-		TokenUUID:       model.StringPtrIfNotEmpty(meta.TokenUUID),
 		IsStream:        meta.IsStream,
-		RequestId:       requestId,
-		TraceId:         traceId,
+		RequestId:       c.GetString(ctxkey.RequestId),
+		TraceId:         tracing.GetTraceIDFromContext(gmw.Ctx(c)),
 	}
-
+	model.SetLogExternalUUIDs(logEntry, meta.UserUUID, meta.ChannelUUID, meta.TokenUUID)
 	return model.RecordProvisionalConsumeLog(gmw.Ctx(c), logEntry, estimatedQuota)
 }
 
@@ -530,8 +420,8 @@ const upstreamClientRejectionKey = "billing_upstream_client_rejection"
 // can follow real work and keep the hold, as 5xx answers do. A retry on another channel
 // refunds the attempt unless the status may come from an intermediary, which
 // RecordAttemptFailure decides. Use recordUpstreamErrorAnswer when the body is still
-// readable. Jina and Cohere keep
-// their own documented rejection statuses (providerRejectedBeforeInference).
+// readable. Jina and Cohere keep their own documented rejection statuses
+// (providerRejectedBeforeInference).
 // Parameters: c is the attempt context and statusCode the provider HTTP status. It
 // returns nothing.
 func recordUpstreamClientRejection(c *gin.Context, statusCode int) {

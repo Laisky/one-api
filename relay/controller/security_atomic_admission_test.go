@@ -44,9 +44,9 @@ func securityReserveViaEntry(c *gin.Context, m *metalib.Meta, entry int) (int64,
 	case 2:
 		return preConsumeRerankQuota(c, 10, m)
 	case 3:
-		return preConsumeOCRQuota(c, 10, m)
+		return reservePaidRequestQuota(c, m, 10, "ocr_preconsume")
 	default:
-		return preConsumeVoiceCloneQuota(c, 10, m)
+		return reservePaidRequestQuota(c, m, 10, "voice_clone_preconsume")
 	}
 }
 

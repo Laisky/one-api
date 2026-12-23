@@ -56,7 +56,7 @@ func TestSettledResponseErrorContract(t *testing.T) {
 	}
 }
 
-// settledResponseFacts reports the first runPostBillingWithTimeout call, whether
+// settledResponseFacts reports the first call that schedules post-billing, whether
 // the function handles a respErr value and whether it marks the settlement.
 func settledResponseFacts(body *ast.BlockStmt) (billing token.Pos, usesRespErr, marks bool) {
 	ast.Inspect(body, func(node ast.Node) bool {
@@ -68,7 +68,7 @@ func settledResponseFacts(body *ast.BlockStmt) (billing token.Pos, usesRespErr, 
 		case *ast.CallExpr:
 			if callee, ok := n.Fun.(*ast.Ident); ok {
 				switch callee.Name {
-				case "runPostBillingWithTimeout":
+				case "runPostBillingWithTimeout", "settleAccepted":
 					if !billing.IsValid() || n.Pos() < billing {
 						billing = n.Pos()
 					}

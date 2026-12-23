@@ -1,15 +1,13 @@
 package controller
 
 import (
+	"cmp"
 	"math"
 	"net/http"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -43,20 +41,13 @@ const ocrReceiptUnrepresentable = "ocr_receipt_unrepresentable"
 // conservative allowance of an OCR request. Settlement reuses the same tariff
 // inputs, so the quote and the final charge are priced identically.
 type ocrBillingPlan struct {
-	unit       ocrBillingUnit
-	modelName  string
-	groupRatio float64
-	allowance  ocrAllowance
-	quote      int64
+	unit      ocrBillingUnit
+	allowance ocrAllowance
+	quote     int64
 
-	// Token-contract inputs for the common token calculator.
-	modelRatio             float64
-	channelModelRatio      map[string]float64
-	channelCompletionRatio map[string]float64
-	channelModelConfigs    map[string]model.ModelConfigLocal
-	pricingAdaptor         adaptor.Adaptor
-	requestTime            time.Time
-
+	// prices identifies the model and holds its token prices. Its group ratio is the
+	// price factor of every unit and contains the regional surcharge.
+	prices quota.ComputeInput
 	// usdPerThousandUnits is the flat page or call tariff in USD per 1000 units.
 	usdPerThousandUnits float64
 }
@@ -84,23 +75,17 @@ func prepareOCRBillingPlan(c *gin.Context, m *metalib.Meta, request *relaymodel.
 	if err != nil {
 		return ocrBillingPlan{}, openai.ErrorWrapper(err, "invalid_ocr_request", http.StatusBadRequest)
 	}
-	plan := ocrBillingPlan{
-		unit:                ocrUnitToken,
-		modelName:           request.Model,
-		groupRatio:          billedGroupFor(c, m).Ratio,
-		allowance:           allowance,
-		channelModelConfigs: getChannelModelConfigs(c),
-		pricingAdaptor:      resolvePricingAdaptor(m),
-		requestTime:         m.StartTime,
-	}
-	if !validOCRRate(plan.groupRatio) {
+	prices, billed := priceSources(c, m, request.Model)
+	prices.GroupRatio, prices.ResidencyMultiplier = billed.Ratio, 0
+	plan := ocrBillingPlan{unit: ocrUnitToken, allowance: allowance, prices: prices}
+	if !validOCRRate(prices.GroupRatio) {
 		return ocrBillingPlan{}, openai.ErrorWrapper(errors.New("OCR group ratio must be finite and nonnegative"), "invalid_ocr_pricing", http.StatusInternalServerError)
 	}
 
-	cfg, found := pricing.ResolveModelConfig(plan.modelName, plan.channelModelConfigs, plan.pricingAdaptor, plan.requestTime)
+	cfg, found := pricing.ResolveModelConfig(prices.ModelName, prices.ChannelModelConfigs, prices.PricingAdaptor, prices.RequestTime)
 	switch {
 	case found && cfg.PerCall != nil && cfg.PerPage != nil:
-		return ocrBillingPlan{}, openai.ErrorWrapper(errors.Errorf("model %s declares both per_call and per_page pricing", plan.modelName),
+		return ocrBillingPlan{}, openai.ErrorWrapper(errors.Errorf("model %s declares both per_call and per_page pricing", prices.ModelName),
 			"invalid_ocr_pricing", http.StatusInternalServerError)
 	case found && cfg.PerCall != nil:
 		plan.unit, plan.usdPerThousandUnits = ocrUnitCall, cfg.PerCall.UsdPerThousandCalls
@@ -109,8 +94,6 @@ func prepareOCRBillingPlan(c *gin.Context, m *metalib.Meta, request *relaymodel.
 		plan.unit, plan.usdPerThousandUnits = ocrUnitPage, cfg.PerPage.UsdPerThousandPages
 		plan.quote, err = plan.unitQuota(allowance.pages)
 	default:
-		plan.channelModelRatio, plan.channelCompletionRatio = getChannelRatios(c)
-		plan.modelRatio = pricing.ResolveModelRatioAt(plan.modelName, plan.channelModelConfigs, plan.channelModelRatio, plan.pricingAdaptor, plan.requestTime)
 		plan.quote, err = plan.tokenQuota(&relaymodel.Usage{
 			PromptTokens:     allowance.inputTokens,
 			CompletionTokens: allowance.outputTokens,
@@ -136,32 +119,24 @@ func (p ocrBillingPlan) tokenQuota(usage *relaymodel.Usage) (int64, error) {
 		usage.PromptTokens > relaymodel.MaxOCRReceiptTokens || usage.CompletionTokens > relaymodel.MaxOCRReceiptTokens {
 		return 0, errors.New("OCR token counters are outside the billing range")
 	}
-	if !validOCRRate(p.modelRatio) {
+	if !validOCRRate(p.prices.ModelRatio) {
 		return 0, errors.New("OCR token ratio must be finite and nonnegative")
 	}
 	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 {
 		return 0, nil
 	}
-	result := quota.Compute(quota.ComputeInput{
-		Usage: &relaymodel.Usage{
-			PromptTokens:     usage.PromptTokens,
-			CompletionTokens: usage.CompletionTokens,
-			TotalTokens:      usage.PromptTokens + usage.CompletionTokens,
-		},
-		ModelName:              p.modelName,
-		ModelRatio:             p.modelRatio,
-		ChannelModelRatio:      p.channelModelRatio,
-		GroupRatio:             p.groupRatio,
-		ChannelModelConfigs:    p.channelModelConfigs,
-		ChannelCompletionRatio: p.channelCompletionRatio,
-		PricingAdaptor:         p.pricingAdaptor,
-		RequestTime:            p.requestTime,
-	})
-	input, err := decimalQuotaProduct(float64(usage.PromptTokens), result.UsedModelRatio, p.groupRatio)
+	prices := p.prices
+	prices.Usage = &relaymodel.Usage{
+		PromptTokens:     usage.PromptTokens,
+		CompletionTokens: usage.CompletionTokens,
+		TotalTokens:      usage.PromptTokens + usage.CompletionTokens,
+	}
+	result := quota.Compute(prices)
+	input, err := decimalQuotaProduct(float64(usage.PromptTokens), result.UsedModelRatio, p.prices.GroupRatio)
 	if err != nil {
 		return 0, errors.Wrap(err, "check OCR input charge")
 	}
-	output, err := decimalQuotaProduct(float64(usage.CompletionTokens), result.UsedModelRatio, result.UsedCompletionRatio, p.groupRatio)
+	output, err := decimalQuotaProduct(float64(usage.CompletionTokens), result.UsedModelRatio, result.UsedCompletionRatio, p.prices.GroupRatio)
 	if err != nil {
 		return 0, errors.Wrap(err, "check OCR output charge")
 	}
@@ -179,7 +154,7 @@ func (p ocrBillingPlan) unitQuota(units int) (int64, error) {
 	if units < 0 {
 		return 0, errors.New("OCR billing units must be nonnegative")
 	}
-	amount, err := decimalQuotaRate(1000, float64(units), p.usdPerThousandUnits, float64(billingratio.QuotaPerUsd), p.groupRatio)
+	amount, err := decimalQuotaRate(1000, float64(units), p.usdPerThousandUnits, float64(billingratio.QuotaPerUsd), p.prices.GroupRatio)
 	if err != nil {
 		return 0, errors.Wrap(err, "price OCR units")
 	}
@@ -235,10 +210,7 @@ func (p ocrBillingPlan) settle(receipt *relaymodel.OCRReceipt) ocrSettlement {
 		return settlement
 	default:
 		if receipt.UsageProblem != "" || receipt.Usage == nil {
-			settlement.estimateReason = receipt.UsageProblem
-			if settlement.estimateReason == "" {
-				settlement.estimateReason = relaymodel.OCRReceiptMissing
-			}
+			settlement.estimateReason = cmp.Or(receipt.UsageProblem, relaymodel.OCRReceiptMissing)
 			return settlement
 		}
 		amount, err := p.tokenQuota(receipt.Usage)

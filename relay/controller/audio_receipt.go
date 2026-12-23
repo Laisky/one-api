@@ -272,16 +272,22 @@ func (m *audioResponseMeter) speechDuration(ctx context.Context) float64 {
 	return seconds * float64(m.size) / float64(m.kept.Len())
 }
 
-// subtitleText returns the spoken text of an srt, vtt or plain transcript. Parameter
-// body is the response.
+// subtitleText returns the spoken text of a transcript: the first line after each
+// timestamp of an srt or vtt file, or the whole of a plain text. Parameter body is the
+// response.
 func subtitleText(body []byte) string {
-	text := string(body)
-	if strings.Contains(text, "-->") {
-		if spoken, err := getTextFromSRT(body); err == nil {
-			return spoken
-		}
+	if !bytes.Contains(body, []byte("-->")) {
+		return strings.TrimSuffix(string(body), "\n")
 	}
-	return strings.TrimSuffix(text, "\n")
+	var spoken strings.Builder
+	afterTimestamp := false
+	for line := range strings.SplitSeq(string(body), "\n") {
+		if afterTimestamp {
+			spoken.WriteString(strings.TrimSuffix(line, "\r"))
+		}
+		afterTimestamp = !afterTimestamp && strings.Contains(line, "-->")
+	}
+	return spoken.String()
 }
 
 // relayAudioBody copies a response to the client and to its meter. Parameters: writer
