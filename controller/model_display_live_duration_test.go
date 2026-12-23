@@ -12,6 +12,7 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
+	"github.com/Laisky/one-api/relay/pricing"
 )
 
 // TestGetModelsDisplay_GPTLiveDurationPricing drives the public display
@@ -73,12 +74,12 @@ func TestGetModelsDisplay_GPTLiveDurationPricing(t *testing.T) {
 	require.Contains(t, description, "announced shutdown date 2027-06-01")
 }
 
-// TestConvertLocalDisplayConfigKeepsDurationPrices proves a channel override's
+// TestConvertLocalModelConfigKeepsDurationPrices proves a channel override's
 // active, paused and video-input per-second prices reach the display DTO
 // unchanged. Parameter t reports failures.
-func TestConvertLocalDisplayConfigKeepsDurationPrices(t *testing.T) {
+func TestConvertLocalModelConfigKeepsDurationPrices(t *testing.T) {
 	t.Parallel()
-	converted := convertLocalDisplayConfig(model.ModelConfigLocal{Audio: &model.AudioPricingLocal{
+	converted := pricing.ConvertLocalModelConfig(model.ModelConfigLocal{Audio: &model.AudioPricingLocal{
 		UsdPerSecond: 0.10 / 60, PausedUsdPerSecond: 0.04 / 60, VideoInputUsdPerSecond: 0.03 / 60}})
 	require.NotNil(t, converted.Audio)
 	display := buildAudioDisplayPricing(converted.Audio)
@@ -87,7 +88,7 @@ func TestConvertLocalDisplayConfigKeepsDurationPrices(t *testing.T) {
 	require.InDelta(t, 0.04, display.PausedUsdPerSecond*60, 1e-12)
 	require.InDelta(t, 0.03, display.VideoInputUsdPerSecond*60, 1e-12)
 
-	surchargeOnly := buildAudioDisplayPricing(convertLocalDisplayConfig(model.ModelConfigLocal{
+	surchargeOnly := buildAudioDisplayPricing(pricing.ConvertLocalModelConfig(model.ModelConfigLocal{
 		Audio: &model.AudioPricingLocal{VideoInputUsdPerSecond: 0.03 / 60}}).Audio)
 	require.NotNil(t, surchargeOnly, "a surcharge-only tariff is published, not hidden as empty")
 	require.InDelta(t, 0.03, surchargeOnly.VideoInputUsdPerSecond*60, 1e-12)

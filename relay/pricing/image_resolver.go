@@ -28,7 +28,7 @@ func ResolveImagePricing(modelName string, channelConfigs map[string]model.Model
 	if !exists {
 		return lower, lower != nil
 	}
-	local := ApplyTimeWindow(convertLocalModelConfig(localModel), at).Image
+	local := ApplyTimeWindow(ConvertLocalModelConfig(localModel), at).Image
 	if !hasImageConfiguration(local) {
 		return lower, lower != nil
 	}

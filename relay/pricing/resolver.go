@@ -57,7 +57,7 @@ func ResolveModelConfig(modelName string, channelConfigs map[string]model.ModelC
 func resolveModelConfig(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
 	modelName = entryName(modelName, channelConfigs, provider)
 	if local, ok := channelConfigs[modelName]; ok {
-		return resolveChannelEntry(convertLocalModelConfig(local), modelName, provider, at, apply), true
+		return resolveChannelEntry(ConvertLocalModelConfig(local), modelName, provider, at, apply), true
 	}
 	if !providerTariffEligible(provider, modelName) {
 		return adaptor.ModelConfig{}, false
@@ -108,7 +108,7 @@ func providerTariffEligible(provider adaptor.Adaptor, modelName string) bool {
 // selects the time window, which each configuration has applied. Every one is a private copy.
 func tariffLayers(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) iter.Seq[adaptor.ModelConfig] {
 	return func(yield func(adaptor.ModelConfig) bool) {
-		if local, ok := channelConfigs[modelName]; ok && !yield(ApplyTimeWindow(convertLocalModelConfig(local), at)) {
+		if local, ok := channelConfigs[modelName]; ok && !yield(ApplyTimeWindow(ConvertLocalModelConfig(local), at)) {
 			return
 		}
 		if !providerTariffEligible(provider, modelName) {
@@ -150,10 +150,10 @@ func ConvertLocalServiceTiers(local map[string]model.ServiceTierPricingLocal) ma
 	return tiers
 }
 
-// convertLocalModelConfig converts a persisted channel entry, including its media
+// ConvertLocalModelConfig converts a persisted channel entry, including its media
 // prices and time windows. Parameters: local is the entry. Returns: the adaptor
 // configuration, sharing no mutable state with local.
-func convertLocalModelConfig(local model.ModelConfigLocal) adaptor.ModelConfig {
+func ConvertLocalModelConfig(local model.ModelConfigLocal) adaptor.ModelConfig {
 	cfg := convertLocalModelConfigRatioOnly(local)
 	cfg.ContextLength = local.ContextLength
 	cfg.PerCall = (*adaptor.PerCallPricingConfig)(local.PerCall).Clone()
@@ -198,8 +198,7 @@ func convertLocalImage(local *model.ImagePricingLocal) *adaptor.ImagePricingConf
 	if len(local.QualitySizeMultipliers) > 0 {
 		cfg.QualitySizeMultipliers = make(map[string]map[string]float64, len(local.QualitySizeMultipliers))
 		for quality, sizes := range local.QualitySizeMultipliers {
-			// An empty table stays present, so that it still names its quality.
-			cfg.QualitySizeMultipliers[quality] = maps.Collect(maps.All(sizes))
+			cfg.QualitySizeMultipliers[quality] = maps.Clone(sizes)
 		}
 	}
 	return cfg
@@ -236,7 +235,7 @@ func convertLocalTimeWindows(local []model.TimeWindowLocal) []adaptor.TimeWindow
 			DaysOfWeek: append([]int(nil), window.DaysOfWeek...),
 			DateFrom:   window.DateFrom,
 			DateTo:     window.DateTo,
-			Overlay:    convertLocalModelConfig(window.Overlay),
+			Overlay:    ConvertLocalModelConfig(window.Overlay),
 		})
 	}
 	return windows
