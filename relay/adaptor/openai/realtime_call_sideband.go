@@ -322,29 +322,12 @@ func (s *realtimeCallSideband) serve(ctx context.Context, conn *websocket.Conn) 
 			return RealtimeCallEnd{}, true
 		case err := <-failed:
 			s.lg.Debug("realtime call connection ended", zap.String("error", err.Error()))
-			// Everything the provider sent before a normal close has been received.
-			since, normal := link.MissedSince(err), normalRealtimeClose(err)
+			since := link.MissedSince(err)
 			if hanging && <-hung {
 				// The hang-up closed the connection before it was answered.
 				hungUpAt = time.Now()
 			}
-			if normal && confirmed && !hungUpAt.IsZero() {
-				return RealtimeCallEnd{At: since, Orderly: true}, true
-			}
-			if confirmed {
-				s.Control.Detached(since)
-				s.blindSince, s.limit = since, s.Timings.Patience
-				if s.orderly = normal; normal {
-					s.endedAt = since
-				}
-			} else if s.orderly {
-				// The provider accepts connections to a call that has ended, but serves none.
-				s.strikes++
-			}
-			if !hungUpAt.IsZero() {
-				return RealtimeCallEnd{At: hungUpAt}, true
-			}
-			return RealtimeCallEnd{}, false
+			return s.disconnected(confirmed, normalRealtimeClose(err), since, hungUpAt)
 		case message := <-frames:
 			stated, event := s.Control.Observe(message)
 			if stated && !confirmed {
@@ -384,6 +367,28 @@ func (s *realtimeCallSideband) serve(ctx context.Context, conn *websocket.Conn) 
 			return RealtimeCallEnd{At: hungUpAt, Orderly: confirmed}, true
 		}
 	}
+}
+
+// disconnected records the end of a connection. Parameters: confirmed reports that the
+// provider served it, normal that it was closed normally, so that everything sent before
+// was received, since is the instant from which events may have been missed and hungUpAt
+// when the call was hung up, zero if it was not. Returns: those of serve.
+func (s *realtimeCallSideband) disconnected(confirmed, normal bool, since, hungUpAt time.Time) (RealtimeCallEnd, bool) {
+	hungUp := !hungUpAt.IsZero()
+	if hungUp && confirmed && normal {
+		return RealtimeCallEnd{At: since, Orderly: true}, true
+	}
+	if confirmed {
+		s.Control.Detached(since)
+		s.blindSince, s.limit = since, s.Timings.Patience
+		if s.orderly = normal; normal {
+			s.endedAt = since
+		}
+	} else if s.orderly {
+		// The provider accepts connections to a call that has ended, but serves none.
+		s.strikes++
+	}
+	return RealtimeCallEnd{At: hungUpAt}, hungUp
 }
 
 // normalRealtimeClose reports whether the provider closed a connection because the call is

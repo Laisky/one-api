@@ -14,21 +14,14 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/relay/channeltype"
 	rmeta "github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/providerlink"
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
-const (
-	// realtimeTranslationPath and azureTranslationPath are the documented WebSocket
-	// paths of the Realtime translation API.
-	realtimeTranslationPath = "/v1/realtime/translations"
-	azureTranslationPath    = "/openai/v1/realtime/translations"
-	// safetyIdentifierHeader carries the caller's hashed end-user id to the provider.
-	safetyIdentifierHeader = "OpenAI-Safety-Identifier"
-)
+// safetyIdentifierHeader carries the caller's hashed end-user id to the provider.
+const safetyIdentifierHeader = "OpenAI-Safety-Identifier"
 
 // RealtimeTranslationHandler relays one Realtime translation session. The provider is
 // dialed before the caller is upgraded, so a refused handshake is an ordinary HTTP
@@ -93,11 +86,7 @@ func RealtimeTranslationHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.Error
 // mapped model, which on Azure is the deployment name. Parameters: m is the channel
 // metadata. Returns: a validated URL, or an error for an unusable channel URL.
 func realtimeTranslationURL(m *rmeta.Meta) (string, error) {
-	path := realtimeTranslationPath
-	if m.ChannelType == channeltype.Azure {
-		path = azureTranslationPath
-	}
-	target, err := realtimeWebSocketTarget(m, path)
+	target, err := realtimeWebSocketTarget(m, realtimeAPIPath(m)+"/translations")
 	if err != nil {
 		return "", err
 	}

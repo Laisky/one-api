@@ -19,16 +19,14 @@ import (
 // ended.
 func controlledRealtimePump(client, upstream *websocket.Conn, lg glog.Logger, boundModel, originModel string, transcription bool, control RealtimeSessionControl) *rmodel.Usage {
 	ledger := realtime.NewLedger()
-	var meter *realtime.TranscriptionMeter
 	var tracker *realtime.ResponseTracker
 	if control.Budget == nil {
 		tracker = realtime.NewResponseTracker(transcription)
 	}
 	relay := newRealtimeRelay(client, upstream, lg, control, tracker)
+	relay.guard = realtimeModelGuard(boundModel, originModel, transcription)
 	relay.observe = ledger.Observe
-	relay.forward = func(admit realtimeAdmission) error {
-		return copyRealtimeClientToUpstream(client, upstream, relay.writer, true, boundModel, originModel, transcription, admit)
-	}
+	var meter *realtime.TranscriptionMeter
 	if control.Budget != nil {
 		meter = realtime.NewTranscriptionMeter(boundModel)
 		relay.observe = func(message []byte) error {
@@ -36,14 +34,11 @@ func controlledRealtimePump(client, upstream *websocket.Conn, lg glog.Logger, bo
 			meter.ObserveServer(message, ledger)
 			return err
 		}
-		relay.forward = func(realtimeAdmission) error {
-			return copyRealtimeClientToUpstream(client, upstream, relay.writer, true, boundModel, originModel, transcription,
-				func(message []byte) ([]byte, func(), error) {
-					if err := validateWSFrameGuardedKeys(message, "type", "audio", "session"); err != nil {
-						return nil, nil, errors.Wrap(realtime.ErrInvalidUsage, err.Error())
-					}
-					return message, func() {}, meter.ObserveClient(message, control.Budget.EnsureRecords)
-				})
+		relay.admit = func(message []byte) ([]byte, func(), error) {
+			if err := validateWSFrameGuardedKeys(message, "type", "audio", "session"); err != nil {
+				return nil, nil, errors.Wrap(realtime.ErrInvalidUsage, err.Error())
+			}
+			return message, func() {}, meter.ObserveClient(message, control.Budget.EnsureRecords)
 		}
 	}
 	// The ledger counts the acknowledged responses itself.

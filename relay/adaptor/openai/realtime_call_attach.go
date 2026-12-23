@@ -55,9 +55,6 @@ func RelayRealtimeCallSocket(c *gin.Context, upstream *websocket.Conn, bound Rea
 	}
 	defer func() { _ = client.Close() }()
 	relay := newRealtimeRelay(client, upstream, lg, control, nil)
-	relay.observe = func([]byte) error { return nil }
-	relay.forward = func(admit realtimeAdmission) error {
-		return copyRealtimeClientToUpstream(client, upstream, relay.writer, true, bound.Model, bound.Origin, bound.Transcription, admit)
-	}
+	relay.guard = realtimeModelGuard(bound.Model, bound.Origin, bound.Transcription)
 	relay.run(control.Stopping)
 }

@@ -252,25 +252,19 @@ func WebSocketHandshakeFailureStatus(lg glog.Logger, response *http.Response) (i
 	return http.StatusBadGateway, false
 }
 
-// RealtimeBidirectionalPump relays frames between the client and upstream
-// realtime WebSocket connections until either direction closes, parsing token
-// usage from upstream `response.done` events. It is for providers whose usage is
-// priced without a receipt ledger. When guardClientModel is true, client
-// `session.update` frames that mutate `session.model` are rejected; providers
-// that select the model through session.update (e.g. Zhipu GLM-Realtime) pass
-// false.
+// RealtimeBidirectionalPump relays the frames of a provider whose usage is priced without
+// a receipt ledger, until either side leaves.
 //
 // Parameters:
-//   - clientConn: the downstream connection upgraded from the client.
-//   - upstreamConn: the dialed upstream realtime connection.
-//   - guardClientModel: whether to enforce the OpenAI session-model guard.
+//   - clientConn, upstreamConn: the caller's and the provider's open connection.
+//   - guardClientModel: whether caller frames may not change the model bound at the
+//     handshake. A provider that selects the model through session.update, such as Zhipu,
+//     passes false.
 //   - lg: request-scoped logger for close diagnostics.
-//   - boundModel: mapped upstream model bound at the handshake; empty disables
-//     the guard, matching the legacy unresolved-binding path.
-//   - originModel: the user-facing alias the caller requested, if different.
+//   - boundModel, originModel: the mapped model and the alias the caller requested.
 //   - control: the shutdown signal and the bounds of the provider's silence.
 //
-// Returns: the accumulated usage parsed from upstream events, with the number of
+// Returns: the usage of the provider's response.done events, with the number of
 // responses that ended without usage or were never acknowledged.
 func RealtimeBidirectionalPump(clientConn, upstreamConn *websocket.Conn, guardClientModel bool, lg glog.Logger, boundModel, originModel string, control RealtimeSessionControl) *rmodel.Usage {
 	usage := &rmodel.Usage{}
@@ -280,75 +274,15 @@ func RealtimeBidirectionalPump(clientConn, upstreamConn *websocket.Conn, guardCl
 		maybeParseRealtimeUsage(message, usage, countedResponseIDs)
 		return nil
 	}
-	relay.forward = func(admit realtimeAdmission) error {
-		return copyRealtimeClientToUpstream(clientConn, upstreamConn, relay.writer, guardClientModel, boundModel, originModel, false, admit)
+	if guardClientModel {
+		relay.guard = realtimeModelGuard(boundModel, originModel, false)
 	}
 	unsettled := relay.run(control.Stopping)
 	usage.RealtimeUnsettled = &unsettled
-	// Compute total tokens if we have parts
 	if usage.TotalTokens == 0 {
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
 	return usage
-}
-
-// copyRealtimeClientToUpstream forwards client frames to the upstream realtime
-// connection while optionally rejecting `session.update` events that attempt
-// to change the session model. OpenAI's Realtime API itself rejects model
-// changes, but defense-in-depth keeps the proxy authoritative against
-// non-conformant upstreams and prevents the proxy from forwarding
-// billing-ambiguous frames.
-//
-// Parameters:
-//   - src: client WebSocket connection (reader).
-//   - dst: upstream realtime WebSocket connection (writer).
-//   - client: the serialized writer of src, for the gateway's own error events.
-//   - guardClientModel: when true, enforce the model binding on JSON frames.
-//   - boundModel: mapped upstream model bound at the handshake.
-//   - originModel: the user-facing alias the caller requested, if different.
-//   - transcription: the immutable transcription intent from the handshake.
-//   - admit: meters, funds and follows one frame right before it is forwarded.
-//
-// Returns:
-//   - error: the client's close frame, which the caller passes on once nothing is
-//     awaited from the provider; ErrModelSwitchDenied (wrapped) when a client
-//     attempts to mutate `session.model`; the admission error that ended the
-//     session; other errors propagate I/O failures.
-func copyRealtimeClientToUpstream(src, dst *websocket.Conn, client *realtimeClient, guardClientModel bool, boundModel, originModel string, transcription bool, admit realtimeAdmission) error {
-	for {
-		mt, msg, err := src.ReadMessage()
-		if err != nil {
-			return errors.WithStack(err)
-		}
-
-		if guardClientModel && (mt == websocket.TextMessage || mt == websocket.BinaryMessage) {
-			forward, guardErr := enforceRealtimeSessionUpdate(msg, boundModel, originModel, transcription)
-			if guardErr != nil {
-				client.sendError(modelSwitchDeniedCode, guardErr.Error())
-				client.close(websocket.ClosePolicyViolation, modelSwitchDeniedCode)
-				return errors.WithStack(guardErr)
-			}
-			msg = forward
-		}
-
-		frame, undo, admitErr := admit(msg)
-		if admitErr != nil {
-			if errors.Is(admitErr, realtime.ErrInvalidUsage) {
-				client.sendError("invalid_event", admitErr.Error())
-				continue
-			}
-			stop := budgetStop(admitErr)
-			client.sendError(stop.Code, stop.Message)
-			client.close(websocket.ClosePolicyViolation, stop.Code)
-			return admitErr
-		}
-
-		if werr := dst.WriteMessage(mt, frame); werr != nil {
-			// The provider cannot act on a frame that it did not receive as a whole.
-			undo()
-			return errors.WithStack(werr)
-		}
-	}
 }
 
 // NegotiateRealtimeSubprotocols extracts subprotocols from the client request

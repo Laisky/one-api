@@ -37,30 +37,32 @@ type realtimeRelay struct {
 	// tracker follows requested responses. It is nil for a session that is billed by the
 	// audio it was sent, which needs no such evidence.
 	tracker *realtime.ResponseTracker
+	// guard refuses or rewrites a caller frame that would change the bound model; the
+	// refusal ends the session. Nil accepts every frame.
+	guard func(frame []byte) ([]byte, error)
+	// admit funds and follows one caller frame right before it is written. It returns the
+	// frame to write, a function that takes its record back when the write fails, and the
+	// refusal: ErrInvalidUsage drops the frame, any other ends the session.
+	admit func(frame []byte) ([]byte, func(), error)
 	// observe meters one provider event before the caller receives it.
 	observe func([]byte) error
-	// forward guards, meters and writes the caller's frames until the caller leaves.
-	forward func(admit realtimeAdmission) error
 
 	// draining is set once the session is over for the caller and only final events are
 	// awaited.
 	draining atomic.Bool
 }
 
-// realtimeAdmission prepares one caller frame for the provider. Parameters: the frame.
-// Returns: the frame to write, a function that takes its record back when the write
-// fails, and the refusal: ErrInvalidUsage drops the frame, any other ends the session.
-type realtimeAdmission func(frame []byte) ([]byte, func(), error)
-
 // newRealtimeRelay prepares a session between two open connections. Parameters: client
 // and upstream are the connections, lg logs, control bounds the provider's silence and
-// tracker follows the responses, nil for none. Returns: the relay, whose observe and
-// forward the caller sets before run.
+// tracker follows the responses, nil for none. Returns: a relay that passes every frame;
+// the caller sets its guard and its meters before run.
 func newRealtimeRelay(client, upstream *websocket.Conn, lg glog.Logger, control RealtimeSessionControl, tracker *realtime.ResponseTracker) *realtimeRelay {
 	r := &realtimeRelay{client: client, upstream: upstream, lg: lg, tracker: tracker,
-		writer: &realtimeClient{conn: client}, link: providerlink.New(upstream, control.Link)}
+		writer: &realtimeClient{conn: client}, link: providerlink.New(upstream, control.Link),
+		admit:   func(frame []byte) ([]byte, func(), error) { return frame, func() {}, nil },
+		observe: func([]byte) error { return nil }}
 	if tracker != nil {
-		r.writer.rewrite = tracker.Restore
+		r.writer.rewrite, r.admit = tracker.Restore, tracker.ObserveClient
 	}
 	answered := upstream.PongHandler()
 	upstream.SetPongHandler(func(data string) error {
@@ -93,7 +95,7 @@ func (r *realtimeRelay) run(stopping <-chan struct{}) realtime.Unsettled {
 		}
 		provider <- err
 	}()
-	go func() { caller <- r.forward(r.admit) }()
+	go func() { caller <- r.forward() }()
 
 	var callerErr, providerErr error
 	callerEnded, providerEnded := false, false
@@ -126,7 +128,9 @@ func (r *realtimeRelay) run(stopping <-chan struct{}) realtime.Unsettled {
 			providerErr = <-provider
 			providerEnded = true
 		}
-		r.relayClose(callerErr)
+		if peerClosed(callerErr) {
+			_ = repeatClose(r.upstream, callerErr)
+		}
 		_ = r.upstream.Close()
 		if !providerEnded {
 			providerErr = <-provider
@@ -179,20 +183,38 @@ func (r *realtimeRelay) record(message []byte) error {
 	return err
 }
 
-// admit follows one caller frame. Parameters: frame is about to be written. Returns: see
-// realtimeAdmission.
-func (r *realtimeRelay) admit(frame []byte) ([]byte, func(), error) {
-	if r.tracker == nil {
-		return frame, func() {}, nil
-	}
-	return r.tracker.ObserveClient(frame)
-}
-
-// relayClose repeats the caller's close frame to the provider. Parameters: err ended the
-// caller's direction; without a close frame nothing is sent. Returns: none.
-func (r *realtimeRelay) relayClose(err error) {
-	if peerClosed(err) {
-		_ = repeatClose(r.upstream, err)
+// forward guards, admits and writes the caller's frames until the caller leaves. It takes
+// no parameters. Returns: the caller's close frame, which run passes on once nothing is
+// awaited from the provider, or the refusal or I/O failure that ended the session.
+func (r *realtimeRelay) forward() error {
+	for {
+		kind, frame, err := r.client.ReadMessage()
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		if r.guard != nil {
+			if frame, err = r.guard(frame); err != nil {
+				r.writer.sendError(modelSwitchDeniedCode, err.Error())
+				r.writer.close(websocket.ClosePolicyViolation, modelSwitchDeniedCode)
+				return errors.WithStack(err)
+			}
+		}
+		frame, undo, err := r.admit(frame)
+		if errors.Is(err, realtime.ErrInvalidUsage) {
+			r.writer.sendError("invalid_event", err.Error())
+			continue
+		}
+		if err != nil {
+			stop := budgetStop(err)
+			r.writer.sendError(stop.Code, stop.Message)
+			r.writer.close(websocket.ClosePolicyViolation, stop.Code)
+			return err
+		}
+		if err := r.upstream.WriteMessage(kind, frame); err != nil {
+			// The provider cannot act on a frame that it did not receive as a whole.
+			undo()
+			return errors.WithStack(err)
+		}
 	}
 }
 

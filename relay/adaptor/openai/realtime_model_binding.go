@@ -77,6 +77,14 @@ func enforceRealtimeSessionUpdate(frame []byte, boundModel, originModel string, 
 	return rewritten, errors.Wrap(err, "encode normalized realtime update")
 }
 
+// realtimeModelGuard returns the guard of a session whose model was bound at the
+// handshake. Parameters are those of enforceRealtimeSessionUpdate.
+func realtimeModelGuard(boundModel, originModel string, transcription bool) func([]byte) ([]byte, error) {
+	return func(frame []byte) ([]byte, error) {
+		return enforceRealtimeSessionUpdate(frame, boundModel, originModel, transcription)
+	}
+}
+
 // enforceBoundRealtimeModelAtPath validates one fixed-depth model path in object.
 // A matching public alias is normalized, preserving unrelated raw JSON numbers.
 // strictNull rejects null model selection for transcription; a normal session's
