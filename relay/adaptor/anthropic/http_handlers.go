@@ -266,13 +266,7 @@ func renameModel(raw []byte, name string) ([]byte, error) {
 		return nil, errors.Wrap(err, "encode response model")
 	}
 	fields["model"] = encodedName
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(fields); err != nil {
-		return nil, errors.Wrap(err, "encode native Claude response")
-	}
-	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
+	return encodeClaudeJSON(fields)
 }
 
 // ConvertAnswer converts a complete Claude message to a Chat answer. Parameters: c is the
