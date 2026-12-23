@@ -12,15 +12,10 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/meta"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/realtime"
-	"github.com/Laisky/one-api/relay/relaymode"
 )
-
-// realtimeCallNoun names a Realtime call in messages to the caller.
-const realtimeCallNoun = "Realtime call"
 
 // realtimeCallTimings bounds the accounting of one Realtime call.
 type realtimeCallTimings struct {
@@ -75,7 +70,7 @@ type realtimeCallEngine struct {
 func newRealtimeCallEngine(ctx context.Context, lg glog.Logger, relayMeta *meta.Meta, pricing quotautil.ComputeInput, record model.LiveSession, ledger *realtime.CallLedger) *realtimeCallEngine {
 	e := &realtimeCallEngine{pricing: pricing, estimate: record.InitialQuota, ledger: ledger,
 		confirmed: make(chan struct{}), done: make(chan struct{})}
-	e.initHold(ctx, lg, realtimeCallNoun, relayMeta, record)
+	e.initHold(ctx, lg, realtimeCallAPI, relayMeta, record)
 	e.gapAllowed = e.timings.Call.Unseen
 	return e
 }
@@ -440,28 +435,13 @@ func (e *realtimeCallEngine) settle(end openai.RealtimeCallEnd) {
 // quote is the final price and end the end of the call; the caller holds e.mu. Returns: the
 // projection.
 func (e *realtimeCallEngine) settlementDetailLocked(quote realtimeCallQuote, end time.Time) model.ConsumeLogReconcileDetail {
-	metadata := quote.metadata
-	if metadata == nil {
-		metadata = model.LogMetadata{}
-	}
-	metadata["live_session_id"], metadata["live_transport"] = e.id, e.record.Transport
-	metadata["realtime_budget_reserved"], metadata["realtime_budget_top_ups"] = e.reserved, e.topUps
-	if e.unfunded > 0 {
-		metadata["realtime_budget_exhausted"], metadata["realtime_budget_unfunded_estimate"] = true, e.unfunded
-	}
-	if reason := e.StopReason(); reason != nil {
-		metadata["live_stop_reason"] = reason.Code
-	}
+	carried := e.ledger.Carried()
+	detail := e.settlementLog(quote.metadata, quote.result, "Realtime call over "+e.record.Transport, end, quote.total, carried)
 	if unobserved := e.ledger.Unobserved(); unobserved > 0 && e.pricing.GroupRatio != 0 {
-		metadata["billing_estimate_reason"], metadata["realtime_unobserved_responses"] = realtime.ReasonUnobservedResponse, unobserved
+		detail.Metadata["billing_estimate_reason"], detail.Metadata["realtime_unobserved_responses"] = realtime.ReasonUnobservedResponse, unobserved
 	}
-	if carried := e.ledger.Carried(); carried > 0 {
-		metadata["live_unreadable_evidence_quota"], metadata[model.LogMetadataKeyEstimatedCharge] = carried, true
+	if carried > 0 {
+		detail.Metadata[model.LogMetadataKeyEstimatedCharge] = true
 	}
-	metadata[model.LogMetadataKeyUserAPIFormat] = relaymode.String(relaymode.Realtime)
-	metadata[model.LogMetadataKeyUpstreamAPIFormat] = apitype.String(e.meta.APIType)
-	content := "Realtime call over " + e.record.Transport
-	return model.ConsumeLogReconcileDetail{FinalQuota: quote.total, Content: content, PromptTokens: quote.result.PromptTokens,
-		CompletionTokens: quote.result.CompletionTokens, CachedPromptTokens: quote.result.CachedPromptTokens,
-		ElapsedTime: max(end.Sub(e.started), 0).Milliseconds(), Metadata: metadata}
+	return detail
 }

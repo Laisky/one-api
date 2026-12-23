@@ -10,12 +10,13 @@ import (
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// TestSelectUntriedLiveSessionChannel verifies that channels which already refused a
+// TestSelectLiveSessionChannelTriesEachOnce verifies that channels which already refused a
 // call are never offered again, across priorities, and that running out of channels is
 // an explicit configuration error. Parameters: t is the test handle.
-func TestSelectUntriedLiveSessionChannel(t *testing.T) {
+func TestSelectLiveSessionChannelTriesEachOnce(t *testing.T) {
 	db := setupLiveChannelTestDB(t)
 	createLiveTestChannel(t, db, 861, channeltype.OpenAI, liveTestModel, 300, "")
 	createLiveTestChannel(t, db, 862, channeltype.OpenAI, liveTestModel, 300, "")
@@ -27,7 +28,7 @@ func TestSelectUntriedLiveSessionChannel(t *testing.T) {
 	tried := map[int]bool{}
 	var order []int
 	for range 3 {
-		require.NoError(t, SelectUntriedLiveSessionChannel(c, liveTestModel, tried))
+		require.NoError(t, SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, tried))
 		id := c.GetInt(ctxkey.ChannelId)
 		require.False(t, tried[id], "channel %d was offered twice", id)
 		tried[id] = true
@@ -35,13 +36,13 @@ func TestSelectUntriedLiveSessionChannel(t *testing.T) {
 	}
 	require.ElementsMatch(t, []int{861, 862}, order[:2], "the highest priority goes first")
 	require.Equal(t, 863, order[2])
-	err := SelectUntriedLiveSessionChannel(c, liveTestModel, tried)
+	err := SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, tried)
 	require.Equal(t, errkind.Config, errkind.Of(err), "%v", err)
 
 	c.Set(ctxkey.SpecificChannelId, 862)
-	err = SelectUntriedLiveSessionChannel(c, liveTestModel, tried)
+	err = SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, tried)
 	require.Equal(t, errkind.Config, errkind.Of(err), "a pinned channel is tried once: %v", err)
-	require.NoError(t, SelectUntriedLiveSessionChannel(c, liveTestModel, nil))
+	require.NoError(t, SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, nil))
 	require.Equal(t, 862, c.GetInt(ctxkey.ChannelId))
 }
 

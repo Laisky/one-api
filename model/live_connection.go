@@ -104,47 +104,37 @@ func CreateLiveConnection(ctx context.Context, t, refreshed *LiveConnection, ans
 		return errors.Wrap(err, "create live connection")
 	}
 	t.CreatedAtMs = now
-	return errors.Wrap(runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
-		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// The user row serializes the checks; it is written before the first read.
-			if err := lockLiveConnectionPayer(tx, t.UserID); err != nil {
-				return err
+	return errors.Wrap(liveTransaction(ctx, DB, func(tx *gorm.DB) error {
+		// A no-op UPDATE of the payer, which every supported database accepts, makes
+		// concurrent checks of one user wait for each other. It precedes the first read.
+		if err := tx.Model(&User{}).Where("id = ?", t.UserID).UpdateColumn("quota", gorm.Expr("quota")).Error; err != nil {
+			return errors.Wrapf(err, "lock live connection payer %d", t.UserID)
+		}
+		// Without the provider's answer no browser can start a new ticket.
+		t.HoldKey, t.ExpiresAtMs = t.ID, now+answerWithin.Milliseconds()
+		if refreshed != nil {
+			var used int64
+			if err := tx.Model(&LiveConnection{}).Where("hold_key = ? AND activated_at_ms > 0", refreshed.HoldKey).Count(&used).Error; err != nil {
+				return errors.Wrap(err, "check refreshed live connection")
 			}
-			// Without the provider's answer no browser can start a new ticket.
-			t.HoldKey, t.ExpiresAtMs = t.ID, now+answerWithin.Milliseconds()
-			if refreshed != nil {
-				var used int64
-				if err := tx.Model(&LiveConnection{}).Where("hold_key = ? AND activated_at_ms > 0", refreshed.HoldKey).Count(&used).Error; err != nil {
-					return errors.Wrap(err, "check refreshed live connection")
-				}
-				if used == 0 {
-					// The caller holds that ticket's answer, and the provider may extend it.
-					t.HoldKey, t.ExpiresAtMs = refreshed.HoldKey, now+LiveConnectionMaxLife.Milliseconds()
-				}
+			if used == 0 {
+				// The caller holds that ticket's answer, and the provider may extend it.
+				t.HoldKey, t.ExpiresAtMs = refreshed.HoldKey, now+LiveConnectionMaxLife.Milliseconds()
 			}
-			if err := tx.Create(t).Error; err != nil {
-				return errors.Wrap(err, "insert live connection")
-			}
-			if t.HoldQuota == 0 {
-				return nil
-			}
-			tokenHolds, userHolds, err := liveConnectionHolds(tx, t.UserID, t.TokenID, now)
-			if err != nil {
-				return err
-			}
-			_, err = checkLiveSessionWallet(tx, t.TokenID, t.UserID, tokenHolds, userHolds)
+		}
+		if err := tx.Create(t).Error; err != nil {
+			return errors.Wrap(err, "insert live connection")
+		}
+		if t.HoldQuota == 0 {
+			return nil
+		}
+		tokenHolds, userHolds, err := liveConnectionHolds(tx, t.UserID, t.TokenID, now)
+		if err != nil {
 			return err
-		}))
+		}
+		_, err = checkLiveSessionWallet(tx, t.TokenID, t.UserID, tokenHolds, userHolds)
+		return err
 	}), "create live connection")
-}
-
-// lockLiveConnectionPayer makes concurrent ticket checks of one user wait for each other
-// until tx ends. The no-op UPDATE works on every supported database. Parameters: tx is the
-// transaction, which has read nothing yet, and userID is the payer. Returns: a wrapped
-// error.
-func lockLiveConnectionPayer(tx *gorm.DB, userID int) error {
-	return errors.Wrapf(tx.Model(&User{}).Where("id = ?", userID).UpdateColumn("quota", gorm.Expr("quota")).Error,
-		"lock live connection payer %d", userID)
 }
 
 // liveConnectionHoldsSQL sums the usable tickets of a payer: those of one token (first
@@ -234,16 +224,8 @@ func FindOwnedLiveConnection(ctx context.Context, userID int, connectionID strin
 // cutoff in milliseconds for both creation and expiry and limit caps the batch. Returns:
 // rows deleted.
 func DeleteExpiredLiveConnections(ctx context.Context, beforeMs int64, limit int) (int64, error) {
-	var ids []string
-	if err := DB.WithContext(ctx).Model(&LiveConnection{}).Where("created_at_ms < ? AND expires_at_ms < ?", beforeMs, beforeMs).
-		Order("created_at_ms ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
-		return 0, errors.Wrap(err, "list expired live connections")
-	}
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	result := DB.WithContext(ctx).Where("id IN ?", ids).Delete(&LiveConnection{})
-	return result.RowsAffected, errors.Wrap(result.Error, "delete expired live connections")
+	rows, err := deleteOldestLiveRows(ctx, &LiveConnection{}, "created_at_ms", limit, "created_at_ms < ? AND expires_at_ms < ?", beforeMs, beforeMs)
+	return rows, errors.Wrap(err, "delete expired live connections")
 }
 
 // AnnouncedLiveSession finds the row of an announced provider session, however it was
@@ -276,14 +258,12 @@ func RecordTicketLiveSession(ctx context.Context, ticketID string, s *LiveSessio
 	// Nothing has been observed since the session started, also if this instance stops
 	// before it can observe anything.
 	s.UpdatedAtMs = s.StartedAtMs
-	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
-		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := tx.Create(s).Error; err != nil {
-				return errors.WithStack(err)
-			}
-			return errors.Wrap(tx.Model(&LiveConnection{}).Where("id = ? AND activated_at_ms = 0", ticketID).
-				UpdateColumn("activated_at_ms", now).Error, "mark live connection activated")
-		}))
+	err := liveTransaction(ctx, DB, func(tx *gorm.DB) error {
+		if err := tx.Create(s).Error; err != nil {
+			return errors.WithStack(err)
+		}
+		return errors.Wrap(tx.Model(&LiveConnection{}).Where("id = ? AND activated_at_ms = 0", ticketID).
+			UpdateColumn("activated_at_ms", now).Error, "mark live connection activated")
 	})
 	if err == nil {
 		return true, nil

@@ -12,13 +12,11 @@ import (
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/apitype"
 	relaycontroller "github.com/Laisky/one-api/relay/controller"
 	rmodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/realtime"
-	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // liveSettleAttempts bounds the in-process settlement writes. A session that
@@ -307,7 +305,7 @@ func (e *liveEngine) close(state string, total int64, detail model.ConsumeLogRec
 	if quote.tools != nil {
 		ctx, cancel := context.WithTimeout(e.ctx, e.timings.Write)
 		defer cancel()
-		model.RecordToolLogs(ctx, e.consumeLog(), quote.tools)
+		model.RecordToolLogs(ctx, e.record.ConsumeLog(), quote.tools)
 	}
 	seconds, paused, _ := e.ledger.Snapshot()
 	e.lg.Info("GPT-Live session settled", zap.String("live_session_id", e.id), zap.String("state", state),
@@ -322,9 +320,6 @@ func (e *liveEngine) close(state string, total int64, detail model.ConsumeLogRec
 // whether the provider refused the session. Returns: the bounded projection.
 func (e *liveEngine) settlementDetail(quote liveQuote, end time.Time, total int64, refused bool) model.ConsumeLogReconcileDetail {
 	metadata := realtimeReceiptMetadata(quote.usage, quote.result)
-	if metadata == nil {
-		metadata = model.LogMetadata{}
-	}
 	if quote.result.UpperBoundReason != "" && e.pricing.GroupRatio != 0 {
 		metadata = relaycontroller.UpperBoundMetadata(metadata, quote.result.UpperBoundReason)
 	}
@@ -333,19 +328,6 @@ func (e *liveEngine) settlementDetail(quote liveQuote, end time.Time, total int6
 		metadata["realtime_billing_complete"] = false
 		metadata["realtime_observed_quota"] = quote.result.TotalQuota
 	}
-	metadata["live_session_id"], metadata["live_transport"] = e.id, e.record.Transport
-	metadata["realtime_budget_reserved"], metadata["realtime_budget_top_ups"] = e.reserved, e.topUps
-	if e.unfunded > 0 {
-		metadata["realtime_budget_exhausted"], metadata["realtime_budget_unfunded_estimate"] = true, e.unfunded
-	}
-	if reason := e.StopReason(); reason != nil {
-		metadata["live_stop_reason"] = reason.Code
-	}
-	if carried := e.ledger.Carried(); carried > 0 {
-		metadata["live_unreadable_evidence_quota"] = carried
-	}
-	metadata[model.LogMetadataKeyUserAPIFormat] = relaymode.String(relaymode.Live)
-	metadata[model.LogMetadataKeyUpstreamAPIFormat] = apitype.String(e.meta.APIType)
 	var active, paused, video float64
 	calls := 0
 	for _, record := range quote.usage.Realtime.Records {
@@ -361,7 +343,5 @@ func (e *liveEngine) settlementDetail(quote liveQuote, end time.Time, total int6
 	if refused {
 		content = "refunded: live_session_refused_by_provider"
 	}
-	return model.ConsumeLogReconcileDetail{FinalQuota: total, Content: content, PromptTokens: quote.result.PromptTokens,
-		CompletionTokens: quote.result.CompletionTokens, CachedPromptTokens: quote.result.CachedPromptTokens,
-		ElapsedTime: max(end.Sub(e.started), 0).Milliseconds(), Metadata: metadata}
+	return e.settlementLog(metadata, quote.result, content, end, total, e.ledger.Carried())
 }

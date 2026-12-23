@@ -43,7 +43,7 @@ func namesModelInFirstEvent(c *gin.Context, relayMode int, requestModel string) 
 //   - previousResponseID: the response the first event continues, empty for none.
 //
 // Returns:
-//   - error: as SelectUntriedSessionChannel, or that the channel which holds the
+//   - error: as SelectLiveSessionChannel, or that the channel which holds the
 //     caller's response cannot be used now. The errkind gives the HTTP status of the
 //     same refusal.
 func SelectResponseWebSocketChannel(c *gin.Context, requestModel, previousResponseID string) error {

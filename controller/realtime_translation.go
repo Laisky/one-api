@@ -51,7 +51,7 @@ func RelayRealtimeTranslation(c *gin.Context) {
 			return
 		}
 		refusal.awaitRefund()
-		if err := middleware.SelectUntriedSessionChannel(c, requestModel, relaymode.RealtimeTranslation, tried); err != nil {
+		if err := middleware.SelectLiveSessionChannel(c, requestModel, relaymode.RealtimeTranslation, tried); err != nil {
 			// The provider's refusal explains more than the exhausted channel list.
 			lg.Warn("no other channel can serve the translation session", zap.String("error", err.Error()),
 				zap.Int("relay_attempt", attempt))

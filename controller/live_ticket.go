@@ -17,8 +17,7 @@ import (
 	"github.com/Laisky/one-api/middleware"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	relaycontroller "github.com/Laisky/one-api/relay/controller"
-	rmodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // An Instant Connect ticket lets a browser start a GPT-Live session without another
@@ -48,7 +47,7 @@ func RelayLiveConnect(c *gin.Context) {
 		channelID := c.GetInt(ctxkey.ChannelId)
 		ready, err := liveWebhookReady(gmw.Ctx(c), channelID)
 		if err != nil {
-			respondLiveRefusal(c, err)
+			liveAPI.refuse(c, err)
 			return
 		}
 		if ready {
@@ -58,13 +57,13 @@ func RelayLiveConnect(c *gin.Context) {
 			respondLiveWebhookNotReady(c)
 			return
 		}
-		err = middleware.SelectUntriedLiveSessionChannel(c, requested, tried)
+		err = middleware.SelectLiveSessionChannel(c, requested, relaymode.Live, tried)
 		if errkind.Of(err) == errkind.Config {
 			respondLiveWebhookNotReady(c)
 			return
 		}
 		if err != nil {
-			respondLiveRefusal(c, err)
+			liveAPI.refuse(c, err)
 			return
 		}
 	}
@@ -88,17 +87,17 @@ func RelayLiveRefreshConnection(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	// Only the project that issued a ticket can refresh it.
 	if err := middleware.BindOwnedLiveSessionChannel(c, request.Start.Model, previous.ChannelID, previous.ChannelUUID); err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	ready, err := liveWebhookReady(gmw.Ctx(c), previous.ChannelID)
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	if !ready {
@@ -111,13 +110,13 @@ func RelayLiveRefreshConnection(c *gin.Context) {
 // readLiveTicketRequest reads and validates a ticket request. Parameters: c is the
 // request. Returns: the parsed request, or false after an error response.
 func readLiveTicketRequest(c *gin.Context) (*openai.LiveConnectionRequest, bool) {
-	body, ok := readLiveBody(c)
+	body, ok := liveAPI.readBody(c)
 	if !ok {
 		return nil, false
 	}
 	request, err := openai.ParseLiveConnectionRequest(body)
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return nil, false
 	}
 	return request, true
@@ -173,7 +172,7 @@ func newLiveTicket(c *gin.Context, admission *liveAdmission, policy *openai.Live
 // Parameters: c is the request bound to a channel whose webhook works, request the parsed
 // body and previous the ticket to refresh, or nil. Returns: none.
 func issueLiveTicket(c *gin.Context, request *openai.LiveConnectionRequest, previous *model.LiveConnection) {
-	start, lg := time.Now(), gmw.GetLogger(c)
+	lg := gmw.GetLogger(c)
 	provider, refused := liveCreationMeta(c, request.Start.Model)
 	if refused != nil {
 		c.JSON(refused.StatusCode, gin.H{"error": refused.Error})
@@ -181,45 +180,39 @@ func issueLiveTicket(c *gin.Context, request *openai.LiveConnectionRequest, prev
 	}
 	admission := newLiveAdmission(c, provider)
 	relayMeta, policy, reference := admission.meta, admission.policy(), model.NewLiveConnectionID()
-	routing := snapshotRealtimeRouting(c)
-	defer PrometheusMonitor.RecordChannelRequest(relayMeta)()
-	served := false
-	defer func() { PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, served, 0, 0, 0) }()
+	attempt := beginSessionAttempt(c, relayMeta, 1)
+	defer attempt.finish()
 
 	if liveSessionLifecycleContext().Err() != nil {
-		respondLiveRefusal(c, errkind.ConfigErr(errLiveStopping))
+		liveAPI.refuse(c, errkind.ConfigErr(errLiveStopping))
 		return
 	}
 	if err := servesLive(relayMeta); err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	body, err := request.Admit(relayMeta.ActualModelName, policy, reference)
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	// Until the answer is recorded the ticket counts as one with video if it may have it.
 	ticket, err := newLiveTicket(c, admission, policy, reference, request.OfferHasVideo || (previous != nil && previous.Video))
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	if err := model.CreateLiveConnection(gmw.Ctx(c), ticket, previous, liveTicketAnswerWindow(currentLiveTimings())); err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 
-	attemptClock := time.Now()
-	attemptStarted := attemptClock.UTC()
-	fail := func(failure *rmodel.ErrorWithStatusCode) {
-		processRealtimeStartFailure(c, relayMeta, failure, routing, attemptStarted, attemptStarted.Add(time.Since(attemptClock)))
-	}
-	connectionID := ""
+	attempt.asked = time.Now()
+	target, segments := openai.LiveTargetFromMeta(relayMeta), []string{"live", "connections"}
 	if previous != nil {
-		connectionID = previous.ConnectionID
+		segments = append(segments, previous.ConnectionID)
 	}
-	answer, status, refused, err := requestLiveTicket(admission.ctx, openai.LiveTargetFromMeta(relayMeta), connectionID, body)
+	status, raw, refused, err := postLive(admission.ctx, target.SiblingRESTURL, segments, target.APIKey, model.LiveTransportWebRTC, body)
 	if refused != nil {
 		// After a provider fault an existing ticket may still carry the new reference, so
 		// the row stays then. It costs nothing and counts against the balance for a limited
@@ -229,16 +222,18 @@ func issueLiveTicket(c *gin.Context, request *openai.LiveConnectionRequest, prev
 				lg.Warn("refused GPT-Live ticket was not removed", zap.String("live_connection_id", reference), zap.String("error", err.Error()))
 			}
 		}
-		fail(refused)
+		attempt.fail(refused)
 		c.JSON(refused.StatusCode, gin.H{"error": refused.Error})
 		return
+	}
+	var answer *openai.LiveConnectionAnswer
+	if err == nil {
+		answer, err = openai.ParseLiveConnectionAnswer(raw)
 	}
 	if err != nil {
 		// The ticket may exist, so its row stays; nobody holds its SDP answer.
 		lg.Error("GPT-Live ticket outcome is unknown", zap.String("live_connection_id", reference), zap.Error(err))
-		fail(&rmodel.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: rmodel.Error{
-			Message: "the GPT-Live provider did not confirm the connection", Type: rmodel.ErrorTypeOneAPI, Code: "upstream_error", RawError: err}})
-		respondLiveError(c, http.StatusBadGateway, "upstream_error", "the GPT-Live provider did not confirm the connection")
+		attempt.unconfirmed("the GPT-Live provider did not confirm the connection", err)
 		return
 	}
 	video := request.OfferHasVideo && openai.LiveSDPAcceptsVideo(answer.SDP)
@@ -246,76 +241,16 @@ func issueLiveTicket(c *gin.Context, request *openai.LiveConnectionRequest, prev
 		// The provider kept the original peer connection and ignored the new offer.
 		video = previous.Video
 	}
-	if err := confirmLiveTicket(admission.ctx, reference, answer, video); err != nil {
+	if err := currentLiveTimings().retry(admission.ctx, func(ctx context.Context) error {
+		return model.ConfirmLiveConnection(ctx, reference, answer.ID, video, answer.ExpiresAtMs)
+	}); err != nil {
 		lg.Error("GPT-Live ticket could not be recorded; it is withheld", zap.String("live_connection_id", reference), zap.Error(err))
 		respondLiveError(c, http.StatusInternalServerError, "internal_error", "the gateway could not record the GPT-Live connection")
 		return
 	}
 	lg.Info("GPT-Live ticket issued", zap.String("live_connection_id", reference), zap.Bool("refreshed", previous != nil),
 		zap.Bool("video", video), zap.String("model", relayMeta.ActualModelName))
-	served = true
+	attempt.served = true
 	c.Header("Cache-Control", "private, no-store")
 	c.Data(status, "application/json", answer.Raw)
-}
-
-// confirmLiveTicket completes the stored ticket, retrying transient failures.
-// Parameters: ctx is detached from the caller, reference names the row, answer is the
-// provider's ticket and video whether its session carries video input. Returns: the last
-// error.
-func confirmLiveTicket(ctx context.Context, reference string, answer *openai.LiveConnectionAnswer, video bool) error {
-	timings := currentLiveTimings()
-	var err error
-	for attempt := range liveActivationAttempts {
-		if attempt > 0 {
-			time.Sleep(timings.SettleRetry / 4)
-		}
-		writeCtx, cancel := context.WithTimeout(ctx, timings.Write)
-		err = model.ConfirmLiveConnection(writeCtx, reference, answer.ID, video, answer.ExpiresAtMs)
-		cancel()
-		if err == nil {
-			return nil
-		}
-	}
-	return errors.Wrap(err, "record GPT-Live ticket")
-}
-
-// requestLiveTicket posts an admitted ticket request to the provider. Parameters: ctx
-// carries the logger and is not bound to the caller, so the outcome stays known; target
-// is the channel, connectionID the ticket to refresh or empty, and body the request.
-// Returns: the answer and its status; or a refusal when nothing was created; or an error
-// when the outcome is unknown.
-func requestLiveTicket(ctx context.Context, target openai.LiveTarget, connectionID string, body []byte) (*openai.LiveConnectionAnswer, int, *rmodel.ErrorWithStatusCode, error) {
-	segments := []string{"live", "connections"}
-	if connectionID != "" {
-		segments = append(segments, connectionID)
-	}
-	endpoint, err := target.SiblingRESTURL(segments...)
-	if err != nil {
-		return nil, 0, liveUnreachable(errors.Wrap(err, "resolve GPT-Live connection URL")), nil
-	}
-	callCtx, cancel := context.WithTimeout(ctx, liveCreateTimeout)
-	defer cancel()
-	resp, err := openai.LiveREST(callCtx, http.MethodPost, endpoint, target.APIKey, body)
-	if errors.Is(err, openai.ErrLiveNotSent) {
-		return nil, 0, liveUnreachable(errors.Wrap(err, "dial GPT-Live provider")), nil
-	}
-	if err != nil {
-		return nil, 0, nil, errors.Wrap(err, "request GPT-Live connection")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusMultipleChoices {
-		if lostLiveAnswer(resp, model.LiveTransportWebRTC) {
-			return nil, 0, nil, errors.Errorf("GPT-Live connection request answered HTTP %d", resp.StatusCode)
-		}
-		return nil, 0, relaycontroller.RelayErrorHandler(resp), nil
-	}
-	raw, err := openai.ReadLiveResponse(resp)
-	if err != nil {
-		return nil, 0, nil, errors.Wrap(err, "read GPT-Live connection answer")
-	}
-	answer, err := openai.ParseLiveConnectionAnswer(raw)
-	if err != nil {
-		return nil, 0, nil, errors.Wrap(err, "parse GPT-Live connection answer")
-	}
-	return answer, resp.StatusCode, nil, nil
 }

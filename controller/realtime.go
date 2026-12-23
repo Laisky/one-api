@@ -91,24 +91,17 @@ func refuseRealtime(status int, kind, message string) *realtimeRefusal {
 }
 
 // relayRealtimeAttempt runs a Realtime session on the bound channel, from its
-// reservation to its settlement. Parameters: c is the routed request and attempt the
+// reservation to its settlement. Parameters: c is the routed request and number the
 // one-based number of the channel tried. Returns: nil after a settled session, or the
 // refusal, whose reservation is being refunded and which the caller must answer.
-func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
-	ctx := gmw.Ctx(c)
-	start := time.Now()
+func relayRealtimeAttempt(c *gin.Context, number int) *realtimeRefusal {
 	relayMeta := meta.GetByContext(c)
-	// Snapshot the routing identity before any adaptor runs, as Relay does.
-	routing := snapshotRealtimeRouting(c)
-	routing.attempt = attempt
-
-	// Record channel requests in flight
-	defer PrometheusMonitor.RecordChannelRequest(relayMeta)()
+	attempt := beginSessionAttempt(c, relayMeta, number)
+	defer attempt.finish()
 
 	channel, _ := c.Value(ctxkey.ChannelModel).(*model.Channel)
 	funding, refusal := fundRealtimeSession(c, relayMeta, channel, c.GetFloat64(ctxkey.ChannelRatio))
 	if refusal != nil {
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
 		return refusal
 	}
 
@@ -129,13 +122,8 @@ func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
 	}
 	openai.SetRealtimeSessionControl(c, control)
 
-	// Derive completion from the monotonic clock: UTC() strips the monotonic
-	// reading, and a wall-clock step must not make an outcome finish before it
-	// started (the cooldown writer rejects such timestamps).
-	attemptClock := time.Now()
-	attemptStarted := attemptClock.UTC()
+	attempt.asked = time.Now()
 	bizErr, usage := runRealtimeProviderWithGemini(c, relayMeta)
-	attemptCompleted := attemptStarted.Add(time.Since(attemptClock))
 	reservation := funding.settlement()
 	c.Set(ctxkey.PreConsumedQuotaAmount, reservation.Reserved)
 	if bizErr != nil {
@@ -143,16 +131,11 @@ func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
 		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
 		// Adaptors return an error only before the session starts, so this
 		// outcome carries no billing ambiguity and is channel-health evidence, unless
-		// the caller only has to continue on another channel: followLiveSession counts
-		// that request.
-		followed := gemini.HasLiveHandoff(c)
-		if !followed {
-			processRealtimeStartFailure(c, relayMeta, bizErr, routing, attemptStarted, attemptCompleted)
+		// the caller only has to continue on another channel.
+		if attempt.followed = gemini.HasLiveHandoff(c); !attempt.followed {
+			attempt.fail(bizErr)
 		}
-		refunded := rtReturnPreConsumedQuota(ctx, c, reservation.Reserved, relayMeta.TokenId, "realtime_connect_failed")
-		if !followed {
-			PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
-		}
+		refunded := rtReturnPreConsumedQuota(gmw.Ctx(c), c, reservation.Reserved, relayMeta.TokenId, "realtime_connect_failed")
 		return &realtimeRefusal{status: bizErr.StatusCode, body: gin.H{"error": bizErr.Error}, failure: bizErr, refunded: refunded}
 	}
 
@@ -164,7 +147,7 @@ func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
 		zap.Int("prompt_tokens", usage.PromptTokens),
 		zap.Int("completion_tokens", usage.CompletionTokens),
 		zap.Float64("quota_used", quotaUsed))
-	PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, true, usage.PromptTokens, usage.CompletionTokens, quotaUsed)
+	attempt.served, attempt.promptTokens, attempt.completionTokens, attempt.quota = true, usage.PromptTokens, usage.CompletionTokens, quotaUsed
 	return nil
 }
 
@@ -344,69 +327,81 @@ func settleRealtimeQuota(c *gin.Context, relayMeta *meta.Meta, usage *rmodel.Usa
 	return float64(result.TotalQuota)
 }
 
-// realtimeRouting is the routing identity of one realtime attempt. RelayRealtime
-// snapshots it before the adaptor runs because an adaptor may rewrite
-// ctxkey.RequestModel, while channel policy must keep addressing the routed
-// ability.
-type realtimeRouting struct {
-	// group is the routing group the ability belongs to.
-	group string
-	// originalModel is the routed model name whose ability exists.
-	originalModel string
-	// revision is the routed channel snapshot's upstream revision.
-	revision int64
-	// attempt is the one-based number of the channel tried for this request.
-	attempt int
+// sessionAttempt is one request that makes the selected channel start a session. It holds
+// the routing identity from before an adaptor runs, because an adaptor may rewrite
+// ctxkey.RequestModel while channel policy must keep addressing the routed ability, and the
+// outcome that the metrics report.
+type sessionAttempt struct {
+	c    *gin.Context
+	meta *meta.Meta
+	// group and originalModel name the routed ability, revision its channel snapshot and
+	// number, counted from one, the channel tried for this request.
+	group, originalModel string
+	revision             int64
+	number               int
+	// began and asked are when the attempt began and when it turned to the provider.
+	began, asked time.Time
+	release      func()
+
+	served                         bool
+	promptTokens, completionTokens int
+	quota                          float64
+	// followed leaves the outcome to followLiveSession, which counts the request.
+	followed bool
 }
 
-// snapshotRealtimeRouting captures the routing identity Distribute bound for the
-// selected channel. Parameters: c is the authenticated request. Returns: the routing
-// group, routed model and upstream revision of a first attempt.
-func snapshotRealtimeRouting(c *gin.Context) realtimeRouting {
-	return realtimeRouting{
-		group:         c.GetString(ctxkey.Group),
-		originalModel: c.GetString(ctxkey.RequestModel),
-		revision:      relayAttemptUpstreamRevision(c),
-		attempt:       1,
+// beginSessionAttempt starts the measurement of an attempt. Parameters: c is the routed
+// request, relayMeta its route and number the channel's one-based number. Returns: the
+// attempt, which finish must end.
+func beginSessionAttempt(c *gin.Context, relayMeta *meta.Meta, number int) *sessionAttempt {
+	return &sessionAttempt{c: c, meta: relayMeta, group: c.GetString(ctxkey.Group), originalModel: c.GetString(ctxkey.RequestModel),
+		revision: relayAttemptUpstreamRevision(c), number: number, began: time.Now(), release: PrometheusMonitor.RecordChannelRequest(relayMeta)}
+}
+
+// finish reports the outcome of the attempt. It takes no parameters.
+func (a *sessionAttempt) finish() {
+	if !a.followed {
+		PrometheusMonitor.RecordRelayRequest(a.c, a.meta, a.began, a.served, a.promptTokens, a.completionTokens, a.quota)
 	}
+	a.release()
 }
 
-// processRealtimeStartFailure hands a realtime attempt that failed before any
-// session traffic to the channel policy the HTTP relay applies (ability
-// cooldown, channel health and auth suspension or auto-disable). The policy
-// classifies the error itself: a provider handshake status is provider
-// evidence, while one-api's own and caller-side failures are logged without
-// cooling the channel. The error is snapshotted synchronously and processed on
-// a detached context, so the request context is never held by the goroutine.
-//
-// Parameters:
-//   - c: the realtime request context, read only on the request goroutine.
-//   - relayMeta: the attempt's relay metadata, for the mapped model name.
-//   - bizErr: the pre-session failure the adaptor returned.
-//   - routing: the routing identity snapshotted before the adaptor ran.
-//   - started: the UTC instant the adaptor started.
-//   - completed: the UTC instant it returned, derived from the monotonic clock.
-//
+// fail hands an attempt that ended before any session traffic to the channel policy of the
+// HTTP relay (ability cooldown, channel health and auth suspension or auto-disable). The
+// policy classifies the error itself: a provider handshake status is provider evidence,
+// while one-api's own and caller-side failures are logged without cooling the channel. It
+// runs detached from the request. Parameters: failure is why the session did not start.
 // Returns: none.
-func processRealtimeStartFailure(c *gin.Context, relayMeta *meta.Meta, bizErr *rmodel.ErrorWithStatusCode, routing realtimeRouting, started, completed time.Time) {
-	goProcessChannelRelayError(relayctx.Detach(c), bizErr, processChannelRelayErrorParams{
-		StartedAt:   started,
-		CompletedAt: completed,
+func (a *sessionAttempt) fail(failure *rmodel.ErrorWithStatusCode) {
+	c, asked := a.c, a.asked.UTC()
+	goProcessChannelRelayError(relayctx.Detach(c), failure, processChannelRelayErrorParams{
+		// UTC strips the monotonic reading. A step of the wall clock must not make the
+		// outcome finish before it started, because the cooldown writer rejects that.
+		StartedAt:   asked,
+		CompletedAt: asked.Add(time.Since(a.asked)),
 		// A WebSocket upgrade is a GET, but it opens a generation session, so
 		// its outcome describes generation capacity like a POST does.
 		ReadOnly:      false,
-		Revision:      routing.revision,
-		Attempt:       routing.attempt,
+		Revision:      a.revision,
+		Attempt:       a.number,
 		RequestID:     c.GetString(ctxkey.RequestId),
 		UserId:        c.GetInt(ctxkey.Id),
 		TokenId:       c.GetInt(ctxkey.TokenId),
 		ChannelId:     c.GetInt(ctxkey.ChannelId),
 		ChannelName:   c.GetString(ctxkey.ChannelName),
-		Group:         routing.group,
-		OriginalModel: routing.originalModel,
-		ActualModel:   relayMeta.ActualModelName,
+		Group:         a.group,
+		OriginalModel: a.originalModel,
+		ActualModel:   a.meta.ActualModelName,
 		RequestURL:    c.Request.URL.String(),
 	})
+}
+
+// unconfirmed is fail for a session of unknown outcome, which it also answers. Parameters:
+// message is for the caller and cause the error. Returns: none.
+func (a *sessionAttempt) unconfirmed(message string, cause error) {
+	failure := voiceProviderFailure("upstream_error", message, cause)
+	a.fail(failure)
+	respondLiveError(a.c, failure.StatusCode, "upstream_error", message)
 }
 
 // resolveRealtimePricingAdaptor returns the pricing adaptor for a realtime session

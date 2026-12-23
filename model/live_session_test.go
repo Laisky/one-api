@@ -231,7 +231,7 @@ func TestLiveSessionClaimExpiredOnlyClaimsDueOpenRows(t *testing.T) {
 	createLiveSessionFixture(t, wallet, "dead", now-5000, LiveSessionSettled)
 	createLiveSessionFixture(t, wallet, "dead", now-5000, LiveSessionFailed)
 
-	claimed, err := ClaimExpiredLiveSessions(ctx, "adopter", now, 30_000, 0)
+	claimed, err := ClaimExpiredLiveSessions(ctx, "adopter", now, 30_000, 16)
 	require.NoError(t, err)
 	ids := make([]string, 0, len(claimed))
 	for _, session := range claimed {
@@ -245,7 +245,7 @@ func TestLiveSessionClaimExpiredOnlyClaimsDueOpenRows(t *testing.T) {
 	}
 	require.Equal(t, []string{expiredActive, expiredCreating}, ids, "oldest lease first")
 
-	again, err := ClaimExpiredLiveSessions(ctx, "second", now, 30_000, 0)
+	again, err := ClaimExpiredLiveSessions(ctx, "second", now, 30_000, 16)
 	require.NoError(t, err)
 	require.Empty(t, again)
 
@@ -317,7 +317,7 @@ func TestLiveSessionReleaseAllowsImmediateAdoption(t *testing.T) {
 	now := time.Now().UTC().UnixMilli()
 	id := createLiveSessionFixture(t, wallet, "owner-a", now+60_000, LiveSessionActive)
 
-	claimed, err := ClaimExpiredLiveSessions(ctx, "owner-b", now, 30_000, 0)
+	claimed, err := ClaimExpiredLiveSessions(ctx, "owner-b", now, 30_000, 16)
 	require.NoError(t, err)
 	require.Empty(t, claimed, "a live lease is never adopted")
 
@@ -325,7 +325,7 @@ func TestLiveSessionReleaseAllowsImmediateAdoption(t *testing.T) {
 	require.NoError(t, ReleaseLiveSessionLease(ctx, id, "owner-a"))
 	require.NoError(t, ReleaseLiveSessionLease(ctx, id, "owner-a"), "releasing twice is idempotent")
 
-	claimed, err = ClaimExpiredLiveSessions(ctx, "owner-b", now, 30_000, 0)
+	claimed, err = ClaimExpiredLiveSessions(ctx, "owner-b", now, 30_000, 16)
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 	require.Equal(t, id, claimed[0].ID)
@@ -374,9 +374,9 @@ func TestLiveSessionInputValidation(t *testing.T) {
 	require.Error(t, SettleLiveSession(ctx, clipped.ID, "", LiveSessionSettled, 1, `{}`, ConsumeLogReconcileDetail{}))
 	require.Error(t, SettleLiveSession(ctx, clipped.ID, "owner", LiveSessionActive, 1, `{}`, ConsumeLogReconcileDetail{}))
 	require.Error(t, SettleLiveSession(ctx, clipped.ID, "owner", LiveSessionFailed, 1, `{}`, ConsumeLogReconcileDetail{}), "a failed session never charges")
-	_, err = ClaimExpiredLiveSessions(ctx, "owner", now, 0, 0)
+	_, err = ClaimExpiredLiveSessions(ctx, "owner", now, 0, 16)
 	require.Error(t, err)
-	_, err = ClaimExpiredLiveSessions(ctx, strings.Repeat("o", 65), now, 1000, 0)
+	_, err = ClaimExpiredLiveSessions(ctx, strings.Repeat("o", 65), now, 1000, 16)
 	require.Error(t, err)
 	_, err = GetLiveSession(ctx, "")
 	require.Error(t, err)

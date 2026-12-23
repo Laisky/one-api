@@ -11,19 +11,14 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	relaycontroller "github.com/Laisky/one-api/relay/controller"
 	rmodel "github.com/Laisky/one-api/relay/model"
 )
 
-// WebRTC session-creation bounds.
 const (
-	// liveCreateMaxBody bounds the creation request (session config plus SDP).
-	liveCreateMaxBody = 1 << 20
 	// liveCreateTimeout bounds the provider's session initialization.
 	liveCreateTimeout = 60 * time.Second
 	// liveActivationAttempts bounds the writes that link a created provider session.
@@ -65,13 +60,13 @@ func (creation liveCreation) webhookAt() int64 {
 // request context. Returns: nothing; the provider's answer or an OpenAI-style error is
 // written to c.
 func RelayLiveCreateSession(c *gin.Context) {
-	body, ok := readLiveBody(c)
+	body, ok := liveAPI.readBody(c)
 	if !ok {
 		return
 	}
 	request, err := openai.ParseLiveCreateRequest(body)
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	if routed := c.GetString(ctxkey.RequestModel); routed != request.Start.Model {
@@ -87,21 +82,10 @@ func RelayLiveCreateSession(c *gin.Context) {
 	policy := admission.policy()
 	upstreamBody, err := request.Admit(admission.meta.ActualModelName, policy)
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return
 	}
 	startLiveCreation(c, admission, policy, liveCreation{transport: request.Transport, video: request.OfferHasVideo, body: upstreamBody}, false)
-}
-
-// readLiveBody reads the JSON body of a Live request. Parameters: c is the request.
-// Returns: the body, or false after an error response.
-func readLiveBody(c *gin.Context) ([]byte, bool) {
-	body, err := common.GetRequestBody(c)
-	if err != nil || len(body) > liveCreateMaxBody {
-		respondLiveError(c, http.StatusBadRequest, "invalid_request_error", "the session request must be a JSON body of at most 1 MiB")
-		return nil, false
-	}
-	return body, true
 }
 
 // startLiveCreation funds a session, asks the provider to start it and answers the
@@ -110,27 +94,20 @@ func readLiveBody(c *gin.Context) ([]byte, bool) {
 // session leaves the response to the caller, who may try another channel. Returns:
 // the unanswered refusal for tryNext, otherwise nil.
 func startLiveCreation(c *gin.Context, admission *liveAdmission, policy *openai.LiveSessionPolicy, creation liveCreation, tryNext bool) *rmodel.ErrorWithStatusCode {
-	start, relayMeta := time.Now(), admission.meta
-	lg := gmw.GetLogger(c)
-	routing := snapshotRealtimeRouting(c)
-	defer PrometheusMonitor.RecordChannelRequest(relayMeta)()
-	served := false
-	defer func() { PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, served, 0, 0, 0) }()
+	lg, relayMeta := gmw.GetLogger(c), admission.meta
+	attempt := beginSessionAttempt(c, relayMeta, 1)
+	defer attempt.finish()
 	if err := servesLive(relayMeta); err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return nil
 	}
 	engine, err := openLiveEngine(c, admission, policy, creation)
 	if err != nil {
-		respondLiveRefusal(c, err)
+		liveAPI.refuse(c, err)
 		return nil
 	}
 
-	attemptClock := time.Now()
-	attemptStarted := attemptClock.UTC()
-	fail := func(failure *rmodel.ErrorWithStatusCode) {
-		processRealtimeStartFailure(c, relayMeta, failure, routing, attemptStarted, attemptStarted.Add(time.Since(attemptClock)))
-	}
+	attempt.asked = time.Now()
 	created, refused, err := createLiveSession(engine.ctx, openai.LiveTargetFromMeta(engine.meta), creation)
 	if refused != nil {
 		// The provider refused the session or was never reached: nothing exists.
@@ -138,23 +115,21 @@ func startLiveCreation(c *gin.Context, admission *liveAdmission, policy *openai.
 		if tryNext && refused.StatusCode == http.StatusNotFound {
 			return refused
 		}
-		fail(refused)
+		attempt.fail(refused)
 		c.JSON(refused.StatusCode, gin.H{"error": refused.Error})
 		return nil
 	}
 	if err != nil {
 		lg.Error("GPT-Live creation outcome is unknown", zap.String("live_session_id", engine.id), zap.String("transport", creation.transport), zap.Error(err))
 		engine.settleUnconfirmed(creation)
-		fail(&rmodel.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: rmodel.Error{
-			Message: "the GPT-Live provider did not confirm the session", Type: rmodel.ErrorTypeOneAPI, Code: "upstream_error", RawError: err}})
-		respondLiveError(c, http.StatusBadGateway, "upstream_error", "the GPT-Live provider did not confirm the session")
+		attempt.unconfirmed("the GPT-Live provider did not confirm the session", err)
 		return nil
 	}
 	if err := engine.adoptCreated(created, creation.video && openai.LiveSDPAcceptsVideo(created.Transport.SDP)); err != nil {
 		// Without a durable link no other instance could follow the session: end it.
 		lg.Error("GPT-Live session could not be recorded; closing it", zap.String("live_session_id", engine.id), zap.Error(err))
 		engine.Stop(&openai.LiveStop{Code: "session_not_recorded", Message: "the gateway could not record the GPT-Live session"})
-		startLiveMonitor(engine)
+		engine.startMonitor()
 		respondLiveError(c, http.StatusInternalServerError, "internal_error", "the gateway could not record the GPT-Live session")
 		return nil
 	}
@@ -163,10 +138,10 @@ func startLiveCreation(c *gin.Context, admission *liveAdmission, policy *openai.
 		// contrast, already has its other party.
 		engine.Stop(nil)
 	}
-	startLiveMonitor(engine)
+	engine.startMonitor()
 	lg.Info("GPT-Live session created", zap.String("live_session_id", engine.id), zap.String("transport", creation.transport),
 		zap.Bool("video", engine.record.Video), zap.String("model", relayMeta.ActualModelName))
-	served = true
+	attempt.served = true
 	if len(created.raw) == 0 {
 		c.Status(created.status)
 		c.Writer.WriteHeaderNow()
@@ -190,7 +165,7 @@ func (e *liveEngine) settleUnconfirmed(creation liveCreation) {
 			e.lg.Warn("GPT-Live session could not be recorded", zap.String("live_session_id", e.id), zap.String("error", err.Error()))
 		}
 		e.Stop(&openai.LiveStop{Code: "session_not_confirmed", Message: "the GPT-Live provider did not confirm the session"})
-		startLiveMonitor(e)
+		e.startMonitor()
 	case creation.transport == model.LiveTransportSIP:
 		e.mu.Lock()
 		e.gapStart = e.started
@@ -233,36 +208,15 @@ func (e *liveEngine) adoptCreated(created *liveCreated, video bool) error {
 	return e.activateRetrying(created.Session.ID, video)
 }
 
-// createLiveSession posts an admitted creation to the provider. Parameters: ctx
-// carries the logger and is not bound to the caller, so the outcome stays known;
-// target is the channel and creation the call. Returns: the answer; or a refusal when
-// no session exists; or an error when the outcome is unknown.
+// createLiveSession asks the provider for a session. Parameters: ctx and target are as for
+// postLive and creation is the call. Returns: the answer; or a refusal when no session
+// exists; or an error when the outcome is unknown.
 func createLiveSession(ctx context.Context, target openai.LiveTarget, creation liveCreation) (*liveCreated, *rmodel.ErrorWithStatusCode, error) {
-	endpoint, err := target.RESTURL(creation.segments...)
-	if err != nil {
-		return nil, liveUnreachable(errors.Wrap(err, "resolve GPT-Live session URL")), nil
+	status, raw, refused, err := postLive(ctx, target.RESTURL, creation.segments, target.APIKey, creation.transport, creation.body)
+	if refused != nil || err != nil {
+		return nil, refused, err
 	}
-	callCtx, cancel := context.WithTimeout(ctx, liveCreateTimeout)
-	defer cancel()
-	resp, err := openai.LiveREST(callCtx, http.MethodPost, endpoint, target.APIKey, creation.body)
-	if errors.Is(err, openai.ErrLiveNotSent) {
-		return nil, liveUnreachable(errors.Wrap(err, "dial GPT-Live provider")), nil
-	}
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "create GPT-Live session")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusMultipleChoices {
-		if lostLiveAnswer(resp, creation.transport) {
-			return nil, nil, errors.Errorf("GPT-Live session creation answered HTTP %d", resp.StatusCode)
-		}
-		return nil, relaycontroller.RelayErrorHandler(resp), nil
-	}
-	raw, err := openai.ReadLiveResponse(resp)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "read GPT-Live session answer")
-	}
-	created := &liveCreated{status: resp.StatusCode, raw: raw}
+	created := &liveCreated{status: status, raw: raw}
 	if creation.sessionID != "" {
 		// Accepting a call answers without a body.
 		created.Session.ID = creation.sessionID
@@ -275,69 +229,41 @@ func createLiveSession(ctx context.Context, target openai.LiveTarget, creation l
 	return created, nil, nil
 }
 
-// liveUnreachable describes a provider call that never left the gateway. Parameters:
-// err is the cause. Returns: the failure.
-func liveUnreachable(err error) *rmodel.ErrorWithStatusCode {
-	return &rmodel.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: rmodel.Error{
-		Message: "the GPT-Live provider could not be reached", Type: rmodel.ErrorTypeOneAPI,
-		Code: "upstream_connect_failed", RawError: err}}
-}
-
-// lostLiveAnswer reports whether an error status may hide a created session. For calls
-// the provider itself documents 502 and 504, as JSON or plain text, for a call that it
-// could not place; for other sessions these statuses only come from an intermediary.
-// Parameters: resp is the answer, whose body is left readable, and transport the session
-// transport. Returns: true when a session may exist.
-func lostLiveAnswer(resp *http.Response, transport string) bool {
-	return relaycontroller.LostProviderAnswer(resp, transport == model.LiveTransportSIP)
-}
-
-// respondLiveRefusal answers a request that ended before a provider session existed.
-// Parameters: c is the request and err the refusal. Returns: nothing.
-func respondLiveRefusal(c *gin.Context, err error) { respondSessionRefusal(c, "GPT-Live session", err) }
-
-// respondSessionRefusal answers a request that ended before a provider session existed.
-// Parameters: c is the request, noun names what the caller asked for and err is the
-// refusal. Returns: nothing.
-func respondSessionRefusal(c *gin.Context, noun string, err error) {
-	refusal := describeSessionRefusal(noun, err)
-	status := http.StatusBadRequest
-	switch {
-	case refusal.Code == "insufficient_quota" || refusal.Code == "model_not_allowed":
-		status = http.StatusForbidden
-	case errkind.Of(err) == errkind.RateLimited:
-		status = http.StatusTooManyRequests
-	case refusal.Code == liveStoppingCode:
-		status = http.StatusServiceUnavailable
-	case refusal.Client:
-	case errkind.Of(err) == errkind.Config:
-		status = http.StatusServiceUnavailable
-	default:
-		status = http.StatusInternalServerError
+// postLive asks the provider to create a session or a ticket. Parameters: ctx carries the
+// logger and is not bound to the caller, so the outcome stays known; resolve builds the URL
+// from segments, apiKey is the channel's credential, transport the session's transport and
+// body the admitted document. Returns: the status and body of a successful answer; or a
+// refusal when nothing was created; or an error when the outcome is unknown.
+func postLive(ctx context.Context, resolve func(...string) (string, error), segments []string, apiKey, transport string, body []byte) (int, []byte, *rmodel.ErrorWithStatusCode, error) {
+	const unreachable = "the GPT-Live provider could not be reached"
+	endpoint, err := resolve(segments...)
+	if err != nil {
+		return 0, nil, voiceProviderFailure("upstream_connect_failed", unreachable, errors.Wrap(err, "resolve GPT-Live URL")), nil
 	}
-	lg := gmw.GetLogger(c)
-	if status == http.StatusInternalServerError {
-		lg.Error("voice session request could not be prepared", zap.String("surface", noun), zap.Error(err))
-	} else {
-		lg.Warn("voice session request refused", zap.String("surface", noun), zap.Int("status", status), zap.String("code", refusal.Code), zap.String("error", err.Error()))
+	ctx, cancel := context.WithTimeout(ctx, liveCreateTimeout)
+	defer cancel()
+	resp, err := openai.LiveREST(ctx, http.MethodPost, endpoint, apiKey, body)
+	if errors.Is(err, openai.ErrLiveNotSent) {
+		return 0, nil, voiceProviderFailure("upstream_connect_failed", unreachable, errors.Wrap(err, "dial GPT-Live provider")), nil
 	}
-	c.JSON(status, gin.H{"error": gin.H{"message": refusal.Message, "type": "invalid_request_error", "code": refusal.Code}})
+	if err != nil {
+		return 0, nil, nil, errors.Wrap(err, "request GPT-Live creation")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		if lostLiveAnswer(resp, transport) {
+			return 0, nil, nil, errors.Errorf("GPT-Live creation answered HTTP %d", resp.StatusCode)
+		}
+		return 0, nil, relaycontroller.RelayErrorHandler(resp), nil
+	}
+	raw, err := openai.ReadLiveResponse(resp)
+	return resp.StatusCode, raw, nil, errors.Wrap(err, "read GPT-Live creation answer")
 }
 
-// respondLiveError writes an OpenAI-style error. Parameters: c is the request, status
-// the HTTP status, code and message the error. Returns: none.
-func respondLiveError(c *gin.Context, status int, code, message string) {
-	if status < http.StatusInternalServerError {
-		gmw.GetLogger(c).Warn("GPT-Live request refused", zap.Int("status", status), zap.String("code", code))
-	}
-	c.JSON(status, gin.H{"error": gin.H{"message": message, "type": "invalid_request_error", "code": code}})
-}
-
-// startLiveMonitor follows a session whose media bypasses the gateway until it ends.
-// Parameters: engine owns the session. Returns: immediately; shutdown joins the
-// monitor.
-func startLiveMonitor(engine *liveEngine) {
-	model.StartBackgroundWorker(liveSessionLifecycleContext(), engine.monitor)
+// startMonitor follows a session whose media bypasses the gateway until it ends. It takes
+// no parameters and returns immediately; shutdown joins the monitor.
+func (e *liveEngine) startMonitor() {
+	model.StartBackgroundWorker(liveSessionLifecycleContext(), e.monitor)
 }
 
 // monitor meters and controls the session through its sideband, then settles it, or

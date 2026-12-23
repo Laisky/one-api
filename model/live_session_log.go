@@ -32,14 +32,11 @@ const (
 // independent exponential backoff. Repeating a delivery is harmless. Parameters: ctx
 // bounds the pass. Returns: the first delivery error; failed rows stay queued.
 func FlushLiveSessionLogs(ctx context.Context) error {
-	if DB == nil || LOG_DB == nil {
-		return errors.New("live session log databases unavailable")
-	}
 	now := time.Now().UTC()
 	var sessions []LiveSession
 	if err := DB.WithContext(ctx).
 		Where("log_recorded = ? AND state IN ? AND log_next_attempt_at_ms <= ?", false,
-			[]string{LiveSessionSettled, LiveSessionFailed}, now.UnixMilli()).
+			finishedLiveSessionStates, now.UnixMilli()).
 		Order("log_next_attempt_at_ms ASC").Limit(liveSessionLogBatch).Find(&sessions).Error; err != nil {
 		return errors.Wrap(err, "load live session log outbox")
 	}
@@ -97,6 +94,14 @@ func dropLiveSessionPayerCaches(ctx context.Context, session *LiveSession) error
 	return nil
 }
 
+// ConsumeLog returns the identity columns of the session's consume log. It takes no
+// parameters.
+func (s *LiveSession) ConsumeLog() *Log {
+	return &Log{UserId: s.UserID, UserUUID: StringPtrIfNotEmpty(s.UserUUID), Username: s.Username,
+		ChannelId: s.ChannelID, ChannelUUID: StringPtrIfNotEmpty(s.ChannelUUID), ModelName: s.Model, OriginModelName: s.OriginModel,
+		TokenName: s.TokenName, TokenUUID: StringPtrIfNotEmpty(s.TokenUUID), IsStream: true, RequestId: s.RequestID, TraceId: s.TraceID}
+}
+
 // deliverLiveSessionLog writes the consume log of a finished session. It rewrites the
 // session's own provisional row. A charged session without one, because the log database
 // failed when the session started or lost the row, gets a new row exactly once.
@@ -132,17 +137,14 @@ func deliverLiveSessionLog(ctx context.Context, session *LiveSession) error {
 // projection. Returns: a wrapped error when the log is not known to be stored.
 func createLiveSessionLog(ctx context.Context, session *LiveSession, detail ConsumeLogReconcileDetail) error {
 	delete(detail.Metadata, LogMetadataKeyProvisional)
-	entry := Log{Type: LogTypeConsume, CreatedAt: session.StartedAtMs / 1000, IsStream: true,
-		UserId: session.UserID, UserUUID: StringPtrIfNotEmpty(session.UserUUID), Username: session.Username,
-		TokenName: session.TokenName, TokenUUID: StringPtrIfNotEmpty(session.TokenUUID),
-		ChannelId: session.ChannelID, ChannelUUID: StringPtrIfNotEmpty(session.ChannelUUID),
-		ModelName: session.Model, OriginModelName: session.OriginModel, RequestId: session.RequestID, TraceId: session.TraceID,
-		Quota: int(session.FinalQuota), Content: detail.Content, PromptTokens: detail.PromptTokens, CompletionTokens: detail.CompletionTokens,
-		CachedPromptTokens: detail.CachedPromptTokens, ElapsedTime: detail.ElapsedTime, Metadata: detail.Metadata}
+	entry := session.ConsumeLog()
+	entry.Type, entry.CreatedAt, entry.Quota, entry.Content = LogTypeConsume, session.StartedAtMs/1000, int(session.FinalQuota), detail.Content
+	entry.PromptTokens, entry.CompletionTokens, entry.CachedPromptTokens = detail.PromptTokens, detail.CompletionTokens, detail.CachedPromptTokens
+	entry.ElapsedTime, entry.Metadata = detail.ElapsedTime, detail.Metadata
 	if entry.Username == "" {
 		entry.Username = GetUsernameById(session.UserID)
 	}
-	ensureLogContent(&entry)
+	ensureLogContent(entry)
 	receipt := AsyncTaskLogReceipt{TaskID: liveLogReceiptPrefix + session.ID, Revision: 1}
 	delivered := func() (bool, error) {
 		var count int64
@@ -152,15 +154,13 @@ func createLiveSessionLog(ctx context.Context, session *LiveSession, detail Cons
 	if done, err := delivered(); err != nil || done {
 		return err
 	}
-	err := runWithSQLiteBusyRetryForDB(ctx, LOG_DB, func() error {
-		row, proof := entry, receipt
-		return errors.WithStack(LOG_DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := tx.Create(&row).Error; err != nil {
-				return errors.Wrap(err, "write live session consume log")
-			}
-			proof.LogID = row.Id
-			return errors.Wrap(tx.Create(&proof).Error, "write live session log receipt")
-		}))
+	err := liveTransaction(ctx, LOG_DB, func(tx *gorm.DB) error {
+		row, proof := *entry, receipt
+		if err := tx.Create(&row).Error; err != nil {
+			return errors.Wrap(err, "write live session consume log")
+		}
+		proof.LogID = row.Id
+		return errors.Wrap(tx.Create(&proof).Error, "write live session log receipt")
 	})
 	if err == nil {
 		return nil

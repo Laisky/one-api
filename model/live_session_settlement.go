@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
@@ -29,9 +30,6 @@ import (
 // under owner nor already settled by it with the same result; or another wrapped
 // error after which the row is still open and will be recovered.
 func SettleLiveSession(ctx context.Context, id, owner, state string, finalQuota int64, ledgerState string, detail ConsumeLogReconcileDetail) error {
-	if DB == nil {
-		return errors.New("live session database unavailable")
-	}
 	if err := validateLiveSessionKey(id, owner); err != nil {
 		return errors.Wrap(err, "settle live session")
 	}
@@ -57,33 +55,29 @@ func SettleLiveSession(ctx context.Context, id, owner, state string, finalQuota 
 	}
 	var payer Token
 	repeated := false
-	err = runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
+	err = liveTransaction(ctx, DB, func(tx *gorm.DB) error {
 		repeated = false
-		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := applyGuardedLiveSessionUpdate(tx, "id = ? AND lease_owner = ? AND state IN ?",
-				[]any{id, owner, []string{LiveSessionCreating, LiveSessionActive}}, values); err != nil {
-				if !errors.Is(err, ErrLiveSessionLeaseLost) {
-					return err
-				}
-				// The owner of a terminal row never changes, so this owner wrote it.
-				var committed int64
-				if countErr := tx.Model(&LiveSession{}).Where("id = ? AND lease_owner = ? AND state = ? AND final_quota = ?", id, owner, state, finalQuota).
-					Count(&committed).Error; countErr != nil {
-					return errors.Wrap(countErr, "look for a committed live session settlement")
-				}
-				if repeated = committed == 1; repeated {
-					return nil
-				}
-				return err
+		err := applyGuardedLiveSessionUpdate(tx, "id = ? AND lease_owner = ? AND state IN ?", []any{id, owner, openLiveSessionStates}, values)
+		if errors.Is(err, ErrLiveSessionLeaseLost) {
+			// The owner of a terminal row never changes, so this owner wrote it.
+			var committed int64
+			if countErr := tx.Model(&LiveSession{}).Where("id = ? AND lease_owner = ? AND state = ? AND final_quota = ?", id, owner, state, finalQuota).
+				Count(&committed).Error; countErr != nil {
+				return errors.Wrap(countErr, "look for a committed live session settlement")
 			}
-			var session LiveSession
-			if err := tx.Where("id = ?", id).Take(&session).Error; err != nil {
-				return errors.Wrap(err, "read settled live session")
+			if repeated = committed == 1; repeated {
+				return nil
 			}
-			token, err := settleLiveSessionWallet(tx, &session)
-			payer = token
+		}
+		if err != nil {
 			return err
-		}))
+		}
+		var session LiveSession
+		if err := tx.Where("id = ?", id).Take(&session).Error; err != nil {
+			return errors.Wrap(err, "read settled live session")
+		}
+		payer, err = settleLiveSessionWallet(tx, &session)
+		return err
 	})
 	if err != nil {
 		return errors.Wrap(err, "settle live session")
@@ -120,21 +114,17 @@ func refreshSettledLiveSessionPayer(ctx context.Context, id string) error {
 // the refund. Returns: ErrLiveSessionLeaseLost (wrapped) when the session is not open
 // under owner, or another wrapped error.
 func PlanLiveSessionRefund(ctx context.Context, id, owner string, detail ConsumeLogReconcileDetail) error {
-	if err := validateLiveSessionKey(id, owner); err != nil {
-		return errors.Wrap(err, "plan live session refund")
-	}
 	plan, err := json.Marshal(detail)
 	if err != nil {
 		return errors.Wrap(err, "encode live session refund")
 	}
-	return guardedLiveSessionUpdate(ctx, "plan live session refund", "id = ? AND lease_owner = ? AND state IN ?",
-		[]any{id, owner, []string{LiveSessionCreating, LiveSessionActive}}, map[string]any{"settlement_log": string(plan)})
+	return updateHeldLiveSession(ctx, "plan live session refund", id, owner, map[string]any{"settlement_log": string(plan)})
 }
 
 // PlannedRefund returns the refund that PlanLiveSessionRefund recorded on an open row. It
 // takes no parameters. Returns: its consume-log projection and whether there is one.
 func (s *LiveSession) PlannedRefund() (ConsumeLogReconcileDetail, bool) {
-	if s.SettlementLog == "" || (s.State != LiveSessionCreating && s.State != LiveSessionActive) {
+	if s.SettlementLog == "" || !slices.Contains(openLiveSessionStates, s.State) {
 		return ConsumeLogReconcileDetail{}, false
 	}
 	var detail ConsumeLogReconcileDetail

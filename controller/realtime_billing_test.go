@@ -9,7 +9,6 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	rmodel "github.com/Laisky/one-api/relay/model"
@@ -18,122 +17,46 @@ import (
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
-// ==========================================================================
-// Section 1: Pricing configuration verification
-//
-// These tests verify that the constants.go pricing config matches
-// the official OpenAI pricing page (https://developers.openai.com/api/docs/pricing).
-// ==========================================================================
-
-// expectedRealtimePricing defines the official pricing for a realtime model.
-type expectedRealtimePricing struct {
-	TextInputUSD       float64 // $/1M text input tokens
-	TextOutputUSD      float64 // $/1M text output tokens
-	CachedTextInputUSD float64 // $/1M cached text input tokens
-	AudioInputUSD      float64 // $/1M audio input tokens
-	AudioOutputUSD     float64 // $/1M audio output tokens
-}
-
-// Official pricing from https://developers.openai.com/api/docs/pricing
-var officialRealtimePricing = map[string]expectedRealtimePricing{
-	"gpt-realtime-1.5": {
-		TextInputUSD: 4.00, TextOutputUSD: 16.00, CachedTextInputUSD: 0.40,
-		AudioInputUSD: 32.00, AudioOutputUSD: 64.00,
-	},
-	"gpt-realtime-mini": {
-		TextInputUSD: 0.60, TextOutputUSD: 2.40, CachedTextInputUSD: 0.06,
-		AudioInputUSD: 10.00, AudioOutputUSD: 20.00,
-	},
-	"gpt-realtime": {
-		TextInputUSD: 4.00, TextOutputUSD: 16.00, CachedTextInputUSD: 0.40,
-		AudioInputUSD: 32.00, AudioOutputUSD: 64.00,
-	},
-	"gpt-4o-realtime-preview": {
-		TextInputUSD: 5.00, TextOutputUSD: 20.00, CachedTextInputUSD: 2.50,
-		AudioInputUSD: 40.00, AudioOutputUSD: 80.00,
-	},
-	"gpt-4o-mini-realtime-preview": {
-		TextInputUSD: 0.60, TextOutputUSD: 2.40, CachedTextInputUSD: 0.30,
-		AudioInputUSD: 10.00, AudioOutputUSD: 20.00,
-	},
-}
-
+// TestRealtimePricingMatchesOfficialOpenAI verifies the catalog entry of every realtime
+// model, and that the adaptor and the pricing layers hand out its audio prices. The amounts
+// are USD per 1M tokens from https://developers.openai.com/api/docs/pricing.
 func TestRealtimePricingMatchesOfficialOpenAI(t *testing.T) {
 	t.Parallel()
+	type prices struct{ textIn, textOut, cachedTextIn, audioIn, audioOut float64 }
+	current, mini := prices{4, 16, 0.4, 32, 64}, prices{0.6, 2.4, 0.06, 10, 20}
+	preview, previewMini := prices{5, 20, 2.5, 40, 80}, prices{0.6, 2.4, 0.3, 10, 20}
+	provider := relay.GetAdaptor(0) // OpenAI
+	for name, want := range map[string]prices{
+		"gpt-realtime-1.5": current, "gpt-realtime": current, "gpt-realtime-mini": mini,
+		"gpt-4o-realtime-preview": preview, "gpt-4o-realtime-preview-2025-06-03": preview,
+		"gpt-4o-mini-realtime-preview": previewMini, "gpt-4o-mini-realtime-preview-2024-12-17": previewMini,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, ok := openai.ModelRatios[name]
+			require.True(t, ok)
+			require.InDelta(t, want.textIn*ratio.MilliTokensUsd, cfg.Ratio, 1e-6)
+			require.InDelta(t, want.textOut/want.textIn, cfg.CompletionRatio, 1e-6)
+			require.InDelta(t, want.cachedTextIn*ratio.MilliTokensUsd, cfg.CachedInputRatio, 1e-6)
+			require.NotNil(t, cfg.Audio)
+			require.InDelta(t, want.audioIn/want.textIn, cfg.Audio.PromptRatio, 0.05)
+			require.InDelta(t, want.audioOut/want.audioIn, cfg.Audio.CompletionRatio, 0.05)
 
-	for modelName, expected := range officialRealtimePricing {
-		t.Run(modelName, func(t *testing.T) {
-			cfg, ok := openai.ModelRatios[modelName]
-			require.True(t, ok, "%s not found in ModelRatios", modelName)
-
-			// Text input: Ratio = price_per_1M * MilliTokensUsd
-			expectedTextInputRatio := expected.TextInputUSD * ratio.MilliTokensUsd
-			require.InDelta(t, expectedTextInputRatio, cfg.Ratio, 1e-6,
-				"%s text input: expected $%.2f/1M → ratio %.4f", modelName, expected.TextInputUSD, expectedTextInputRatio)
-
-			// Text output: CompletionRatio = output_price / input_price
-			expectedCompletionRatio := expected.TextOutputUSD / expected.TextInputUSD
-			require.InDelta(t, expectedCompletionRatio, cfg.CompletionRatio, 1e-6,
-				"%s text output: expected $%.2f/$%.2f = %.4f", modelName, expected.TextOutputUSD, expected.TextInputUSD, expectedCompletionRatio)
-
-			// Cached text input
-			expectedCachedRatio := expected.CachedTextInputUSD * ratio.MilliTokensUsd
-			require.InDelta(t, expectedCachedRatio, cfg.CachedInputRatio, 1e-6,
-				"%s cached text input: expected $%.2f/1M → ratio %.4f", modelName, expected.CachedTextInputUSD, expectedCachedRatio)
-
-			// Audio pricing
-			require.NotNil(t, cfg.Audio, "%s: Audio pricing config must be present", modelName)
-
-			// Audio input: PromptRatio = audio_input_price / text_input_price
-			expectedAudioPromptRatio := expected.AudioInputUSD / expected.TextInputUSD
-			require.InDelta(t, expectedAudioPromptRatio, cfg.Audio.PromptRatio, 0.05,
-				"%s audio input: expected $%.2f/$%.2f = %.2f", modelName, expected.AudioInputUSD, expected.TextInputUSD, expectedAudioPromptRatio)
-
-			// Audio output: CompletionRatio = audio_output_price / audio_input_price
-			expectedAudioCompletionRatio := expected.AudioOutputUSD / expected.AudioInputUSD
-			require.InDelta(t, expectedAudioCompletionRatio, cfg.Audio.CompletionRatio, 0.05,
-				"%s audio output: expected $%.2f/$%.2f = %.2f", modelName, expected.AudioOutputUSD, expected.AudioInputUSD, expectedAudioCompletionRatio)
+			require.Equal(t, cfg.Audio, provider.GetDefaultModelPricing()[name].Audio)
+			resolved, ok := pricing.ResolveAudioPricing(name, nil, provider, time.Now())
+			require.True(t, ok)
+			require.InDelta(t, cfg.Audio.PromptRatio, resolved.PromptRatio, 1e-9)
+			require.InDelta(t, cfg.Audio.CompletionRatio, resolved.CompletionRatio, 1e-9)
 		})
 	}
 }
 
-func TestAllRealtimeModelsHaveAudioPricingConfig(t *testing.T) {
-	t.Parallel()
-
-	realtimeModels := []string{
-		"gpt-realtime-1.5",
-		"gpt-realtime-mini",
-		"gpt-realtime",
-		"gpt-4o-realtime-preview",
-		"gpt-4o-realtime-preview-2025-06-03",
-		"gpt-4o-mini-realtime-preview",
-		"gpt-4o-mini-realtime-preview-2024-12-17",
-	}
-
-	for _, modelName := range realtimeModels {
-		t.Run(modelName, func(t *testing.T) {
-			cfg, ok := openai.ModelRatios[modelName]
-			require.True(t, ok, "%s not in ModelRatios", modelName)
-			require.NotNil(t, cfg.Audio, "%s missing Audio pricing config", modelName)
-			require.Greater(t, cfg.Audio.PromptRatio, 1.0,
-				"%s AudioPromptRatio should be > 1 (audio is more expensive than text)", modelName)
-			require.Greater(t, cfg.Audio.CompletionRatio, 0.0,
-				"%s AudioCompletionRatio should be > 0", modelName)
-		})
-	}
-}
-
-// ==========================================================================
-// Section 2: What a session costs
-//
-// The amounts are computed by hand from the published prices per 1M tokens, at
+// The amounts below are computed by hand from the published prices per 1M tokens, at
 // 500,000 quota per USD: $1.00 per 1M is 0.5 quota per token.
 //
 //	model                    text in  text out  audio in  audio out
 //	gpt-realtime-1.5         $4: 2    $16: 8    $32: 16   $64: 32
 //	gpt-realtime-mini        $0.60    $2.40     $10: 5    $20: 10
 //	gpt-4o-realtime-preview  $5: 2.5  $20: 10   $40: 20   $80: 40
-// ==========================================================================
 
 // sessionTokens are the token counts of a finished session.
 type sessionTokens struct {
@@ -304,55 +227,5 @@ func TestRealtimeReservationPrice(t *testing.T) {
 	} {
 		ratio := pricing.GetModelRatioWithThreeLayers(tc.model, nil, provider)
 		require.Equal(t, tc.want, estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: tc.model, ModelRatio: ratio, GroupRatio: tc.group, PricingAdaptor: provider}), "%s for group %g", tc.model, tc.group)
-	}
-}
-
-// ==========================================================================
-// Section 3: Audio pricing resolves via adaptor
-// ==========================================================================
-
-func TestAudioPricingResolvesViaAdaptor(t *testing.T) {
-	t.Parallel()
-
-	pricingAdaptor := relay.GetAdaptor(0) // OpenAI
-
-	for _, modelName := range []string{
-		"gpt-realtime-1.5",
-		"gpt-realtime-mini",
-		"gpt-4o-realtime-preview",
-		"gpt-4o-mini-realtime-preview",
-	} {
-		t.Run(modelName, func(t *testing.T) {
-			cfg, ok := pricing.ResolveAudioPricing(modelName, nil, pricingAdaptor, time.Now())
-			require.True(t, ok, "%s: ResolveAudioPricing should succeed", modelName)
-			require.NotNil(t, cfg)
-			require.Greater(t, cfg.PromptRatio, 1.0,
-				"%s: audio prompt ratio should be > 1", modelName)
-			require.Greater(t, cfg.CompletionRatio, 0.0,
-				"%s: audio completion ratio should be > 0", modelName)
-		})
-	}
-}
-
-// Verify adaptor.GetDefaultModelPricing returns Audio config for realtime models
-func TestAdaptorDefaultPricingIncludesAudio(t *testing.T) {
-	t.Parallel()
-
-	adaptorInstance := relay.GetAdaptor(0)
-	require.NotNil(t, adaptorInstance)
-
-	// Verify it implements the Adaptor interface
-	var _ adaptor.Adaptor = adaptorInstance
-
-	defaults := adaptorInstance.GetDefaultModelPricing()
-	require.NotNil(t, defaults)
-
-	for _, modelName := range []string{
-		"gpt-realtime-1.5",
-		"gpt-realtime-mini",
-	} {
-		cfg, ok := defaults[modelName]
-		require.True(t, ok, "%s not in default pricing", modelName)
-		require.NotNil(t, cfg.Audio, "%s: Audio config missing in default pricing", modelName)
 	}
 }

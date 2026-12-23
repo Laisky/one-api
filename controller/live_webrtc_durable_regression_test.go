@@ -146,7 +146,7 @@ func TestGPTLiveUnconfirmedReservationIsRefunded(t *testing.T) {
 	env := newLiveEnv(t, liveTestQuota)
 	row := env.seed(model.LiveSessionCreating, func(*model.LiveSession) {})
 	hold := &liveHold{}
-	hold.initHold(context.Background(), env.logger, "GPT-Live session", nil, row)
+	hold.initHold(context.Background(), env.logger, liveAPI, nil, row)
 	// The row exists already, so this write fails while the reservation is stored.
 	err := hold.open(nil, liveTestDurationHold, nil)
 	require.Error(t, err)

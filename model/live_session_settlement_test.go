@@ -56,7 +56,7 @@ func TestLiveSessionSettlementMovesMoneyExactlyOnce(t *testing.T) {
 			}
 			require.ErrorIs(t, ExtendLiveSessionReservation(ctx, id, "owner-a", wallet.token.Id, wallet.user.Id, 10), ErrLiveSessionLeaseLost)
 			require.ErrorIs(t, CheckpointLiveSession(ctx, id, "owner-a", LiveSessionCheckpoint{CommittedQuota: 1, LedgerState: `{}`, LeaseUntilMs: time.Now().UTC().UnixMilli() + 1000}), ErrLiveSessionLeaseLost)
-			claimed, err := ClaimExpiredLiveSessions(ctx, "late", time.Now().UTC().UnixMilli()+3_600_000, 1000, 0)
+			claimed, err := ClaimExpiredLiveSessions(ctx, "late", time.Now().UTC().UnixMilli()+3_600_000, 1000, 16)
 			require.NoError(t, err)
 			require.Empty(t, claimed)
 			assertCharged()

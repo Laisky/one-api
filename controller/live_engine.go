@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"math"
 	"sync/atomic"
 	"time"
@@ -62,6 +63,21 @@ func currentLiveTimings() liveEngineTimings {
 		return *configured
 	}
 	return defaultLiveEngineTimings()
+}
+
+// retry repeats a durable write that later work depends on. Parameters: ctx is not bound
+// to a request and write writes within its context. Returns: the last error; a lost lease
+// is final.
+func (t liveEngineTimings) retry(ctx context.Context, write func(context.Context) error) error {
+	for attempt := 1; ; attempt++ {
+		writeCtx, cancel := context.WithTimeout(ctx, t.Write)
+		err := write(writeCtx)
+		cancel()
+		if err == nil || attempt == liveActivationAttempts || errors.Is(err, model.ErrLiveSessionLeaseLost) {
+			return err
+		}
+		time.Sleep(t.SettleRetry / 4)
+	}
 }
 
 const (

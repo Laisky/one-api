@@ -37,12 +37,8 @@ const liveStoppingCode = "gateway_shutdown"
 var errLiveStopping = errors.New("the gateway is shutting down")
 
 // liveSessionLifecycle holds the background-worker context that sessions run under;
-// it is cancelled at shutdown. The context is wrapped in a fixed type because
-// atomic.Value rejects stores of different concrete types.
-var liveSessionLifecycle atomic.Value
-
-// liveLifecycleHolder is the fixed type stored in liveSessionLifecycle.
-type liveLifecycleHolder struct{ ctx context.Context }
+// it is cancelled at shutdown.
+var liveSessionLifecycle atomic.Pointer[context.Context]
 
 // SetLiveSessionLifecycleContext installs the background-worker lifecycle context.
 // At shutdown WebRTC and SIP sessions are released for adoption by another instance,
@@ -50,15 +46,15 @@ type liveLifecycleHolder struct{ ctx context.Context }
 // settled. Parameters: ctx is the worker context cancelled at shutdown. Returns: none.
 func SetLiveSessionLifecycleContext(ctx context.Context) {
 	if ctx != nil {
-		liveSessionLifecycle.Store(liveLifecycleHolder{ctx: ctx})
+		liveSessionLifecycle.Store(&ctx)
 	}
 }
 
 // liveSessionLifecycleContext returns the installed lifecycle context, or a
 // never-cancelled one in tests and tools. Parameters: none. Returns: the context.
 func liveSessionLifecycleContext() context.Context {
-	if holder, ok := liveSessionLifecycle.Load().(liveLifecycleHolder); ok && holder.ctx != nil {
-		return holder.ctx
+	if ctx := liveSessionLifecycle.Load(); ctx != nil {
+		return *ctx
 	}
 	return context.Background()
 }
@@ -73,7 +69,7 @@ func RunLiveSessionRecovery(ctx context.Context) {
 	var lastSweep time.Time
 	for {
 		recoverLiveSessions(ctx)
-		if model.DB != nil && time.Since(lastSweep) >= liveSessionRetentionEvery {
+		if time.Since(lastSweep) >= liveSessionRetentionEvery {
 			lastSweep = time.Now()
 			cutoff := time.Now().UTC().Add(-liveSessionRetention).UnixMilli()
 			if deleted, err := model.DeleteFinishedLiveSessions(ctx, cutoff, 1000); err != nil {
@@ -95,13 +91,8 @@ func RunLiveSessionRecovery(ctx context.Context) {
 // context. Returns: none; a session that cannot be recovered now is claimed again
 // when this pass's lease expires.
 func recoverLiveSessions(ctx context.Context) {
-	if model.DB == nil {
-		return
-	}
-	if model.LOG_DB != nil {
-		if err := model.FlushLiveSessionLogs(ctx); err != nil && ctx.Err() == nil {
-			logger.Logger.Warn("GPT-Live consume log delivery failed", zap.String("error", err.Error()))
-		}
+	if err := model.FlushLiveSessionLogs(ctx); err != nil && ctx.Err() == nil {
+		logger.Logger.Warn("GPT-Live consume log delivery failed", zap.String("error", err.Error()))
 	}
 	claimed, err := model.ClaimExpiredLiveSessions(ctx, newLiveOwner(), time.Now().UTC().UnixMilli(),
 		currentLiveTimings().Lease.Milliseconds(), liveSessionRecoveryBatch)
@@ -125,7 +116,7 @@ func adoptVoiceSession(record *model.LiveSession) (func(context.Context), error)
 	if detail, planned := record.PlannedRefund(); planned {
 		ctx, lg := adoptedSessionContext(record)
 		hold := &liveHold{}
-		hold.initHold(ctx, lg, "session", nil, *record)
+		hold.initHold(ctx, lg, voiceAPI{noun: "session"}, nil, *record)
 		return func(context.Context) { hold.refundAs(detail) }, nil
 	}
 	if record.Surface == model.LiveSurfaceRealtime {
@@ -192,22 +183,16 @@ func (e *liveEngine) enrol() {
 	if e.isLost() {
 		return
 	}
-	logID := model.RecordProvisionalConsumeLog(e.ctx, e.consumeLog(), max(e.reserved, 1))
+	logID := model.RecordProvisionalConsumeLog(e.ctx, e.record.ConsumeLog(), max(e.reserved, 1))
 	if logID <= 0 {
 		return
 	}
-	var err error
-	for attempt := range liveActivationAttempts {
-		if attempt > 0 {
-			time.Sleep(e.timings.SettleRetry / 4)
-		}
-		ctx, cancel := context.WithTimeout(e.ctx, e.timings.Write)
-		err = model.LinkLiveSessionLog(ctx, e.id, e.owner, logID)
-		cancel()
-		if err == nil {
-			e.record.ProvisionalLogID = logID
-			return
-		}
+	err := e.timings.retry(e.ctx, func(ctx context.Context) error {
+		return model.LinkLiveSessionLog(ctx, e.id, e.owner, logID)
+	})
+	if err == nil {
+		e.record.ProvisionalLogID = logID
+		return
 	}
 	e.lg.Warn("GPT-Live session has no consume log", zap.String("live_session_id", e.id), zap.String("error", err.Error()))
 	ctx, cancel := context.WithTimeout(e.ctx, e.timings.Write)

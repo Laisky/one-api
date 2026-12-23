@@ -17,7 +17,10 @@ import (
 	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/meta"
+	quotautil "github.com/Laisky/one-api/relay/quota"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // liveHold is the durable, leased quota reservation of one voice session: a GPT-Live
@@ -26,10 +29,9 @@ import (
 // settlement exactly once. What the session costs is decided by the accounting that
 // embeds it. It never retains a gin context.
 type liveHold struct {
-	ctx context.Context
-	lg  glog.Logger
-	// noun names the kind of session in messages to the caller.
-	noun    string
+	ctx     context.Context
+	lg      glog.Logger
+	api     voiceAPI
 	id      string
 	owner   string
 	meta    *meta.Meta
@@ -59,10 +61,10 @@ type liveHold struct {
 }
 
 // initHold prepares the hold of a recorded session. Parameters: ctx is detached and
-// carries the logger, lg logs, noun names the kind of session, relayMeta is its route and
-// record its row, whose LeaseOwner owns the hold. Returns: none.
-func (e *liveHold) initHold(ctx context.Context, lg glog.Logger, noun string, relayMeta *meta.Meta, record model.LiveSession) {
-	e.ctx, e.lg, e.noun, e.meta = ctx, lg, noun, relayMeta
+// carries the logger, lg logs, api is the provider API, relayMeta the route and record the
+// row, whose LeaseOwner owns the hold. Returns: none.
+func (e *liveHold) initHold(ctx context.Context, lg glog.Logger, api voiceAPI, relayMeta *meta.Meta, record model.LiveSession) {
+	e.ctx, e.lg, e.api, e.meta = ctx, lg, api, relayMeta
 	e.id, e.owner, e.record, e.reserved = record.ID, record.LeaseOwner, record, record.ReservedQuota
 	e.timings, e.started = currentLiveTimings(), time.UnixMilli(record.StartedAtMs).UTC()
 	e.leaseUntil = time.UnixMilli(record.LeaseUntilMs)
@@ -204,7 +206,7 @@ func (e *liveHold) markLost() {
 		e.lg.Warn("live session is owned by another instance", zap.String("live_session_id", e.id))
 		e.disown()
 	})
-	e.Stop(&openai.LiveStop{Code: "session_ownership_lost", Message: "the " + e.noun + " is managed by another gateway instance"})
+	e.Stop(&openai.LiveStop{Code: "session_ownership_lost", Message: "the " + e.api.noun + " is managed by another gateway instance"})
 }
 
 // isLost reports whether another owner holds the session. It takes no parameters.
@@ -238,16 +240,7 @@ func (e *liveHold) activateAs(providerID string, video bool) error {
 // activateRetrying is activateAs with a few attempts, because a session that no row
 // names could not be followed after a crash. Parameters and returns: as activateAs.
 func (e *liveHold) activateRetrying(providerID string, video bool) error {
-	var err error
-	for attempt := range liveActivationAttempts {
-		if attempt > 0 {
-			time.Sleep(e.timings.SettleRetry / 4)
-		}
-		if err = e.activateAs(providerID, video); err == nil || e.isLost() {
-			return err
-		}
-	}
-	return err
+	return e.timings.retry(e.ctx, func(context.Context) error { return e.activateAs(providerID, video) })
 }
 
 // startBeats begins periodic work. Parameters: beat runs at every heartbeat with its
@@ -304,14 +297,14 @@ func (e *liveHold) coverLocked(need int64, increment, owed func() int64) {
 		// Insufficient quota is a client condition: WARN without a stack.
 		e.lg.Warn("live session budget exhausted", zap.String("live_session_id", e.id), zap.String("error", err.Error()),
 			zap.Int64("reserved_quota", e.reserved), zap.Int64("required_quota", need))
-		e.Stop(&openai.LiveStop{Code: "insufficient_quota", Message: "insufficient quota to continue the " + e.noun})
+		e.Stop(&openai.LiveStop{Code: "insufficient_quota", Message: "insufficient quota to continue the " + e.api.noun})
 	default:
 		// A transient failure is tolerated while the reservation still covers what the
 		// session has already cost.
 		e.lg.Warn("live session budget extension failed", zap.String("live_session_id", e.id), zap.String("error", err.Error()))
 		if owed() > e.reserved {
 			e.unfunded = shortfall
-			e.Stop(&openai.LiveStop{Code: "billing_unavailable", Message: "the gateway cannot reserve quota for the " + e.noun})
+			e.Stop(&openai.LiveStop{Code: "billing_unavailable", Message: "the gateway cannot reserve quota for the " + e.api.noun})
 		}
 	}
 }
@@ -414,12 +407,28 @@ func (e *liveHold) commitLocked(state string, total int64, evidence []byte, deta
 	return true
 }
 
-// consumeLog returns the identity columns of the session's consume log. It takes no
-// parameters.
-func (e *liveHold) consumeLog() *model.Log {
-	record := &e.record
-	return &model.Log{UserId: record.UserID, UserUUID: model.StringPtrIfNotEmpty(record.UserUUID), Username: record.Username,
-		ChannelId: record.ChannelID, ChannelUUID: model.StringPtrIfNotEmpty(record.ChannelUUID), ModelName: record.Model,
-		OriginModelName: record.OriginModel, TokenName: record.TokenName, TokenUUID: model.StringPtrIfNotEmpty(record.TokenUUID),
-		IsStream: true, RequestId: record.RequestID, TraceId: record.TraceID}
+// settlementLog completes the consume-log projection of a settlement. Parameters: metadata
+// is the evidence of the price and may be nil, result the price, content the description,
+// end the end of the session, total the charge and carried the part of it that stands for
+// unreadable evidence; the caller holds e.mu. Returns: the projection.
+func (e *liveHold) settlementLog(metadata model.LogMetadata, result quotautil.ComputeResult, content string, end time.Time, total, carried int64) model.ConsumeLogReconcileDetail {
+	if metadata == nil {
+		metadata = model.LogMetadata{}
+	}
+	metadata["live_session_id"], metadata["live_transport"] = e.id, e.record.Transport
+	metadata["realtime_budget_reserved"], metadata["realtime_budget_top_ups"] = e.reserved, e.topUps
+	if e.unfunded > 0 {
+		metadata["realtime_budget_exhausted"], metadata["realtime_budget_unfunded_estimate"] = true, e.unfunded
+	}
+	if reason := e.StopReason(); reason != nil {
+		metadata["live_stop_reason"] = reason.Code
+	}
+	if carried > 0 {
+		metadata["live_unreadable_evidence_quota"] = carried
+	}
+	metadata[model.LogMetadataKeyUserAPIFormat] = relaymode.String(e.api.mode)
+	metadata[model.LogMetadataKeyUpstreamAPIFormat] = apitype.String(e.meta.APIType)
+	return model.ConsumeLogReconcileDetail{FinalQuota: total, Content: content, PromptTokens: result.PromptTokens,
+		CompletionTokens: result.CompletionTokens, CachedPromptTokens: result.CachedPromptTokens,
+		ElapsedTime: max(end.Sub(e.started), 0).Milliseconds(), Metadata: metadata}
 }

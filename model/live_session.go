@@ -27,6 +27,11 @@ const (
 	LiveSessionFailed   = "failed"
 )
 
+var (
+	openLiveSessionStates     = []string{LiveSessionCreating, LiveSessionActive}
+	finishedLiveSessionStates = []string{LiveSessionSettled, LiveSessionFailed}
+)
+
 // Live session transports. A WebSocket session's primary connection runs
 // through the gateway process and dies with it; WebRTC and SIP sessions keep
 // running without the gateway and are resumed through their sideband.
@@ -50,10 +55,6 @@ const (
 	LiveSessionIDPrefix = "ls_"
 	// MaxLiveSessionLedgerState bounds the persisted realtime ledger JSON (bytes).
 	MaxLiveSessionLedgerState = 2 << 20
-	// DefaultLiveSessionClaimLimit is the recovery batch used when limit <= 0.
-	DefaultLiveSessionClaimLimit = 16
-	// MaxLiveSessionClaimLimit caps one recovery batch.
-	MaxLiveSessionClaimLimit = 100
 	// MaxLiveSessionLeaseMs caps how far in the future any lease may end, so a
 	// unit bug (seconds vs nanoseconds) cannot pin a session to one owner forever.
 	MaxLiveSessionLeaseMs = int64(time.Hour / time.Millisecond)
@@ -158,12 +159,6 @@ func NewLiveSessionID() string { return LiveSessionIDPrefix + uuid.NewString() }
 // and timestamps. Returns: an errkind.Quota error on insufficient balance, or
 // another wrapped error on invalid input or a failed write.
 func ReserveLiveSession(ctx context.Context, s *LiveSession) error {
-	if DB == nil {
-		return errors.New("live session database unavailable")
-	}
-	if s == nil {
-		return errors.New("live session is nil")
-	}
 	if s.ID == "" {
 		s.ID = NewLiveSessionID()
 	}
@@ -179,21 +174,16 @@ func ReserveLiveSession(ctx context.Context, s *LiveSession) error {
 	s.State = LiveSessionCreating
 	s.CreatedAtMs, s.UpdatedAtMs = now, now
 	var tokenKey string
-	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
+	if err := liveTransaction(ctx, DB, func(tx *gorm.DB) (err error) {
 		tokenKey = ""
-		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := tx.Create(s).Error; err != nil {
-				return errors.Wrap(err, "insert live session")
-			}
-			if s.InitialQuota == 0 {
-				return nil
-			}
-			key, err := debitLiveSessionWallet(tx, s.TokenID, s.UserID, s.InitialQuota)
-			tokenKey = key
-			return err
-		}))
-	})
-	if err != nil {
+		if err := tx.Create(s).Error; err != nil {
+			return errors.Wrap(err, "insert live session")
+		}
+		if s.InitialQuota > 0 {
+			tokenKey, err = debitLiveSessionWallet(tx, s.TokenID, s.UserID, s.InitialQuota)
+		}
+		return err
+	}); err != nil {
 		return errors.Wrap(err, "reserve live session")
 	}
 	if tokenKey != "" {
@@ -251,9 +241,6 @@ type LiveSessionCheckpoint struct {
 // ErrLiveSessionLeaseLost (wrapped) when the fence matches no row, or another
 // wrapped error.
 func CheckpointLiveSession(ctx context.Context, id, owner string, point LiveSessionCheckpoint) error {
-	if err := validateLiveSessionKey(id, owner); err != nil {
-		return errors.Wrap(err, "checkpoint live session")
-	}
 	if err := validateLiveSessionQuota(point.CommittedQuota); err != nil {
 		return errors.Wrap(err, "checkpoint live session committed quota")
 	}
@@ -270,8 +257,7 @@ func CheckpointLiveSession(ctx context.Context, id, owner string, point LiveSess
 	if point.Vouched {
 		values["vouched_until_ms"] = point.LeaseUntilMs
 	}
-	return guardedLiveSessionUpdate(ctx, "checkpoint live session", "id = ? AND state IN ? AND lease_owner = ?",
-		[]any{id, []string{LiveSessionCreating, LiveSessionActive}, owner}, values)
+	return updateHeldLiveSession(ctx, "checkpoint live session", id, owner, values)
 }
 
 // AttachLiveSessionLog links the provisional consume log that settlement will
@@ -279,14 +265,10 @@ func CheckpointLiveSession(ctx context.Context, id, owner string, point LiveSess
 // lease holder and logID is the provisional log row. Returns:
 // ErrLiveSessionLeaseLost (wrapped) or another wrapped error.
 func AttachLiveSessionLog(ctx context.Context, id, owner string, logID int) error {
-	if err := validateLiveSessionKey(id, owner); err != nil {
-		return errors.Wrap(err, "attach live session log")
-	}
 	if logID <= 0 {
 		return errors.New("attach live session log: invalid log id")
 	}
-	return guardedLiveSessionUpdate(ctx, "attach live session log", "id = ? AND state IN ? AND lease_owner = ?",
-		[]any{id, []string{LiveSessionCreating, LiveSessionActive}, owner}, map[string]any{"provisional_log_id": logID})
+	return updateHeldLiveSession(ctx, "attach live session log", id, owner, map[string]any{"provisional_log_id": logID})
 }
 
 // ExtendLiveSessionReservation debits amount from the session's token and its
@@ -301,9 +283,6 @@ func AttachLiveSessionLog(ctx context.Context, id, owner string, logID int) erro
 // fence). Returns: ErrLiveSessionLeaseLost (wrapped) when the fence matches no
 // row, an errkind.Quota error on insufficient balance, or another wrapped error.
 func ExtendLiveSessionReservation(ctx context.Context, id, owner string, tokenID, userID int, amount int64) error {
-	if DB == nil {
-		return errors.New("live session database unavailable")
-	}
 	if err := validateLiveSessionKey(id, owner); err != nil {
 		return errors.Wrap(err, "extend live session reservation")
 	}
@@ -314,35 +293,21 @@ func ExtendLiveSessionReservation(ctx context.Context, id, owner string, tokenID
 		return errors.Wrap(err, "extend live session reservation amount")
 	}
 	var tokenKey string
-	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
-		tokenKey = ""
-		return errors.WithStack(DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// The session row is written first: a lost lease never touches the
-			// wallet, and SQLite takes its write lock before the reads below.
-			if err := applyGuardedLiveSessionUpdate(tx,
-				"id = ? AND lease_owner = ? AND state IN ? AND token_id = ? AND user_id = ?",
-				[]any{id, owner, []string{LiveSessionCreating, LiveSessionActive}, tokenID, userID},
-				map[string]any{"reserved_quota": gorm.Expr("reserved_quota + ?", amount)}); err != nil {
-				return err
-			}
-			if amount == 0 {
-				return nil
-			}
-			key, err := debitLiveSessionWallet(tx, tokenID, userID, amount)
-			if err != nil {
-				return err
-			}
-			tokenKey = key
-			return nil
-		}))
-	})
-	if err != nil {
+	if err := liveTransaction(ctx, DB, func(tx *gorm.DB) error {
+		// The session row is written first: a lost lease never touches the
+		// wallet, and SQLite takes its write lock before the reads below.
+		err := applyGuardedLiveSessionUpdate(tx, "id = ? AND lease_owner = ? AND state IN ? AND token_id = ? AND user_id = ?",
+			[]any{id, owner, openLiveSessionStates, tokenID, userID}, map[string]any{"reserved_quota": gorm.Expr("reserved_quota + ?", amount)})
+		if err == nil && amount > 0 {
+			tokenKey, err = debitLiveSessionWallet(tx, tokenID, userID, amount)
+		}
+		return err
+	}); err != nil {
 		return errors.Wrap(err, "extend live session reservation")
 	}
-	if amount == 0 {
-		return nil
+	if amount > 0 {
+		refreshLiveSessionPayerCaches(ctx, id, userID, tokenKey)
 	}
-	refreshLiveSessionPayerCaches(ctx, id, userID, tokenKey)
 	return nil
 }
 
@@ -394,29 +359,20 @@ func checkLiveSessionWallet(tx *gorm.DB, tokenID, userID int, tokenAmount, userA
 // compare-and-swap on the exact lease it read, so concurrent claimers never both
 // win the same row. Parameters: ctx bounds the work, owner is the new lease
 // holder, nowMs is the current UTC time in milliseconds, leaseMs the new lease
-// length (1..MaxLiveSessionLeaseMs) and limit the batch size (<= 0 means
-// DefaultLiveSessionClaimLimit, capped at MaxLiveSessionClaimLimit). Returns:
-// the rows this call claimed, with updated lease fields, and a wrapped error.
+// length (1..MaxLiveSessionLeaseMs) and limit the batch size. Returns: the rows this call claimed, with updated lease fields, and a wrapped error.
 // When a claim write fails midway, rows claimed so far are returned with the
 // error; the caller should still monitor them (otherwise they become claimable
 // again after leaseMs).
 func ClaimExpiredLiveSessions(ctx context.Context, owner string, nowMs int64, leaseMs int64, limit int) ([]LiveSession, error) {
-	if DB == nil {
-		return nil, errors.New("live session database unavailable")
-	}
 	if err := validateLiveSessionOwner(owner); err != nil {
 		return nil, errors.Wrap(err, "claim expired live sessions")
 	}
 	if nowMs <= 0 || leaseMs <= 0 || leaseMs > MaxLiveSessionLeaseMs {
 		return nil, errors.Errorf("claim expired live sessions: invalid now %d or lease %d", nowMs, leaseMs)
 	}
-	if limit <= 0 {
-		limit = DefaultLiveSessionClaimLimit
-	}
-	limit = min(limit, MaxLiveSessionClaimLimit)
 	var candidates []LiveSession
 	if err := DB.WithContext(ctx).
-		Where("state IN ? AND lease_until_ms <= ?", []string{LiveSessionCreating, LiveSessionActive}, nowMs).
+		Where("state IN ? AND lease_until_ms <= ?", openLiveSessionStates, nowMs).
 		Order("lease_until_ms ASC").Limit(limit).Find(&candidates).Error; err != nil {
 		return nil, errors.Wrap(err, "find expired live sessions")
 	}
@@ -458,22 +414,13 @@ func ClaimExpiredLiveSessions(ctx context.Context, owner string, nowMs int64, le
 // ErrLiveSessionLeaseLost (wrapped) when the fence matches no row, or another
 // wrapped error.
 func ReleaseLiveSessionLease(ctx context.Context, id, owner string) error {
-	if err := validateLiveSessionKey(id, owner); err != nil {
-		return errors.Wrap(err, "release live session lease")
-	}
-	return guardedLiveSessionUpdate(ctx, "release live session lease",
-		"id = ? AND lease_owner = ? AND state IN ?",
-		[]any{id, owner, []string{LiveSessionCreating, LiveSessionActive}},
-		map[string]any{"lease_until_ms": int64(0)})
+	return updateHeldLiveSession(ctx, "release live session lease", id, owner, map[string]any{"lease_until_ms": int64(0)})
 }
 
 // GetLiveSession reads one live session by gateway ID. Parameters: ctx bounds
 // the read and id is the gateway session ID. Returns: the session, or a wrapped
 // error (wrapping gorm.ErrRecordNotFound when absent).
 func GetLiveSession(ctx context.Context, id string) (*LiveSession, error) {
-	if DB == nil {
-		return nil, errors.New("live session database unavailable")
-	}
 	if !liveSessionIDPattern.MatchString(id) {
 		return nil, errors.New("get live session: invalid live session id")
 	}
@@ -490,9 +437,6 @@ func GetLiveSession(ctx context.Context, id string) (*LiveSession, error) {
 // providerSessionID the ID the caller knows. Returns: the session, or a wrapped error
 // (wrapping gorm.ErrRecordNotFound when the caller owns no such session).
 func FindOwnedLiveSession(ctx context.Context, userID int, surface, providerSessionID string) (*LiveSession, error) {
-	if DB == nil {
-		return nil, errors.New("live session database unavailable")
-	}
 	if userID <= 0 || !liveProviderSessionIDPattern.MatchString(providerSessionID) {
 		return nil, errors.Wrap(gorm.ErrRecordNotFound, "find live session: invalid provider session id")
 	}
@@ -506,22 +450,36 @@ func FindOwnedLiveSession(ctx context.Context, userID int, surface, providerSess
 	return &session, nil
 }
 
+// liveTransaction runs write in one transaction of db, and again while SQLite is busy, so
+// write must set anew whatever it reports. Parameters: ctx bounds the work. Returns: the
+// error of the last attempt, after which nothing is written.
+func liveTransaction(ctx context.Context, db *gorm.DB, write func(tx *gorm.DB) error) error {
+	return runWithSQLiteBusyRetryForDB(ctx, db, func() error {
+		return errors.WithStack(db.WithContext(ctx).Transaction(write))
+	})
+}
+
+// updateHeldLiveSession updates an open session under its owner's lease. Parameters: ctx
+// bounds the write, action names the operation for error context, id/owner identify the
+// session and lease holder and values are the columns to set. Returns:
+// ErrLiveSessionLeaseLost (wrapped) when the session is not open under owner, or another
+// wrapped error.
+func updateHeldLiveSession(ctx context.Context, action, id, owner string, values map[string]any) error {
+	if err := validateLiveSessionKey(id, owner); err != nil {
+		return errors.Wrap(err, action)
+	}
+	return guardedLiveSessionUpdate(ctx, action, "id = ? AND lease_owner = ? AND state IN ?", []any{id, owner, openLiveSessionStates}, values)
+}
+
 // guardedLiveSessionUpdate runs one fenced UPDATE on DB with SQLite busy
 // retries. Parameters: ctx bounds the write, action names the operation for
 // error context, guard/args form the parameterized WHERE fence and values are
 // the columns to set. Returns: ErrLiveSessionLeaseLost (wrapped) when the fence
 // matches no row, or another wrapped error.
 func guardedLiveSessionUpdate(ctx context.Context, action, guard string, args []any, values map[string]any) error {
-	if DB == nil {
-		return errors.New("live session database unavailable")
-	}
-	err := runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
+	return errors.Wrap(runWithSQLiteBusyRetryForDB(ctx, DB, func() error {
 		return applyGuardedLiveSessionUpdate(DB.WithContext(ctx), guard, args, values)
-	})
-	if err != nil {
-		return errors.Wrap(err, action)
-	}
-	return nil
+	}), action)
 }
 
 // applyGuardedLiveSessionUpdate applies values to the single row matched by
@@ -667,28 +625,27 @@ func clipLiveSessionSnapshot(value string, limit int) string {
 
 // DeleteFinishedLiveSessions removes settled and failed session rows whose
 // consume log was delivered and that were last updated before beforeMs, at most
-// limit rows per call, so the table stays bounded. Parameters: ctx bounds the delete, beforeMs is the UTC cutoff in
-// milliseconds and limit caps the batch (1..1000). Returns: rows deleted.
+// limit rows per call, so the table stays bounded. Parameters: ctx bounds the delete,
+// beforeMs is the UTC cutoff in milliseconds and limit caps the batch. Returns: rows
+// deleted.
 func DeleteFinishedLiveSessions(ctx context.Context, beforeMs int64, limit int) (int64, error) {
-	if beforeMs <= 0 {
-		return 0, errors.New("live session retention cutoff must be positive")
-	}
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
-	}
+	rows, err := deleteOldestLiveRows(ctx, &LiveSession{}, "updated_at_ms", limit,
+		"state IN ? AND log_recorded = ? AND updated_at_ms < ?", finishedLiveSessionStates, true, beforeMs)
+	return rows, errors.Wrap(err, "delete finished live sessions")
+}
+
+// deleteOldestLiveRows removes the rows of one table that match a condition which stays true
+// once it is. The keys are read first, because not every database supports a limited DELETE.
+// Parameters: ctx bounds the delete, row names the table, order is its trusted time column,
+// limit caps the batch and where/args form the condition. Returns: rows deleted.
+func deleteOldestLiveRows(ctx context.Context, row any, order string, limit int, where string, args ...any) (int64, error) {
 	var ids []string
-	if err := DB.WithContext(ctx).Model(&LiveSession{}).
-		Where("state IN ? AND log_recorded = ? AND updated_at_ms < ?", []string{LiveSessionSettled, LiveSessionFailed}, true, beforeMs).
-		Order("updated_at_ms ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
-		return 0, errors.Wrap(err, "list finished live sessions")
+	if err := DB.WithContext(ctx).Model(row).Where(where, args...).Order(order+" ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
+		return 0, errors.Wrap(err, "list expired rows")
 	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	result := DB.WithContext(ctx).Where("id IN ? AND state IN ?", ids, []string{LiveSessionSettled, LiveSessionFailed}).
-		Delete(&LiveSession{})
-	if result.Error != nil {
-		return 0, errors.Wrap(result.Error, "delete finished live sessions")
-	}
-	return result.RowsAffected, nil
+	result := DB.WithContext(ctx).Where("id IN ?", ids).Delete(row)
+	return result.RowsAffected, errors.WithStack(result.Error)
 }

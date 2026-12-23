@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -19,6 +18,7 @@ import (
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // RelayLiveSession serves the GPT-Live WebSocket transport at
@@ -48,7 +48,7 @@ func RelayLiveSession(c *gin.Context) {
 		return
 	}
 	if c.GetBool(ctxkey.LiveDeferredChannelSelection) || c.GetInt(ctxkey.ChannelId) == 0 {
-		if err := middleware.SelectLiveSessionChannel(c, startEvent.Model); err != nil {
+		if err := middleware.SelectLiveSessionChannel(c, startEvent.Model, relaymode.Live, nil); err != nil {
 			refuseLiveSession(c, client, err, liveCloseCode(err))
 			return
 		}
@@ -95,9 +95,9 @@ func liveCloseCode(err error) int {
 // admitted settings, dialURL the validated provider URL and startFrame the admitted
 // first frame. Returns: nothing after the session is settled.
 func serveLiveWebSocket(c *gin.Context, client *websocket.Conn, admission *liveAdmission, policy *openai.LiveSessionPolicy, dialURL string, startFrame []byte) {
-	start, relayMeta := time.Now(), admission.meta
-	routing := snapshotRealtimeRouting(c)
-	defer PrometheusMonitor.RecordChannelRequest(relayMeta)()
+	relayMeta := admission.meta
+	attempt := beginSessionAttempt(c, relayMeta, 1)
+	defer attempt.finish()
 	err := servesLive(relayMeta)
 	var engine *liveEngine
 	if err == nil {
@@ -105,12 +105,10 @@ func serveLiveWebSocket(c *gin.Context, client *websocket.Conn, admission *liveA
 	}
 	if err != nil {
 		refuseLiveSession(c, client, err, liveCloseCode(err))
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
 		return
 	}
 
-	attemptClock := time.Now()
-	attemptStarted := attemptClock.UTC()
+	attempt.asked = time.Now()
 	type result struct {
 		failure *rmodel.ErrorWithStatusCode
 		settled liveSettlement
@@ -135,13 +133,12 @@ func serveLiveWebSocket(c *gin.Context, client *websocket.Conn, admission *liveA
 	})
 	outcome := <-done
 	if outcome.failure != nil {
-		processRealtimeStartFailure(c, relayMeta, outcome.failure, routing, attemptStarted, attemptStarted.Add(time.Since(attemptClock)))
+		attempt.fail(outcome.failure)
 		openai.SendLiveError(client, "upstream_connect_failed", "the GPT-Live provider connection failed", websocket.CloseTryAgainLater)
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
 		return
 	}
-	PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, !outcome.settled.Refused, outcome.settled.PromptTokens,
-		outcome.settled.CompletionTokens, float64(outcome.settled.Quota))
+	attempt.served, attempt.quota = !outcome.settled.Refused, float64(outcome.settled.Quota)
+	attempt.promptTokens, attempt.completionTokens = outcome.settled.PromptTokens, outcome.settled.CompletionTokens
 }
 
 // liveRelayMeta returns the routed metadata of a GPT-Live request. Parameters: c is
@@ -164,53 +161,12 @@ func servesLive(relayMeta *meta.Meta) error {
 	return errkind.InvalidRequestErr(errors.New("GPT-Live sessions require a gpt-live model on a native OpenAI channel"))
 }
 
-// liveRefusal is the client-facing form of an error that ended a GPT-Live request.
-type liveRefusal struct {
-	Code, Message string
-	// Client marks an expected outcome, usually one that the caller or its account
-	// caused, which needs no operator attention.
-	Client bool
-}
-
-// describeLiveRefusal classifies the end of a GPT-Live request. Parameters and returns: as
-// describeSessionRefusal.
-func describeLiveRefusal(err error) liveRefusal {
-	return describeSessionRefusal("GPT-Live session", err)
-}
-
-// describeSessionRefusal classifies err without exposing internal details. Parameters:
-// noun names what the caller asked for and err ended the request. Returns: the refusal.
-func describeSessionRefusal(noun string, err error) liveRefusal {
-	var refusal *openai.LiveControlError
-	if errors.As(err, &refusal) {
-		return liveRefusal{Code: refusal.Code, Message: refusal.Message, Client: true}
-	}
-	if errors.Is(err, errLiveStopping) {
-		return liveRefusal{Code: liveStoppingCode, Message: "the gateway is restarting; start the " + noun + " again", Client: true}
-	}
-	message := strings.TrimSpace(err.Error())
-	switch errkind.Of(err) {
-	case errkind.InvalidRequest:
-		return liveRefusal{Code: "invalid_request_error", Message: message, Client: true}
-	case errkind.Forbidden:
-		return liveRefusal{Code: "model_not_allowed", Message: message, Client: true}
-	case errkind.RateLimited:
-		return liveRefusal{Code: "rate_limit_exceeded", Message: message, Client: true}
-	case errkind.InsufficientQuota:
-		return liveRefusal{Code: "insufficient_quota", Message: "insufficient quota for a " + noun, Client: true}
-	case errkind.Config:
-		return liveRefusal{Code: "model_not_available", Message: message}
-	default:
-		return liveRefusal{Code: "internal_error", Message: "the gateway could not start the " + noun}
-	}
-}
-
 // refuseLiveSession reports a refusal before any provider traffic and closes the
 // client. Parameters: c carries the logger, client the upgraded caller, err the
 // refusal and closeCode the WebSocket close status. Returns: nothing.
 func refuseLiveSession(c *gin.Context, client *websocket.Conn, err error, closeCode int) {
 	lg := gmw.GetLogger(c)
-	refusal := describeLiveRefusal(err)
+	refusal := describeSessionRefusal(liveAPI.noun, err)
 	var closed *websocket.CloseError
 	if errors.As(err, &closed) {
 		// The caller left before sending session.start.

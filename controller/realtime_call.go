@@ -10,12 +10,10 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/common/relayctx"
-	"github.com/Laisky/one-api/middleware"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -26,9 +24,6 @@ import (
 	"github.com/Laisky/one-api/relay/realtime"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
-
-// realtimeCallMaxChannels bounds the channels asked to start or accept one call.
-const realtimeCallMaxChannels = 8
 
 // realtimeCallCreation is one admitted request that makes a provider start a Realtime
 // call: a WebRTC offer, or the acceptance of an incoming SIP call.
@@ -53,45 +48,32 @@ func (creation realtimeCallCreation) transport() string {
 // c is the authenticated request. Returns: nothing; 201 with the SDP answer and the
 // Location of the call, or an OpenAI-style error, is written to c.
 func RelayRealtimeCall(c *gin.Context) {
-	body, ok := readRealtimeCallBody(c)
+	body, ok := realtimeCallAPI.readBody(c)
 	if !ok {
 		return
 	}
 	request, err := openai.ParseRealtimeCallRequest(c.GetHeader("Content-Type"), body, c.Request.URL.Query())
 	if err != nil {
-		respondSessionRefusal(c, realtimeCallNoun, err)
+		realtimeCallAPI.refuse(c, err)
 		return
 	}
-	lg := gmw.GetLogger(c)
-	retries := max(config.RetryTimes, 0)
-	var refusal *rmodel.ErrorWithStatusCode
-	for tried, attempt := map[int]bool{}, 1; len(tried) < realtimeCallMaxChannels; tried[c.GetInt(ctxkey.ChannelId)] = true {
-		if err := middleware.SelectUntriedSessionChannel(c, request.Model, relaymode.Realtime, tried); err != nil {
-			if refusal == nil {
-				respondSessionRefusal(c, realtimeCallNoun, err)
-				return
-			}
-			// The provider's refusal explains more than the exhausted channel list.
-			lg.Warn("no other channel can serve the realtime call", zap.String("error", err.Error()))
-			break
-		}
-		if refusal = startRealtimeCall(c, realtimeCallCreation{request: request}, attempt); refusal == nil {
-			return
-		}
-		if isLocalDispatchRefusal(refusal.RawError) {
-			// No provider was asked, so this channel uses up no attempt.
-			continue
+	attempt, retries := 1, max(config.RetryTimes, 0)
+	realtimeCallAPI.askChannels(c, request.Model, func() (*rmodel.ErrorWithStatusCode, bool) {
+		refusal := startRealtimeCall(c, realtimeCallCreation{request: request}, attempt)
+		if refusal == nil || isLocalDispatchRefusal(refusal.RawError) {
+			// Without a request to the provider the channel uses up no attempt.
+			return refusal, true
 		}
 		if attempt == 1 {
 			retries = realtimeRetries(refusal, retries)
 		}
 		if attempt > retries || !realtimeRetryable(c, refusal) {
-			break
+			return refusal, false
 		}
 		attempt++
-		lg.Info("retrying the realtime call on another channel", zap.Int("relay_next_attempt", attempt))
-	}
-	c.JSON(refusal.StatusCode, gin.H{"error": refusal.Error})
+		gmw.GetLogger(c).Info("retrying the realtime call on another channel", zap.Int("relay_next_attempt", attempt))
+		return refusal, true
+	})
 }
 
 // RelayRealtimeCallAccept accepts an incoming SIP call at
@@ -100,7 +82,7 @@ func RelayRealtimeCall(c *gin.Context) {
 // knows it, so the channels that serve the model are asked in turn. Parameters: c is the
 // authenticated request. Returns: nothing; 200 or an error is written to c.
 func RelayRealtimeCallAccept(c *gin.Context) {
-	body, ok := readRealtimeCallBody(c)
+	body, ok := realtimeCallAPI.readBody(c)
 	if !ok {
 		return
 	}
@@ -111,38 +93,15 @@ func RelayRealtimeCallAccept(c *gin.Context) {
 	}
 	request, err := openai.ParseRealtimeCallAccept(body)
 	if err != nil {
-		respondSessionRefusal(c, realtimeCallNoun, err)
+		realtimeCallAPI.refuse(c, err)
 		return
 	}
-	var refusal *rmodel.ErrorWithStatusCode
-	for tried := map[int]bool{}; len(tried) < realtimeCallMaxChannels; tried[c.GetInt(ctxkey.ChannelId)] = true {
-		if err := middleware.SelectUntriedSessionChannel(c, request.Model, relaymode.Realtime, tried); err != nil {
-			if refusal == nil {
-				respondSessionRefusal(c, realtimeCallNoun, err)
-				return
-			}
-			break
-		}
-		refusal = startRealtimeCall(c, realtimeCallCreation{request: request, callID: callID}, len(tried)+1)
-		if refusal == nil {
-			return
-		}
-		if refusal.StatusCode != http.StatusNotFound && !isLocalDispatchRefusal(refusal.RawError) {
-			break
-		}
-	}
-	c.JSON(refusal.StatusCode, gin.H{"error": refusal.Error})
-}
-
-// readRealtimeCallBody reads the body of a call request. Parameters: c is the request.
-// Returns: the body, or false after an error response.
-func readRealtimeCallBody(c *gin.Context) ([]byte, bool) {
-	body, err := common.GetRequestBody(c)
-	if err != nil || len(body) > openai.RealtimeCallMaxBody {
-		respondLiveError(c, http.StatusBadRequest, "invalid_request_error", "the request body must be readable and at most 1 MiB")
-		return nil, false
-	}
-	return body, true
+	number := 0
+	realtimeCallAPI.askChannels(c, request.Model, func() (*rmodel.ErrorWithStatusCode, bool) {
+		number++
+		refusal := startRealtimeCall(c, realtimeCallCreation{request: request, callID: callID}, number)
+		return refusal, refusal != nil && (refusal.StatusCode == http.StatusNotFound || isLocalDispatchRefusal(refusal.RawError))
+	})
 }
 
 // servesRealtimeCalls checks that a routed channel has a call API that the gateway can
@@ -157,17 +116,14 @@ func servesRealtimeCalls(relayMeta *meta.Meta) *rmodel.ErrorWithStatusCode {
 
 // startRealtimeCall funds a call on the routed channel, asks the provider to start it,
 // connects to it and answers the caller. Parameters: c is the routed request, creation the
-// call and attempt the one-based number of the channel. Returns: nil after a response was
+// call and number the one-based number of the channel. Returns: nil after a response was
 // written, or a refusal without a call and without a charge, which the caller must answer.
-func startRealtimeCall(c *gin.Context, creation realtimeCallCreation, attempt int) *rmodel.ErrorWithStatusCode {
-	start, lg := time.Now(), gmw.GetLogger(c)
+func startRealtimeCall(c *gin.Context, creation realtimeCallCreation, number int) *rmodel.ErrorWithStatusCode {
+	lg := gmw.GetLogger(c)
 	relayMeta := liveRelayMeta(c, creation.request.Model)
 	relayMeta.Mode = relaymode.Realtime
-	routing := snapshotRealtimeRouting(c)
-	routing.attempt = attempt
-	defer PrometheusMonitor.RecordChannelRequest(relayMeta)()
-	served := false
-	defer func() { PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, served, 0, 0, 0) }()
+	attempt := beginSessionAttempt(c, relayMeta, number)
+	defer attempt.finish()
 	if refusal := servesRealtimeCalls(relayMeta); refusal != nil {
 		return refusal
 	}
@@ -176,18 +132,14 @@ func startRealtimeCall(c *gin.Context, creation realtimeCallCreation, attempt in
 		lg.Error("realtime call channel changed since it was selected", zap.Int("channel_id", relayMeta.ChannelId), zap.Error(err))
 		return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errVoiceProviderChanged), "upstream_connect_failed", http.StatusBadGateway)
 	}
-	relayMeta = provider
-	engine, send, err := openRealtimeCall(c, relayMeta, creation)
+	attempt.meta = provider
+	engine, send, err := openRealtimeCall(c, provider, creation)
 	if err != nil {
-		respondSessionRefusal(c, realtimeCallNoun, err)
+		realtimeCallAPI.refuse(c, err)
 		return nil
 	}
 
-	attemptClock := time.Now()
-	attemptStarted := attemptClock.UTC()
-	fail := func(failure *rmodel.ErrorWithStatusCode) {
-		processRealtimeStartFailure(c, relayMeta, failure, routing, attemptStarted, attemptStarted.Add(time.Since(attemptClock)))
-	}
+	attempt.asked = time.Now()
 	callCtx, cancel := context.WithTimeout(engine.ctx, liveCreateTimeout)
 	defer cancel()
 	resp, sent, err := send(callCtx)
@@ -197,14 +149,14 @@ func startRealtimeCall(c *gin.Context, creation realtimeCallCreation, attempt in
 	switch {
 	case !sent && err != nil:
 		engine.refund("realtime_call_not_sent")
-		failure := realtimeCallFailure("upstream_connect_failed", "the Realtime provider could not be reached", err)
-		fail(failure)
+		failure := voiceProviderFailure("upstream_connect_failed", "the Realtime provider could not be reached", err)
+		attempt.fail(failure)
 		return failure
 	case err == nil && resp.StatusCode >= http.StatusMultipleChoices && (!sent || !lostLiveAnswer(resp, creation.transport())):
 		// The provider refused the call, or the credential for it: nothing exists.
 		engine.refund("realtime_call_refused")
 		failure := relaycontroller.RelayErrorHandler(resp)
-		fail(failure)
+		attempt.fail(failure)
 		return failure
 	}
 	callID, answer := creation.callID, []byte(nil)
@@ -215,15 +167,15 @@ func startRealtimeCall(c *gin.Context, creation realtimeCallCreation, attempt in
 	}
 	if err != nil {
 		lg.Error("realtime call outcome is unknown", zap.String("live_session_id", engine.id), zap.String("transport", creation.transport()), zap.Error(err))
-		fail(realtimeCallFailure("upstream_error", "the Realtime provider did not confirm the call", err))
-		engine.settleUnconfirmed(callID, attemptStarted)
+		attempt.fail(voiceProviderFailure("upstream_error", "the Realtime provider did not confirm the call", err))
+		engine.settleUnconfirmed(callID, attempt.asked.UTC())
 		respondLiveError(c, http.StatusBadGateway, "upstream_error", "the Realtime provider did not confirm the call")
 		return nil
 	}
 	if !engine.connect(c, callID, creation) {
 		return nil
 	}
-	served = true
+	attempt.served = true
 	c.Header("Access-Control-Expose-Headers", "Location")
 	c.Header("Location", "/v1/realtime/calls/"+callID)
 	if creation.callID != "" {
@@ -233,14 +185,6 @@ func startRealtimeCall(c *gin.Context, creation realtimeCallCreation, attempt in
 	}
 	c.Data(http.StatusCreated, "application/sdp", answer)
 	return nil
-}
-
-// realtimeCallFailure describes a provider request without a usable answer. Parameters:
-// code and message are for the caller and cause is the error, which never contains a
-// credential. Returns: the 502 failure.
-func realtimeCallFailure(code, message string, cause error) *rmodel.ErrorWithStatusCode {
-	return &rmodel.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: rmodel.Error{
-		Message: message, Type: rmodel.ErrorTypeOneAPI, Code: code, RawError: cause}}
 }
 
 // realtimeCallSender sends the request that starts a call. Returns: the provider's answer,
@@ -269,10 +213,7 @@ func openRealtimeCall(c *gin.Context, relayMeta *meta.Meta, creation realtimeCal
 		return nil, nil, errkind.InvalidRequestErr(err)
 	}
 	ctx := relayctx.Detach(c)
-	var channel *model.Channel
-	if value, ok := c.Get(ctxkey.ChannelModel); ok {
-		channel, _ = value.(*model.Channel)
-	}
+	channel, _ := c.Value(ctxkey.ChannelModel).(*model.Channel)
 	group := c.GetFloat64(ctxkey.ChannelRatio)
 	prices := liveSessionPricing(ctx, &clone, channel, group)
 	options := realtimeCallOptions(prices, creation.request.Transcription)

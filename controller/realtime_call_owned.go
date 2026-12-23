@@ -2,45 +2,35 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
-	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 
-	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/middleware"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/realtime"
-	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // runningRealtimeCall loads a call of the caller that has not ended. Parameters: c is the
-// authenticated request and callID the ID that it names. Returns: the call, its route and
-// its provider target, or false after an error response.
-func runningRealtimeCall(c *gin.Context, callID string) (*model.LiveSession, *meta.Meta, *openai.RealtimeCallTarget, bool) {
-	record, relayMeta, _, ok := ownedVoiceSession(c, model.LiveSurfaceRealtime, callID, realtimeCallNoun)
+// authenticated request and callID the ID that it names. Returns: the call and its provider
+// target, or false after an error response.
+func runningRealtimeCall(c *gin.Context, callID string) (*model.LiveSession, *openai.RealtimeCallTarget, bool) {
+	record, relayMeta, _, ok := realtimeCallAPI.running(c, callID)
 	if !ok {
-		return nil, nil, nil, false
-	}
-	if record.State != model.LiveSessionActive {
-		// Its usage is settled, so nothing may run on it any more.
-		respondLiveError(c, http.StatusConflict, "session_ended", "the Realtime call has ended")
-		return nil, nil, nil, false
+		return nil, nil, false
 	}
 	target, err := openai.RealtimeCallTargetFromMeta(relayMeta)
 	if err != nil {
-		respondSessionRefusal(c, realtimeCallNoun, err)
-		return nil, nil, nil, false
+		realtimeCallAPI.refuse(c, err)
+		return nil, nil, false
 	}
-	return record, relayMeta, target, true
+	return record, target, true
 }
 
 // RelayRealtimeCallHangup ends the caller's running call at
@@ -48,8 +38,8 @@ func runningRealtimeCall(c *gin.Context, callID string) (*model.LiveSession, *me
 // final usage. Parameters: c is the authenticated request. Returns: nothing; the
 // provider's answer or an error is written to c.
 func RelayRealtimeCallHangup(c *gin.Context) {
-	if record, _, target, ok := runningRealtimeCall(c, c.Param("call_id")); ok {
-		relayRealtimeCallControl(c, target, record.ProviderSessionID, "hangup", nil, false)
+	if record, target, ok := runningRealtimeCall(c, c.Param("call_id")); ok {
+		controlRealtimeCall(c, target, record.ProviderSessionID, "hangup", nil, false)
 	}
 }
 
@@ -58,88 +48,47 @@ func RelayRealtimeCallHangup(c *gin.Context) {
 // Parameters: c is the authenticated request. Returns: nothing; the provider's answer or an
 // error is written to c.
 func RelayRealtimeCallRefer(c *gin.Context) {
-	body, ok := readRealtimeCallBody(c)
+	body, ok := realtimeCallAPI.readBody(c)
 	if !ok {
 		return
 	}
-	if record, _, target, ok := runningRealtimeCall(c, c.Param("call_id")); ok {
-		relayRealtimeCallControl(c, target, record.ProviderSessionID, "refer", body, false)
+	if record, target, ok := runningRealtimeCall(c, c.Param("call_id")); ok {
+		controlRealtimeCall(c, target, record.ProviderSessionID, "refer", body, false)
 	}
 }
 
 // RelayRealtimeCallReject declines an incoming SIP call at
-// POST /v1/realtime/calls/{call_id}/reject. The call belongs to nobody yet, and knowing its
-// unguessable ID proves access to the project's webhook. It costs nothing. Parameters: c is
-// the authenticated request. Returns: nothing; the provider's answer or an error is written
-// to c.
+// POST /v1/realtime/calls/{call_id}/reject. Parameters: c is the authenticated request.
+// Returns: nothing; the provider's answer or an error is written to c.
 func RelayRealtimeCallReject(c *gin.Context) {
-	body, ok := readRealtimeCallBody(c)
+	body, ok := realtimeCallAPI.readBody(c)
 	if !ok {
 		return
 	}
 	if len(body) == 0 {
 		body = nil // the provider then answers the call with its default status
 	}
-	lg := gmw.GetLogger(c)
-	models, err := model.CacheGetGroupModelsV2(gmw.Ctx(c), c.GetString(ctxkey.Group))
-	if err != nil {
-		respondSessionRefusal(c, realtimeCallNoun, errors.Wrap(err, "list realtime models"))
-		return
-	}
-	tried := map[int]bool{}
-	for _, ability := range models {
-		for (ability.ChannelType == channeltype.OpenAI || ability.ChannelType == channeltype.Azure) &&
-			openai.IsRealtimeModel(ability.Model) && len(tried) < realtimeCallMaxChannels {
-			// A model without an untried channel leaves the others to try.
-			if err := middleware.SelectUntriedSessionChannel(c, ability.Model, relaymode.Realtime, tried); err != nil {
-				lg.Debug("no further channel for a realtime call", zap.String("model", ability.Model), zap.String("error", err.Error()))
-				break
-			}
-			tried[c.GetInt(ctxkey.ChannelId)] = true
-			relayMeta := meta.GetByContext(c)
-			if servesRealtimeCalls(relayMeta) != nil {
-				continue
-			}
-			target, err := openai.RealtimeCallTargetFromMeta(relayMeta)
-			if err != nil {
-				lg.Warn("realtime channel URL is invalid", zap.Int("channel_id", relayMeta.ChannelId), zap.String("error", err.Error()))
-				continue
-			}
-			if relayRealtimeCallControl(c, target, c.Param("call_id"), "reject", body, true) {
-				return
-			}
+	realtimeCallAPI.rejectIncoming(c, func(channelType int, modelName string) bool {
+		return (channelType == channeltype.OpenAI || channelType == channeltype.Azure) && openai.IsRealtimeModel(modelName)
+	}, func(relayMeta *meta.Meta) bool {
+		if servesRealtimeCalls(relayMeta) != nil {
+			return false
 		}
-	}
-	respondLiveError(c, http.StatusNotFound, "session_not_found", "no Realtime channel of this account has this incoming call")
+		target, err := openai.RealtimeCallTargetFromMeta(relayMeta)
+		if err != nil {
+			gmw.GetLogger(c).Warn("realtime channel URL is invalid", zap.Int("channel_id", relayMeta.ChannelId), zap.String("error", err.Error()))
+			return false
+		}
+		return controlRealtimeCall(c, target, c.Param("call_id"), "reject", body, true)
+	})
 }
 
-// relayRealtimeCallControl sends one request about a call and relays its answer.
-// Parameters: c is the request, target the provider account, callID and action the
-// operation, body the JSON document or nil and tryNext whether an unknown call is left to
-// the caller, who may ask another account. Returns: whether a response was written.
-func relayRealtimeCallControl(c *gin.Context, target *openai.RealtimeCallTarget, callID, action string, body []byte, tryNext bool) bool {
-	if body != nil && !json.Valid(body) {
-		respondLiveError(c, http.StatusBadRequest, "invalid_request_error", "the request body must be valid JSON")
-		return true
-	}
-	if !openai.ValidLiveSessionID(callID) {
-		respondLiveError(c, http.StatusNotFound, "session_not_found", "invalid Realtime call ID")
-		return true
-	}
-	ctx, cancel := context.WithTimeout(gmw.Ctx(c), liveControlTimeout)
-	defer cancel()
-	resp, err := target.Control(ctx, callID, action, body)
-	if err != nil {
-		gmw.GetLogger(c).Error("realtime call control failed", zap.String("action", action), zap.Error(err))
-		respondLiveError(c, http.StatusBadGateway, "upstream_error", "the Realtime provider did not answer")
-		return true
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusNotFound && tryNext {
-		return false
-	}
-	relayLiveAnswer(c, resp)
-	return true
+// controlRealtimeCall is realtimeCallAPI.control for one provider account. Parameters: c is
+// the request, target the account, callID the call and action, body and tryNext the
+// voiceControl. Returns: whether a response was written.
+func controlRealtimeCall(c *gin.Context, target *openai.RealtimeCallTarget, callID, action string, body []byte, tryNext bool) bool {
+	return realtimeCallAPI.control(c, voiceControl{action: action, body: body, addressed: openai.ValidLiveSessionID(callID), tryNext: tryNext,
+		send: func(ctx context.Context) (*http.Response, error) { return target.Control(ctx, callID, action, body) }})
 }
 
 // RelayRealtimeCallAttach serves the caller's own server-side connection to its call at
@@ -153,13 +102,13 @@ func RelayRealtimeCallAttach(c *gin.Context) {
 		respondLiveError(c, http.StatusBadRequest, "websocket_required", "connect to a Realtime call with a WebSocket upgrade")
 		return
 	}
-	record, _, target, ok := runningRealtimeCall(c, c.Query("call_id"))
+	record, target, ok := runningRealtimeCall(c, c.Query("call_id"))
 	if !ok {
 		return
 	}
 	ledger, err := realtime.RestoreCallLedger([]byte(record.LedgerState), realtime.CallOptions{Model: record.Model}, time.UnixMilli(record.StartedAtMs))
 	if err != nil {
-		respondSessionRefusal(c, realtimeCallNoun, err)
+		realtimeCallAPI.refuse(c, err)
 		return
 	}
 	upstream, failure := openai.DialRealtimeCall(gmw.Ctx(c), lg, target, record.ProviderSessionID)

@@ -35,9 +35,6 @@ func newLiveGrounding(ctx context.Context, c *gin.Context, m *meta.Meta, pricing
 // name of a tool that Google runs. Returns: the quota of one use, or why the channel does
 // not offer it.
 func (g *liveSpendGate) AdmitHostedTool(name string) (int64, error) {
-	if g.tools == nil {
-		return 0, errors.WithStack(realtime.ErrHostedToolUnpriced)
-	}
 	price, err := g.tools.Admit(name)
 	if err != nil {
 		g.lg.Debug("Gemini Live tool refused by the channel policy", zap.String("tool", name), zap.Error(err))
@@ -52,9 +49,6 @@ func (g *liveSpendGate) priceTools(uses realtime.HostedUses) (int64, error) {
 	if uses.IsZero() {
 		return 0, nil
 	}
-	if g.tools == nil {
-		return 0, errors.Wrap(realtime.ErrUnpriceableInput, "Gemini Live tools without a price")
-	}
 	return min(g.tools.Quota(uses), liveQuotaLimit), nil
 }
 
@@ -63,7 +57,7 @@ func (g *liveSpendGate) priceTools(uses realtime.HostedUses) (int64, error) {
 // Parameters: usage is the sealed ledger, nil when the session never started. Returns:
 // none.
 func (g *liveSpendGate) chargeTools(usage *relaymodel.Usage) {
-	if usage == nil || usage.Realtime == nil || g.tools == nil {
+	if usage == nil || usage.Realtime == nil {
 		return
 	}
 	var counted, estimated realtime.HostedUses

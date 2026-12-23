@@ -283,7 +283,7 @@ func newLiveLedger(policy *openai.LiveSessionPolicy, video bool) *realtime.OpenA
 // engine, owned by record.LeaseOwner.
 func buildLiveEngine(ctx context.Context, lg glog.Logger, admission *liveAdmission, record model.LiveSession, ledger *realtime.OpenAILiveLedger) *liveEngine {
 	engine := &liveEngine{pricing: admission.pricing, tools: admission.priceTools, ledger: ledger}
-	engine.initHold(ctx, lg, "GPT-Live session", admission.meta, record)
+	engine.initHold(ctx, lg, liveAPI, admission.meta, record)
 	return engine
 }
 

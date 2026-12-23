@@ -17,6 +17,7 @@ import (
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // liveTestModel is the GPT-Live model used by these tests.
@@ -213,7 +214,7 @@ func TestSelectLiveSessionChannelSelectsLiveChannel(t *testing.T) {
 	c.Set(ctxkey.AvailableModels, "gpt-live-1,"+liveTestModel)
 	c.Set(ctxkey.LiveDeferredChannelSelection, true)
 
-	require.NoError(t, SelectLiveSessionChannel(c, liveTestModel))
+	require.NoError(t, SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, nil))
 	require.Equal(t, live.Id, c.GetInt(ctxkey.ChannelId))
 	require.Equal(t, channeltype.OpenAI, c.GetInt(ctxkey.Channel))
 	require.Equal(t, liveTestModel, c.GetString(ctxkey.RequestModel))
@@ -233,7 +234,7 @@ func TestSelectLiveSessionChannelRejectsInvalidModel(t *testing.T) {
 	for _, requested := range []string{"", "   ", " " + liveTestModel} {
 		c, _ := newLiveRequestContext(t, "/v1/live/sessions", true, 805)
 		c.Set(ctxkey.Group, "default")
-		err := SelectLiveSessionChannel(c, requested)
+		err := SelectLiveSessionChannel(c, requested, relaymode.Live, nil)
 		require.Error(t, err, "%q", requested)
 		require.Equal(t, errkind.InvalidRequest, errkind.Of(err), "%q", requested)
 		require.Zero(t, c.GetInt(ctxkey.ChannelId))
@@ -243,7 +244,7 @@ func TestSelectLiveSessionChannelRejectsInvalidModel(t *testing.T) {
 	c.Set(ctxkey.Group, "default")
 	c.Set(ctxkey.AvailableModels, "gpt-live-1")
 	c.Set(ctxkey.LiveDeferredChannelSelection, true)
-	err := SelectLiveSessionChannel(c, liveTestModel)
+	err := SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, nil)
 	require.Error(t, err)
 	require.Equal(t, errkind.Forbidden, errkind.Of(err))
 	require.Contains(t, err.Error(), "does not have permission to use the model: "+liveTestModel)
@@ -265,7 +266,7 @@ func TestSelectLiveSessionChannelNoChannel(t *testing.T) {
 	c.Set(ctxkey.Group, "default")
 	c.Set(ctxkey.LiveDeferredChannelSelection, true)
 
-	err := SelectLiveSessionChannel(c, liveTestModel)
+	err := SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, nil)
 	require.Error(t, err)
 	require.Equal(t, errkind.Config, errkind.Of(err))
 	require.Equal(t, "No available channels for Model "+liveTestModel+" under Group default", err.Error())
@@ -290,7 +291,7 @@ func TestSelectLiveSessionChannelPinnedChannel(t *testing.T) {
 	c.Set(ctxkey.Group, "default")
 	c.Set(ctxkey.SpecificChannelId, pinned.Id)
 	c.Set(ctxkey.LiveDeferredChannelSelection, true)
-	require.NoError(t, SelectLiveSessionChannel(c, liveTestModel))
+	require.NoError(t, SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, nil))
 	require.Equal(t, pinned.Id, c.GetInt(ctxkey.ChannelId))
 	require.False(t, c.GetBool(ctxkey.LiveDeferredChannelSelection))
 
@@ -308,7 +309,7 @@ func TestSelectLiveSessionChannelPinnedChannel(t *testing.T) {
 		c, rec := newLiveRequestContext(t, "/v1/live/sessions", true, 807)
 		c.Set(ctxkey.Group, "default")
 		c.Set(ctxkey.SpecificChannelId, tc.channelId)
-		err := SelectLiveSessionChannel(c, liveTestModel)
+		err := SelectLiveSessionChannel(c, liveTestModel, relaymode.Live, nil)
 		require.Error(t, err, tc.name)
 		require.Equal(t, tc.kind, errkind.Of(err), tc.name)
 		require.Zero(t, c.GetInt(ctxkey.ChannelId), tc.name)
@@ -341,7 +342,7 @@ func serveLiveHandshake(t *testing.T, target string, pinnedChannel, userId int, 
 	}, Distribute(), ChannelRateLimit(), func(c *gin.Context) {
 		seen = c.Copy()
 		if c.GetBool(ctxkey.LiveDeferredChannelSelection) || c.GetInt(ctxkey.ChannelId) == 0 {
-			selectErr = SelectLiveSessionChannel(c, sessionModel)
+			selectErr = SelectLiveSessionChannel(c, sessionModel, relaymode.Live, nil)
 		} else if routed := c.GetString(ctxkey.RequestModel); routed != sessionModel {
 			selectErr = errkind.InvalidRequestErr(errors.Errorf("session.start model %q does not match the routed model %q", sessionModel, routed))
 		}
