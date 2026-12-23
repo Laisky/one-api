@@ -364,7 +364,7 @@ func providerChatTool(meta *metalib.Meta, request *relaymodel.GeneralOpenAIReque
 		}
 	case channeltype.Moonshot:
 		if tool.Function != nil && name == "builtin_function" {
-			use.tool = strings.ToLower(tool.Function.Name)
+			use.tool = normalizeName(tool.Function.Name)
 			use.price = use.tool
 			if use.tool == moonshotSearch {
 				use.refusal = "Moonshot ended $web_search on Chat Completions; declare a function tool and run the search yourself, or use a web_search tool of the gateway"

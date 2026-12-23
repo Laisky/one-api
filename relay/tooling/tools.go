@@ -451,8 +451,9 @@ func (p *toolPolicy) setWhitelist(list []string) {
 	}
 }
 
-// setPrice sets the price of a tool. Parameters: name is its spelling, pricing its price
-// for one use, in quota or USD, and operator tells whether the channel sets it.
+// setPrice sets the price of a tool. Of two spellings of one tool in the same list the
+// dearer price counts, whatever the order. Parameters: name is its spelling, pricing its
+// price for one use, in quota or USD, and operator tells whether the channel sets it.
 func (p *toolPolicy) setPrice(name string, pricing adaptor.ToolPricingConfig, operator bool) {
 	canonical := normalizeName(name)
 	if canonical == "" {
@@ -465,6 +466,9 @@ func (p *toolPolicy) setPrice(name string, pricing adaptor.ToolPricingConfig, op
 		} else {
 			quota = int64(math.Ceil(usd))
 		}
+	}
+	if known, ok := p.prices[canonical]; ok && known.operator == operator {
+		quota = max(quota, known.quota)
 	}
 	p.prices[canonical] = toolPrice{quota: quota, operator: operator}
 }

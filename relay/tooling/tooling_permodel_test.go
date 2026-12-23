@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/billing/ratio"
@@ -35,6 +36,19 @@ func TestBuildToolPolicy_PrefersPerModelToolingDefaults(t *testing.T) {
 	require.Equal(t, "gemini-3.1-pro-preview", stub.gotModel,
 		"model name must be threaded to the per-model tooling resolver")
 	require.Equal(t, int64(math.Ceil(0.014*float64(ratio.QuotaPerUsd))), policy.prices["web_search"].quota)
+}
+
+// TestToolPolicySpellingsTakeTheDearerPrice proves that two spellings of one tool in the
+// channel's price list always cost the dearer price, which still replaces the provider's.
+func TestToolPolicySpellingsTakeTheDearerPrice(t *testing.T) {
+	channel := &model.Channel{}
+	require.NoError(t, channel.SetToolingConfig(&model.ChannelToolingConfig{Pricing: map[string]model.ToolPricingLocal{
+		"web_search": {QuotaPerCall: 5}, "Web_Search": {QuotaPerCall: 9}, "WEB_SEARCH": {QuotaPerCall: 7},
+	}}))
+	for range 64 { // map order differs from one range to the next
+		policy := buildToolPolicy(t.Context(), channel, &perModelToolingStub{}, "any")
+		require.Equal(t, toolPrice{quota: 9, operator: true}, policy.prices["web_search"])
+	}
 }
 
 // TestGeminiWebSearchPricingIsPerModel locks in the billing fix: Gemini 3.x grounded

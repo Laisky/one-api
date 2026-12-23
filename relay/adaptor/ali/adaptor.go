@@ -162,11 +162,6 @@ func (a *Adaptor) GetModelRatio(modelName string) float64 {
 	if price, exists := pricing[modelName]; exists {
 		return price.Ratio
 	}
-	for _, price := range pricing {
-		if price.Ratio > 0 {
-			return price.Ratio
-		}
-	}
 	var defaultPricing adaptor.DefaultPricingMethods
 	return defaultPricing.GetModelRatio(modelName)
 }
@@ -175,11 +170,6 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	pricing := a.GetDefaultModelPricing()
 	if price, exists := pricing[modelName]; exists {
 		return price.CompletionRatio
-	}
-	for _, price := range pricing {
-		if price.CompletionRatio > 0 {
-			return price.CompletionRatio
-		}
 	}
 	var defaultPricing adaptor.DefaultPricingMethods
 	return defaultPricing.GetCompletionRatio(modelName)

@@ -171,6 +171,11 @@ func TestMoonshotSearchIsRefused(t *testing.T) {
 		require.Nil(t, run.Err, fmt.Sprint(run.Err))
 		require.Equal(t, chatToolTokens+700, run.Charge)
 		require.Empty(t, chatToolEstimates(t, run))
+
+		spaced := strings.ReplaceAll(fields, "$web_search", " $web_search ")
+		run = runChatTool(t, channeltype.Moonshot, spaced, priced, stream, call, "")
+		require.Nil(t, run.Err, fmt.Sprint(run.Err))
+		require.Equal(t, chatToolTokens+700, run.Charge, "spaces around the name change no price")
 	}
 	provider := ResolveChannelPricingAdaptor(channeltype.Moonshot)
 	for name, listed := range provider.GetDefaultModelPricing() {
