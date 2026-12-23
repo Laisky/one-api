@@ -718,21 +718,6 @@ func RecordLog(ctx context.Context, userId int, logType int, content string) {
 	recordLogHelper(ctx, log)
 }
 
-// RecordLogWithIDs records a generic log with explicit requestId/traceId.
-func RecordLogWithIDs(ctx context.Context, userId int, logType int, content string, requestId string, traceId string) {
-	log := &Log{
-		UserId:    userId,
-		Username:  GetUsernameById(userId),
-		CreatedAt: helper.GetTimestamp(),
-		Type:      logType,
-		Content:   content,
-		RequestId: requestId,
-		TraceId:   traceId,
-	}
-	FillLogUserUUIDByID(ctx, log)
-	recordLogHelper(ctx, log)
-}
-
 // RecordManageLog captures administrative modifications including the affected field and value changes.
 func RecordManageLog(ctx context.Context, userId int, field string, previous any, next any, note string) {
 	log := &Log{
@@ -755,22 +740,6 @@ func RecordTopupLog(ctx context.Context, userId int, content string, quota int) 
 		Type:      LogTypeTopup,
 		Content:   content,
 		Quota:     quota,
-	}
-	FillLogUserUUIDByID(ctx, log)
-	recordLogHelper(ctx, log)
-}
-
-// RecordTopupLogWithIDs records a topup log with explicit requestId/traceId.
-func RecordTopupLogWithIDs(ctx context.Context, userId int, content string, quota int, requestId string, traceId string) {
-	log := &Log{
-		UserId:    userId,
-		Username:  GetUsernameById(userId),
-		CreatedAt: helper.GetTimestamp(),
-		Type:      LogTypeTopup,
-		Content:   content,
-		Quota:     quota,
-		RequestId: requestId,
-		TraceId:   traceId,
 	}
 	FillLogUserUUIDByID(ctx, log)
 	recordLogHelper(ctx, log)
@@ -1060,15 +1029,6 @@ func RecordTestLog(ctx context.Context, log *Log) {
 	recordLogHelper(ctx, log)
 }
 
-// RecordTestLogWithIDs records a test log with explicit requestId/traceId.
-func RecordTestLogWithIDs(ctx context.Context, log *Log, requestId string, traceId string) {
-	log.CreatedAt = helper.GetTimestamp()
-	log.Type = LogTypeTest
-	log.RequestId = requestId
-	log.TraceId = traceId
-	recordLogHelper(ctx, log)
-}
-
 // UpdateConsumeLogByID performs a partial update on an existing consume log entry.
 // Parameters:
 //   - ctx: request context used for cancellation propagation.
@@ -1110,14 +1070,10 @@ func UpdateConsumeLogByID(ctx context.Context, logID int, updates map[string]any
 	return nil
 }
 
-// GetAllLogs retrieves logs filtered by type, time, model, username, token, and channel with pagination support.
-func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, sortBy string, sortOrder string) (logs []*Log, err error) {
-	var tx *gorm.DB
-	if logType == LogTypeUnknown {
-		tx = LOG_DB
-	} else {
-		tx = LOG_DB.Where("type = ?", logType)
-	}
+// filterLogs adds the conditions that the log list, its count and the quota sum share.
+// Parameters: tx is the query to narrow; an empty or zero filter selects everything and
+// the timestamps are inclusive. Returns: the narrowed query.
+func filterLogs(tx *gorm.DB, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int) *gorm.DB {
 	if modelName != "" {
 		tx = tx.Where("model_name = ?", modelName)
 	}
@@ -1136,18 +1092,42 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	if channel != 0 {
 		tx = tx.Where("channel_id = ?", channel)
 	}
-	tx = excludeProvisionalScope(tx)
+	return tx
+}
 
-	// Apply sorting with timeout for sorting queries
-	orderClause := GetLogOrderClause(sortBy, sortOrder)
+// allLogsOfType selects the settled logs of every user. Parameters: logType is
+// LogTypeUnknown for every type. Returns: the query to filter.
+func allLogsOfType(logType int) *gorm.DB {
+	tx := excludeProvisionalScope(LOG_DB)
+	if logType != LogTypeUnknown {
+		tx = tx.Where("type = ?", logType)
+	}
+	return tx
+}
+
+// userLogsOfType selects the settled logs of one user. Parameters: userId is the owner
+// and logType is LogTypeUnknown for every type. Returns: the query to filter.
+func userLogsOfType(userId int, logType int) *gorm.DB {
+	return allLogsOfType(logType).Where("user_id = ?", userId)
+}
+
+// findLogPage reads one page of a log query; a sort that the caller asked for may take
+// ten seconds. Parameters: tx is the filtered query, startIdx and num select the page and
+// sortBy and sortOrder are the caller's sort. Returns: the logs of the page.
+func findLogPage(tx *gorm.DB, startIdx int, num int, sortBy string, sortOrder string) (logs []*Log, err error) {
 	if sortBy != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		err = tx.WithContext(ctx).Order(orderClause).Limit(num).Offset(startIdx).Find(&logs).Error
-	} else {
-		err = tx.Order(orderClause).Limit(num).Offset(startIdx).Find(&logs).Error
+		tx = tx.WithContext(ctx)
 	}
-	if err != nil {
+	err = tx.Order(GetLogOrderClause(sortBy, sortOrder)).Limit(num).Offset(startIdx).Find(&logs).Error
+	return logs, errors.WithStack(err)
+}
+
+// GetAllLogs retrieves logs filtered by type, time, model, username, token, and channel with pagination support.
+func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, sortBy string, sortOrder string) (logs []*Log, err error) {
+	tx := filterLogs(allLogsOfType(logType), startTimestamp, endTimestamp, modelName, username, tokenName, channel)
+	if logs, err = findLogPage(tx, startIdx, num, sortBy, sortOrder); err != nil {
 		return nil, errors.Wrap(err, "get all logs")
 	}
 	if err := fillLogChannelNames(logs); err != nil {
@@ -1158,34 +1138,8 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 
 // GetAllLogsCount returns the total number of logs matching the supplied filters.
 func GetAllLogsCount(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int) (count int64, err error) {
-	var tx *gorm.DB
-	if logType == LogTypeUnknown {
-		tx = LOG_DB
-	} else {
-		tx = LOG_DB.Where("type = ?", logType)
-	}
-	if modelName != "" {
-		tx = tx.Where("model_name = ?", modelName)
-	}
-	if username != "" {
-		tx = tx.Where("username = ?", username)
-	}
-	if tokenName != "" {
-		tx = tx.Where("token_name = ?", tokenName)
-	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
-	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
-	}
-	if channel != 0 {
-		tx = tx.Where("channel_id = ?", channel)
-	}
-	tx = excludeProvisionalScope(tx)
-
-	err = tx.Model(&Log{}).Count(&count).Error
-	if err != nil {
+	tx := filterLogs(allLogsOfType(logType), startTimestamp, endTimestamp, modelName, username, tokenName, channel)
+	if err = tx.Model(&Log{}).Count(&count).Error; err != nil {
 		return 0, errors.Wrap(err, "count all logs")
 	}
 	return count, nil
@@ -1193,36 +1147,8 @@ func GetAllLogsCount(logType int, startTimestamp int64, endTimestamp int64, mode
 
 // GetUserLogs lists logs belonging to a specific user with optional filtering and ordering.
 func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, sortBy string, sortOrder string) (logs []*Log, err error) {
-	var tx *gorm.DB
-	if logType == LogTypeUnknown {
-		tx = LOG_DB.Where("user_id = ?", userId)
-	} else {
-		tx = LOG_DB.Where("user_id = ? and type = ?", userId, logType)
-	}
-	if modelName != "" {
-		tx = tx.Where("model_name = ?", modelName)
-	}
-	if tokenName != "" {
-		tx = tx.Where("token_name = ?", tokenName)
-	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
-	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
-	}
-	tx = excludeProvisionalScope(tx)
-
-	// Apply sorting with timeout for sorting queries
-	orderClause := GetLogOrderClause(sortBy, sortOrder)
-	if sortBy != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		err = tx.WithContext(ctx).Order(orderClause).Limit(num).Offset(startIdx).Find(&logs).Error
-	} else {
-		err = tx.Order(orderClause).Limit(num).Offset(startIdx).Find(&logs).Error
-	}
-	if err != nil {
+	tx := filterLogs(userLogsOfType(userId, logType), startTimestamp, endTimestamp, modelName, "", tokenName, 0)
+	if logs, err = findLogPage(tx, startIdx, num, sortBy, sortOrder); err != nil {
 		return nil, identity.Tag(errors.Wrapf(err, "get user %d logs", userId), LookupUserRef(context.Background(), userId))
 	}
 	if err := fillLogChannelNames(logs); err != nil {
@@ -1233,28 +1159,8 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 
 // GetUserLogsCount provides the number of logs for a user that satisfy the given filters.
 func GetUserLogsCount(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string) (count int64, err error) {
-	var tx *gorm.DB
-	if logType == LogTypeUnknown {
-		tx = LOG_DB.Where("user_id = ?", userId)
-	} else {
-		tx = LOG_DB.Where("user_id = ? and type = ?", userId, logType)
-	}
-	if modelName != "" {
-		tx = tx.Where("model_name = ?", modelName)
-	}
-	if tokenName != "" {
-		tx = tx.Where("token_name = ?", tokenName)
-	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
-	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
-	}
-	tx = excludeProvisionalScope(tx)
-
-	err = tx.Model(&Log{}).Count(&count).Error
-	if err != nil {
+	tx := filterLogs(userLogsOfType(userId, logType), startTimestamp, endTimestamp, modelName, "", tokenName, 0)
+	if err = tx.Model(&Log{}).Count(&count).Error; err != nil {
 		return 0, identity.Tag(errors.Wrapf(err, "count user %d logs", userId), LookupUserRef(context.Background(), userId))
 	}
 	return count, nil
@@ -1299,68 +1205,9 @@ func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelNa
 		ifnull = "COALESCE"
 	}
 	tx := LOG_DB.Table("logs").Select(fmt.Sprintf("%s(sum(quota),0)", ifnull))
-	if username != "" {
-		tx = tx.Where("username = ?", username)
-	}
-	if tokenName != "" {
-		tx = tx.Where("token_name = ?", tokenName)
-	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
-	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
-	}
-	if modelName != "" {
-		tx = tx.Where("model_name = ?", modelName)
-	}
-	if channel != 0 {
-		tx = tx.Where("channel_id = ?", channel)
-	}
+	tx = filterLogs(tx, startTimestamp, endTimestamp, modelName, username, tokenName, channel)
 	tx.Where("type = ?", LogTypeConsume).Scan(&quota)
 	return quota
-}
-
-// SumUsedToken returns the total number of prompt and completion tokens consumed within the filter scope.
-func SumUsedToken(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string) (token int) {
-	ifnull := "ifnull"
-	if common.UsingPostgreSQL.Load() {
-		ifnull = "COALESCE"
-	}
-	tx := LOG_DB.Table("logs").Select(fmt.Sprintf("%s(sum(prompt_tokens),0) + %s(sum(completion_tokens),0)", ifnull, ifnull))
-	if username != "" {
-		tx = tx.Where("username = ?", username)
-	}
-	if tokenName != "" {
-		tx = tx.Where("token_name = ?", tokenName)
-	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
-	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
-	}
-	if modelName != "" {
-		tx = tx.Where("model_name = ?", modelName)
-	}
-	tx.Where("type = ?", LogTypeConsume).Scan(&token)
-	return token
-}
-
-// DeleteOldLog removes log entries older than the provided timestamp.
-//
-// The signature is unchanged from before the chunked-retention work so existing
-// callers keep compiling; DeleteOldLogContext is the variant to prefer in new
-// code, because a cancelled request can then stop a long purge.
-//
-// Parameters:
-//   - targetTimestamp: exclusive upper bound on created_at.
-//
-// Return values:
-//   - int64: rows removed.
-//   - error: wrapped failure from the chunk that could not complete.
-func DeleteOldLog(targetTimestamp int64) (int64, error) {
-	return DeleteOldLogContext(context.Background(), targetTimestamp)
 }
 
 // DeleteOldLogContext removes log entries older than the provided timestamp, in
@@ -1395,17 +1242,6 @@ func DeleteOldLogContext(ctx context.Context, targetTimestamp int64) (int64, err
 		return stats.Deleted, errors.Wrap(err, "purge expired logs")
 	}
 	return stats.Deleted, nil
-}
-
-// GetLogById retrieves a log entry by its ID
-func GetLogById(id int) (*Log, error) {
-	var log Log
-	if err := LOG_DB.Where("id = ?", id).First(&log).Error; err != nil {
-		return nil, identity.Tag(
-			errors.Wrapf(err, "get log by id %d", id),
-			identity.NewLogRef(id, ""))
-	}
-	return &log, nil
 }
 
 // dayAggregationSelect returns the SQL expression that normalizes log timestamps
@@ -1445,362 +1281,93 @@ func dayAggregationSelect(db *gorm.DB) string {
 	}
 }
 
-// SearchToolLogsByDayAndTool returns per-day, per-tool aggregates of tool
-// invocation logs (Type == LogTypeTool). request_count is the number of
-// invocations (one log row per invocation) and quota is the sum of the
-// charged quota.
-func SearchToolLogsByDayAndTool(userId, start, endExclusive int) ([]*dto.ToolLogStatistic, error) {
-	return SearchToolLogsByDayAndToolWithContext(context.Background(), userId, start, endExclusive)
+// dailyLogStats aggregates the logs of one type per UTC day.
+//
+// Parameters: ctx scopes the query; logType is the type to read; columns are the
+// selected expressions after the day, groupBy and orderBy the keys after the day; a
+// userID of 0 reads every user; the window is [start, endExclusive) in Unix seconds.
+// Returns: one row per group.
+func dailyLogStats[T any](ctx context.Context, logType int, columns, groupBy, orderBy string, userID, start, endExclusive int) ([]*T, error) {
+	owner, args := "", []any{start, endExclusive}
+	if userID != 0 {
+		owner, args = "AND user_id = ? ", []any{userID, start, endExclusive}
+	}
+	query := fmt.Sprintf(`
+		SELECT %s, %s
+		FROM logs
+		WHERE type = %d %sAND created_at >= ? AND created_at < ?
+		GROUP BY day, %s
+		ORDER BY day, %s`, dayAggregationSelect(LOG_DB), columns, logType, owner, groupBy, orderBy)
+	var stats []*T
+	if err := LOG_DB.WithContext(ctx).Raw(query, args...).Scan(&stats).Error; err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return stats, nil
 }
 
-// SearchToolLogsByDayAndToolWithContext returns per-day tool aggregates using ctx.
-//
-// Parameters: ctx scopes the database query; userId, start and endExclusive select the window.
-// Return values: the aggregate rows and a wrapped query error.
+// tokenStatColumns are the request, quota and token totals of consume logs.
+const tokenStatColumns = `count(1) as request_count,
+	sum(quota) as quota,
+	sum(prompt_tokens) as prompt_tokens,
+	sum(completion_tokens) as completion_tokens,
+	sum(cached_prompt_tokens) as cached_prompt_tokens,
+	sum(CASE WHEN cached_prompt_tokens > 0 THEN 1 ELSE 0 END) as cache_hit_count,
+	sum(CASE WHEN cached_prompt_tokens > 0 THEN quota ELSE 0 END) as cache_hit_quota`
+
+// toolStatColumns are the totals of tool logs, which have one row per invocation.
+const toolStatColumns = `count(1) as request_count, COALESCE(sum(quota), 0) as quota`
+
+// SearchToolLogsByDayAndToolWithContext returns the tool invocations per day and tool. Parameters
+// are those of dailyLogStats. Returns: the rows ordered by day.
 func SearchToolLogsByDayAndToolWithContext(ctx context.Context, userId, start, endExclusive int) ([]*dto.ToolLogStatistic, error) {
-	groupSelect := dayAggregationSelect(LOG_DB)
-
-	var query string
-	var args []any
-
-	if userId == 0 {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(model_name, '') as tool_name,
-			count(1) as request_count,
-			COALESCE(sum(quota), 0) as quota
-			FROM logs
-			WHERE type = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, tool_name
-			ORDER BY day, tool_name
-		`
-		args = []any{LogTypeTool, start, endExclusive}
-	} else {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(model_name, '') as tool_name,
-			count(1) as request_count,
-			COALESCE(sum(quota), 0) as quota
-			FROM logs
-			WHERE type = ?
-			AND user_id = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, tool_name
-			ORDER BY day, tool_name
-		`
-		args = []any{LogTypeTool, userId, start, endExclusive}
-	}
-
-	var stats []*dto.ToolLogStatistic
-	if err := LOG_DB.WithContext(ctx).Raw(query, args...).Scan(&stats).Error; err != nil {
-		return nil, errors.Wrap(err, "search tool logs by day and tool")
-	}
-	return stats, nil
+	stats, err := dailyLogStats[dto.ToolLogStatistic](ctx, LogTypeTool,
+		"COALESCE(model_name, '') as tool_name, "+toolStatColumns,
+		"tool_name", "tool_name", userId, start, endExclusive)
+	return stats, errors.Wrap(err, "search tool logs by day and tool")
 }
 
-// SearchToolLogsByDayAndUser returns per-day, per-user aggregates of tool
-// invocation logs (Type == LogTypeTool).
-func SearchToolLogsByDayAndUser(userId, start, endExclusive int) ([]*dto.ToolLogStatisticByUser, error) {
-	return SearchToolLogsByDayAndUserWithContext(context.Background(), userId, start, endExclusive)
-}
-
-// SearchToolLogsByDayAndUserWithContext returns per-day tool user aggregates using ctx.
-//
-// Parameters: ctx scopes the database query; userId, start and endExclusive select the window.
-// Return values: the aggregate rows and a wrapped query error.
+// SearchToolLogsByDayAndUserWithContext returns the tool invocations per day and user. Parameters
+// are those of dailyLogStats. Returns: the rows ordered by day.
 func SearchToolLogsByDayAndUserWithContext(ctx context.Context, userId, start, endExclusive int) ([]*dto.ToolLogStatisticByUser, error) {
-	groupSelect := dayAggregationSelect(LOG_DB)
-
-	var query string
-	var args []any
-
-	if userId == 0 {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(username, '') as username,
-			user_id,
-			COALESCE(user_uuid, '') as user_uuid,
-			count(1) as request_count,
-			COALESCE(sum(quota), 0) as quota
-			FROM logs
-			WHERE type = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, username, user_id, user_uuid
-			ORDER BY day, username, user_id
-		`
-		args = []any{LogTypeTool, start, endExclusive}
-	} else {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(username, '') as username,
-			user_id,
-			COALESCE(user_uuid, '') as user_uuid,
-			count(1) as request_count,
-			COALESCE(sum(quota), 0) as quota
-			FROM logs
-			WHERE type = ?
-			AND user_id = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, username, user_id, user_uuid
-			ORDER BY day, username, user_id
-		`
-		args = []any{LogTypeTool, userId, start, endExclusive}
-	}
-
-	var stats []*dto.ToolLogStatisticByUser
-	if err := LOG_DB.WithContext(ctx).Raw(query, args...).Scan(&stats).Error; err != nil {
-		return nil, errors.Wrap(err, "search tool logs by day and user")
-	}
-	return stats, nil
+	stats, err := dailyLogStats[dto.ToolLogStatisticByUser](ctx, LogTypeTool,
+		"COALESCE(username, '') as username, user_id, COALESCE(user_uuid, '') as user_uuid, "+toolStatColumns,
+		"username, user_id, user_uuid", "username, user_id", userId, start, endExclusive)
+	return stats, errors.Wrap(err, "search tool logs by day and user")
 }
 
-// SearchToolLogsByDayAndToken returns per-day, per-token aggregates of tool
-// invocation logs (Type == LogTypeTool).
-func SearchToolLogsByDayAndToken(userId, start, endExclusive int) ([]*dto.ToolLogStatisticByToken, error) {
-	return SearchToolLogsByDayAndTokenWithContext(context.Background(), userId, start, endExclusive)
-}
-
-// SearchToolLogsByDayAndTokenWithContext returns per-day tool token aggregates using ctx.
-//
-// Parameters: ctx scopes the database query; userId, start and endExclusive select the window.
-// Return values: the aggregate rows and a wrapped query error.
+// SearchToolLogsByDayAndTokenWithContext returns the tool invocations per day and token. Parameters
+// are those of dailyLogStats. Returns: the rows ordered by day.
 func SearchToolLogsByDayAndTokenWithContext(ctx context.Context, userId, start, endExclusive int) ([]*dto.ToolLogStatisticByToken, error) {
-	groupSelect := dayAggregationSelect(LOG_DB)
-
-	var query string
-	var args []any
-
-	if userId == 0 {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(username, '') as username,
-			user_id,
-			COALESCE(user_uuid, '') as user_uuid,
-			COALESCE(token_name, '') as token_name,
-			count(1) as request_count,
-			COALESCE(sum(quota), 0) as quota
-			FROM logs
-			WHERE type = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, username, user_id, user_uuid, token_name
-			ORDER BY day, username, user_id, token_name
-		`
-		args = []any{LogTypeTool, start, endExclusive}
-	} else {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(username, '') as username,
-			user_id,
-			COALESCE(user_uuid, '') as user_uuid,
-			COALESCE(token_name, '') as token_name,
-			count(1) as request_count,
-			COALESCE(sum(quota), 0) as quota
-			FROM logs
-			WHERE type = ?
-			AND user_id = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, username, user_id, user_uuid, token_name
-			ORDER BY day, username, user_id, token_name
-		`
-		args = []any{LogTypeTool, userId, start, endExclusive}
-	}
-
-	var stats []*dto.ToolLogStatisticByToken
-	if err := LOG_DB.WithContext(ctx).Raw(query, args...).Scan(&stats).Error; err != nil {
-		return nil, errors.Wrap(err, "search tool logs by day and token")
-	}
-	return stats, nil
+	stats, err := dailyLogStats[dto.ToolLogStatisticByToken](ctx, LogTypeTool,
+		"COALESCE(username, '') as username, user_id, COALESCE(user_uuid, '') as user_uuid, COALESCE(token_name, '') as token_name, "+toolStatColumns,
+		"username, user_id, user_uuid, token_name", "username, user_id, token_name", userId, start, endExclusive)
+	return stats, errors.Wrap(err, "search tool logs by day and token")
 }
 
-// SearchLogsByDayAndModel returns per-day, per-model aggregates for logs in the
-// half-open timestamp range [start, endExclusive). `start` and `endExclusive`
-// are Unix seconds.
-func SearchLogsByDayAndModel(userId, start, endExclusive int) (LogStatistics []*dto.LogStatistic, err error) {
-	return SearchLogsByDayAndModelWithContext(context.Background(), userId, start, endExclusive)
+// SearchLogsByDayAndModelWithContext returns the consumption per day and model. Parameters
+// are those of dailyLogStats. Returns: the rows ordered by day.
+func SearchLogsByDayAndModelWithContext(ctx context.Context, userId, start, endExclusive int) ([]*dto.LogStatistic, error) {
+	stats, err := dailyLogStats[dto.LogStatistic](ctx, LogTypeConsume,
+		"model_name, "+tokenStatColumns,
+		"model_name", "model_name", userId, start, endExclusive)
+	return stats, errors.Wrap(err, "search logs by day and model")
 }
 
-// SearchLogsByDayAndModelWithContext returns per-day model aggregates using ctx.
-//
-// Parameters: ctx scopes the database query; userId, start and endExclusive select the window.
-// Return values: the aggregate rows and a wrapped query error.
-func SearchLogsByDayAndModelWithContext(ctx context.Context, userId, start, endExclusive int) (LogStatistics []*dto.LogStatistic, err error) {
-	groupSelect := dayAggregationSelect(LOG_DB)
-
-	// If userId is 0, query all users (site-wide statistics)
-	var query string
-	var args []any
-
-	// We switch to explicit >= start AND < endExclusive to avoid relying on BETWEEN inclusive semantics.
-	if userId == 0 {
-		query = `
-			SELECT ` + groupSelect + `,
-			model_name, count(1) as request_count,
-			sum(quota) as quota,
-			sum(prompt_tokens) as prompt_tokens,
-			sum(completion_tokens) as completion_tokens,
-			sum(cached_prompt_tokens) as cached_prompt_tokens,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN 1 ELSE 0 END) as cache_hit_count,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN quota ELSE 0 END) as cache_hit_quota
-			FROM logs
-			WHERE type=2
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, model_name
-			ORDER BY day, model_name
-		`
-		args = []any{start, endExclusive}
-	} else {
-		query = `
-			SELECT ` + groupSelect + `,
-			model_name, count(1) as request_count,
-			sum(quota) as quota,
-			sum(prompt_tokens) as prompt_tokens,
-			sum(completion_tokens) as completion_tokens,
-			sum(cached_prompt_tokens) as cached_prompt_tokens,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN 1 ELSE 0 END) as cache_hit_count,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN quota ELSE 0 END) as cache_hit_quota
-			FROM logs
-			WHERE type=2
-			AND user_id= ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, model_name
-			ORDER BY day, model_name
-		`
-		args = []any{userId, start, endExclusive}
-	}
-
-	err = LOG_DB.WithContext(ctx).Raw(query, args...).Scan(&LogStatistics).Error
-	if err != nil {
-		return nil, errors.Wrap(err, "search logs by day and model")
-	}
-	return LogStatistics, nil
-}
-
-// SearchLogsByDayAndUser returns per-day, per-user aggregates for logs within
-// the half-open timestamp range [start, endExclusive).
-func SearchLogsByDayAndUser(userId, start, endExclusive int) ([]*dto.LogStatisticByUser, error) {
-	return SearchLogsByDayAndUserWithContext(context.Background(), userId, start, endExclusive)
-}
-
-// SearchLogsByDayAndUserWithContext returns per-day user aggregates using ctx.
-//
-// Parameters: ctx scopes the database query; userId, start and endExclusive select the window.
-// Return values: the aggregate rows and a wrapped query error.
+// SearchLogsByDayAndUserWithContext returns the consumption per day and user. Parameters
+// are those of dailyLogStats. Returns: the rows ordered by day.
 func SearchLogsByDayAndUserWithContext(ctx context.Context, userId, start, endExclusive int) ([]*dto.LogStatisticByUser, error) {
-	groupSelect := dayAggregationSelect(LOG_DB)
-
-	var query string
-	var args []any
-
-	if userId == 0 {
-		query = `
-			SELECT ` + groupSelect + `,
-			username, user_id, COALESCE(user_uuid, '') as user_uuid,
-			count(1) as request_count,
-			sum(quota) as quota,
-			sum(prompt_tokens) as prompt_tokens,
-			sum(completion_tokens) as completion_tokens,
-			sum(cached_prompt_tokens) as cached_prompt_tokens,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN 1 ELSE 0 END) as cache_hit_count,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN quota ELSE 0 END) as cache_hit_quota
-			FROM logs
-			WHERE type=2
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, username, user_id, user_uuid
-			ORDER BY day, username
-		`
-		args = []any{start, endExclusive}
-	} else {
-		query = `
-			SELECT ` + groupSelect + `,
-			username, user_id, COALESCE(user_uuid, '') as user_uuid,
-			count(1) as request_count,
-			sum(quota) as quota,
-			sum(prompt_tokens) as prompt_tokens,
-			sum(completion_tokens) as completion_tokens,
-			sum(cached_prompt_tokens) as cached_prompt_tokens,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN 1 ELSE 0 END) as cache_hit_count,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN quota ELSE 0 END) as cache_hit_quota
-			FROM logs
-			WHERE type=2
-			AND user_id = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, username, user_id, user_uuid
-			ORDER BY day, username
-		`
-		args = []any{userId, start, endExclusive}
-	}
-
-	var stats []*dto.LogStatisticByUser
-	err := LOG_DB.WithContext(ctx).Raw(query, args...).Scan(&stats).Error
-	if err != nil {
-		return nil, errors.Wrap(err, "search logs by day and user")
-	}
-	return stats, nil
+	stats, err := dailyLogStats[dto.LogStatisticByUser](ctx, LogTypeConsume,
+		"username, user_id, COALESCE(user_uuid, '') as user_uuid, "+tokenStatColumns,
+		"username, user_id, user_uuid", "username", userId, start, endExclusive)
+	return stats, errors.Wrap(err, "search logs by day and user")
 }
 
-// SearchLogsByDayAndToken returns per-day, per-token aggregates (scoped by
-// username to disambiguate tokens with identical names) for the half-open
-// range [start, endExclusive).
-func SearchLogsByDayAndToken(userId, start, endExclusive int) ([]*dto.LogStatisticByToken, error) {
-	return SearchLogsByDayAndTokenWithContext(context.Background(), userId, start, endExclusive)
-}
-
-// SearchLogsByDayAndTokenWithContext returns per-day token aggregates using ctx.
-//
-// Parameters: ctx scopes the database query; userId, start and endExclusive select the window.
-// Return values: the aggregate rows and a wrapped query error.
+// SearchLogsByDayAndTokenWithContext returns the consumption per day, token and user; tokens
+// of different users can have the same name. Parameters
+// are those of dailyLogStats. Returns: the rows ordered by day.
 func SearchLogsByDayAndTokenWithContext(ctx context.Context, userId, start, endExclusive int) ([]*dto.LogStatisticByToken, error) {
-	groupSelect := dayAggregationSelect(LOG_DB)
-
-	var query string
-	var args []any
-
-	if userId == 0 {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(token_name, '') as token_name,
-			username, user_id, COALESCE(user_uuid, '') as user_uuid,
-			count(1) as request_count,
-			sum(quota) as quota,
-			sum(prompt_tokens) as prompt_tokens,
-			sum(completion_tokens) as completion_tokens,
-			sum(cached_prompt_tokens) as cached_prompt_tokens,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN 1 ELSE 0 END) as cache_hit_count,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN quota ELSE 0 END) as cache_hit_quota
-			FROM logs
-			WHERE type=2
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, token_name, username, user_id, user_uuid
-			ORDER BY day, username, token_name
-		`
-		args = []any{start, endExclusive}
-	} else {
-		query = `
-			SELECT ` + groupSelect + `,
-			COALESCE(token_name, '') as token_name,
-			username, user_id, COALESCE(user_uuid, '') as user_uuid,
-			count(1) as request_count,
-			sum(quota) as quota,
-			sum(prompt_tokens) as prompt_tokens,
-			sum(completion_tokens) as completion_tokens,
-			sum(cached_prompt_tokens) as cached_prompt_tokens,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN 1 ELSE 0 END) as cache_hit_count,
-			sum(CASE WHEN cached_prompt_tokens > 0 THEN quota ELSE 0 END) as cache_hit_quota
-			FROM logs
-			WHERE type=2
-			AND user_id = ?
-			AND created_at >= ? AND created_at < ?
-			GROUP BY day, token_name, username, user_id, user_uuid
-			ORDER BY day, username, token_name
-		`
-		args = []any{userId, start, endExclusive}
-	}
-
-	var stats []*dto.LogStatisticByToken
-	err := LOG_DB.WithContext(ctx).Raw(query, args...).Scan(&stats).Error
-	if err != nil {
-		return nil, errors.Wrap(err, "search logs by day and token")
-	}
-	return stats, nil
+	stats, err := dailyLogStats[dto.LogStatisticByToken](ctx, LogTypeConsume,
+		"COALESCE(token_name, '') as token_name, username, user_id, COALESCE(user_uuid, '') as user_uuid, "+tokenStatColumns,
+		"token_name, username, user_id, user_uuid", "username, token_name", userId, start, endExclusive)
+	return stats, errors.Wrap(err, "search logs by day and token")
 }

@@ -164,7 +164,7 @@ func TestDashboardAggregations(t *testing.T) {
 	start := int(day1.Unix())
 	end := int(base.Add(24 * time.Hour).Unix())
 
-	modelStats, err := SearchLogsByDayAndModel(0, start, end)
+	modelStats, err := SearchLogsByDayAndModelWithContext(t.Context(), 0, start, end)
 	require.NoError(t, err)
 
 	day1Str := day1.Format("2006-01-02")
@@ -189,7 +189,7 @@ func TestDashboardAggregations(t *testing.T) {
 	require.Equal(t, 1, mDay1.RequestCount)
 	require.Equal(t, 100, mDay1.Quota)
 
-	userStats, err := SearchLogsByDayAndUser(0, start, end)
+	userStats, err := SearchLogsByDayAndUserWithContext(t.Context(), 0, start, end)
 	require.NoError(t, err)
 
 	userByKey := make(map[string]*dto.LogStatisticByUser)
@@ -206,7 +206,7 @@ func TestDashboardAggregations(t *testing.T) {
 	require.NotNil(t, bobDay1)
 	require.Equal(t, 50, bobDay1.Quota)
 
-	tokenStats, err := SearchLogsByDayAndToken(0, start, end)
+	tokenStats, err := SearchLogsByDayAndTokenWithContext(t.Context(), 0, start, end)
 	require.NoError(t, err)
 
 	tokenByKey := make(map[string]*dto.LogStatisticByToken)
@@ -223,14 +223,14 @@ func TestDashboardAggregations(t *testing.T) {
 	require.Equal(t, 30, deltaAliceDay2.Quota)
 
 	// Verify scoped queries filter by user correctly.
-	aliceScoped, err := SearchLogsByDayAndUser(101, start, end)
+	aliceScoped, err := SearchLogsByDayAndUserWithContext(t.Context(), 101, start, end)
 	require.NoError(t, err)
 	require.Len(t, aliceScoped, 2)
 	for _, stat := range aliceScoped {
 		require.Equal(t, 101, stat.UserId)
 	}
 
-	tokenScoped, err := SearchLogsByDayAndToken(101, start, end)
+	tokenScoped, err := SearchLogsByDayAndTokenWithContext(t.Context(), 101, start, end)
 	require.NoError(t, err)
 	for _, stat := range tokenScoped {
 		require.Equal(t, 101, stat.UserId)
@@ -238,7 +238,7 @@ func TestDashboardAggregations(t *testing.T) {
 	}
 
 	// Tool dashboards now read straight from LogTypeTool rows.
-	toolStats, err := SearchToolLogsByDayAndTool(0, start, end)
+	toolStats, err := SearchToolLogsByDayAndToolWithContext(t.Context(), 0, start, end)
 	require.NoError(t, err)
 
 	toolByKey := make(map[string]*dto.ToolLogStatistic)
@@ -256,7 +256,7 @@ func TestDashboardAggregations(t *testing.T) {
 	require.Equal(t, 2, calculatorDay2.RequestCount)
 	require.EqualValues(t, 8, calculatorDay2.Quota)
 
-	toolUserStats, err := SearchToolLogsByDayAndUser(0, start, end)
+	toolUserStats, err := SearchToolLogsByDayAndUserWithContext(t.Context(), 0, start, end)
 	require.NoError(t, err)
 
 	toolUserByKey := make(map[string]*dto.ToolLogStatisticByUser)
@@ -274,7 +274,7 @@ func TestDashboardAggregations(t *testing.T) {
 	require.Equal(t, 1, bobToolDay1.RequestCount)
 	require.EqualValues(t, 12, bobToolDay1.Quota)
 
-	toolTokenStats, err := SearchToolLogsByDayAndToken(0, start, end)
+	toolTokenStats, err := SearchToolLogsByDayAndTokenWithContext(t.Context(), 0, start, end)
 	require.NoError(t, err)
 
 	toolTokenByKey := make(map[string]*dto.ToolLogStatisticByToken)
@@ -292,14 +292,14 @@ func TestDashboardAggregations(t *testing.T) {
 	require.Equal(t, 2, deltaToolsDay2.RequestCount)
 	require.EqualValues(t, 8, deltaToolsDay2.Quota)
 
-	toolUserScoped, err := SearchToolLogsByDayAndUser(101, start, end)
+	toolUserScoped, err := SearchToolLogsByDayAndUserWithContext(t.Context(), 101, start, end)
 	require.NoError(t, err)
 	require.Len(t, toolUserScoped, 2)
 	for _, stat := range toolUserScoped {
 		require.Equal(t, 101, stat.UserId)
 	}
 
-	toolTokenScoped, err := SearchToolLogsByDayAndToken(101, start, end)
+	toolTokenScoped, err := SearchToolLogsByDayAndTokenWithContext(t.Context(), 101, start, end)
 	require.NoError(t, err)
 	for _, stat := range toolTokenScoped {
 		require.Equal(t, 101, stat.UserId)
