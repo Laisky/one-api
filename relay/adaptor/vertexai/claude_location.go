@@ -1,6 +1,7 @@
 package vertexai
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"slices"
@@ -17,14 +18,12 @@ import (
 const (
 	// globalLocation routes to any region at the standard price.
 	globalLocation = "global"
-	// claudeRegionalMultiplier is Google's published factor of multi-region and
-	// regional endpoints over the global price of Claude 4.5 and later models.
+	// regionalMultiplier is the factor of multi-region and regional endpoints over the
+	// published global price of Claude 4.5 and later and, since July 1, 2026, of Gemini 3
+	// and later models.
 	// https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
-	claudeRegionalMultiplier = 1.1
-	// geminiRegionalMultiplier is the factor between the published non-global and
-	// global prices of Gemini 3 and later models since July 1, 2026.
 	// https://cloud.google.com/vertex-ai/generative-ai/pricing
-	geminiRegionalMultiplier = 1.1
+	regionalMultiplier = 1.1
 )
 
 var _ adaptor.ResidencyPricer = (*Adaptor)(nil)
@@ -32,6 +31,19 @@ var _ adaptor.ResidencyPricer = (*Adaptor)(nil)
 // nonEUEuropeanRegions lists the Google regions in Europe that the "eu"
 // multi-region, which stays inside the European Union, does not cover.
 var nonEUEuropeanRegions = []string{"europe-west2", "europe-west6"}
+
+// multiRegion returns the multi-region that contains a location. Parameter region is a
+// lower-case location. Returns: "us", "eu", or "" for a location in neither of them.
+func multiRegion(region string) string {
+	switch {
+	case region == "us", strings.HasPrefix(region, "us-"):
+		return "us"
+	case region == "eu", strings.HasPrefix(region, "europe-") && !slices.Contains(nonEUEuropeanRegions, region):
+		return "eu"
+	default:
+		return ""
+	}
+}
 
 // vertexHost returns the Vertex AI host that serves location: the global
 // endpoint, the "us" and "eu" multi-regions, or a single region.
@@ -57,24 +69,16 @@ func vertexHost(location string) string {
 func claudeLocation(name, region string) (string, error) {
 	region = strings.ToLower(strings.TrimSpace(region))
 	if !relaymodel.ClaudeVersionAtLeast(name, 4, 7) {
-		if region == "" {
-			return "us-central1", nil
-		}
-		return region, nil
+		return cmp.Or(region, "us-central1"), nil
 	}
-	switch {
-	case region == "":
+	if region == "" || region == globalLocation {
 		return globalLocation, nil
-	case region == globalLocation, region == "us", region == "eu":
-		return region, nil
-	case strings.HasPrefix(region, "us-"):
-		return "us", nil
-	case strings.HasPrefix(region, "europe-") && !slices.Contains(nonEUEuropeanRegions, region):
-		return "eu", nil
-	default:
-		return "", adaptor.NewChannelCapabilityRefusal(errors.Errorf(
-			"Vertex AI does not serve %s in region %s; set the channel region to global, us or eu", name, region))
 	}
+	if location := multiRegion(region); location != "" {
+		return location, nil
+	}
+	return "", adaptor.NewChannelCapabilityRefusal(errors.Errorf(
+		"Vertex AI does not serve %s in region %s; set the channel region to global, us or eu", name, region))
 }
 
 // ResidencyMultiplier implements adaptor.ResidencyPricer: the multi-region and regional
@@ -87,23 +91,20 @@ func (a *Adaptor) ResidencyMultiplier(m *meta.Meta) float64 {
 	if m == nil || a.RequiresOperatorTariff(m.ActualModelName) {
 		return 1
 	}
-	factor, location := 1.0, globalLocation
+	location := ""
 	switch getModelEndpointType(m.ActualModelName) {
 	case EndpointTypeClaude:
 		if !relaymodel.ClaudeVersionAtLeast(m.ActualModelName, 4, 5) {
 			return 1
 		}
-		factor = claudeRegionalMultiplier
-		var err error
-		if location, err = claudeLocation(m.ActualModelName, m.Config.Region); err != nil {
-			location = ""
-		}
+		location, _ = claudeLocation(m.ActualModelName, m.Config.Region) // a refusal names no location
 	case EndpointTypeGemini:
 		if !geminiOpenaiCompatible.GeminiVersionAtLeast(m.ActualModelName, 3) || adaptor.IsLiveOnlyGoogleModel(m.ActualModelName) {
 			return 1
 		}
-		factor = geminiRegionalMultiplier
 		_, location = a.getDefaultHostAndLocation(m)
+	default:
+		return 1
 	}
 	if configured := endpointLocation(m.UpstreamEndpointURLOverride()); configured != "" {
 		location = configured
@@ -111,7 +112,7 @@ func (a *Adaptor) ResidencyMultiplier(m *meta.Meta) float64 {
 	if location == globalLocation {
 		return 1
 	}
-	return factor
+	return regionalMultiplier
 }
 
 // endpointLocation returns the location that a Vertex AI URL names in its resource

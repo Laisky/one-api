@@ -70,7 +70,7 @@ func PrepareRequestBody(reader io.Reader, name string, stream bool) (io.Reader, 
 	if stream {
 		fields["stream"] = json.RawMessage("true")
 	}
-	fields["anthropic_version"] = json.RawMessage(`"vertex-2023-10-16"`)
+	fields["anthropic_version"] = json.RawMessage(`"` + anthropicVersion + `"`)
 	// Raw field values retain signatures, exact integers and opaque future fields.
 	var body bytes.Buffer
 	encoder := json.NewEncoder(&body)

@@ -1,7 +1,7 @@
 package vertexai
 
 import (
-	"slices"
+	"cmp"
 	"strings"
 )
 
@@ -16,14 +16,7 @@ func geminiEmbeddingLocation(name, region string) string {
 	region = strings.ToLower(strings.TrimSpace(region))
 	switch strings.ToLower(name) {
 	case "gemini-embedding-2":
-		switch {
-		case region == "us", strings.HasPrefix(region, "us-"):
-			return "us"
-		case region == "eu", strings.HasPrefix(region, "europe-") && !slices.Contains(nonEUEuropeanRegions, region):
-			return "eu"
-		default:
-			return globalLocation
-		}
+		return cmp.Or(multiRegion(region), globalLocation)
 	case "gemini-embedding-001", "gemini-embedding-2-preview":
 		switch {
 		case region == "", region == globalLocation, region == "us":
