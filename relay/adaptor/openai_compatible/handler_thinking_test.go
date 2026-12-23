@@ -168,6 +168,27 @@ func TestHandlerWithThinkingServesConvertedClients(t *testing.T) {
 	require.Equal(t, "my.tool", message.ToolCalls[0].Function.Name)
 }
 
+// TestHandlerWithThinkingKeepsReasoningField checks that reasoning the provider states in a
+// field of its own keeps its name, as in a stream, unless the client asks for another one.
+func TestHandlerWithThinkingKeepsReasoningField(t *testing.T) {
+	t.Parallel()
+	for query, field := range map[string]string{"": "reasoning_content", "?reasoning_format=reasoning": "reasoning"} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions"+query, nil)
+		body := `{"choices":[{"message":{"role":"assistant","content":"done","reasoning_content":"plan"}}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`
+		failure, _ := HandlerWithThinking(c, &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, 3, "deepseek-r1")
+		require.Nil(t, failure)
+		var answer struct {
+			Choices []struct {
+				Message map[string]any `json:"message"`
+			} `json:"choices"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
+		require.Equal(t, map[string]any{"role": "assistant", "content": "done", field: "plan"}, answer.Choices[0].Message)
+	}
+}
+
 // Helpers
 func structToMessage(s string) model.Message {
 	return model.Message{Content: s, Role: "assistant"}

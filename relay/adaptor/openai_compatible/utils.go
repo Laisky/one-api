@@ -1,6 +1,7 @@
 package openai_compatible
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -184,11 +185,13 @@ func StreamHandlerWithThinking(c *gin.Context, resp *http.Response, promptTokens
 // Parameters: c is the request context and resp the answer. Returns: the failure if any, and
 // the provider's usage.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	var answer struct {
+	// Named, because decoding errors show the type to the client.
+	type embeddingAnswer struct {
 		Data  []json.RawMessage `json:"data"` // vectors pass unread, as numbers or base64
 		Usage model.Usage       `json:"usage"`
 		Error model.Error       `json:"error"`
 	}
+	var answer embeddingAnswer
 	body, failure := readJSONAnswer(c, resp, "unmarshal_embedding_response_failed", &answer)
 	if failure != nil {
 		return failure, nil
@@ -217,18 +220,20 @@ func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStat
 // modelName the model whose tokenizer applies. Returns: the failure if any, and the usage,
 // which also a failed delivery has.
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
-	return handleAnswer(c, resp, promptTokens, modelName, isThinkingEnabled(c.Query("thinking")))
+	return handleAnswer(c, resp, promptTokens, modelName, isThinkingEnabled(c.Query("thinking")), "")
 }
 
 // HandlerWithThinking is Handler for a provider that always sends its reasoning in a
-// <think></think> block. Parameters and returns are the same.
+// <think></think> block. Reasoning in a field of its own stays in reasoning_content unless
+// the client asks for another one. Parameters and returns are the same.
 func HandlerWithThinking(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
-	return handleAnswer(c, resp, promptTokens, modelName, true)
+	return handleAnswer(c, resp, promptTokens, modelName, true, string(model.ReasoningFormatReasoningContent))
 }
 
 // handleAnswer implements Handler. Parameters and returns are the same, with thinkBlocks
-// stating whether to look for a <think></think> block.
-func handleAnswer(c *gin.Context, resp *http.Response, promptTokens int, modelName string, thinkBlocks bool) (*model.ErrorWithStatusCode, *model.Usage) {
+// stating whether to look for a <think></think> block and defaultFormat naming the field of
+// the provider's reasoning for a client that names none.
+func handleAnswer(c *gin.Context, resp *http.Response, promptTokens int, modelName string, thinkBlocks bool, defaultFormat string) (*model.ErrorWithStatusCode, *model.Usage) {
 	var answer SlimTextResponse
 	if _, failure := readJSONAnswer(c, resp, "unmarshal_response_body_failed", &answer); failure != nil {
 		return failure, nil
@@ -248,7 +253,7 @@ func handleAnswer(c *gin.Context, resp *http.Response, promptTokens int, modelNa
 	for i := range answer.Choices {
 		message := &answer.Choices[i].Message
 		if reasoning := takeReasoning(message); reasoning != "" {
-			message.SetReasoningContent(reasoningFormat, reasoning)
+			message.SetReasoningContent(cmp.Or(reasoningFormat, defaultFormat), reasoning)
 		}
 		toolnamesafe.RestoreToolCallNames(c, message.ToolCalls)
 		if !thinkBlocks {

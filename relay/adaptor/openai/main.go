@@ -147,11 +147,13 @@ func EmbeddingHandler(c *gin.Context, resp *http.Response, promptTokens int, mod
 	if len(body) == 0 {
 		return ErrorWrapper(errors.Errorf("empty embedding response body from upstream"), "empty_embedding_response", http.StatusInternalServerError), nil
 	}
-	var answer struct {
+	// Named, because decoding errors show the type to the client.
+	type embeddingAnswer struct {
 		Data  []json.RawMessage `json:"data"` // vectors pass unread, as numbers or base64
 		Usage model.Usage       `json:"usage"`
 		Error *model.Error      `json:"error"`
 	}
+	var answer embeddingAnswer
 	if err := json.Unmarshal(body, &answer); err != nil {
 		return ErrorWrapper(errors.WithStack(err), "unmarshal_embedding_response_failed", http.StatusInternalServerError), nil
 	}
