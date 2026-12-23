@@ -321,6 +321,34 @@ func readEvents(body io.Reader, consume func([]byte) error) error {
 	return flush()
 }
 
+// readBody consumes a bounded response that is one JSON event. Parameters: body is the
+// response and consume takes the event. Returns: the error of reading or of consume.
+func readBody(body io.Reader, consume func([]byte) error) error {
+	data, err := io.ReadAll(io.LimitReader(body, maxWireBytes+1))
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if len(data) > maxWireBytes {
+		return errors.New("speech response exceeds 64 MiB")
+	}
+	return consume(data)
+}
+
+// responseType checks the Content-Type of a response. Parameter header is its value.
+// Returns: the media type and an error for one that the request did not ask for.
+func (p *Plan) responseType(header string) (string, error) {
+	contentType, _, err := mime.ParseMediaType(header)
+	switch {
+	case err != nil:
+		return contentType, errors.New("invalid Gemini speech response Content-Type")
+	case p.UpstreamStream && contentType != "text/event-stream":
+		return contentType, errors.New("Gemini speech streaming response is not SSE")
+	case !p.UpstreamStream && contentType != "application/json":
+		return contentType, errors.New("Gemini speech response is not JSON")
+	}
+	return contentType, nil
+}
+
 // Forward converts a native response into standard binary audio or speech SSE events.
 // PCM at speed 1 is delivered incrementally. Container/codec conversions are bounded
 // and buffered. The returned receipt survives upstream errors and downstream
@@ -330,8 +358,12 @@ func (p *Plan) Forward(ctx context.Context, resp *http.Response, w http.Response
 	emitter := &speechEmitter{writer: w, plan: p}
 	var pcm bytes.Buffer
 	incremental := p.Stream && p.Format == "pcm" && p.Speed == 1
+	contentType, typeErr := p.responseType(resp.Header.Get("Content-Type"))
 	d := &decoder{plan: p}
 	d.deliver = func(data []byte) error {
+		if typeErr != nil {
+			return nil
+		}
 		if onReceipt != nil {
 			onReceipt(d.result(false))
 		}
@@ -344,32 +376,11 @@ func (p *Plan) Forward(ctx context.Context, resp *http.Response, w http.Response
 		_, err := pcm.Write(data)
 		return errors.WithStack(err)
 	}
-	var err error
-	contentType, _, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	var typeErr error
-	switch {
-	case parseErr != nil:
-		typeErr = errors.New("invalid Gemini speech response Content-Type")
-	case p.UpstreamStream && contentType != "text/event-stream":
-		typeErr = errors.New("Gemini speech streaming response is not SSE")
-	case !p.UpstreamStream && contentType != "application/json":
-		typeErr = errors.New("Gemini speech response is not JSON")
-	}
-	if typeErr != nil {
-		d.deliver = func([]byte) error { return nil }
-	}
+	read := readBody
 	if contentType == "text/event-stream" {
-		err = readEvents(resp.Body, d.consume)
-	} else {
-		var body []byte
-		body, err = io.ReadAll(io.LimitReader(resp.Body, maxWireBytes+1))
-		if err == nil && len(body) > maxWireBytes {
-			err = errors.New("speech response exceeds 64 MiB")
-		}
-		if err == nil {
-			err = d.consume(body)
-		}
+		read = readEvents
 	}
+	err := read(resp.Body, d.consume)
 	if err == nil && (!d.terminal || !d.receipt.Accepted) {
 		err = errors.New("Gemini speech ended without a complete audio receipt")
 	}
@@ -382,21 +393,15 @@ func (p *Plan) Forward(ctx context.Context, resp *http.Response, w http.Response
 	}
 	if err == nil && !incremental {
 		var audio []byte
-		audio, err = p.encode(ctx, pcm.Bytes())
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				// A caller disconnect does not cancel already accepted provider work.
-				err = errors.WithStack(ctxErr)
-			} else {
-				// No audio has been emitted on this buffered path, but the provider
-				// has finished its work.
-				result.EncodingFailed = true
-			}
-		} else {
+		if audio, err = p.encode(ctx, pcm.Bytes()); err == nil {
 			if result.Truncated {
 				w.Header().Set("X-Gemini-Finish-Reason", "MAX_TOKENS")
 			}
 			err = emitter.audio(audio)
+		} else if ctxErr := ctx.Err(); ctxErr != nil {
+			err = errors.WithStack(ctxErr) // the client left, which is no fault of the encoder
+		} else {
+			result.EncodingFailed = true
 		}
 	}
 	if err == nil {
@@ -426,7 +431,7 @@ func (e *speechEmitter) start() {
 	e.started = true
 	e.writer.Header().Set("Cache-Control", "no-store")
 	e.writer.Header().Set("X-Content-Type-Options", "nosniff")
-	e.writer.Header().Set("Content-Type", e.plan.mimeType())
+	e.writer.Header().Set("Content-Type", speechFormats[e.plan.Format].contentType)
 	if e.plan.SSE {
 		e.writer.Header().Set("Content-Type", "text/event-stream")
 		e.writer.Header().Set("X-Accel-Buffering", "no")

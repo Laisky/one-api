@@ -3,6 +3,7 @@ package tts
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"math"
@@ -113,13 +114,8 @@ func Prepare(body []byte, actualModel string, provider Provider) (*Plan, error) 
 	if utf8.RuneCountInString(req.Instructions) > 4096 {
 		return nil, errors.New("speech instructions exceed 4096 characters")
 	}
-	plan := &Plan{Format: req.ResponseFormat, Stream: req.Stream, Speed: 1}
-	if plan.Format == "" {
-		plan.Format = "mp3"
-	}
-	switch plan.Format {
-	case "mp3", "opus", "aac", "flac", "wav", "pcm":
-	default:
+	plan := &Plan{Format: cmp.Or(req.ResponseFormat, "mp3"), Stream: req.Stream, Speed: 1}
+	if _, ok := speechFormats[plan.Format]; !ok {
 		return nil, errors.New("unsupported speech response_format")
 	}
 	switch req.StreamFormat {
@@ -174,17 +170,25 @@ func Prepare(body []byte, actualModel string, provider Provider) (*Plan, error) 
 	return plan, nil
 }
 
+// speechPart is a piece of the transcript, and speechMetadata who speaks it and how.
+type speechPart struct {
+	Metadata speechMetadata `json:"speech_metadata,omitzero"`
+	Text     string         `json:"text"`
+}
+
+// speechMetadata is a field of its own, which the model does not read out.
+type speechMetadata struct {
+	Speaker string `json:"speaker,omitempty"`
+	Style   string `json:"style"`
+}
+
 // promptText returns the text of a request that the provider counts as input: the
 // transcript, the speakers and the styles. Parameter parts is the result of
 // buildParts.
-func promptText(parts []any) string {
+func promptText(parts []speechPart) string {
 	var text strings.Builder
-	for _, value := range parts {
-		part, _ := value.(map[string]any)
-		content, _ := part["text"].(string)
-		text.WriteString(content + "\n")
-		metadata, _ := part["speech_metadata"].(map[string]string)
-		text.WriteString(metadata["speaker"] + "\n" + metadata["style"] + "\n")
+	for _, part := range parts {
+		text.WriteString(part.Text + "\n" + part.Metadata.Speaker + "\n" + part.Metadata.Style + "\n")
 	}
 	return strings.TrimSpace(text.String())
 }
@@ -192,7 +196,7 @@ func promptText(parts []any) string {
 // buildParts builds the text parts and the speechConfig of a request, validating that
 // dialogue cannot replace metered input. Parameters: req is the client request and
 // speech its model.
-func buildParts(req speechRequest, speech speechModel) ([]any, map[string]any, error) {
+func buildParts(req speechRequest, speech speechModel) ([]speechPart, map[string]any, error) {
 	if len(req.Gemini.LanguageCode) > 35 {
 		return nil, nil, errors.New("invalid Gemini speech language code")
 	}
@@ -204,15 +208,17 @@ func buildParts(req speechRequest, speech speechModel) ([]any, map[string]any, e
 			if !prebuiltVoice(req.Voice) {
 				return nil, nil, errors.New("this Gemini speech model takes only the name of a prebuilt voice")
 			}
-			return []any{map[string]any{"text": withStyle(req.Instructions, req.Input)}},
+			return []speechPart{{Text: withStyle(req.Instructions, req.Input)}},
 				map[string]any{"voiceConfig": prebuiltVoiceConfig(req.Voice)}, nil
 		}
-		part := map[string]any{"text": req.Input}
-		if req.Instructions != "" {
-			part["speech_metadata"] = map[string]string{"style": req.Instructions}
-		}
-		return []any{part}, map[string]any{"voiceConfig": map[string]string{"voice": req.Voice}}, nil
+		return []speechPart{{Text: req.Input, Metadata: speechMetadata{Style: req.Instructions}}},
+			map[string]any{"voiceConfig": map[string]string{"voice": req.Voice}}, nil
 	}
+	return buildDialogue(req, speech)
+}
+
+// buildDialogue is buildParts for a request with speakers and turns.
+func buildDialogue(req speechRequest, speech speechModel) ([]speechPart, map[string]any, error) {
 	if speech.singleSpeaker {
 		return nil, nil, errors.New("this Gemini speech model has no dialogue")
 	}
@@ -228,7 +234,7 @@ func buildParts(req speechRequest, speech speechModel) ([]any, map[string]any, e
 		known[speaker.Speaker] = true
 		voices = append(voices, map[string]any{"speaker": speaker.Speaker, "voiceConfig": prebuiltVoiceConfig(speaker.Voice)})
 	}
-	parts := make([]any, 0, len(req.Gemini.Turns))
+	parts := make([]speechPart, 0, len(req.Gemini.Turns))
 	var transcript, dialogue strings.Builder
 	styleChars := 0
 	for _, turn := range req.Gemini.Turns {
@@ -240,18 +246,15 @@ func buildParts(req speechRequest, speech speechModel) ([]any, map[string]any, e
 		}
 		transcript.WriteString(turn.Text)
 		dialogue.WriteString("\n" + turn.Speaker + ": " + turn.Text)
-		style := req.Instructions
-		if turn.Style != "" {
-			if style != "" {
-				style += "\n"
-			}
-			style += turn.Style
+		style := cmp.Or(req.Instructions, turn.Style)
+		if req.Instructions != "" && turn.Style != "" {
+			style += "\n" + turn.Style
 		}
 		styleChars += utf8.RuneCountInString(style)
 		if styleChars > 4096 || transcript.Len() > len(req.Input) {
 			return nil, nil, errors.New("dialogue transcript or style exceeds its limit")
 		}
-		parts = append(parts, map[string]any{"text": turn.Text, "speech_metadata": map[string]string{"speaker": turn.Speaker, "style": style}})
+		parts = append(parts, speechPart{Text: turn.Text, Metadata: speechMetadata{Speaker: turn.Speaker, Style: style}})
 	}
 	if transcript.String() != req.Input {
 		return nil, nil, errors.New("dialogue turn text concatenation must exactly equal speech input")
@@ -261,11 +264,8 @@ func buildParts(req speechRequest, speech speechModel) ([]any, map[string]any, e
 		return parts, config, nil
 	}
 	// Google's form of a dialogue for the older models names the speakers first.
-	style := req.Instructions
-	if style == "" {
-		style = "TTS the following conversation between " + req.Gemini.Speakers[0].Speaker + " and " + req.Gemini.Speakers[1].Speaker
-	}
-	return []any{map[string]any{"text": strings.TrimSuffix(style, ":") + ":" + dialogue.String()}}, config, nil
+	style := cmp.Or(req.Instructions, "TTS the following conversation between "+req.Gemini.Speakers[0].Speaker+" and "+req.Gemini.Speakers[1].Speaker)
+	return []speechPart{{Text: strings.TrimSuffix(style, ":") + ":" + dialogue.String()}}, config, nil
 }
 
 // withStyle joins the style and the transcript in the form that Google documents for

@@ -14,6 +14,23 @@ import (
 	"github.com/Laisky/errors/v2"
 )
 
+// speechFormat describes one response_format.
+type speechFormat struct {
+	// container and codec are ffmpeg's names; makeWAV adds the container of wav.
+	container, codec string
+	contentType      string
+}
+
+// speechFormats lists what a client can ask for.
+var speechFormats = map[string]speechFormat{
+	"pcm":  {container: "s16le", codec: "pcm_s16le", contentType: "audio/pcm"},
+	"wav":  {container: "s16le", codec: "pcm_s16le", contentType: "audio/wav"},
+	"mp3":  {container: "mp3", codec: "libmp3lame", contentType: "audio/mpeg"},
+	"opus": {container: "ogg", codec: "libopus", contentType: "audio/ogg"},
+	"aac":  {container: "adts", codec: "aac", contentType: "audio/aac"},
+	"flac": {container: "flac", codec: "flac", contentType: "audio/flac"},
+}
+
 // decodeAudio validates the native encoding and returns mono PCM16LE at 24 kHz.
 func decodeAudio(data []byte, contentType string) ([]byte, error) {
 	mediaType, params, err := mime.ParseMediaType(contentType)
@@ -59,7 +76,7 @@ func decodeWAV(data []byte) ([]byte, error) {
 		chunk := data[pos : pos+int(size)]
 		switch name {
 		case "fmt ":
-			if validFormat || len(chunk) < 16 || binary.LittleEndian.Uint16(chunk) != 1 || binary.LittleEndian.Uint16(chunk[2:]) != 1 || binary.LittleEndian.Uint32(chunk[4:]) != sampleRate || binary.LittleEndian.Uint32(chunk[8:]) != sampleRate*2 || binary.LittleEndian.Uint16(chunk[12:]) != 2 || binary.LittleEndian.Uint16(chunk[14:]) != 16 {
+			if validFormat || len(chunk) < 16 || !bytes.Equal(chunk[:16], makeWAV(nil)[20:36]) {
 				return nil, errors.New("WAV must contain mono PCM16LE at 24 kHz")
 			}
 			validFormat = true
@@ -144,23 +161,8 @@ func (p *Plan) encode(ctx context.Context, pcm []byte) ([]byte, error) {
 		filters = append(filters, "atempo="+strconv.FormatFloat(speed, 'f', -1, 64))
 		args = append(args, "-af", strings.Join(filters, ","))
 	}
-	format, codec := p.Format, ""
-	switch p.Format {
-	case "pcm", "wav":
-		format = "s16le"
-		codec = "pcm_s16le"
-	case "mp3":
-		codec = "libmp3lame"
-	case "opus":
-		format = "ogg"
-		codec = "libopus"
-	case "aac":
-		format = "adts"
-		codec = "aac"
-	case "flac":
-		codec = "flac"
-	}
-	args = append(args, "-c:a", codec, "-threads", "1", "-f", format, "pipe:1")
+	format := speechFormats[p.Format]
+	args = append(args, "-c:a", format.codec, "-threads", "1", "-f", format.container, "pipe:1")
 	cmd := exec.CommandContext(ctx, p.Encoder, args...)
 	cmd.Stdin = bytes.NewReader(pcm)
 	output := &limitedBuffer{limit: 128 << 20}
@@ -177,9 +179,4 @@ func (p *Plan) encode(ctx context.Context, pcm []byte) ([]byte, error) {
 		return makeWAV(output.Bytes()), nil
 	}
 	return output.Bytes(), nil
-}
-
-// mimeType returns the content type of the requested standard speech format.
-func (p *Plan) mimeType() string {
-	return map[string]string{"pcm": "audio/pcm", "wav": "audio/wav", "mp3": "audio/mpeg", "opus": "audio/ogg", "aac": "audio/aac", "flac": "audio/flac"}[p.Format]
 }
