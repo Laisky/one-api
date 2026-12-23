@@ -20,11 +20,12 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
-// TestReportedServiceTierObserver checks which tier a third-party body proves, for
+// TestAnswerObserverReadsServiceTier checks which tier a third-party body proves, for
 // every split of the body into reads, and that the client's bytes never change.
-func TestReportedServiceTierObserver(t *testing.T) {
+func TestAnswerObserverReadsServiceTier(t *testing.T) {
 	const events, asJSON = "text/event-stream", "application/json"
-	long := strings.Repeat("x", maxObservedTierLine)
+	const maxEvent = 1 << 20 // relaymodel.AnswerReader reads no longer event
+	long := strings.Repeat("x", maxEvent)
 	for _, tc := range []struct {
 		name, contentType, body, tier string
 		channel                       int
@@ -47,7 +48,7 @@ func TestReportedServiceTierObserver(t *testing.T) {
 		for name, reader := range map[string]func(io.Reader) io.Reader{
 			"whole": func(r io.Reader) io.Reader { return r }, "halves": iotest.HalfReader, "bytes": iotest.OneByteReader,
 		} {
-			if name == "bytes" && len(tc.body) > maxObservedTierLine {
+			if name == "bytes" && len(tc.body) > maxEvent {
 				continue // the same boundaries as a short body, only slower
 			}
 			t.Run(tc.name+"/"+name, func(t *testing.T) {
@@ -55,46 +56,22 @@ func TestReportedServiceTierObserver(t *testing.T) {
 					tc.channel = channeltype.OpenAICompatible
 				}
 				resp := &http.Response{Header: http.Header{"Content-Type": {tc.contentType}}, Body: io.NopCloser(reader(strings.NewReader(tc.body)))}
-				observer := observeReportedServiceTier(&metalib.Meta{ChannelType: tc.channel, APIType: channeltype.ToAPIType(tc.channel)}, resp)
+				meta := &metalib.Meta{ChannelType: tc.channel, APIType: channeltype.ToAPIType(tc.channel)}
+				observer := observeAnswer(meta, resp)
 				got, err := io.ReadAll(resp.Body)
 				require.NoError(t, err)
 				require.True(t, bytes.Equal([]byte(tc.body), got), "the client must receive the provider's bytes")
 				c, _ := gin.CreateTestContext(httptest.NewRecorder())
 				var usage relaymodel.Usage
-				observer.attach(c, &usage)
+				observer.attach(c, meta, &usage)
 				require.Equal(t, tc.tier, usage.ServiceTier)
 				again := relaymodel.Usage{ServiceTier: "flex"}
-				observer.attach(c, &again)
+				observer.attach(c, meta, &again)
 				require.Equal(t, "flex", again.ServiceTier, "a handler's own receipt wins")
-				observer.attach(c, nil)
+				observer.attach(c, meta, nil)
 			})
 		}
 	}
-}
-
-// TestReportedServiceTierObserverBoundsMemory streams one event larger than the
-// observer may buffer. The observer keeps at most its bound, still delivers every
-// byte, and reads the tier of the events that follow.
-func TestReportedServiceTierObserverBoundsMemory(t *testing.T) {
-	body := `data: {"padding":"` + strings.Repeat("x", 3*maxObservedTierLine) + "\"}\n\n" + `data: {"service_tier":"priority"}` + "\n\n"
-	resp := &http.Response{Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}
-	observer := observeReportedServiceTier(&metalib.Meta{ChannelType: channeltype.OpenAICompatible}, resp)
-	require.NotNil(t, observer)
-	buffer, delivered := make([]byte, 64<<10), 0
-	for {
-		n, err := resp.Body.Read(buffer)
-		delivered += n
-		require.LessOrEqual(t, len(observer.line), maxObservedTierLine)
-		if err != nil {
-			require.ErrorIs(t, err, io.EOF)
-			break
-		}
-	}
-	require.Equal(t, len(body), delivered)
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	var usage relaymodel.Usage
-	observer.attach(c, &usage)
-	require.Equal(t, "priority", usage.ServiceTier)
 }
 
 // TestUnforwardedServiceTierIsNotCharged converts one Chat request for every channel

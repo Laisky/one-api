@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/one-api/common"
 )
 
 const responseUsageCaptureLimit = 2 << 20
@@ -91,40 +94,45 @@ func (a *ResponseUsageAccumulator) Observe(p []byte) {
 		a.body = append(a.body, p...)
 		return
 	}
-	for i := 0; i < len(p); i++ {
-		b := p[i]
-		if b == '\n' && a.afterCR {
+	for len(p) > 0 {
+		if a.afterCR {
 			a.afterCR = false
-			continue
-		}
-		a.afterCR = b == '\r'
-		if b == '\n' || b == '\r' {
-			a.consumeLine()
-			continue
-		}
-		if !a.droppingLine && len(a.line) == responseUsageCaptureLimit {
-			a.limited, a.droppingLine = true, true
-			a.receiptScan = a.oversizedLineScanner()
-			if a.receiptScan == nil && (len(a.event) > 0 || bytes.HasPrefix(a.line, []byte("data:"))) {
-				a.envelopeLost = true
+			if p[0] == '\n' {
+				p = p[1:]
+				continue
 			}
-			a.line = a.line[:0]
-			a.event = a.event[:0]
 		}
-		if a.droppingLine {
-			// Forward the rest of this line's bytes in this write at once; the
-			// scanner skips string content without stepping through it.
-			end := bytes.IndexAny(p[i:], "\r\n")
-			if end < 0 {
-				end = len(p) - i
-			}
-			if a.receiptScan != nil {
-				_, _ = a.receiptScan.Write(p[i : i+end])
-			}
-			i += end - 1
-			continue
+		end := bytes.IndexAny(p, "\r\n")
+		if end < 0 {
+			a.extendLine(p)
+			return
 		}
-		a.line = append(a.line, b)
+		a.extendLine(p[:end])
+		a.afterCR = p[end] == '\r'
+		a.consumeLine()
+		p = p[end+1:]
+	}
+}
+
+// extendLine adds bytes of the current SSE line. A line past the capture window is not
+// retained; a scanner follows the receipt of its event. Parameters: part has no line end.
+func (a *ResponseUsageAccumulator) extendLine(part []byte) {
+	if room := responseUsageCaptureLimit - len(a.line); !a.droppingLine && len(part) > room {
+		a.line = append(a.line, part[:room]...)
+		part = part[room:]
+		a.limited, a.droppingLine = true, true
+		a.receiptScan = a.oversizedLineScanner()
+		if a.receiptScan == nil && (len(a.event) > 0 || bytes.HasPrefix(a.line, []byte("data:"))) {
+			a.envelopeLost = true
+		}
+		a.line = a.line[:0]
+		a.event = a.event[:0]
+	}
+	switch {
+	case !a.droppingLine:
+		a.line = append(a.line, part...)
+	case a.receiptScan != nil:
+		_, _ = a.receiptScan.Write(part)
 	}
 }
 
@@ -161,7 +169,7 @@ func (a *ResponseUsageAccumulator) consumeLine() {
 	}
 	if len(a.event) == 0 {
 		if json.Valid(data) {
-			a.consumeJSON(data)
+			a.consumeValidJSON(data)
 			return
 		}
 		// Preserve a potentially incomplete JSON envelope. A subsequent data
@@ -343,12 +351,22 @@ func responseUsageEstimate(size int) int {
 // consumeJSON extracts usage and output from a protocol envelope. Malformed
 // metadata is recorded without preventing later valid stream receipts.
 func (a *ResponseUsageAccumulator) consumeJSON(data []byte) {
-	var root map[string]json.RawMessage
-	if json.Unmarshal(data, &root) != nil || root == nil {
+	if !json.Valid(data) {
 		a.malformed = true
 		return
 	}
-	kind := responseUsageString(root["type"])
+	a.consumeValidJSON(data)
+}
+
+// consumeValidJSON is consumeJSON for data that is known to be valid JSON.
+func (a *ResponseUsageAccumulator) consumeValidJSON(data []byte) {
+	var rootBuf, nestedBuf jsonObjectBuffer
+	root, ok := common.ParseJSONObject(rootBuf[:0], data)
+	if !ok {
+		a.malformed = true
+		return
+	}
+	kind := responseUsageString(root.Get("type"))
 	switch kind {
 	case "response.completed", "response.failed", "response.incomplete", "message_stop":
 		// Protocol terminal events close the provider's work for this stream.
@@ -357,26 +375,25 @@ func (a *ResponseUsageAccumulator) consumeJSON(data []byte) {
 		// superseding any earlier envelope the scanner could not follow.
 		a.envelopeLost = a.envelopeLost && kind == "message_stop"
 	}
+	provisional := kind == "message_start" || kind == "response.created" || kind == "response.in_progress"
 	claude := strings.HasPrefix(kind, "message_") || strings.HasPrefix(kind, "content_block_") || kind == "message"
-	a.consumeUsage(root["usage"], claude, kind == "message_start" || kind == "response.created" || kind == "response.in_progress")
-	for _, key := range []string{"message", "response"} {
-		var nested map[string]json.RawMessage
-		if json.Unmarshal(root[key], &nested) == nil && nested != nil {
-			a.consumeUsage(nested["usage"], key == "message", kind == "message_start" || kind == "response.created" || kind == "response.in_progress")
-			if key == "response" {
-				// In Responses, service_tier belongs to the nested response
-				// object. Preserve its authoritative value for billing.
-				if tier := responseUsageString(nested["service_tier"]); tier != "" {
-					a.usage.ServiceTier = tier
-				}
-				a.consumeOutput(nested, true)
-			}
-		}
+	a.consumeUsage(root.Get("usage"), claude, provisional)
+	if message, ok := common.ParseJSONObject(nestedBuf[:0], root.Get("message")); ok {
+		a.consumeUsage(message.Get("usage"), true, provisional)
 	}
-	if value := responseUsageString(root["service_tier"]); value != "" && a.usage.ServiceTier == "" {
+	if response, ok := common.ParseJSONObject(nestedBuf[:0], root.Get("response")); ok {
+		a.consumeUsage(response.Get("usage"), false, provisional)
+		// In Responses, service_tier belongs to the nested response
+		// object. Preserve its authoritative value for billing.
+		if tier := responseUsageString(response.Get("service_tier")); tier != "" {
+			a.usage.ServiceTier = tier
+		}
+		a.consumeOutput(response, true)
+	}
+	if value := responseUsageString(root.Get("service_tier")); value != "" && a.usage.ServiceTier == "" {
 		a.usage.ServiceTier = value
 	}
-	if value := responseUsageString(root["system_fingerprint"]); value != "" {
+	if value := responseUsageString(root.Get("system_fingerprint")); value != "" {
 		a.usage.SystemFingerprint = value
 	}
 	a.consumeOutput(root, !a.stream)
@@ -388,8 +405,9 @@ func (a *ResponseUsageAccumulator) consumeUsage(raw json.RawMessage, claude, pro
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || fields == nil {
+	var buf jsonObjectBuffer
+	fields, ok := common.ParseJSONObject(buf[:0], raw)
+	if !ok {
 		a.malformed = true
 		return
 	}
@@ -421,8 +439,7 @@ func (a *ResponseUsageAccumulator) consumeUsage(raw json.RawMessage, claude, pro
 		a.cacheWrite = max(a.cacheWrite, value)
 		claude = true
 	}
-	var creation map[string]json.RawMessage
-	if json.Unmarshal(fields["cache_creation"], &creation) == nil {
+	if creation, ok := common.ParseJSONObject(nil, fields.Get("cache_creation")); ok {
 		if value, ok := a.counter(creation, "ephemeral_5m_input_tokens"); ok {
 			a.cache5m = max(a.cache5m, value)
 		}
@@ -443,7 +460,7 @@ func (a *ResponseUsageAccumulator) consumeUsage(raw json.RawMessage, claude, pro
 		a.usage.CompletionTokensDetails = mergeResponseCompletionDetails(a.usage.CompletionTokensDetails, canonical.CompletionTokensDetails)
 	}
 	// Responses uses input/output_tokens_details for the same canonical fields.
-	if detail, ok := fields["input_tokens_details"]; ok {
+	if detail := fields.Get("input_tokens_details"); detail != nil {
 		var parsed UsagePromptTokensDetails
 		if json.Unmarshal(detail, &parsed) == nil {
 			a.usage.PromptTokensDetails = mergeResponsePromptDetails(a.usage.PromptTokensDetails, &parsed)
@@ -451,7 +468,7 @@ func (a *ResponseUsageAccumulator) consumeUsage(raw json.RawMessage, claude, pro
 			a.malformed = true
 		}
 	}
-	if detail, ok := fields["output_tokens_details"]; ok {
+	if detail := fields.Get("output_tokens_details"); detail != nil {
 		var parsed UsageCompletionTokensDetails
 		if json.Unmarshal(detail, &parsed) == nil {
 			a.usage.CompletionTokensDetails = mergeResponseCompletionDetails(a.usage.CompletionTokensDetails, &parsed)
@@ -478,9 +495,9 @@ func (a *ResponseUsageAccumulator) consumeUsage(raw json.RawMessage, claude, pro
 
 // counter validates one nonnegative token counter without accepting overflowing
 // JSON numbers. Invalid fields remain absent and are explicitly diagnosed.
-func (a *ResponseUsageAccumulator) counter(fields map[string]json.RawMessage, key string) (int, bool) {
-	raw, ok := fields[key]
-	if !ok || bytes.Equal(raw, []byte("null")) {
+func (a *ResponseUsageAccumulator) counter(fields common.JSONObject, key string) (int, bool) {
+	raw := fields.Get(key)
+	if raw == nil || bytes.Equal(raw, []byte("null")) {
 		return 0, false
 	}
 	var value int
@@ -491,8 +508,17 @@ func (a *ResponseUsageAccumulator) counter(fields map[string]json.RawMessage, ke
 	return value, true
 }
 
+// jsonObjectBuffer holds the members of an ordinary envelope on the caller's stack.
+type jsonObjectBuffer [12]common.JSONMember
+
 // responseUsageString returns a JSON string without interpreting other shapes.
 func responseUsageString(raw json.RawMessage) string {
+	if len(raw) == 0 || raw[0] != '"' {
+		return ""
+	}
+	if text := raw[1 : len(raw)-1]; bytes.IndexByte(text, '\\') < 0 && utf8.Valid(text) {
+		return string(text)
+	}
 	var text string
 	if json.Unmarshal(raw, &text) != nil {
 		return ""

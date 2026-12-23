@@ -250,12 +250,17 @@ func (s *responseReceiptScanner) finishCapture() {
 	s.capture = s.capture[:0]
 }
 
+// complete reports whether the scanner followed one whole object. It takes no parameters.
+func (s *responseReceiptScanner) complete() bool {
+	return !s.failed && s.closed && !s.inString && !s.capturing
+}
+
 // Result returns a compact JSON object holding only the receipt members of a
 // complete, structurally valid document, shaped like the original envelope so
 // consumeJSON can read it. It returns false when the document was incomplete
 // or could not be followed.
 func (s *responseReceiptScanner) Result() ([]byte, bool) {
-	if s.failed || !s.closed || s.inString || s.capturing {
+	if !s.complete() {
 		return nil, false
 	}
 	root := make(map[string]any, len(s.fields))

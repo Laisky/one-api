@@ -51,10 +51,10 @@ func TestSameModelName(t *testing.T) {
 	}
 }
 
-// TestAnsweredModelReader proves that the names of the answering models are found in every
+// TestAnswerReaderModels proves that the names of the answering models are found in every
 // answer format, whatever pieces it arrives in, that content which looks like such a name
 // is not one, and that names, their length and their number are bounded.
-func TestAnsweredModelReader(t *testing.T) {
+func TestAnswerReaderModels(t *testing.T) {
 	long := strings.Repeat("x", maxAnsweredModelName+1)
 	for name, tc := range map[string]struct {
 		answer string
@@ -78,17 +78,19 @@ func TestAnsweredModelReader(t *testing.T) {
 				if declared && !strings.HasPrefix(tc.answer, "data:") && !strings.HasPrefix(tc.answer, "event:") {
 					continue
 				}
-				reader := AnsweredModelReader{EventStream: declared}
+				reader := AnswerReader{EventStream: declared}
 				for rest := []byte(tc.answer); len(rest) > 0; rest = rest[min(size, len(rest)):] {
 					reader.Observe(rest[:min(size, len(rest))])
 				}
-				require.Equal(t, tc.want, reader.Models(), "%s in pieces of %d", name, size)
+				models, _ := reader.Finish()
+				require.Equal(t, tc.want, models, "%s in pieces of %d", name, size)
 			}
 		}
 	}
-	var many AnsweredModelReader
+	var many AnswerReader
 	for index := range 2 * maxAnsweredModels {
 		many.Observe(fmt.Appendf(nil, "data: {\"model\":\"m%d\"}\n", index))
 	}
-	require.Len(t, many.Models(), maxAnsweredModels)
+	models, _ := many.Finish()
+	require.Len(t, models, maxAnsweredModels)
 }

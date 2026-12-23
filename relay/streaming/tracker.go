@@ -2,6 +2,7 @@ package streaming
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 )
 
@@ -44,7 +46,8 @@ type QuotaTrackerParams struct {
 	ResidencyMultiplier float64
 	// RequestAudio is the audio of the request, which costs more than text both in
 	// interim charges and in a receipt that does not attribute it.
-	RequestAudio  relaymodel.RequestAudio
+	RequestAudio relaymodel.RequestAudio
+	// FlushInterval has no effect: output without funds is never delivered on credit.
 	FlushInterval time.Duration
 	Logger        *zap.Logger
 	Ctx           context.Context
@@ -62,29 +65,35 @@ type QuotaTracker struct {
 	// speechSum is the part of completionSum that is speech, and speechBytes the
 	// audio data it was estimated from.
 	speechSum, speechBytes int
-	lastFlush              time.Time
-	finalUsage             *relaymodel.Usage
-	abortErr               error
+	// funded is a number of output tokens whose price the funds taken so far cover, and
+	// lookahead the step in which it advances. Up to it, new text of a stream without a
+	// receipt needs no price calculation. lookahead is zero when the model's price per
+	// token depends on the length of the output.
+	funded, lookahead int
+	finalUsage        *relaymodel.Usage
+	abortErr          error
 	// reasoningSeen records that the stream showed reasoning text, which is then
 	// part of completionSum.
 	reasoningSeen bool
 }
 
-// NewQuotaTracker constructs a streaming quota tracker. If FlushInterval is not
-// provided, it defaults to 3 seconds.
+// firstLookahead is the output for which a new stream checks its funds at once.
+const firstLookahead = 256
+
+// NewQuotaTracker constructs a streaming quota tracker. Parameters: params describe the
+// request and its prices; the logger and the context are optional.
 func NewQuotaTracker(params QuotaTrackerParams) *QuotaTracker {
-	if params.FlushInterval <= 0 {
-		params.FlushInterval = 3 * time.Second
-	}
 	if params.Ctx == nil {
 		params.Ctx = context.Background()
 	}
-	tracker := &QuotaTracker{
-		params:    params,
-		lastFlush: time.Now().Add(-params.FlushInterval),
+	if params.Logger == nil {
+		params.Logger = zap.NewNop()
 	}
-	if tracker.params.Logger == nil {
-		tracker.params.Logger = zap.NewNop()
+	tracker := &QuotaTracker{params: params, lookahead: firstLookahead}
+	name := pricing.TariffModelName(params.ModelName, params.ChannelModelConfigs, params.PricingAdaptor)
+	config, _ := pricing.ResolveModelConfigRatioOnly(name, params.ChannelModelConfigs, params.PricingAdaptor, params.RequestTime)
+	if slices.ContainsFunc(config.Tiers, func(tier adaptor.ModelRatioTier) bool { return tier.OutputTokenThreshold > 0 }) {
+		tracker.lookahead = 0
 	}
 	return tracker
 }
@@ -137,10 +146,13 @@ func (t *QuotaTracker) RecordCompletionTokens(delta int) error {
 // error.
 func (t *QuotaTracker) recordOutput(text, speech int) error {
 	if text <= 0 && speech <= 0 {
-		return t.maybeFlush(false)
+		return t.CheckAffordability()
 	}
 
 	t.mu.Lock()
+	if speech > 0 {
+		t.funded, t.lookahead = 0, 0 // speech and text have different prices
+	}
 	t.speechBytes += max(speech, 0)
 	tokens := speechTokens(t.speechBytes)
 	delta := max(text, 0) + max(tokens-t.speechSum, 0)
@@ -157,7 +169,7 @@ func (t *QuotaTracker) recordOutput(text, speech int) error {
 		t.finalUsage.TotalTokens = t.finalUsage.PromptTokens + t.completionSum
 		t.finalUsage.BillingEstimateReason = "stream_output_after_last_receipt"
 	}
-	err := t.flushLocked(false)
+	err := t.flushLocked()
 	t.mu.Unlock()
 	if err != nil {
 		return errors.Wrap(err, "flush streaming quota during record")
@@ -217,7 +229,7 @@ func (t *QuotaTracker) Finalize(finalUsage *relaymodel.Usage) (*relaymodel.Usage
 	}
 
 	t.mu.Lock()
-	err := t.flushLocked(true)
+	err := t.flushLocked()
 	snapshot := t.currentUsageLocked()
 	charged := t.chargedQuota
 	abortErr := t.abortErr
@@ -248,9 +260,10 @@ func (t *QuotaTracker) AbortError() error {
 	return t.abortErr
 }
 
-func (t *QuotaTracker) maybeFlush(force bool) error {
+// CheckAffordability atomically funds the usage observed so far.
+func (t *QuotaTracker) CheckAffordability() error {
 	t.mu.Lock()
-	err := t.flushLocked(force)
+	err := t.flushLocked()
 	t.mu.Unlock()
 	if err != nil {
 		return errors.Wrap(err, "flush streaming quota")
@@ -258,20 +271,19 @@ func (t *QuotaTracker) maybeFlush(force bool) error {
 	return nil
 }
 
-func (t *QuotaTracker) flushLocked(force bool) error {
+// flushLocked takes the funds for output that the reservation and earlier debits do not
+// cover. Reserved work causes no debit; every excess must atomically acquire owner and token
+// funds. The caller holds the mutex.
+func (t *QuotaTracker) flushLocked() error {
 	if t.abortErr != nil {
 		return t.abortErr
 	}
-
-	now := time.Now()
-	// FlushInterval is retained for configuration/API compatibility, but is not
-	// permission to spend unfunded credit. Existing reserved work causes no DB
-	// debit here; every positive excess must atomically acquire owner/token funds.
-
-	targetQuota := t.computeTargetQuotaLocked()
-	delta := targetQuota - t.chargedQuota
+	if t.finalUsage == nil && t.completionSum <= t.funded {
+		return nil
+	}
+	delta := t.computeTargetQuotaLocked() - t.chargedQuota
 	if delta <= 0 {
-		t.lastFlush = now
+		t.lookAheadLocked()
 		return nil
 	}
 
@@ -296,10 +308,28 @@ func (t *QuotaTracker) flushLocked(force bool) error {
 	}
 
 	t.chargedQuota += delta
-	t.lastFlush = now
 	return nil
 }
 
+// lookAheadLocked advances funded by lookahead tokens if the funds cover their price too, so
+// that most chunks of a stream need no calculation. Near the end of the funds the steps
+// shrink to nothing. The caller holds the mutex.
+func (t *QuotaTracker) lookAheadLocked() {
+	if t.finalUsage != nil || t.lookahead == 0 {
+		return
+	}
+	observed := t.completionSum
+	t.completionSum += t.lookahead
+	if t.computeTargetQuotaLocked() <= t.chargedQuota {
+		t.funded, t.lookahead = t.completionSum, 2*t.lookahead
+	} else {
+		t.lookahead /= 2
+	}
+	t.completionSum = observed
+}
+
+// computeTargetQuotaLocked returns the price of the observed usage beyond the initial
+// reservation. The caller holds the mutex.
 func (t *QuotaTracker) computeTargetQuotaLocked() int64 {
 	usage := t.currentUsageLocked()
 	result := quotautil.Compute(quotautil.ComputeInput{
@@ -316,14 +346,11 @@ func (t *QuotaTracker) computeTargetQuotaLocked() int64 {
 		ResidencyMultiplier:    t.params.ResidencyMultiplier,
 		RequestAudio:           t.params.RequestAudio,
 	})
-	target := max(result.TotalQuota-t.params.PreConsumedQuota, 0)
-	return target
+	return max(result.TotalQuota-t.params.PreConsumedQuota, 0)
 }
 
+// ensureQuotaLocked reports ErrQuotaExceeded when the user cannot pay delta more quota.
 func (t *QuotaTracker) ensureQuotaLocked(delta int64) error {
-	if delta <= 0 {
-		return nil
-	}
 	remaining, err := model.CacheGetUserQuota(t.params.Ctx, t.params.UserID)
 	if err != nil {
 		return errors.Wrap(err, "get user quota during streaming flush")
@@ -334,6 +361,8 @@ func (t *QuotaTracker) ensureQuotaLocked(delta int64) error {
 	return nil
 }
 
+// currentUsageLocked returns the last receipt, or an estimate from the observed output. The
+// caller holds the mutex and owns the result.
 func (t *QuotaTracker) currentUsageLocked() *relaymodel.Usage {
 	if t.finalUsage != nil {
 		// Return a defensive copy to avoid accidental mutation downstream.

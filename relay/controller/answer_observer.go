@@ -26,12 +26,14 @@ const unpricedServedModelLoggedKey = "unpriced_served_model_logged"
 // The response handlers drop or rename both. A nil observer does nothing.
 type answerObserver struct {
 	io.ReadCloser
-	tier *serviceTierObserver
+	// ownTier marks a provider whose adaptor reads the tier from its own receipt.
+	ownTier bool
 	// mu serializes observation with attach: a stream reader can finish late.
 	mu       sync.Mutex
-	models   relaymodel.AnsweredModelReader
+	answer   relaymodel.AnswerReader
 	finished bool
 	served   []string
+	tier     string
 }
 
 // observeAnswer attaches an observer to an upstream response. Call it once per attempt,
@@ -42,9 +44,8 @@ func observeAnswer(meta *metalib.Meta, resp *http.Response) *answerObserver {
 	if meta == nil || resp == nil || resp.Body == nil {
 		return nil
 	}
-	observer := &answerObserver{tier: observeReportedServiceTier(meta, resp)}
-	observer.models.EventStream = strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream")
-	observer.ReadCloser = resp.Body
+	observer := &answerObserver{ReadCloser: resp.Body, ownTier: adaptor.PublishesServiceTiers(resolvePricingAdaptor(meta))}
+	observer.answer.EventStream = strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream")
 	resp.Body = observer
 	return observer
 }
@@ -61,28 +62,32 @@ func (o *answerObserver) Read(p []byte) (int, error) {
 	if n > 0 {
 		o.mu.Lock()
 		if !o.finished {
-			o.models.Observe(p[:n])
+			o.answer.Observe(p[:n])
 		}
 		o.mu.Unlock()
 	}
 	return n, err
 }
 
-// attach records what the answer stated on the usage that settlement prices. Calling it
-// again completes a usage that the stream tracker estimated after a broken answer.
-// Parameters: c and meta identify the attempt, and usage is the receipt, nil when the
-// answer produced none.
+// attach records what the answer stated on the usage that settlement prices. A tier that
+// its handler already read stays. Calling it again completes a usage that the stream tracker
+// estimated after a broken answer. Parameters: c and meta identify the attempt, and usage is
+// the receipt, nil when the answer produced none.
 func (o *answerObserver) attach(c *gin.Context, meta *metalib.Meta, usage *relaymodel.Usage) {
 	if o == nil || usage == nil {
 		return
 	}
-	o.tier.attach(c, usage)
 	o.mu.Lock()
 	if !o.finished {
-		o.finished, o.served = true, o.models.Models()
+		o.served, o.tier = o.answer.Finish()
+		o.finished = true
 	}
-	served := o.served
+	served, tier := o.served, o.tier
 	o.mu.Unlock()
+	if tier != "" && !o.ownTier && usage.ServiceTier == "" {
+		usage.ServiceTier = tier
+		gmw.GetLogger(c).Debug("provider reported its processing tier", zap.String("service_tier", tier))
+	}
 	attachAnsweringModels(c, meta, usage, served)
 }
 

@@ -3,6 +3,7 @@ package streaming
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -35,9 +36,6 @@ func StopUpstream(c *gin.Context) {
 	}
 }
 
-// CheckAffordability atomically funds newly observed cumulative receipt usage.
-func (t *QuotaTracker) CheckAffordability() error { return t.maybeFlush(true) }
-
 // UsageSnapshot returns evidence without billing or mutating the tracker.
 func (t *QuotaTracker) UsageSnapshot() *relaymodel.Usage {
 	t.mu.Lock()
@@ -51,7 +49,7 @@ func (t *QuotaTracker) UsageSnapshot() *relaymodel.Usage {
 func (t *QuotaTracker) ObserveMessages(messages []relaymodel.Message, usage *relaymodel.Usage, counters ...func(string, string) int) error {
 	if usage != nil && usage.BillingEstimateReason == "" {
 		t.UpdateFinalUsage(usage)
-		return t.maybeFlush(true)
+		return t.CheckAffordability()
 	}
 	count := t.params.TokenCounter
 	if len(counters) > 0 {
@@ -67,11 +65,11 @@ func (t *QuotaTracker) ObserveMessages(messages []relaymodel.Message, usage *rel
 			speech += base64.RawStdEncoding.DecodedLen(len(strings.TrimRight(message.Audio.Data, "=")))
 		}
 		delta += count(observedText(message)+string(message.Refusal), t.params.ModelName)
-		seen := map[string]bool{}
+		var parts []string
 		for _, part := range []*string{message.ReasoningContent, message.Reasoning, message.Thinking} {
-			if part != nil && !seen[*part] {
-				seen[*part] = true
-				reasoningSeen = reasoningSeen || *part != ""
+			if part != nil && *part != "" && !slices.Contains(parts, *part) {
+				parts = append(parts, *part)
+				reasoningSeen = true
 				delta += count(*part, t.params.ModelName)
 			}
 		}
@@ -92,7 +90,7 @@ func (t *QuotaTracker) ObserveMessages(messages []relaymodel.Message, usage *rel
 	if usage != nil {
 		t.UpdateFinalUsage(usage)
 		if recordErr == nil {
-			return t.maybeFlush(true)
+			return t.CheckAffordability()
 		}
 	}
 	return recordErr
