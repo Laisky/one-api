@@ -8,7 +8,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	vertexaiClaude "github.com/Laisky/one-api/relay/adaptor/vertexai/claude"
 	"github.com/Laisky/one-api/relay/billing/ratio"
-	"github.com/Laisky/one-api/relay/meta"
 )
 
 // TestClaude56VertexPublicCatalog verifies discovery, subadapter selection,
@@ -42,13 +41,6 @@ func TestClaude56VertexPublicCatalog(t *testing.T) {
 			require.EqualValues(t, 128000, config.MaxOutputTokens)
 			require.ElementsMatch(t, []string{"tools", "reasoning"}, config.SupportedFeatures)
 			require.Contains(t, anthropic.ModelRatios[tc.id].SupportedFeatures, "web_search", "the native profile is not mutated")
-
-			requestMeta := &meta.Meta{ActualModelName: tc.id, BaseURL: "https://aiplatform.googleapis.com"}
-			requestMeta.Config.VertexAIProjectID = "catalog-test-project"
-			requestMeta.Config.Region = "global"
-			url, err := a.GetRequestURL(requestMeta)
-			require.NoError(t, err)
-			require.Equal(t, "https://aiplatform.googleapis.com/v1/projects/catalog-test-project/locations/global/publishers/anthropic/models/"+tc.id+":rawPredict", url)
 		})
 	}
 }

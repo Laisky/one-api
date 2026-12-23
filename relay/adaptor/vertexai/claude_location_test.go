@@ -2,6 +2,7 @@ package vertexai
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,6 +36,9 @@ func TestClaudeVertexLocations(t *testing.T) {
 		{"claude-opus-5-6", "", global, "global", 1},
 		{"claude-opus-5-6", "us", us, "us", 1.1},
 		{"claude-opus-5-6", "eu", eu, "eu", 1.1},
+		{"claude-sonnet-5-6", "global", global, "global", 1},
+		{"claude-sonnet-5-6", "us", us, "us", 1.1},
+		{"claude-opus-5-5", "global", global, "global", 1},
 		{"claude-sonnet-5-6", "us-east5", us, "us", 1.1},
 		{"claude-sonnet-5-6", "europe-west1", eu, "eu", 1.1},
 		{"claude-opus-4-7", "us-central1", us, "us", 1.1},
@@ -53,17 +57,18 @@ func TestClaudeVertexLocations(t *testing.T) {
 		t.Run(tc.model+"/"+tc.region, func(t *testing.T) {
 			t.Parallel()
 			m := claudeLocationMeta(tc.model, tc.region)
-			url, err := (&Adaptor{}).GetRequestURL(m)
-			require.NoError(t, err)
-			require.Contains(t, url, "https://"+tc.host+"/v1/projects/location-test-project/locations/"+tc.location+"/publishers/")
-			require.InDelta(t, tc.factor, adaptor.ResidencyMultiplier(&Adaptor{}, m), 1e-12)
-
+			call := "/publishers/anthropic/models/" + tc.model + ":rawPredict"
+			if strings.HasPrefix(tc.model, "gemini-") {
+				call = "/publishers/google/models/" + tc.model + ":generateContent"
+			}
 			// A private endpoint or proxy replaces the host, never the location or its price.
-			m.BaseURL = "https://vertex.example.test/"
-			url, err = (&Adaptor{}).GetRequestURL(m)
-			require.NoError(t, err)
-			require.Contains(t, url, "https://vertex.example.test/v1/projects/location-test-project/locations/"+tc.location+"/publishers/")
-			require.InDelta(t, tc.factor, adaptor.ResidencyMultiplier(&Adaptor{}, m), 1e-12)
+			for base, host := range map[string]string{"": tc.host, "https://vertex.example.test/": "vertex.example.test", "https://vertex.example.test": "vertex.example.test"} {
+				m.BaseURL = base
+				url, err := (&Adaptor{}).GetRequestURL(m)
+				require.NoError(t, err)
+				require.Equal(t, "https://"+host+"/v1/projects/location-test-project/locations/"+tc.location+call, url)
+				require.InDelta(t, tc.factor, adaptor.ResidencyMultiplier(&Adaptor{}, m), 1e-12)
+			}
 		})
 	}
 }
