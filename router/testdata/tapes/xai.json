@@ -1,0 +1,1383 @@
+{
+ "chat": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"cfb10423-3b5c-9da4-ac7f-35d696340228\",\"object\":\"chat.completion\",\"created\":1797985968,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"refusal\":null},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":189,\"completion_tokens\":1,\"total_tokens\":190,\"prompt_tokens_details\":{\"text_tokens\":189,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1043500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":189,\"completion_tokens\":1,\"total_tokens\":190,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0,\"text_tokens\":189,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"cfb10423-3b5c-9da4-ac7f-35d696340228\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   }
+  ]
+ },
+ "chat_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_tokens": 800
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"code\":\"not-found\",\"error\":\"The model glm-tape-missing does not exist or your team ffbd96f8-f621-480f-a64a-ad272f87e82b does not have access to it. If you believe this is a mistake, please contact support and quote your team ID and the model name.\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"error\":{\"message\":\"The model glm-tape-missing does not exist or your team ffbd96f8-f621-480f-a64a-ad272f87e82b does not have access to it. If you believe this is a mistake, please contact support and quote your team ID and the model name. (id1)\",\"type\":\"upstream_error\",\"param\":\"404\",\"code\":\"not-found\"}}"
+    ]
+   }
+  ]
+ },
+ "chat_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"f925f385-64d0-97e8-8914-c3ff385a5c86\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\",\"role\":\"assistant\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"f925f385-64d0-97e8-8914-c3ff385a5c86\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"f925f385-64d0-97e8-8914-c3ff385a5c86\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[],\"usage\":{\"prompt_tokens\":189,\"completion_tokens\":1,\"total_tokens\":190,\"prompt_tokens_details\":{\"text_tokens\":189,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1043500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"65067735-d3d1-9c63-9769-c96daeb4ac5a\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-932c69cf-03e4-4d68-944b-063f2b3cf4a7-0\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"index\":0,\"type\":\"function\"}]}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"65067735-d3d1-9c63-9769-c96daeb4ac5a\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"65067735-d3d1-9c63-9769-c96daeb4ac5a\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[],\"usage\":{\"prompt_tokens\":278,\"completion_tokens\":10,\"total_tokens\":288,\"prompt_tokens_details\":{\"text_tokens\":278,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":256},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1037000},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "call-932c69cf-03e4-4d68-944b-063f2b3cf4a7-0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         },
+         "index": 0
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call-932c69cf-03e4-4d68-944b-063f2b3cf4a7-0"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"It's\",\"role\":\"assistant\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"°C\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" in\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Paris\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"90505a2b-fac1-948c-a710-63d13be6edd9\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[],\"usage\":{\"prompt_tokens\":303,\"completion_tokens\":9,\"total_tokens\":312,\"prompt_tokens_details\":{\"text_tokens\":303,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":256},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1324500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"It's\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"°C\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" in\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Paris\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"de0fa9eb-5109-9d1b-98a2-621781eab02c\",\"object\":\"chat.completion\",\"created\":1797985970,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call-9da67fc2-004e-4a4d-a225-9ed77322bae2-0\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"type\":\"function\"}],\"refusal\":null},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":278,\"completion_tokens\":10,\"total_tokens\":288,\"prompt_tokens_details\":{\"text_tokens\":278,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":2381000},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call-9da67fc2-004e-4a4d-a225-9ed77322bae2-0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call-9da67fc2-004e-4a4d-a225-9ed77322bae2-0"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"571d8b0d-e817-941f-a763-e349a0674d4b\",\"object\":\"chat.completion\",\"created\":1797985971,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's clear and 21°C in Paris.\",\"refusal\":null},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":303,\"completion_tokens\":9,\"total_tokens\":312,\"prompt_tokens_details\":{\"text_tokens\":303,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":256},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1324500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"id1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":278,\"completion_tokens\":10,\"total_tokens\":288,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0,\"text_tokens\":278,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"de0fa9eb-5109-9d1b-98a2-621781eab02c\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's clear and 21°C in Paris.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":303,\"completion_tokens\":9,\"total_tokens\":312,\"prompt_tokens_details\":{\"cached_tokens\":256,\"audio_tokens\":0,\"text_tokens\":303,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"571d8b0d-e817-941f-a763-e349a0674d4b\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"grok-4.20-0309-non-reasoning\",\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   }
+  ]
+ },
+ "messages": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_completion_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"e6b5e858-7fa6-976d-931f-6283e1ddbde4\",\"object\":\"chat.completion\",\"created\":1797985972,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"refusal\":null},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":189,\"completion_tokens\":1,\"total_tokens\":190,\"prompt_tokens_details\":{\"text_tokens\":189,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1043500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"e6b5e858-7fa6-976d-931f-6283e1ddbde4\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"grok-4.20-0309-non-reasoning\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":61,\"output_tokens\":1,\"cache_read_input_tokens\":128}}"
+    ]
+   }
+  ]
+ },
+ "messages_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_completion_tokens": 800
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"code\":\"not-found\",\"error\":\"The model glm-tape-missing does not exist or your team ffbd96f8-f621-480f-a64a-ad272f87e82b does not have access to it. If you believe this is a mistake, please contact support and quote your team ID and the model name.\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"error\":{\"message\":\"The model glm-tape-missing does not exist or your team ffbd96f8-f621-480f-a64a-ad272f87e82b does not have access to it. If you believe this is a mistake, please contact support and quote your team ID and the model name. (id1)\",\"type\":\"upstream_error\",\"param\":\"404\",\"code\":\"not-found\"}}"
+    ]
+   }
+  ]
+ },
+ "messages_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"1ccc8414-f064-9f10-aece-a6c2913e51ed\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\",\"role\":\"assistant\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"1ccc8414-f064-9f10-aece-a6c2913e51ed\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"1ccc8414-f064-9f10-aece-a6c2913e51ed\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[],\"usage\":{\"prompt_tokens\":189,\"completion_tokens\":1,\"total_tokens\":190,\"prompt_tokens_details\":{\"text_tokens\":189,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1043500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"grok-4.20-0309-non-reasoning\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":12,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"Hi\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":61,\"output_tokens\":1,\"cache_read_input_tokens\":128}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"9124b847-9018-9d6f-8f53-8d6594ebbbb0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-168148cb-cefc-49a2-83c9-50bb0cc51bc3-0\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"index\":0,\"type\":\"function\"}]}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"9124b847-9018-9d6f-8f53-8d6594ebbbb0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"9124b847-9018-9d6f-8f53-8d6594ebbbb0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[],\"usage\":{\"prompt_tokens\":278,\"completion_tokens\":10,\"total_tokens\":288,\"prompt_tokens_details\":{\"text_tokens\":278,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":256},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1037000},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call-168148cb-cefc-49a2-83c9-50bb0cc51bc3-0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call-168148cb-cefc-49a2-83c9-50bb0cc51bc3-0"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"It's\",\"role\":\"assistant\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"°C\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" in\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Paris\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"}}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: {\"id\":\"d2adefc8-a256-9602-99fc-a8142d5ce52e\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[],\"usage\":{\"prompt_tokens\":303,\"completion_tokens\":9,\"total_tokens\":312,\"prompt_tokens_details\":{\"text_tokens\":303,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":256},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1324500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"grok-4.20-0309-non-reasoning\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":67,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"id\":\"id2\",\"input\":{},\"name\":\"get_weather\",\"type\":\"tool_use\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"partial_json\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":22,\"output_tokens\":10,\"cache_read_input_tokens\":256}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"grok-4.20-0309-non-reasoning\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":169,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"It's\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" \",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"21\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"°C\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" and\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" clear\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" in\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" Paris\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\".\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":47,\"output_tokens\":9,\"cache_read_input_tokens\":256}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_completion_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"fcd05bf1-35b3-9a84-b0f0-b95254361b6e\",\"object\":\"chat.completion\",\"created\":1797985974,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call-11b89766-9b55-4c97-a1f7-899d0e928183-0\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"type\":\"function\"}],\"refusal\":null},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":278,\"completion_tokens\":10,\"total_tokens\":288,\"prompt_tokens_details\":{\"text_tokens\":278,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":256},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1037000},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call-11b89766-9b55-4c97-a1f7-899d0e928183-0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call-11b89766-9b55-4c97-a1f7-899d0e928183-0"
+      }
+     ],
+     "model": "grok-4.20-0309-non-reasoning",
+     "max_completion_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"a3fb9269-9bc8-9219-ad88-1a45feadf1da\",\"object\":\"chat.completion\",\"created\":1797985975,\"model\":\"grok-4.20-0309-non-reasoning\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's clear and 21°C in Paris.\",\"refusal\":null},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":303,\"completion_tokens\":9,\"total_tokens\":312,\"prompt_tokens_details\":{\"text_tokens\":303,\"audio_tokens\":0,\"image_tokens\":0,\"cached_tokens\":256},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0},\"num_sources_used\":0,\"cost_in_usd_ticks\":1324500},\"system_fingerprint\":\"fp_f44b1f5251\",\"service_tier\":\"default\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"fcd05bf1-35b3-9a84-b0f0-b95254361b6e\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"grok-4.20-0309-non-reasoning\",\"content\":[{\"type\":\"tool_use\",\"id\":\"id1\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"}}],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":22,\"output_tokens\":10,\"cache_read_input_tokens\":256}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"a3fb9269-9bc8-9219-ad88-1a45feadf1da\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"grok-4.20-0309-non-reasoning\",\"content\":[{\"type\":\"text\",\"text\":\"It's clear and 21°C in Paris.\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":47,\"output_tokens\":9,\"cache_read_input_tokens\":256}}"
+    ]
+   }
+  ]
+ },
+ "responses": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/responses",
+    "request": {
+     "model": "grok-4.20-0309-non-reasoning",
+     "input": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "max_output_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"created_at\":1797985976,\"completed_at\":1797985977,\"id\":\"b98d2045-6193-9bbe-98cd-f5b8c2c66278\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"msg_b98d2045-6193-9bbe-98cd-f5b8c2c66278\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":{\"input_tokens\":189,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":1,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":190,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1043500,\"context_details\":{\"input_tokens\":189,\"output_tokens\":5}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"created_at\":0,\"completed_at\":0,\"id\":\"b98d2045-6193-9bbe-98cd-f5b8c2c66278\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":{\"input_tokens\":189,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":1,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":190,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1043500,\"context_details\":{\"input_tokens\":189,\"output_tokens\":5}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}"
+    ]
+   }
+  ]
+ },
+ "responses_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/responses",
+    "request": {
+     "model": "glm-tape-missing",
+     "input": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "max_output_tokens": 800
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"code\":\"not-found\",\"error\":\"The model glm-tape-missing does not exist or your team ffbd96f8-f621-480f-a64a-ad272f87e82b does not have access to it. If you believe this is a mistake, please contact support and quote your team ID and the model name.\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"error\":{\"message\":\"The model glm-tape-missing does not exist or your team ffbd96f8-f621-480f-a64a-ad272f87e82b does not have access to it. If you believe this is a mistake, please contact support and quote your team ID and the model name. (id1)\",\"type\":\"upstream_error\",\"param\":\"404\",\"code\":\"not-found\"}}"
+    ]
+   }
+  ]
+ },
+ "responses_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/responses",
+    "request": {
+     "model": "grok-4.20-0309-non-reasoning",
+     "input": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "max_output_tokens": 800,
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "event: response.created\n",
+     "data: {\"sequence_number\":0,\"type\":\"response.created\",\"response\":{\"created_at\":1797985978,\"completed_at\":null,\"id\":\"9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"sequence_number\":1,\"type\":\"response.in_progress\",\"response\":{\"created_at\":1797985978,\"completed_at\":null,\"id\":\"9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"sequence_number\":2,\"type\":\"response.output_item.added\",\"item\":{\"content\":[],\"id\":\"msg_9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"in_progress\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"sequence_number\":3,\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"msg_9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":4,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"Hi\",\"item_id\":\"msg_9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"sequence_number\":5,\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"msg_9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"output_index\":0,\"text\":\"Hi\",\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"sequence_number\":6,\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"msg_9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"sequence_number\":7,\"type\":\"response.output_item.done\",\"item\":{\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"msg_9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"sequence_number\":8,\"type\":\"response.completed\",\"response\":{\"created_at\":1797985978,\"completed_at\":1797985978,\"id\":\"9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"msg_9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":{\"input_tokens\":189,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":1,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":190,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1043500,\"context_details\":{\"input_tokens\":189,\"output_tokens\":5}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"sequence_number\":0,\"type\":\"response.created\",\"response\":{\"created_at\":0,\"completed_at\":null,\"id\":\"9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"sequence_number\":1,\"type\":\"response.in_progress\",\"response\":{\"created_at\":0,\"completed_at\":null,\"id\":\"9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"sequence_number\":2,\"type\":\"response.output_item.added\",\"item\":{\"content\":[],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"in_progress\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"sequence_number\":3,\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"id1\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":4,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"Hi\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"sequence_number\":5,\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"id1\",\"output_index\":0,\"text\":\"Hi\",\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"sequence_number\":6,\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"id1\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"sequence_number\":7,\"type\":\"response.output_item.done\",\"item\":{\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"sequence_number\":8,\"type\":\"response.completed\",\"response\":{\"created_at\":0,\"completed_at\":0,\"id\":\"9eff1fb8-2fb2-91c4-bf5e-609dcc8f327e\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.95,\"usage\":{\"input_tokens\":189,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":1,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":190,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1043500,\"context_details\":{\"input_tokens\":189,\"output_tokens\":5}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/responses",
+    "request": {
+     "model": "grok-4.20-0309-non-reasoning",
+     "input": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "max_output_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ],
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "event: response.created\n",
+     "data: {\"sequence_number\":0,\"type\":\"response.created\",\"response\":{\"created_at\":1797985978,\"completed_at\":null,\"id\":\"5ad4e314-85f6-9bbd-9e39-33475fe5862f\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"sequence_number\":1,\"type\":\"response.in_progress\",\"response\":{\"created_at\":1797985978,\"completed_at\":null,\"id\":\"5ad4e314-85f6-9bbd-9e39-33475fe5862f\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"sequence_number\":2,\"type\":\"response.output_item.added\",\"item\":{\"arguments\":\"\",\"call_id\":\"call-2733631d-ae2c-4625-b466-c1e16c5de6a4-0\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"fc_5ad4e314-85f6-9bbd-9e39-33475fe5862f_0\",\"status\":\"in_progress\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"sequence_number\":3,\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"item_id\":\"fc_5ad4e314-85f6-9bbd-9e39-33475fe5862f_0\",\"output_index\":0}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"sequence_number\":4,\"type\":\"response.function_call_arguments.done\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"item_id\":\"fc_5ad4e314-85f6-9bbd-9e39-33475fe5862f_0\",\"name\":\"get_weather\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"sequence_number\":5,\"type\":\"response.output_item.done\",\"item\":{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"call_id\":\"call-2733631d-ae2c-4625-b466-c1e16c5de6a4-0\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"fc_5ad4e314-85f6-9bbd-9e39-33475fe5862f_0\",\"status\":\"completed\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"sequence_number\":6,\"type\":\"response.completed\",\"response\":{\"created_at\":1797985978,\"completed_at\":1797985979,\"id\":\"5ad4e314-85f6-9bbd-9e39-33475fe5862f\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"call_id\":\"call-2733631d-ae2c-4625-b466-c1e16c5de6a4-0\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"fc_5ad4e314-85f6-9bbd-9e39-33475fe5862f_0\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_p\":0.95,\"usage\":{\"input_tokens\":278,\"input_tokens_details\":{\"cached_tokens\":256},\"output_tokens\":10,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":288,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1037000,\"context_details\":{\"input_tokens\":278,\"output_tokens\":10}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/responses",
+    "request": {
+     "input": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "arguments": "{\"city\":\"Paris\"}",
+       "call_id": "call-2733631d-ae2c-4625-b466-c1e16c5de6a4-0",
+       "id": "fc_5ad4e314-85f6-9bbd-9e39-33475fe5862f_0",
+       "name": "get_weather",
+       "status": "completed",
+       "type": "function_call"
+      },
+      {
+       "call_id": "call-2733631d-ae2c-4625-b466-c1e16c5de6a4-0",
+       "output": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "type": "function_call_output"
+      }
+     ],
+     "max_output_tokens": 800,
+     "model": "grok-4.20-0309-non-reasoning",
+     "stream": true,
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "name": "get_weather",
+       "parameters": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "type": "function"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "event: response.created\n",
+     "data: {\"sequence_number\":0,\"type\":\"response.created\",\"response\":{\"created_at\":1797985979,\"completed_at\":null,\"id\":\"effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"sequence_number\":1,\"type\":\"response.in_progress\",\"response\":{\"created_at\":1797985979,\"completed_at\":null,\"id\":\"effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"sequence_number\":2,\"type\":\"response.output_item.added\",\"item\":{\"content\":[],\"id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"in_progress\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"sequence_number\":3,\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":4,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"It's\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":5,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" \",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":6,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"21\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":7,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"°C\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":8,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" and\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":9,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" clear\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":10,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" in\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":11,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Paris\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":12,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"sequence_number\":13,\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"sequence_number\":14,\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"sequence_number\":15,\"type\":\"response.output_item.done\",\"item\":{\"content\":[{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"sequence_number\":16,\"type\":\"response.completed\",\"response\":{\"created_at\":1797985979,\"completed_at\":1797985979,\"id\":\"effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"msg_effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_p\":0.95,\"usage\":{\"input_tokens\":303,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":312,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":2668500,\"context_details\":{\"input_tokens\":303,\"output_tokens\":15}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"sequence_number\":0,\"type\":\"response.created\",\"response\":{\"created_at\":0,\"completed_at\":null,\"id\":\"5ad4e314-85f6-9bbd-9e39-33475fe5862f\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"sequence_number\":1,\"type\":\"response.in_progress\",\"response\":{\"created_at\":0,\"completed_at\":null,\"id\":\"5ad4e314-85f6-9bbd-9e39-33475fe5862f\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"sequence_number\":2,\"type\":\"response.output_item.added\",\"item\":{\"arguments\":\"\",\"call_id\":\"id1\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"in_progress\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"sequence_number\":3,\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"item_id\":\"id2\",\"output_index\":0}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"sequence_number\":4,\"type\":\"response.function_call_arguments.done\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"item_id\":\"id2\",\"name\":\"get_weather\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"sequence_number\":5,\"type\":\"response.output_item.done\",\"item\":{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"call_id\":\"id1\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"sequence_number\":6,\"type\":\"response.completed\",\"response\":{\"created_at\":0,\"completed_at\":0,\"id\":\"5ad4e314-85f6-9bbd-9e39-33475fe5862f\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"call_id\":\"id1\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_p\":0.95,\"usage\":{\"input_tokens\":278,\"input_tokens_details\":{\"cached_tokens\":256},\"output_tokens\":10,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":288,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1037000,\"context_details\":{\"input_tokens\":278,\"output_tokens\":10}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"sequence_number\":0,\"type\":\"response.created\",\"response\":{\"created_at\":0,\"completed_at\":null,\"id\":\"effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"sequence_number\":1,\"type\":\"response.in_progress\",\"response\":{\"created_at\":0,\"completed_at\":null,\"id\":\"effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_p\":0.95,\"usage\":null,\"user\":null,\"incomplete_details\":null,\"status\":\"in_progress\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"sequence_number\":2,\"type\":\"response.output_item.added\",\"item\":{\"content\":[],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"in_progress\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"sequence_number\":3,\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"id1\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":4,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"It's\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":5,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" \",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":6,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"21\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":7,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"°C\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":8,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" and\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":9,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" clear\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":10,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" in\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":11,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Paris\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"sequence_number\":12,\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"sequence_number\":13,\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"id1\",\"output_index\":0,\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"sequence_number\":14,\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"id1\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"sequence_number\":15,\"type\":\"response.output_item.done\",\"item\":{\"content\":[{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"},\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"sequence_number\":16,\"type\":\"response.completed\",\"response\":{\"created_at\":0,\"completed_at\":0,\"id\":\"effbdd76-e2a7-9408-a20e-05cd68d2e920\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_p\":0.95,\"usage\":{\"input_tokens\":303,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":312,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":2668500,\"context_details\":{\"input_tokens\":303,\"output_tokens\":15}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/responses",
+    "request": {
+     "model": "grok-4.20-0309-non-reasoning",
+     "input": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "max_output_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"created_at\":1797985979,\"completed_at\":1797985980,\"id\":\"dc092aaa-d249-9338-9656-67d20e82fa98\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"call_id\":\"call-991fffa5-64d0-4bc9-a730-bd7d455d7c2a-0\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"fc_dc092aaa-d249-9338-9656-67d20e82fa98_0\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":false}],\"top_p\":0.95,\"usage\":{\"input_tokens\":278,\"input_tokens_details\":{\"cached_tokens\":256},\"output_tokens\":10,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":288,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1037000,\"context_details\":{\"input_tokens\":278,\"output_tokens\":10}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.x.ai/v1/responses",
+    "request": {
+     "input": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "arguments": "{\"city\":\"Paris\"}",
+       "call_id": "call-991fffa5-64d0-4bc9-a730-bd7d455d7c2a-0",
+       "id": "fc_dc092aaa-d249-9338-9656-67d20e82fa98_0",
+       "name": "get_weather",
+       "status": "completed",
+       "type": "function_call"
+      },
+      {
+       "call_id": "call-991fffa5-64d0-4bc9-a730-bd7d455d7c2a-0",
+       "output": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "type": "function_call_output"
+      }
+     ],
+     "max_output_tokens": 800,
+     "model": "grok-4.20-0309-non-reasoning",
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "name": "get_weather",
+       "parameters": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "type": "function"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"created_at\":1797985980,\"completed_at\":1797985981,\"id\":\"c1e3e244-e18f-9580-9af0-89a9264ef5d5\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"msg_c1e3e244-e18f-9580-9af0-89a9264ef5d5\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":false}],\"top_p\":0.95,\"usage\":{\"input_tokens\":303,\"input_tokens_details\":{\"cached_tokens\":256},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":312,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1324500,\"context_details\":{\"input_tokens\":303,\"output_tokens\":14}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"created_at\":0,\"completed_at\":0,\"id\":\"dc092aaa-d249-9338-9656-67d20e82fa98\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"call_id\":\"id1\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":false}],\"top_p\":0.95,\"usage\":{\"input_tokens\":278,\"input_tokens_details\":{\"cached_tokens\":256},\"output_tokens\":10,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":288,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1037000,\"context_details\":{\"input_tokens\":278,\"output_tokens\":10}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"created_at\":0,\"completed_at\":0,\"id\":\"c1e3e244-e18f-9580-9af0-89a9264ef5d5\",\"max_output_tokens\":800,\"model\":\"grok-4.20-0309-non-reasoning\",\"object\":\"response\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"It's 21°C and clear in Paris.\",\"logprobs\":[],\"annotations\":[]}],\"id\":\"id1\",\"role\":\"assistant\",\"type\":\"message\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"temperature\":0.7,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"description\":\"Returns the weather of a city\",\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":false}],\"top_p\":0.95,\"usage\":{\"input_tokens\":303,\"input_tokens_details\":{\"cached_tokens\":256},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":312,\"num_sources_used\":0,\"num_server_side_tools_used\":0,\"cost_in_usd_ticks\":1324500,\"context_details\":{\"input_tokens\":303,\"output_tokens\":14}},\"user\":null,\"incomplete_details\":null,\"status\":\"completed\",\"store\":true,\"metadata\":{\"system_fingerprint\":\"fp_f44b1f5251\"},\"background\":false,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"top_logprobs\":0,\"presence_penalty\":0.0,\"frequency_penalty\":0.0,\"prompt_cache_key\":null,\"max_tool_calls\":null,\"safety_identifier\":null,\"error\":null,\"instructions\":null}"
+    ]
+   }
+  ]
+ }
+}

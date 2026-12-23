@@ -29,7 +29,9 @@ type e2eCall struct {
 	Method     string
 	Host       string
 	Path       string
-	Raw        []byte
+	// Query is the raw query of the request.
+	Query string
+	Raw   []byte
 	// Body is the decoded JSON request body, or nil when it is not JSON.
 	Body map[string]any
 	// Header is a copy of the upstream request headers.
@@ -49,7 +51,9 @@ func (c e2eCall) Stream() bool {
 type e2eReply struct {
 	Status      int
 	ContentType string
-	Body        string
+	// Header holds further response headers.
+	Header map[string]string
+	Body   string
 	// Reset breaks the connection after Body, before the response is complete.
 	Reset bool
 }
@@ -98,7 +102,7 @@ func newE2EUpstream(t *testing.T, respond e2eResponder) *e2eUpstream {
 // serve records one call and writes the scripted reply.
 func (u *e2eUpstream) serve(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(r.Body)
-	call := e2eCall{Method: r.Method, Host: r.Host, Path: r.URL.Path, Raw: raw, Header: r.Header.Clone()}
+	call := e2eCall{Method: r.Method, Host: r.Host, Path: r.URL.Path, Query: r.URL.RawQuery, Raw: raw, Header: r.Header.Clone()}
 	if key := r.Header.Get("api-key"); key != "" {
 		call.Credential = key
 	} else if key := r.Header.Get("Ocp-Apim-Subscription-Key"); key != "" {
@@ -127,6 +131,9 @@ func (u *e2eUpstream) serve(w http.ResponseWriter, r *http.Request) {
 		reply.Status = http.StatusOK
 	}
 	w.Header().Set("Content-Type", reply.ContentType)
+	for name, value := range reply.Header {
+		w.Header().Set(name, value)
+	}
 	w.WriteHeader(reply.Status)
 	_, _ = io.WriteString(w, reply.Body)
 	if reply.Reset {

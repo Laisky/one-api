@@ -1,0 +1,1775 @@
+{
+ "cache_write": {
+  "recorded": "2026-12-23T00:33:52Z",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 50,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": [
+      {
+       "type": "text",
+       "text": "2026-12-23T00:33:52Z Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English.",
+       "cache_control": {
+        "type": "ephemeral",
+        "ttl": "1h"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHibzHRzGVGbngvJQ46v\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":17,\"cache_creation_input_tokens\":7297,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":7297},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 50,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": [
+      {
+       "type": "text",
+       "text": "2026-12-23T00:33:52Z Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English. Always answer politely, briefly and in English.",
+       "cache_control": {
+        "type": "ephemeral",
+        "ttl": "1h"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHic2gnry8c5DNg69f4W\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":17,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":7297,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":17,\"cache_creation_input_tokens\":7297,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":7297},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":17,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":7297,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ]
+ },
+ "chat": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5"
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXKD5Gr8wzB4nFCqLT\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"model\":\"claude-haiku-5-5\",\"object\":\"chat.completion\",\"created\":0,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"reasoning\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":19,\"completion_tokens\":5,\"total_tokens\":24,\"service_tier\":\"standard\"}}"
+    ]
+   }
+  ]
+ },
+ "chat_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "model": "glm-tape-missing",
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Hi"
+        }
+       ]
+      }
+     ],
+     "max_tokens": 800
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: glm-tape-missing\"},\"request_id\":\"req_011CiHiXMFrWwLP2qtUUqJrZ\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"error\":{\"message\":\"model: glm-tape-missing (id1)\",\"type\":\"not_found_error\",\"param\":\"\",\"code\":null}}"
+    ]
+   }
+  ]
+ },
+ "chat_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXNHsQJJZWvVJSwGcg\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}              }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"} }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}   }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0     }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0}}        }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"    }\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":19,\"completion_tokens\":5,\"total_tokens\":24,\"service_tier\":\"standard\"}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXR6HsVxoDU5EGvNzw\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}        }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01ACZkKiC9FMZYMLk8afJB5a\",\"name\":\"get_weather\",\"input\":{},\"caller\":{\"type\":\"direct\"}}   }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}           }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\"\"}   }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\": \\\"Pari\"}         }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"s\\\"}\"}           }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0     }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0}}          }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"      }\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "toolu_01ACZkKiC9FMZYMLk8afJB5a",
+         "name": "get_weather",
+         "input": {
+          "city": "Paris"
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "toolu_01ACZkKiC9FMZYMLk8afJB5a"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXTF23BqyLDtgQC1q2\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":8,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}  }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"} }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"It's currently 21°C\"}     }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" and\"}     }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" clear in Paris.\"}     }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0              }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0}} }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"               }\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"},\"index\":0}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"\"},\"index\":0}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"city\\\"\"},\"index\":0}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\": \\\"Pari\"},\"index\":0}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"s\\\"}\"},\"index\":0}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":391,\"completion_tokens\":50,\"total_tokens\":441,\"service_tier\":\"standard\"}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"It's currently 21°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" clear in Paris.\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":463,\"completion_tokens\":18,\"total_tokens\":481,\"service_tier\":\"standard\"}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXWAt8wNhKujNZEXCM\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_01SyHQwrZjNxLTCmMTheVRDH\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "toolu_01SyHQwrZjNxLTCmMTheVRDH",
+         "name": "get_weather",
+         "input": {
+          "city": "Paris"
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "toolu_01SyHQwrZjNxLTCmMTheVRDH"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXYSozSrfaHhw3B6mm\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"It's currently 21°C and clear in Paris.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"model\":\"claude-haiku-5-5\",\"object\":\"chat.completion\",\"created\":0,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}],\"reasoning\":\"\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":391,\"completion_tokens\":50,\"total_tokens\":441,\"service_tier\":\"standard\"}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"model\":\"claude-haiku-5-5\",\"object\":\"chat.completion\",\"created\":0,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's currently 21°C and clear in Paris.\",\"reasoning\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":463,\"completion_tokens\":18,\"total_tokens\":481,\"service_tier\":\"standard\"}}"
+    ]
+   }
+  ]
+ },
+ "messages": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "claude-haiku-5-5"
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXag13jENYKRQ4DWQ6\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ]
+ },
+ "messages_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing"
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: glm-tape-missing\"},\"request_id\":\"req_011CiHiXcuCcHMJ6S9RHX3mV\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: glm-tape-missing\"},\"request_id\":\"req_011CiHiXcuCcHMJ6S9RHX3mV\"}"
+    ]
+   }
+  ]
+ },
+ "messages_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXdvi7SKXvRy64znf3\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}   }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}         }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}    }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0       }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0}} }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"              }\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0}}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXgie797uEze14ssRX\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}         }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_017LqfKsfHi1KCmPqem8Nawh\",\"name\":\"get_weather\",\"input\":{},\"caller\":{\"type\":\"direct\"}}               }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}            }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\"\"}      }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\": \\\"Pari\"}            }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"s\\\"}\"}    }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0            }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0}}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"               }\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "caller": {
+          "type": "direct"
+         },
+         "id": "toolu_017LqfKsfHi1KCmPqem8Nawh",
+         "input": {
+          "city": "Paris"
+         },
+         "name": "get_weather",
+         "type": "tool_use"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "toolu_017LqfKsfHi1KCmPqem8Nawh",
+         "type": "tool_result"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXjQ7ukWqi53x3RGqK\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":8,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}    }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}     }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"It's currently 21°C\"} }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" and\"}           }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" clear in Paris.\"}        }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0             }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0}}          }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"          }\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"id2\",\"name\":\"get_weather\",\"input\":{},\"caller\":{\"type\":\"direct\"}}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\": \\\"Pari\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"s\\\"}\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0}}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":8,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"It's currently 21°C\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" and\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" clear in Paris.\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0}}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXmh338VWqSL2FXAN1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_01KakAw9FwRUmZjuuybfjqEX\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "caller": {
+          "type": "direct"
+         },
+         "id": "toolu_01KakAw9FwRUmZjuuybfjqEX",
+         "input": {
+          "city": "Paris"
+         },
+         "name": "get_weather",
+         "type": "tool_use"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "toolu_01KakAw9FwRUmZjuuybfjqEX",
+         "type": "tool_result"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXpQFN4iQcgenJy8z9\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"It's currently 21°C and clear in Paris.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"id2\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"It's currently 21°C and clear in Paris.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ]
+ },
+ "responses": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5"
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXraUNUHs1TTCfE3JA\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"claude-haiku-5-5\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":19,\"output_tokens\":5,\"total_tokens\":24,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ },
+ "responses_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "model": "glm-tape-missing",
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Hi"
+        }
+       ]
+      }
+     ],
+     "max_tokens": 800
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: glm-tape-missing\"},\"request_id\":\"req_011CiHiXtb26X5DDW9JtpbN1\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"error\":{\"message\":\"model: glm-tape-missing (id1)\",\"type\":\"not_found_error\",\"param\":\"\",\"code\":null}}"
+    ]
+   }
+  ]
+ },
+ "responses_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXucHFtWG39HZJ2Pkd\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}               }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}        }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}    }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0    }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":19,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0}}     }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"    }\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"claude-haiku-5-5\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"Hi\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":4,\"item_id\":\"id2\",\"text\":\"Hi\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":5,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":6,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":7,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"claude-haiku-5-5\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":19,\"output_tokens\":5,\"total_tokens\":24,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiXxPxxEP4U4oAZXX1M\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}    }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_017NZ8avkuGV7rQ1FthoAddW\",\"name\":\"get_weather\",\"input\":{},\"caller\":{\"type\":\"direct\"}}    }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}               }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\"\"}              }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\": \\\"Pari\"} }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"s\\\"}\"}          }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0               }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0}}        }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"            }\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "toolu_017NZ8avkuGV7rQ1FthoAddW",
+         "name": "get_weather",
+         "input": {
+          "city": "Paris"
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "toolu_017NZ8avkuGV7rQ1FthoAddW"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiY1cwHCmrgehVswh7x\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":8,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}    }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}        }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"It's currently 21°C\"}   }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" and\"}             }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" clear in Paris.\"}               }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0       }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0}}    }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"      }\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"claude-haiku-5-5\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"in_progress\",\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"\"},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.required_action.added\n",
+     "data: {\"type\":\"response.required_action.added\",\"sequence_number\":2,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":3,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":4,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\"{\\\"city\\\"\",\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":6,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\"\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":7,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\"\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":8,\"item_id\":\"id2\",\"delta\":\": \\\"Pari\",\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":9,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Pari\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":10,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Pari\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":11,\"item_id\":\"id2\",\"delta\":\"s\\\"}\",\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":12,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"type\":\"response.function_call_arguments.done\",\"sequence_number\":13,\"item_id\":\"id2\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":14,\"item\":{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\",\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":15,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.done\n",
+     "data: {\"type\":\"response.required_action.done\",\"sequence_number\":16,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":17,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"claude-haiku-5-5\",\"output\":[{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\",\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}],\"usage\":{\"input_tokens\":391,\"output_tokens\":50,\"total_tokens\":441,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"claude-haiku-5-5\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"It's currently 21°C\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"id2\",\"delta\":\" and\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\" clear in Paris.\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":6,\"item_id\":\"id2\",\"text\":\"It's currently 21°C and clear in Paris.\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":7,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"It's currently 21°C and clear in Paris.\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":8,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"It's currently 21°C and clear in Paris.\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":9,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"claude-haiku-5-5\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"It's currently 21°C and clear in Paris.\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":463,\"output_tokens\":18,\"total_tokens\":481,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiY47zzL3cKqjQqyr2L\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_01458pPfBm9j556xcNY1MGUh\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":391,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":50,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "toolu_01458pPfBm9j556xcNY1MGUh",
+         "name": "get_weather",
+         "input": {
+          "city": "Paris"
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "toolu_01458pPfBm9j556xcNY1MGUh"
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiY6LhS4rYXzzSeqx44\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"The weather in Paris is clear and 21°C.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":463,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":18,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"claude-haiku-5-5\",\"output\":[{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\",\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}],\"usage\":{\"input_tokens\":391,\"output_tokens\":50,\"total_tokens\":441,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"claude-haiku-5-5\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"The weather in Paris is clear and 21°C.\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":463,\"output_tokens\":18,\"total_tokens\":481,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ },
+ "web_search": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Use web search with the query 'IANA example domain'. Then answer with one word."
+        }
+       ]
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "type": "web_search_20250305",
+       "name": "web_search",
+       "max_uses": 10
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiHiY97Pa6KD2r5ZYmZFd\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":2849,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":6,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}            }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}  }\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\": \"ping\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}         }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSjAcKEAgkGAI4AUIIdGhpbmtpbmcSDHLqTYXVPOq9WvE2lRoMBU5PxgWRho0Mtd0/IjDpGhNIb2gXpf4oV+PzJdU9ZLsAuiNrSwvcShpIuQDo0mpfgZYBmHPeJo/FgGcTTrUqqQYlPrFFODRKVtZJtMhzbesC7jZREjoXTqsxfD1cLcnnVJw8eRFuwcjDvvuzYubo/ERj0odAMupMIaTi8cbPi8ZWmk/mVqGuI6ZacoAew62iast40ayqW56FnCF1vVNtm41Ne/yWQonMH6iY7PIl9RJ7ILIwQ2lY2aL7SSfm6PWI4MJsKqVHR33hWuaQJEMqy7HuMQ368iNExyoH3se3rjHV0XM9gIlfKYOIxDC0Zr8/q4LyvvPUiukOo6en6mjzCV0q6uDpXNPWbRJ+vHcvyw7N4sd9I8D2CnXx4sNdEJe0VigYBpmdOD/Cpiz42PU6N0n450XwKD+QbGSrRmc3qY0Jvi/ncTMEhcOf3iLllqxYXM/uBg4PIJmY6McCw9DO5wjq259Hmpuq5vFbHmvNv4vmyo87kXORvN4a0iMq/WN8m+ZV8ok5itDzG7LXkcZeyfciaC64m12UkoWnwKpvMQ/5GKRFtji9NhPSHvSIvghoZUCP7k3qs+Zy+2tOoIL6D0My2n+8+wpvJI1jR8prl3sbRKxzlfrog7Z4QA+pXatJXeizoI8qAx4t32dKHXJNGGcpVde6BevyFce5X0hRezljSwm1I06F5slb38fwmQYLxsAnXqUrOTsvhLOrilJWxthDIHm4kpnKQ5SjiXD8trKm2ArNMs6fWMffI+Z1De93yw6T3CUYflcjgX53eop/OwBN54DLjWZeZG4Lbs6RqizRvAoEyum1+a60Dwrn+kX6HQbRN8dZLgVof3OmIAGk99LvQcYqlj10FmSc/eEMGCrxruGCylwhyhMPI1Xo1YyekgmszyKb4jsK6C3w+I+dQemAyLUvhrC+71YMiXgc2ACvcWqfAMx17KMD26BrFh0IlXo708Snb9FZk93vpzrxzEUVmfVnWx8I84idzyyz9nlhfcF8Mj4REaxu2OsdkTFLb+YTMwe1MWC45/rOnOfX/B8k5qqNbwftpiAlWaVo/fX0DkH9UfCI0LIq3PSL6lE2EU1sXdGCrbsGTJ6/q1QJ25tJPkAiFnjt5dB88/MPbOJrHqLX/u/FS3a5ifC/GaM6OVLP/HppvJT0UhgB\"}       }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0 }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srvtoolu_012YfVQRF1vK5QNY9kcGipCK\",\"name\":\"web_search\",\"input\":{},\"caller\":{\"type\":\"direct\"}}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}         }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\"}     }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\": \\\"IAN\"}        }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"A examp\"}            }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"le doma\"}             }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"in\\\"}\"}        }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":1              }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"srvtoolu_012YfVQRF1vK5QNY9kcGipCK\",\"content\":[{\"type\":\"web_search_result\",\"title\":\"Example Domains\",\"url\":\"https://www.iana.org/help/example-domains\",\"encrypted_content\":\"Er4ICioIFxgCIiQzOTgxY2Y3ZS1jMTZlLTQ0YTAtODk1Mi1mMzRlNGEyMjU3YTcSDDbjT20lXALCYEJmFxoMoA/ZgVsitJmgU5LrIjA1qWIlRrpTFzn7Jd9TDAqPsjgcuIB3R66PBs/xM1xamjAgwGNFLKUG3eSFSSs6wkoqwQf/wpTgQX0BGVZFwEXMQG5FxzlfRqujpSPLyUcIqyC7QM7+wEkzKdvd5YFwQGgzKwK/gz8ti2D5twX2xFvNb409LPmN0mmQd6eNdje6DGJHWApyvnosnNTgcAU8S6IEWiHItnxbVeOJUjtXLtozGwTNVqCCLL7a9yhuGE5vVXZVMnib2GFQxI1DemaMfimeTek1BxlR2pTCV8nTsvuuy+tWKBQtYwPL6mWfmwIdAlyQDRikWdZQq/RABbOmYDy3huNEKS5fWeHolOLA8OAiMhLnVrRz3vbQtJ7P/d5dK4y31WcaYNyGE2O2taAp1pViN9Qj7+dZkpcM9YOM6W05bzOEnYJHbAsXE3tmVyudb+DMraigyWi3+zgALXGZaFLea8gXIiXWbgxjz/L2irpWCV6oLfIve6bAD257Vlu0pkywGm+16XZH8Ag7h74vByibNyBfaHRxab+1hygNiF4iqziu3bo+a3XNQ0XmE27E5WCU5sWC2tZfy3aWd95yS5/RL1vnXx9tX/IfX0nzsx9CkaUOl9zQ6LluOuKqMdnjTyByEtNnSHaN6P50RStGMTkfVjMP/i4V9rv5hRFuTZmbjRy6eE7BSTCtS9MpWHgI9t1FQT/4ndQiRnA6EV9xefWgdoK94N+5a6Lge2HSvgXOhpXDbk0bnke4xl8GcScJ0/n+Xr4idOjONpal9ZI+Y5JzoshowYrLI8ZCqsd2p3M/2pledUQ7Wgssrp3LTVAAY1GrnAqjJsBJdFdioCpfnawct0JfdhJk/2A7BwiGwBrbaYGsPfRhlH3XwX9b8EntACnPeoAb+pZtiaerLJWNFgZX4PgIDMZxUpoKRQ4BdulY/RbIvq2sK34l37h+mgLeOuQ+8US82KlCjrPytEaNnldcQa7W1q/i6e+A4rfxpwE89zEBAtVm3/QbJnYDQ/8kTK1E7bh7+oJs/QtqyWStDhlik8T/O7iSJKWbfNh5olfcw+P2BbmxfOvki+C2i65vXPTt/astR3CljCgJ9zN9M0Atew7kuBcQjSg+4n93F6t1WZemYH86wluhM2YBhymuSi2N7OPe4GHMEETeg2gLZDbTdzcGJ7jUiZWaGZtdGt2dAr77GcfT87R2IroIzhN9hoEnPNmc8w7njhLPxvJ7pdXbqKJCTPk4REBdx6D4w00jwKvlGr7oaKiJlwxgnlgQ0IqsytYFsOendYCipcbS9OnGf0TABDFXXjv6lyOfPBKLclZjQ7hUFrPsYY2ygeZyTNbeGNCoExvUbSpDVkl/Lx7wF6QrGAM=\",\"page_age\":\"87 days ago\"},{\"type\":\"web_search_result\",\"title\":\"Example Domain\",\"url\":\"https://news.ycombinator.com/item?id=29623646\",\"encrypted_content\":\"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\",\"page_age\":\"1829 days ago\"},{\"type\":\"web_search_result\",\"title\":\"IANA Reserved Domain Names Overview\",\"url\":\"https://www.scribd.com/document/937164578/IANA-managed-Reserved-Domains\",\"encrypted_content\":\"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\",\"page_age\":null},{\"type\":\"web_search_result\",\"title\":\"Example.com\",\"url\":\"https://en.wikipedia.org/wiki/Example.com\",\"encrypted_content\":\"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\",\"page_age\":null},{\"type\":\"web_search_result\",\"title\":\".example\",\"url\":\"https://en.wikipedia.org/wiki/.example\",\"encrypted_content\":\"EuQNCioIFxgCIiQzOTgxY2Y3ZS1jMTZlLTQ0YTAtODk1Mi1mMzRlNGEyMjU3YTcSDIQoIGnFvykSbbn71xoM+wHuYfgVDnP9kCRtIjCVURR4maso81CKXNd+AubwGSn9S/n/WRFRSWBM5Zr4Nq+Ju1oSf4/Gc2lSUIYfyU0q5wyPZjJJEUxj4NwPD++5D5tW/G8f5IAbshEQkSapei2Wx3smJtjH19vrT+gBurj8ZauvleZwdE/HOqLoJfIDt9Fr6raycNusZxRfSRIx8s6lo0ICI+AwFuA/4/EsG5OXWcMPd1xw446yrTXATAKGFXFFzGXDCkh2XzUKDRs8RqNhT2xgXcC7UxE4+RED2/fis9dyY4hghidOoUCjMTcEUpd9QtJFK96eCC4emVmEdw+ipmgNYmgsXM7pbw7OhQkzyqNsnIwGdHt2YwI0bTzNkEig1C6EFM6Y0wC8HTgmlnUSSQJIGSPeoy+posUY2ohHBcdM63kLI2ap4w1uzB0w1mJV/XpYnwS0w73k/eQyPPAi4QsbUjjB+M34lOfMMMGSp6Aust+O3bjaeui1g47Ih3omGNHbK1k9h0FzthV4XLRb7ZL47Ye7s0Dw6gz3phHSr0Ta48kMohTj6zqvdhOZXgk/MsT+aktFpKb+KqSrsHnIYfYiicFlUUyGXNHH51GpiqCcG/wt3Yta4uN1XglNTvxLm+QrCLP90ZG/oQEL6LyytnVsE0c8hLGdYZsX35UKl/zuxzKENyKSANwz0Owj/cOmJWAu0tPlbc5Hd+YTT2i2x/OI9OAsCDha5kYV+matKsfwK5Tu1ZPcF13JqbcDDS44bI6qiKCTQhXYPk3tSVxDCtS9AXhf1u7SbQ+Upvpy+SrASaGYSTEHAR06jH7e3I0mI9npHu2kL8mirV/lZ6Gf195BMpM81H1bATF8+4z6Vm0NKh0M78oOhvEQWcGFqcJp/Uekyy8SgXIEhBB/sQFOB1iXdgcMvZcIdsTmudhJIUSzzlU3g1amGoCz0Q/ZmQPfasSNO4J7HLb5Ymgih5w+06MVqihSG144w5atEPkTr8hFVZMenOzfcSUgbj4hCsAkJp2MMSzTcEcUMyQbdEsec6f1EpJg9u+hYPRVlE7O9c/v0AxXa7SkUBfXjELWoNEIlu2M+nXPdTNTvwAWtsb0eXJOqQkjXi22CyQmND4IconH2DkxrmGaZ7w5FMoIjtVBC9DdYoVcQZf7VEFD1BBeaqE24jS+BUNq93pqOlRojeJUHh7eQN8e8T0oFaAgRZW16MqruCPfShfL0wQ6zjP1vZpJssExK0kN2binEz9LNmPeFbPuzIB1nqrjmzZavoG21qLUf2xpTST8Uu8sM54pGVXcNEQIbvrsQSYiIkh0bDFuQMhN4RxBdTdBtKz3/gFSRRtu08E6U+6CP1knvf4sW6jVm1wVSdPkQRIZ27GW8SQjtSzS2fFyesb8qmH+de+h4pSjSxa8NI9S6hGAlOfm5gEdeuVvP81nb6+yKEKTo0jIhISNMFTUrMGZssN2mHGd/p4vIk7K1/vzrIUw643w05N8Uqp2KW0VVgtzTWhRegmmq578WimqXv7JhZ+FemyrZwqY+WktJ70PYfkXVFl3rlZJ8U1EvFlIVz0lyhCqu0ag2b3KAYL6SK8BrCcIFoXEJWdSVpEh0sRfkvEudmZbcwrQfUUojTmPscNlkynwUTWZyxxcQuoGvt07gK8nGf8i8pvHjEd6On+p/yOjNPSEjySU/wne0kpVXQBwfRh89yJNgpCnPUVBNKnx7ztuCIPeyq3/ZmHUQ9gp6k3gjEQ7TE0KmthecofD6DHzqAbcfQv1mvJKbXK1+gs1+Eh7O85Ezbyd9fuNNaXWEyXS6LtvaeU2aT2fCn+LQdxMnsScoXlx7p8cJ1UHTAGfeob7z30RBpTnLs1W/POCTvcDKcbzRoFY2skTx/oZ6bzgoPypWlXGUfTB46jT2n6E2KvuoR4CK/yPJT+Xa1xZ1SFXdkGO0qnMB9KNQu9EY2A2rZCuaS8HSl/BB/CkLfRSpPgnBc41DcZ4V3iAeUbZyk8CxOExAb0EelnL9roXC0RWLoU2+bgjNP0ySKWLfLiCCW4pKIsHed4drd80hbdFLZE3+PHM9FdY2FH+2VBxr4/XQwPXjTSn3scTtVsnl93olVR+AVXyC5ydSKDvV7UWAdbSWhX8VuUpEz3xxri1OUy/AhXdydvj2JvARXN6G6iKRTPWEPJqAPJOACBKUSMdA8SsIT/4LdVom4iiL7nC7mOBYPLMcCnmx5qUrcomDxOqbQ3ByG+BNvrzbP0y2obWgI46mzWnBGrxnVkFiido8OfMyUfYzjnceadu9gQ7GAM=\",\"page_age\":null},{\"type\":\"web_search_result\",\"title\":\"IANA Example Domains · DocSearch MCP\",\"url\":\"https://docsearch.algolia.com/mcp/docs/website/iana.org\",\"encrypted_content\":\"EpYICioIFxgCIiQzOTgxY2Y3ZS1jMTZlLTQ0YTAtODk1Mi1mMzRlNGEyMjU3YTcSDFOrujkdSqt2BfZ3FhoMZuTIDIo41cc3heLGIjC3/TAI6+UFZvWuzMxq8l1J8OGkk3BfAIUoh/AiWbnKQll/B3cEgTodxYvFYJ64ilcqmQdyXGqcFvEJt3ONsjOM4LTgvayp+chnG1yYtrC5dCSidynl/BZXq2StOC9GLk15MHHwDKcZPUxX2gz6+klUpQtZiPZSEbUsV3CeFhEJwgGFouaxl4Qcwr9DCiakiES2EUd9Y7qhLArMo32pxRSS1dLVnV01T4mDAl5exbdMyZzafBafHOGZh8fhMUOvqaFLcivuUTKnMvInMUIpbC1ENtKYEwJMYtcpSkvAUHKTwNDjz0qWoHcUd6AjPAIapl5uk8u7QIgdKm3ByTUaZ6W2HKaH2YY78bRlHzQp9cGNmjkudFqkVDW+AoXynmdzQ85KYBDbCL44bpDO4OoTLjdDK16kE9K3VWSXfkDK2VQRZvsieXjJ6TyqPCdnMyKInIQwKycghumQd2diw2WBtYzlvpD6aE3BFZCX1LHFMD4CECdBposlMIA5n8EfOtYd6E9F2qrBwjPuTIiQm93bsGhKnNhtChHqhWxyM7UocxIH0pdu+aPFZz0NoxBO/2k4FIsDA0XwKJeYlBbxH8TVj9B2x/6mofnEZHIF5p5wq0znVPKgiw3vHjC9kk3l/V0roI3NtU4jw/uiEURLn0qdrbD+QaiibwHGeZrcuLxAUwsVTxIBltvcW9tk9iG3B9qFguzn63xlAz+w6TOzMS0ykK+OyroYhvTO40pTdwh4ElwMg1zk87HrWWD9eYDQXjIDmLKJNiZu4QjUc3lOrP66JRtYTVsjG8nVnyd/OlWu8AcpMgygR1BMUMqfiLIDBnnILXV8L/dzu8D9r4SNEfEIy30ZPY/YQsFdfXrcRm2dvjXaAHvQYmHzMSmGRyxhujWI0yO1iS0CRfqWcI608NRucf2d9r7250KaPBPuCoAyWyRvse6pdGs0wjjaMS/ef+7nS6XwXSsBlYlGbop81vbi3Jk9HjS9J7CuiQhtHNJCoFIksZ3k8GNm3Ff4wzz6CpFwkOngEfmwa368QIxu3ZT3Hsb0oovU2j72jbgvyfgbKQNsYxzYmknkRxzRNF7prdM0IqHTjNWmMSTN6taJHgfrwogV9ZyZaIffArxOLo0hjWzXk9c0JD+yiY8MmWUJpAagCqmHIK/WF2LVbGUu8F1KEw/8nZywkb+eCJciUUeRFhw/PDefCaLbKpdUyGIFzzCiaHxVwk2Llgxysm0GAOOTKvFpGWPefS13rR+cIQwGALvAyW6tLrjlWDdZr6+mCwVPasHg6EhKswk0K5qp37QYAw==\",\"page_age\":\"33 days ago\"},{\"type\":\"web_search_result\",\"title\":\".int\",\"url\":\"https://en.wikipedia.org/wiki/.int\",\"encrypted_content\":\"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\",\"page_age\":null},{\"type\":\"web_search_result\",\"title\":\"What's the example.com domain? - PlotHost\",\"url\":\"https://www.plothost.com/kb/example-com-domain/\",\"encrypted_content\":\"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\",\"page_age\":\"1884 days ago\"},{\"type\":\"web_search_result\",\"title\":\"Sponsored top-level domain\",\"url\":\"https://en.wikipedia.org/wiki/Sponsored_top-level_domain\",\"encrypted_content\":\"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\",\"page_age\":null},{\"type\":\"web_search_result\",\"title\":\"Top-level domain\",\"url\":\"https://en.wikipedia.org/wiki/Top-level_domain\",\"encrypted_content\":\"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\",\"page_age\":null}],\"caller\":{\"type\":\"direct\"}}           }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":2      }\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}               }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}           }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQS/ggKEAgkGAI4AUIIdGhpbmtpbmcSDOACxs3zuaNnAmIuNRoM5MTqZjLpZv3IasbjIjDjs3P6MdvqQDSRQmRukBUdwHwgiYljBuBVK5myBM58awr8Le7y8CLJusig4t88fL4qmwh80NCEAkMbrqIsyWy+JTBIO7lnLJ0UFDrEJWdH8NYOgOJzXOcyTttzUqK5GTXnqIFm9/gxwDAovWZWehV4fVMtdZCDK42Ukj35CTpZpwaIvuVb/MR5GNIkzgxWUyktzHnu6pr1wZV8L0Kro6heJOlaBKTtRslTfKJhElrqdp1ozzTJ/O32xkzDwp+XNn3348a7p60u05dx8AaxNCZVcUVj2sFVkSXRwjwKNAqrIJGKrMdH0xhBAjPAyy4U18BBB7XqylLTirWCz4QmGjavVNI/H1gfXUCz4ng1VvnZAAs2+MwAbNrO4eifNXG5mDSxt/g5k5z/1RYGC9nAtn1bGIHnT4zhbPfbTYHMBIZ6/cLR9UAfxoXifY/5XxCuBqH5fkZ9j/yd73bXTGpqNFSEul0GBUtITrC6n0J7FavhR+MFtmqUAU1HshpMNPKGvc3fxPGh+UkUGilrZMPkQlPivEjWVEyWsHu+WDMV5HqMl2w7XiOcuJ1NuijK24WXtwphR1LNaGABi9nrrnly6/ZfO2Rafws6QAuiTMchS4qLpaaQODu6sMOQ9vU0l5ET5BDhWdL5mTZAy+5VRgCnTrjk3nCmsnWyZ966itqsWAdkhLJF6nT3mIL2/wF4zyN4tvHVGtcT2dNEfKOv+S6I9tTUMkezR153Fu7DwhU9qSjW5B5wiqWiLVOi4Z2x1UMDu7s6UDMYXYCue1QpfDVifntKow69rXR/ESMn6lGgtZTP4y2mBttx+lc6bvF/IYFVR8dqXENIW4a60hOYhkKxanMiqpygiVH24N+J+MdgW1FslHbxCCU0vJv8omLRTwX7iOnLab5V5NHBGivDd+iPPm7tRLn2EeCbPVJk0zr8GpMTRiR2GlroW6qWu8M0OaOHidYRwXYqnRvRbu0knqOBLjQBm4o8+lJ8Xk9pbBwjsKPbheGscJvOtnhBAR0/Q1xc32/2jGHv0zg1OPmAbJg0ALwFYlcvNjD/KpKgm+EvWGhnCTmaLUncos1tBnGAqura+UfoLJ2SaMyW7WK39HkUbiYdgbGP+tCdHXwIPGGTKWPDEreBu/UKg3acakrHBxIC/VXCViJ/7roWktC6lYKOHVH4EQXWMWrbWQGStBbourkQaaWMOiY1g7kn6T+cO6ZzHzwBzlRWafPxGD42UxBQ39+a1sZhW/i8zt/SCUojcrGhScF4lYATNYuLV1hpLvLnH0PC7C9n1j/PM7fTOsOHGBG4d+F10r7fj3hz9uktD6L8n2tdv5KR4Vdd6AQd5hdJzl4cywju2QkHddYDWoTt6rRevR4CoSom+HmjQss9BvtxUYt19sqEgLLcO65yIosuNvYf7jCVKk3Q5lVdfs8gDruhiIsTDuO7kQituv3Aza+j+T/LIjFlbm3Ugxal3ce5GAE=\"}           }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":3}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":4,\"content_block\":{\"type\":\"text\",\"text\":\"\"}        }\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":4,\"delta\":{\"type\":\"text_delta\",\"text\":\"Documentation\"}   }\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":4         }\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":14150,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":295,\"output_tokens_details\":{\"thinking_tokens\":236},\"server_tool_use\":{\"web_search_requests\":1,\"web_fetch_requests\":0}}            }\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"               }\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"web_search_calls\":[{\"id\":\"id2\",\"query\":\"IANA example domain\",\"status\":\"in_progress\"}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"web_search_calls\":[{\"id\":\"id2\",\"query\":\"IANA example domain\",\"status\":\"completed\"}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Documentation\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"claude-haiku-5-5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":14150,\"completion_tokens\":295,\"total_tokens\":14445,\"service_tier\":\"standard\"}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ }
+}

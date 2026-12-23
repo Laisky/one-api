@@ -21,6 +21,37 @@ provider connection, or database service. A terminal success here is not
 repository-wide qualification; use the manual qualification in
 [CI testing](ci-testing.md) for the heavier suites.
 
+## Recorded provider traffic
+
+`TestE2ETape` and `TestE2ETapeSocket` replay what real providers answered. A tape in
+`router/testdata/tapes` holds the requests that a provider accepted and its complete
+answers. The replay sends the same client request through the shipped router and requires:
+
+- **The same provider request.** The gateway still sends what the provider accepted.
+- **The same client answer.** Identifiers and times are numbered, so a wrong reference fails.
+- **The published price.** The charge is the provider's own receipt times the price that the
+  test states, without the gateway's pricing code.
+
+| Provider | Recorded |
+| --- | --- |
+| OpenAI, Anthropic, Vertex AI, xAI, Groq, DeepSeek, Cohere, Zhipu, Moonshot, Fireworks, OpenRouter, Cloudflare | Text, a two-step tool loop and an unknown model, in Chat, Responses and Messages, buffered and streamed |
+| OpenAI, Anthropic | Hosted web search; a written and then read 1-hour prompt cache (Anthropic) |
+| OpenAI, Vertex AI, Cohere, Cloudflare | Embeddings, and rerank (Cohere) |
+| OpenAI, Vertex AI | WebSocket sessions: Responses with a continued turn, Realtime, GPT-Live, Gemini Live |
+
+Replaying needs no network and is part of `make test-billing`. Recording sends real requests
+and costs money, about 0.05 USD for everything, so only do it on purpose:
+
+```sh
+# keys.json: {"openai": {"key": "...", "config": {}}, ...}; keep it outside the repository
+ONEAPI_TAPE_KEYS=/secure/keys.json go test ./router -count=1 -run 'TestE2ETape/^openai$/^chat$'
+# After an intended change of a client answer, without a network:
+ONEAPI_TAPE_UPDATE=1 go test ./router -count=1 -run TestE2ETape
+```
+
+The recorder stores no request header and replaces the key and the account names of the
+channel. Read the diff of a new tape before you commit it.
+
 ## What the cases prove
 
 | Area | Representative tests | Boundaries of the evidence |
