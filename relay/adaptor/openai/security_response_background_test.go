@@ -83,7 +83,7 @@ func TestSecurityResponseWSBackgroundVariants(t *testing.T) {
 			router := gin.New()
 			router.GET("/v1/responses", func(c *gin.Context) {
 				meta := &rmeta.Meta{Mode: relaymode.ResponseAPI, BaseURL: upstream.URL, APIKey: "fixture", ActualModelName: "gpt-4o-mini", UserId: 1, TokenId: 2, ChannelId: 3}
-				bizErr, _, _ := ResponseAPIWebSocketHandler(c, meta)
+				bizErr, _, _ := ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
 				done <- bizErr
 			})
 			proxy := httptest.NewServer(router)

@@ -109,22 +109,6 @@ func ExtendedPromptCacheWrites(channelType int, modelName string) bool {
 	return ImplicitPromptCacheWrites(channelType, modelName) && nativeModelRatios[normalizedModelName(modelName)].CacheWrite12hRatio > 0
 }
 
-// InspectPromptCacheWriteIntent validates the native prompt-cache controls of
-// a JSON request body and summarizes its write intent. Parameter body is the
-// serialized provider payload. It returns the intent, or an error for a
-// malformed control, an unsupported mode, or a TTL other than 30m and 12h.
-// Callers refuse an Extended intent where 12h writes are not sold.
-func InspectPromptCacheWriteIntent(body []byte) (PromptCacheWriteIntent, error) {
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(body, &root); err != nil {
-		return PromptCacheWriteIntent{}, errors.Wrap(err, "decode OpenAI prompt-cache request")
-	}
-	if root == nil {
-		return PromptCacheWriteIntent{}, errors.New("OpenAI prompt-cache request must be a JSON object")
-	}
-	return InspectPromptCacheWriteIntentRoot(root)
-}
-
 // InspectPromptCacheWriteIntentRoot is InspectPromptCacheWriteIntent for an
 // already decoded root object. Parameter root is not modified. It returns the
 // intent or a validation error marked adaptor.ErrUnbillableRequestControl.

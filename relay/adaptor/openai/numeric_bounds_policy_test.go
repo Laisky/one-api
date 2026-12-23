@@ -3,14 +3,15 @@ package openai
 import (
 	"bytes"
 	"encoding/json"
+	"net/http/httptest"
+	"testing"
+
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/relaymode"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"net/http/httptest"
-	"testing"
 )
 
 // TestNumericBoundsProviderWire compares documented provider/model capabilities through actual adaptation.
@@ -71,7 +72,7 @@ func TestNumericSanitizerSchemaContext(t *testing.T) {
 	}, "$defs": map[string]any{"maximum": map[string]any{"type": "number", "maximum": 11}}}
 	before, err := json.Marshal(source)
 	require.NoError(t, err)
-	got, changed := NormalizeStructuredJSONSchema(source, channeltype.Azure)
+	got, changed := NormalizeStructuredJSONSchemaForModel(source, channeltype.Azure, "")
 	require.True(t, changed)
 	props := got["properties"].(map[string]any)
 	require.Contains(t, props, "minimum")

@@ -47,6 +47,24 @@ func isResponseAPIWSTerminalReceipt(eventType, status string) bool {
 		(status == "" || isTerminalResponseStatus(status))
 }
 
+// isTerminalResponseStatus reports whether a response status indicates the response lifecycle is over.
+func isTerminalResponseStatus(status string) bool {
+	switch status {
+	case "completed", "failed", "incomplete", "cancelled":
+		return true
+	}
+	return false
+}
+
+// isTerminalStreamEventType reports whether a stream event type indicates the response lifecycle is over.
+func isTerminalStreamEventType(eventType string) bool {
+	switch strings.ToLower(eventType) {
+	case "response.completed", "response.failed", "response.incomplete", "response.cancelled":
+		return true
+	}
+	return false
+}
+
 // responseAPIWSUsageCollector turns every finished response of a session into one
 // priced receipt, and tracks unfinished responses separately from IDs whose
 // terminal receipts have already contributed measured usage.

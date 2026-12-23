@@ -15,8 +15,10 @@ var ErrResponseFallbackNotRepresentable = errors.New("response input cannot be r
 // It retains the generic fidelity identity for callers that only need admission failure.
 var ErrResponseFallbackStateNotPortable = errors.Wrap(ErrResponseFallbackNotRepresentable, "state item is not portable")
 
-// ValidateResponseAPIFallbackFidelity rejects semantic loss before fallback work.
-// allowReferences permits owner-scoped resolution before hydration only. Reasoning
+// ValidateResponseAPIFallbackFidelityWithOptions rejects semantic loss before
+// fallback work. Parameters: input is the decoded Responses input, allowReferences
+// permits owner-scoped resolution before hydration only, and options are the
+// provider capabilities the converter will use. Reasoning
 // and thinking retain their existing sidecar degradation policy; this validation
 // does not promote opaque state into text or inspect function arguments. Function
 // and custom tool results are inspected only when they carry input_image parts:
@@ -27,16 +29,6 @@ var ErrResponseFallbackStateNotPortable = errors.Wrap(ErrResponseFallbackNotRepr
 // parts. It returns nil, or an error wrapping ErrResponseFallbackNotRepresentable
 // (ErrResponseFallbackStateNotPortable for unknown item kinds) that names the
 // rejected shape without quoting input content.
-func ValidateResponseAPIFallbackFidelity(input []any, allowReferences bool, nativeMedia ...bool) error {
-	return ValidateResponseAPIFallbackFidelityWithOptions(input, allowReferences,
-		ResponseFallbackConversionOptions{NativeMedia: len(nativeMedia) > 0 && nativeMedia[0]})
-}
-
-// ValidateResponseAPIFallbackFidelityWithOptions is
-// ValidateResponseAPIFallbackFidelity for the provider capabilities the converter
-// will use. Parameters: input is the decoded Responses input, allowReferences
-// permits references before hydration, and options are the capabilities. Returns:
-// nil, or the same errors.
 func ValidateResponseAPIFallbackFidelityWithOptions(input []any, allowReferences bool, options ResponseFallbackConversionOptions) error {
 	toolOutputImages := 0
 	for _, raw := range input {

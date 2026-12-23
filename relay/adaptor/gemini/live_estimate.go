@@ -335,15 +335,10 @@ func (w *liveMediaWalk) part(value any, content bool) error {
 	return nil
 }
 
-// estimateLiveServerOutput bounds the output streamed by one trusted server
-// frame. Parameters: data is validated provider JSON. Returns: output tokens of
-// model text, thoughts, audio, transcription and function calls in the frame.
-// Hidden thinking is not on the wire; per-turn allowances and receipts cover it.
-func estimateLiveServerOutput(data []byte) realtime.Estimate { return liveServerOutput(data, false) }
-
-// liveServerOutput is estimateLiveServerOutput for a session whose video may be measured
-// elsewhere. Parameters: data is validated provider JSON and measured leaves out video,
-// which liveAvatarStream then accounts for. Returns: as there.
+// liveServerOutput bounds the output streamed by one trusted server frame. Parameters:
+// data is validated provider JSON and measured leaves out video, which liveAvatarStream
+// then accounts for. Returns: output tokens of model text, thoughts, audio, transcription
+// and function calls. Hidden thinking is not on the wire; allowances and receipts cover it.
 func liveServerOutput(data []byte, measured bool) realtime.Estimate {
 	var event struct {
 		Content *struct {

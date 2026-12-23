@@ -26,8 +26,8 @@ const codexWebSearchReplayInput = `[
 func TestResponseFallbackAcceptsWebSearchCallHistory(t *testing.T) {
 	var input []any
 	require.NoError(t, json.Unmarshal([]byte(codexWebSearchReplayInput), &input))
-	require.NoError(t, ValidateResponseAPIFallbackFidelity(input, false))
-	require.NoError(t, ValidateResponseAPIFallbackFidelity(input, true))
+	require.NoError(t, ValidateResponseAPIFallbackFidelityWithOptions(input, false, ResponseFallbackConversionOptions{}))
+	require.NoError(t, ValidateResponseAPIFallbackFidelityWithOptions(input, true, ResponseFallbackConversionOptions{}))
 
 	request := &ResponseAPIRequest{
 		Model: "claude-opus-4-6",

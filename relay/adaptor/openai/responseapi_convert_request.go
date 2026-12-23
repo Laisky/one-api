@@ -11,25 +11,11 @@ import (
 
 // ConvertResponseAPIToChatCompletionRequest converts a Response API request into a
 // ChatCompletion request for providers that do not support Response API natively.
-// It builds the fallback tool catalog from request itself; see
-// ConvertResponseAPIToChatCompletionRequestWithCatalog for the parameters.
+// Parameters: request is the (hydrated) Responses request and nativeMedia marks a
+// native Google channel. Returns: the Chat request or a wrapped validation error.
 func ConvertResponseAPIToChatCompletionRequest(request *ResponseAPIRequest, nativeMedia ...bool) (*model.GeneralOpenAIRequest, error) {
-	return ConvertResponseAPIToChatCompletionRequestWithCatalog(request, nil, nativeMedia...)
-}
-
-// ConvertResponseAPIToChatCompletionRequestWithCatalog converts a Response API
-// request into a ChatCompletion request using a fallback tool catalog the
-// caller already built and validated from the same request, so the converter
-// and the response renderer share one identity map. Parameters: request is
-// the (hydrated) Responses request; catalog is BuildResponseFallbackToolCatalog
-// of request, or nil to build it here; nativeMedia marks native Google
-// channels. Returns the Chat request or a wrapped validation error.
-func ConvertResponseAPIToChatCompletionRequestWithCatalog(request *ResponseAPIRequest, catalog *ResponseFallbackToolCatalog, nativeMedia ...bool) (*model.GeneralOpenAIRequest, error) {
-	options := ResponseFallbackConversionOptions{}
-	if len(nativeMedia) > 0 {
-		options.NativeMedia = nativeMedia[0]
-	}
-	return ConvertResponseAPIToChatCompletionRequestWithOptions(request, catalog, options)
+	options := ResponseFallbackConversionOptions{NativeMedia: len(nativeMedia) > 0 && nativeMedia[0]}
+	return ConvertResponseAPIToChatCompletionRequestWithOptions(request, nil, options)
 }
 
 // ResponseFallbackConversionOptions selects trusted provider capabilities independently of caller strictness.
@@ -42,8 +28,11 @@ type ResponseFallbackConversionOptions struct {
 	ClaudeContent bool
 }
 
-// ConvertResponseAPIToChatCompletionRequestWithOptions lowers a request using the supplied provider capabilities and matching catalog.
-// It returns a Chat request or a wrapped validation error, without mutating caller schemas.
+// ConvertResponseAPIToChatCompletionRequestWithOptions lowers a request for the
+// supplied provider capabilities without mutating caller schemas. Parameters: request is
+// the (hydrated) Responses request, catalog is BuildResponseFallbackToolCatalog of it,
+// shared with the response renderer, or nil to build it here, and options are the
+// capabilities. Returns: the Chat request or a wrapped validation error.
 func ConvertResponseAPIToChatCompletionRequestWithOptions(request *ResponseAPIRequest, catalog *ResponseFallbackToolCatalog, options ResponseFallbackConversionOptions) (*model.GeneralOpenAIRequest, error) {
 	if request == nil {
 		return nil, errors.New("response api request is nil")
@@ -508,29 +497,6 @@ func appendReasoningContent(message *model.Message, reasoning string) {
 	}
 	combined := *message.ReasoningContent + "\n" + reasoning
 	message.ReasoningContent = &combined
-}
-
-// uniqueToolCallIDWithin is a compatibility helper for a materialized message.
-// The converter itself retains a responseToolCallIDAllocator for the entire
-// assistant turn, avoiding this helper's one-time scan for every appended call.
-func uniqueToolCallIDWithin(existing []model.Tool, id string) string {
-	var allocator responseToolCallIDAllocator
-	for _, call := range existing {
-		allocator.reserve(call.Id)
-	}
-	return allocator.allocate(id)
-}
-
-// toolCallIDTaken reports whether any call in existing already carries id.
-// Parameters: existing is the tool_calls array to scan; id is the candidate ID.
-// Returns: true when the ID is already used within that assistant message.
-func toolCallIDTaken(existing []model.Tool, id string) bool {
-	for _, call := range existing {
-		if call.Id == id {
-			return true
-		}
-	}
-	return false
 }
 
 // extractResponseAPIReasoningContent returns replayable plaintext reasoning

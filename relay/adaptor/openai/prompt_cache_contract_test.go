@@ -10,6 +10,14 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 )
 
+// decodeCacheRequest decodes a request body into the root that the admission inspects.
+func decodeCacheRequest(t *testing.T, body string) map[string]json.RawMessage {
+	t.Helper()
+	var root map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(body), &root))
+	return root
+}
+
 // TestInspectPromptCacheWriteIntent pins how request controls map to
 // OpenAI's GPT-5.6+ cache-write contract, including caller data that must
 // never be interpreted as a provider cache control.
@@ -43,7 +51,7 @@ func TestInspectPromptCacheWriteIntent(t *testing.T) {
 		{name: "literal_text_is_data", body: `{"input":"prompt_cache_breakpoint ttl 12h"}`, writes: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			intent, err := InspectPromptCacheWriteIntent([]byte(tc.body))
+			intent, err := InspectPromptCacheWriteIntentRoot(decodeCacheRequest(t, tc.body))
 			require.NoError(t, err)
 			require.Equal(t, tc.writes, intent.Writes())
 			require.Equal(t, tc.extended, intent.Extended)
@@ -70,7 +78,7 @@ func TestInspectPromptCacheWriteIntentRejectsUnmeteredControls(t *testing.T) {
 		"deep_nesting":          `{"input":` + strings.Repeat("[", 80) + strings.Repeat("]", 80) + `}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := InspectPromptCacheWriteIntent([]byte(body))
+			_, err := InspectPromptCacheWriteIntentRoot(decodeCacheRequest(t, body))
 			require.Error(t, err)
 			require.True(t, adaptor.IsUnbillableRequestControl(err), "client controls must be answered as HTTP 400: %v", err)
 		})

@@ -378,3 +378,9 @@ func TestLiveSpendSetupRequiresPricedModalities(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, noImage.ensured, "a priceability check funds nothing")
 }
+
+// observe records one server frame of a session without an avatar. Parameters: data is the
+// frame, modelWork and receipts are those of record. Returns: the result of record.
+func (s *liveSpend) observe(data []byte, modelWork bool, receipts []realtime.Record) error {
+	return s.record(liveServerOutput(data, false), modelWork, receipts)
+}

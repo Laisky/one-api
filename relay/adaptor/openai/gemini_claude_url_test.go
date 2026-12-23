@@ -1,11 +1,12 @@
 package openai
 
 import (
+	"testing"
+
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/relaymode"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 // TestGeminiCompatibleClaudeTransportURL selects the Chat endpoint only for translated Claude messages.

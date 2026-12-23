@@ -3,6 +3,7 @@ package openai
 import (
 	"testing"
 
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -16,7 +17,7 @@ func TestNormalizeClaudeToolChoice(t *testing.T) {
 			"name": "get_weather",
 		}
 
-		converted := normalizeClaudeToolChoice(original)
+		converted := openai_compatible.ConvertClaudeToolChoiceToChat(original)
 
 		choiceMap, ok := converted.(map[string]any)
 		require.True(t, ok, "expected map[string]any, got %T", converted)
@@ -38,7 +39,7 @@ func TestNormalizeClaudeToolChoice(t *testing.T) {
 			"name": "ignored",
 		}
 
-		converted := normalizeClaudeToolChoice(original)
+		converted := openai_compatible.ConvertClaudeToolChoiceToChat(original)
 		choiceMap := converted.(map[string]any)
 		functionPayload := choiceMap["function"].(map[string]any)
 
@@ -49,6 +50,6 @@ func TestNormalizeClaudeToolChoice(t *testing.T) {
 	})
 
 	t.Run("passes through non map types", func(t *testing.T) {
-		assert.Equal(t, "auto", normalizeClaudeToolChoice("auto"))
+		assert.Equal(t, "auto", openai_compatible.ConvertClaudeToolChoiceToChat("auto"))
 	})
 }

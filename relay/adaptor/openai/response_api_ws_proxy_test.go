@@ -180,7 +180,7 @@ func TestResolveResponseAPIWebSocketUpstreamURL(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // newProxyTestServer creates an httptest.Server that runs a gin router with
-// the ResponseAPIWebSocketHandler. The usageOut channel receives the usage
+// the ResponseAPIWebSocketHandlerWithAdmission. The usageOut channel receives the usage
 // after the handler returns.
 func newProxyTestServer(t *testing.T, upstreamURL string, usageOut chan<- *rmodel.Usage) *httptest.Server {
 	t.Helper()
@@ -193,7 +193,7 @@ func newProxyTestServer(t *testing.T, upstreamURL string, usageOut chan<- *rmode
 			BaseURL: upstreamURL,
 			APIKey:  "test-key",
 		}
-		_, usage, _ := ResponseAPIWebSocketHandler(c, meta)
+		_, usage, _ := ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
 		if usageOut != nil {
 			usageOut <- usage
 		}
@@ -280,7 +280,7 @@ func TestProxyInvalidMode(t *testing.T) {
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 
 	meta := &rmeta.Meta{Mode: 0}
-	bizErr, usage, _ := ResponseAPIWebSocketHandler(ctx, meta)
+	bizErr, usage, _ := ResponseAPIWebSocketHandlerWithAdmission(ctx, meta, nil)
 	require.NotNil(t, bizErr)
 	require.Nil(t, usage)
 	require.Equal(t, http.StatusBadRequest, bizErr.StatusCode)
@@ -292,7 +292,7 @@ func TestProxyNilMeta(t *testing.T) {
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 
-	bizErr, usage, _ := ResponseAPIWebSocketHandler(ctx, nil)
+	bizErr, usage, _ := ResponseAPIWebSocketHandlerWithAdmission(ctx, nil, nil)
 	require.NotNil(t, bizErr)
 	require.Nil(t, usage)
 	require.Equal(t, http.StatusBadRequest, bizErr.StatusCode)

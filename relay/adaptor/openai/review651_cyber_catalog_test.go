@@ -1,9 +1,10 @@
 package openai
 
 import (
+	"testing"
+
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 func TestReview651CyberNativeOnlySharedCatalog(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -63,7 +64,7 @@ data: [DONE]`
 			continue
 		}
 
-		data := NormalizeDataLine(line)
+		data := openai_compatible.NormalizeDataLine(line)
 
 		if !strings.HasPrefix(data, dataPrefix) {
 			continue
@@ -217,7 +218,7 @@ func TestSSEProcessing(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			data := NormalizeDataLine(tc.line)
+			data := openai_compatible.NormalizeDataLine(tc.line)
 
 			// Check if line should be processed
 			if !strings.HasPrefix(data, dataPrefix) {
@@ -344,7 +345,7 @@ func TestNormalizeDataLine(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := NormalizeDataLine(tc.input)
+			result := openai_compatible.NormalizeDataLine(tc.input)
 			require.Equal(t, tc.expected, result)
 		})
 	}
@@ -407,7 +408,7 @@ data: [DONE]`
 			continue
 		}
 
-		data := NormalizeDataLine(line)
+		data := openai_compatible.NormalizeDataLine(line)
 		if !strings.HasPrefix(data, dataPrefix) {
 			continue
 		}
@@ -506,7 +507,7 @@ data: [DONE]`
 			continue
 		}
 
-		data := NormalizeDataLine(line)
+		data := openai_compatible.NormalizeDataLine(line)
 
 		if !strings.HasPrefix(data, dataPrefix) {
 			continue
@@ -645,7 +646,7 @@ data: [DONE]`
 		if line == "" {
 			continue
 		}
-		data := NormalizeDataLine(line)
+		data := openai_compatible.NormalizeDataLine(line)
 		if !strings.HasPrefix(data, dataPrefix) {
 			continue
 		}

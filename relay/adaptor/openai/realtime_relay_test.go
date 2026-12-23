@@ -110,7 +110,9 @@ func TestRealtimeEventIDIsPrivateToTheGateway(t *testing.T) {
 	client, proxyClient := realtimeMeterPair(t)
 	proxyUpstream, upstream := realtimeMeterPair(t)
 	result := make(chan *rmodel.Usage, 1)
-	go func() { result <- meteredRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false) }()
+	go func() {
+		result <- controlledRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false, RealtimeSessionControl{})
+	}()
 	for _, tc := range []struct{ sent, returned string }{
 		{` {"type":"response.create","response":{"instructions":"hi"}}`, "null"},
 		{`{"event_id":"mine","type":"response.create","response":{"instructions":"<hi>"}}`, `"mine"`},
@@ -149,7 +151,9 @@ func TestRealtimeDrainEndsWhenNothingIsOwed(t *testing.T) {
 			client, proxyClient := realtimeMeterPair(t)
 			proxyUpstream, upstream := realtimeMeterPair(t)
 			result := make(chan *rmodel.Usage, 1)
-			go func() { result <- meteredRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false) }()
+			go func() {
+				result <- controlledRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false, RealtimeSessionControl{})
+			}()
 			require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(tc.sent)))
 			_, _, err := upstream.ReadMessage()
 			require.NoError(t, err)
@@ -179,7 +183,9 @@ func TestRealtimeDrainIsBounded(t *testing.T) {
 	client, proxyClient := realtimeMeterPair(t)
 	proxyUpstream, upstream := realtimeMeterPair(t)
 	result := make(chan *rmodel.Usage, 1)
-	go func() { result <- meteredRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false) }()
+	go func() {
+		result <- controlledRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false, RealtimeSessionControl{})
+	}()
 	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create"}`)))
 	_, _, err := upstream.ReadMessage()
 	require.NoError(t, err)
@@ -201,7 +207,9 @@ func TestRealtimeUnansweredRequestsAreBounded(t *testing.T) {
 		require.NoError(t, conn.SetReadDeadline(time.Now().Add(30*time.Second)))
 	}
 	result := make(chan *rmodel.Usage, 1)
-	go func() { result <- meteredRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false) }()
+	go func() {
+		result <- controlledRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false, RealtimeSessionControl{})
+	}()
 	received := make(chan int, 1)
 	go func() {
 		count := 0

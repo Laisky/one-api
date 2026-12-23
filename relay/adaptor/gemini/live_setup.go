@@ -33,25 +33,6 @@ type liveSetup struct {
 	resumed *liveHandle
 }
 
-// prepareLiveSetup validates setup for the Developer API. Parameters: data is
-// JSON, actual is the mapped model and original its public alias. Returns: a
-// model-pinned native frame. Vertex uses prepareLiveSetupForResource instead.
-func prepareLiveSetup(data []byte, actual, original string) ([]byte, error) {
-	return prepareLiveSetupForResource(data, actual, original, "models/"+actual)
-}
-
-// prepareLiveSetupForResource validates a setup for which no tool prices and no
-// resumption identity exist, so both provider-run tools and handles are refused.
-// Parameters: data is JSON; actual, original, and resource come exclusively from
-// authenticated channel metadata. Returns: the rewritten frame.
-func prepareLiveSetupForResource(data []byte, actual, original, resource string) ([]byte, error) {
-	setup, err := parseLiveSetup(data, liveSetupRules{actual: actual, original: original, resource: resource})
-	if err != nil {
-		return nil, err
-	}
-	return setup.frame, nil
-}
-
 // parseLiveSetup validates setup and pins its provider resource. Parameters: data is the
 // caller's first frame and rules describe the channel. Returns: the setup, or a refusal
 // that names the field. A client cannot change the billed model, project, or location

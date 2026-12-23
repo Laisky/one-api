@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"maps"
 	"strconv"
 	"strings"
 
@@ -233,59 +232,4 @@ func ensureWebSearchTool(request *model.GeneralOpenAIRequest) {
 	}
 
 	request.Tools = append(request.Tools, model.Tool{Type: "web_search"})
-}
-
-// normalizeClaudeToolChoice coerces Claude tool_choice payloads into the ChatCompletion
-// format that upstream OpenAI-compatible adapters expect (type=function with function name).
-func normalizeClaudeToolChoice(choice any) any {
-	switch src := choice.(type) {
-	case map[string]any:
-		cloned := make(map[string]any, len(src))
-		maps.Copy(cloned, src)
-
-		typeVal, _ := cloned["type"].(string)
-		switch strings.ToLower(typeVal) {
-		case "tool":
-			name, _ := cloned["name"].(string)
-			var fn map[string]any
-			if existing, ok := cloned["function"].(map[string]any); ok {
-				fn = cloneMap(existing)
-			} else {
-				fn = map[string]any{}
-			}
-			if name != "" && fn["name"] == nil {
-				fn["name"] = name
-			}
-			if len(fn) > 0 {
-				cloned["function"] = fn
-			}
-			cloned["type"] = "function"
-			delete(cloned, "name")
-		case "function":
-			if name, ok := cloned["name"].(string); ok && name != "" {
-				fn, _ := cloned["function"].(map[string]any)
-				if fn == nil {
-					fn = map[string]any{}
-				}
-				if fn["name"] == nil {
-					fn["name"] = name
-				}
-				cloned["function"] = fn
-				delete(cloned, "name")
-			}
-		}
-		return cloned
-	default:
-		return choice
-	}
-}
-
-// cloneMap returns a shallow copy of the provided map.
-func cloneMap(input map[string]any) map[string]any {
-	if input == nil {
-		return nil
-	}
-	cloned := make(map[string]any, len(input))
-	maps.Copy(cloned, input)
-	return cloned
 }

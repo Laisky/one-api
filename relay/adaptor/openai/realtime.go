@@ -1,10 +1,8 @@
 package openai
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,24 +22,6 @@ import (
 	"github.com/Laisky/one-api/relay/realtime"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
-
-// realtimeSessionsUpstreamURL returns the upstream URL for the realtime sessions
-// (ephemeral token) surface. A per-endpoint "realtime" URL override reroutes the
-// request to the override's scheme+host; the /v1/realtime/sessions path is
-// protocol-fixed and always preserved so token minting follows the same host as
-// the realtime WebSocket connection.
-func realtimeSessionsUpstreamURL(m *rmeta.Meta) string {
-	base := m.BaseURL
-	if base == "" {
-		base = "https://api.openai.com"
-	}
-	if override := m.UpstreamEndpointURLOverride(); override != "" {
-		if ou, err := url.Parse(override); err == nil && ou.Host != "" {
-			base = ou.Scheme + "://" + ou.Host
-		}
-	}
-	return strings.TrimRight(base, "/") + "/v1/realtime/sessions"
-}
 
 // realtimeWebSocketUpstreamURL returns the upstream WebSocket URL for the realtime
 // connect surface (/v1/realtime). A per-endpoint "realtime" URL override fully
@@ -184,106 +164,6 @@ func realtimeForwardedIntent(query url.Values) string {
 // client's parsed query string. Returns: true for `intent=transcription`.
 func isRealtimeTranscriptionIntent(query url.Values) bool {
 	return strings.EqualFold(strings.TrimSpace(query.Get("intent")), "transcription")
-}
-
-// RealtimeSessionsHandler proxies a POST request to the upstream OpenAI
-// Realtime Sessions endpoint (/v1/realtime/sessions) which creates ephemeral
-// tokens for WebRTC browser clients.
-//
-// Upstream status: api.openai.com answered this path with 404 "Invalid URL" on
-// 2026-09-18; GA moved ephemeral tokens to POST /v1/realtime/client_secrets,
-// which this gateway does not route. That is not an oversight to fix casually:
-// an ephemeral token lets the client reach the provider directly, so the session
-// it opens cannot be metered or logged here. The path is kept for
-// OpenAI-compatible upstreams that still implement it.
-//
-// Security: the body's `model` field is enforced against `meta.ActualModelName`
-// before forwarding. If the client requests a model that does not match the
-// channel-bound model (and is not the channel's user-facing alias), the
-// handler returns 400 WITHOUT calling upstream. This prevents a billing-bypass
-// vector where a cheap channel mints an ephemeral token for an expensive
-// model and the token is then used over WebRTC (which the proxy cannot meter).
-//
-// When the proxy could not resolve a bound model (legacy path, empty
-// ActualModelName) enforcement is skipped and the body is forwarded as-is.
-func RealtimeSessionsHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusCode, error) {
-	// Read the incoming request body
-	body, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "failed to read request body: " + err.Error(), Type: rmodel.ErrorTypeOneAPI, Code: "read_body_failed", RawError: err},
-			StatusCode: http.StatusBadRequest,
-		}, errors.Wrap(err, "read request body")
-	}
-
-	body, bizErr := enforceRealtimeSessionsBodyModel(body, meta)
-	if bizErr != nil {
-		return bizErr, errors.WithStack(bizErr.Error.RawError)
-	}
-
-	// Build upstream URL (honoring any per-endpoint "realtime" override)
-	upstreamURL := realtimeSessionsUpstreamURL(meta)
-
-	// Create upstream request
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, upstreamURL, bytes.NewReader(body))
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "failed to create upstream request: " + err.Error(), Type: rmodel.ErrorTypeInternal, Code: "create_request_failed", RawError: err},
-			StatusCode: http.StatusInternalServerError,
-		}, errors.Wrap(err, "create upstream request")
-	}
-	req.Header.Set("Authorization", "Bearer "+meta.APIKey)
-	req.Header.Set("Content-Type", "application/json")
-	// No OpenAI-Beta header: the Realtime beta interface was removed upstream,
-	// and sending it selects the retired beta schema.
-	if beta := c.GetHeader("OpenAI-Beta"); beta != "" {
-		req.Header.Set("OpenAI-Beta", beta)
-	}
-
-	// Send request to upstream
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "upstream realtime sessions request failed: " + err.Error(), Type: rmodel.ErrorTypeUpstream, Code: "upstream_request_failed", RawError: err},
-			StatusCode: http.StatusBadGateway,
-		}, errors.Wrap(err, "upstream request")
-	}
-	defer resp.Body.Close()
-
-	// Copy upstream response headers
-	for k, vs := range resp.Header {
-		for _, v := range vs {
-			c.Writer.Header().Add(k, v)
-		}
-	}
-
-	// Copy status code and body back to client
-	c.Writer.WriteHeader(resp.StatusCode)
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "failed to read upstream response: " + err.Error(), Type: rmodel.ErrorTypeUpstream, Code: "read_upstream_failed", RawError: err},
-			StatusCode: http.StatusBadGateway,
-		}, errors.Wrap(err, "read upstream response")
-	}
-	_, writeErr := c.Writer.Write(respBody)
-	writeErr = errors.WithStack(writeErr)
-
-	// If upstream returned a non-2xx status, surface it as a business error
-	if resp.StatusCode >= 400 {
-		// The provider answered with this status: mark provenance so channel
-		// policy attributes 429/5xx to the provider.
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: string(respBody), Type: rmodel.ErrorTypeUpstream, Code: resp.StatusCode, FromUpstream: true},
-			StatusCode: resp.StatusCode,
-		}, writeErr
-	}
-	if writeErr != nil {
-		return ErrorWrapper(writeErr, "write_response_body_failed", http.StatusInternalServerError), writeErr
-	}
-
-	return nil, nil
 }
 
 // RealtimeHandler proxies a WebSocket session to the upstream OpenAI Realtime endpoint.
@@ -496,29 +376,6 @@ func copyRealtimeClientToUpstream(src, dst *websocket.Conn, client *realtimeClie
 		if werr := dst.WriteMessage(mt, frame); werr != nil {
 			// The provider cannot act on a frame that it did not receive as a whole.
 			undo()
-			return errors.WithStack(werr)
-		}
-	}
-}
-
-func copyWS(src, dst *websocket.Conn) error {
-	for {
-		mt, msg, err := src.ReadMessage()
-		if err != nil {
-			// Propagate close frame to the other side so it gets a clean shutdown.
-			var closeErr *websocket.CloseError
-			if errors.As(err, &closeErr) {
-				_ = dst.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(closeErr.Code, closeErr.Text),
-					time.Now().Add(time.Second),
-				)
-				return nil
-			}
-			return errors.WithStack(err)
-		}
-		// Mirror frame type
-		if werr := dst.WriteMessage(mt, msg); werr != nil {
 			return errors.WithStack(werr)
 		}
 	}

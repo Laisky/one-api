@@ -186,17 +186,11 @@ func (s *liveSpend) admit(input realtime.Estimate) error {
 	return nil
 }
 
-// observe accounts for one trusted server frame before it is forwarded.
-// Parameters: data is the frame, modelWork reports model output or a receipt,
-// and receipts are the records the collector committed for this frame.
-// Returns: nil while the session remains funded, or an error wrapping
-// realtime.ErrBudgetExhausted; the caller must then stop the provider session.
-func (s *liveSpend) observe(data []byte, modelWork bool, receipts []realtime.Record) error {
-	return s.record(estimateLiveServerOutput(data), modelWork, receipts)
-}
-
-// record is observe for a frame whose output is known. Parameters: output is what the frame
-// adds to the output of the turn; the others and the result are those of observe.
+// record accounts for one trusted server frame before it is forwarded. Parameters: output is
+// what the frame adds to the output of the turn, modelWork reports model output or a
+// receipt, and receipts are the records the collector committed for this frame. Returns:
+// nil while the session remains funded, or an error wrapping realtime.ErrBudgetExhausted;
+// the caller must then stop the provider session.
 func (s *liveSpend) record(output realtime.Estimate, modelWork bool, receipts []realtime.Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

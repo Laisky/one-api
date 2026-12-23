@@ -83,26 +83,6 @@ type ResponseAPIWebSocketObservers struct {
 	Drain ResponseAPIWebSocketDrain
 }
 
-// ResponseAPIWebSocketHandler proxies a user websocket connection from /v1/responses
-// to the upstream OpenAI /v1/responses websocket endpoint.
-//
-// Parameters:
-//   - c: request context carrying client websocket upgrade request.
-//   - meta: relay metadata with upstream credentials and base URL.
-//
-// Returns:
-//   - *rmodel.ErrorWithStatusCode: business error when proxying fails.
-//   - *rmodel.Usage: best-effort aggregated usage parsed from upstream events.
-//   - []*ResponseAPIResponse: store!=false completed response objects observed on
-//     the socket (proposal ST-011). The native passthrough leaves connection-local
-//     store=false state to the upstream; the caller commits these observed
-//     store=true responses to the gateway store so their IDs are retrievable over
-//     HTTP afterwards. The slice is populated only after both proxy directions
-//     drain, so it is safe to read without further synchronization.
-func ResponseAPIWebSocketHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusCode, *rmodel.Usage, []*ResponseAPIResponse) {
-	return ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
-}
-
 // ResponseAPIWebSocketHandlerWithAdmission proxies a Responses WebSocket while
 // applying admission to every original text or binary client frame. c and meta
 // carry the authenticated request and upstream configuration; a nil admission

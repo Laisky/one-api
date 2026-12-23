@@ -218,7 +218,7 @@ func TestResponseToolOutputFidelityAdmission(t *testing.T) {
 		for _, kind := range []string{"function_call_output", "custom_tool_call_output"} {
 			t.Run(name+"/"+kind, func(t *testing.T) {
 				t.Parallel()
-				err := ValidateResponseAPIFallbackFidelity([]any{map[string]any{"type": kind, "call_id": "c1", "output": tc.output}}, false)
+				err := ValidateResponseAPIFallbackFidelityWithOptions([]any{map[string]any{"type": kind, "call_id": "c1", "output": tc.output}}, false, ResponseFallbackConversionOptions{})
 				if tc.reject {
 					require.ErrorIs(t, err, ErrResponseFallbackNotRepresentable)
 					return
@@ -243,8 +243,8 @@ func TestResponseToolOutputImageCountBound(t *testing.T) {
 		}
 		return input
 	}
-	require.NoError(t, ValidateResponseAPIFallbackFidelity(build(maxResponseFallbackToolOutputImages), false))
-	err := ValidateResponseAPIFallbackFidelity(build(maxResponseFallbackToolOutputImages+1), false)
+	require.NoError(t, ValidateResponseAPIFallbackFidelityWithOptions(build(maxResponseFallbackToolOutputImages), false, ResponseFallbackConversionOptions{}))
+	err := ValidateResponseAPIFallbackFidelityWithOptions(build(maxResponseFallbackToolOutputImages+1), false, ResponseFallbackConversionOptions{})
 	require.ErrorIs(t, err, ErrResponseFallbackNotRepresentable)
 	require.Contains(t, err.Error(), "more than 100 images")
 }

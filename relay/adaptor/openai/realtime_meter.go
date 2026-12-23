@@ -10,14 +10,7 @@ import (
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
-// meteredRealtimePump forwards an OpenAI session and returns server-only billing
-// receipts after both pumps stop. Non-OpenAI providers retain the legacy pump.
-// An idle session returns an explicit empty ledger, not an estimated token bill.
-func meteredRealtimePump(client, upstream *websocket.Conn, lg glog.Logger, boundModel, originModel string, transcription bool) *rmodel.Usage {
-	return controlledRealtimePump(client, upstream, lg, boundModel, originModel, transcription, RealtimeSessionControl{})
-}
-
-// controlledRealtimePump is meteredRealtimePump under the controller's session control.
+// controlledRealtimePump relays an OpenAI session and returns the provider's billing receipts.
 // A budget marks a session billed by audio duration: its audio is funded before it is
 // forwarded, and audio without a receipt is added to the ledger as an estimate.
 // Parameters: client and upstream are the open connections, lg logs, boundModel and

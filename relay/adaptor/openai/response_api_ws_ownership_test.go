@@ -49,7 +49,7 @@ func TestResponseAPIWSOwnership(t *testing.T) {
 				if scenario == "other-channel" {
 					meta.ChannelId = 4
 				}
-				bizErr, _, _ := ResponseAPIWebSocketHandler(c, meta)
+				bizErr, _, _ := ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
 				done <- bizErr
 			})
 			proxy := httptest.NewServer(router)
