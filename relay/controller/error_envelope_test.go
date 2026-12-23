@@ -124,3 +124,39 @@ func TestRelayErrorEnvelopeTolerantMetadata(t *testing.T) {
 		require.False(t, got.MessageContainsRawBody)
 	}
 }
+
+// TestRelayErrorOfSuccessDocument requires that a document of an HTTP 200 answer whose code
+// states a success is not taken for a failure report, which would make its attempt free,
+// and that every member of a failure outweighs such a code.
+func TestRelayErrorOfSuccessDocument(t *testing.T) {
+	for body, failure := range map[string]string{
+		`{"code":0,"msg":"success","data":{}}`:               "",
+		`{"code":"0","message":"done"}`:                      "",
+		`{"code":200,"msg":"ok"}`:                            "",
+		`{"code":"Success"}`:                                 "",
+		`{"code":"","message":""}`:                           "",
+		`{"code":0,"error":{"message":"overloaded"}}`:        "overloaded",
+		`{"code":0,"error":"overloaded"}`:                    "overloaded",
+		`{"code":0,"error_msg":"overloaded"}`:                "overloaded",
+		`{"code":0,"errors":[{"message":"overloaded"}]}`:     "overloaded",
+		`{"code":"","message":"overloaded"}`:                 "overloaded",
+		`{"code":4000,"msg":"overloaded"}`:                   "overloaded",
+		`{"code":"InvalidParameter","message":"overloaded"}`: "overloaded",
+		`{"message":"overloaded"}`:                           "overloaded",
+	} {
+		t.Run(body, func(t *testing.T) {
+			got := RelayErrorHandler(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))})
+			if failure == "" {
+				require.Equal(t, codeBadResponseStatus, got.Code)
+				require.Contains(t, got.Message, "unrecognized")
+				return
+			}
+			require.NotEqual(t, codeBadResponseStatus, got.Code)
+			require.Equal(t, failure, got.Message)
+		})
+	}
+	// The same code in an HTTP error is that error's code.
+	got := RelayErrorHandler(&http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(strings.NewReader(`{"code":0,"msg":"overloaded"}`))})
+	require.Equal(t, "overloaded", got.Message)
+	require.EqualValues(t, 0, got.Code)
+}

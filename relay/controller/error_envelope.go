@@ -3,8 +3,10 @@ package controller
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/Laisky/errors/v2"
 
@@ -374,4 +376,23 @@ func (e GeneralErrorResponse) ToMessage() string {
 		}
 	}
 	return ""
+}
+
+// statesSuccess reports whether the envelope's code says that nothing failed, as Coze and
+// other providers mark every success document with "code": 0. The texts beside such a code
+// describe the success. A member that only a failure has outweighs the code. It takes no
+// parameters. Returns: true for the codes 0, 200, "ok" and "success", and for an empty code
+// without a message.
+func (e GeneralErrorResponse) statesSuccess() bool {
+	if e.Code == nil || e.Error.Code != nil ||
+		e.Error.Message+e.ErrorText+e.Err+e.ErrorMsg+e.Response.Error.Message+e.Listed.Message != "" {
+		return false
+	}
+	switch strings.ToLower(fmt.Sprint(e.Code)) {
+	case "0", "200", "ok", "success":
+		return true
+	case "":
+		return e.ToMessage() == ""
+	}
+	return false
 }

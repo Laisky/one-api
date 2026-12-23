@@ -165,6 +165,8 @@ func TestE2ERetryJudgesBufferedAnswerToStream(t *testing.T) {
 		"unreadable":     {"<html></html>", "abandoned_attempt_unusable_answer", -1},
 		"stated_usage":   {`{"id":"resp_1","object":"response","output":[],"usage":` + e2eResponsesUsageJSON(host.errorReceipt) + `}`, "", host.errorCharge},
 		"provider_error": {`{"error":{"message":"overloaded","type":"server_error"}}`, "", 0},
+		"stated_code":    {`{"code":700002,"msg":"overloaded"}`, "", 0},
+		"success_code":   {`{"code":0,"msg":"success","data":{}}`, "abandoned_attempt_unusable_answer", -1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			run := runE2ERetry(t, e2eChat, true, func() e2eReply { return e2eReply{Body: tc.body} })

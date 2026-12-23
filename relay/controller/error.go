@@ -157,6 +157,13 @@ func relayErrorFromUpstreamBody(resp *http.Response, body []byte, readErr error)
 		return result
 	}
 
+	if status/100 == 2 && errResponse.statesSuccess() {
+		// An unusable answer, but no failure report: the provider may have done the work.
+		result.Message = model.UnrecognizedUpstreamErrorMessage(status, contentType, len(body), false)
+		result.RawError = errors.Errorf("upstream HTTP %d answer has a success code", status)
+		return result
+	}
+
 	// Otherwise take attribution field by field: the nested error object first,
 	// then flat OpenAI-compatible keys, then the defaults above.
 	switch {

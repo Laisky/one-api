@@ -61,3 +61,52 @@ func TestE2EFailureInsideSuccessAnswer(t *testing.T) {
 		}
 	}
 }
+
+// TestE2ESuccessDocumentInsteadOfStream proves that a document whose code states a success
+// is no failure report: a provider that sends it instead of a stream may have done the work,
+// so the attempt is charged once as an estimate before another channel answers.
+func TestE2ESuccessDocumentInsteadOfStream(t *testing.T) {
+	coze := e2eChannel{ID: 939823, Type: channeltype.Coze, BaseURL: "https://api.coze.com", Key: "id.secret", Priority: 100, Models: e2eMiniModel,
+		ModelMapping: `{"` + e2eMiniModel + `":"bot-1"}`, ModelConfigs: `{"bot-1":{"ratio":1,"completion_ratio":2}}`}
+	healthy := e2eKinds()[2].channel
+	healthy.ID, healthy.Key, healthy.Priority = 939824, e2eNativeKey, 10
+	for _, contentType := range []string{"text/event-stream", "application/json"} {
+		for _, tc := range []struct {
+			name, body string
+			paid       bool
+		}{
+			{"code_zero", `{"code":0,"msg":"","data":{"status":"in_progress"}}`, true},
+			{"code_zero_with_text", `{"code":0,"msg":"success"}`, true},
+			{"failure", `{"code":700002,"msg":"stated failure"}`, false},
+		} {
+			t.Run(tc.name+"/"+contentType, func(t *testing.T) {
+				env := newE2EEnv(t, func(call e2eCall) e2eReply {
+					if call.Credential == e2eNativeKey {
+						return e2eKindSuccess(call)
+					}
+					return e2eReply{ContentType: contentType, Body: tc.body}
+				}, coze, healthy)
+				before := env.ledger(t)
+				path, body := e2eClientRequest(e2eChat, e2eMiniModel, true, "")
+				served := env.post(t, path, body)
+				require.Equal(t, http.StatusOK, served.Code, "%s", served.Body)
+				require.Len(t, env.upstream.calls, 2)
+				estimates := 0
+				for _, row := range env.logs(t, served.RequestID) {
+					if row.ChannelId == coze.ID && row.Quota > 0 {
+						require.NotEmpty(t, e2eEstimateReason(row))
+						estimates++
+					}
+				}
+				charged := before.UserQuota - env.ledger(t).UserQuota
+				if tc.paid {
+					require.Equal(t, 1, estimates, "the first attempt is one labelled charge")
+					require.Greater(t, charged, int64(16))
+				} else {
+					require.Zero(t, estimates)
+					require.EqualValues(t, 16, charged)
+				}
+			})
+		}
+	}
+}
