@@ -161,13 +161,6 @@ func logUpstreamResponseFromBytes(lg glog.Logger, resp *http.Response, body []by
 	lg.Debug("upstream response received", fields...)
 }
 
-func truncateBytes(input []byte, limit int) ([]byte, bool) {
-	if limit <= 0 || len(input) <= limit {
-		return input, false
-	}
-	return input[:limit], true
-}
-
 // sanitizeRequestBodyForLogging ensures logged payload values do not exceed the limit by
 // redacting base64 data and truncating oversized fields.
 func sanitizeRequestBodyForLogging(body []byte, limit int) ([]byte, bool) {

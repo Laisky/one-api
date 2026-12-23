@@ -723,10 +723,6 @@ func UpdateChannelStatusByIdWithContext(ctx context.Context, id int, status int)
 	}
 }
 
-func UpdateChannelUsedQuota(id int, quota int64) {
-	UpdateChannelUsedQuotaWithContext(context.Background(), id, quota)
-}
-
 // UpdateChannelUsedQuotaWithContext updates channel usage while preserving
 // request correlation in ctx. Parameters: ctx carries the request logger, id
 // identifies the channel, and quota is the consumed amount. Returns: none;
@@ -753,23 +749,6 @@ func updateChannelUsedQuota(ctx context.Context, id int, quota int64) {
 				zap.Int64("quota", quota),
 				zap.String("note", "billing completed successfully but channel usage statistics update failed"))...)
 	}
-}
-
-// DeleteChannelByStatus removes every channel whose status equals status, with its
-// abilities and channel_groups rows, and returns how many channels it removed.
-//
-// Parameters:
-//   - status: the channel status to delete.
-//
-// Return values:
-//   - int64: the number of channels removed.
-//   - error: a wrapped failure; nothing is removed when it is non-nil.
-func DeleteChannelByStatus(status int64) (int64, error) {
-	removed, err := deleteChannelsWithStatus(context.Background(), int(status))
-	if err != nil {
-		return 0, errors.Wrapf(err, "delete channels with status %d", status)
-	}
-	return removed, nil
 }
 
 // DeleteDisabledChannel removes every automatically or manually disabled channel, with

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
@@ -603,85 +602,6 @@ func sanitizeHeadersForLog(headers http.Header) map[string]string {
 	return sanitized
 }
 
-// sanitizeBodyForLog redacts secrets and binary-like fields from a request or response body.
-//
-// Parameters:
-//   - body: the raw request or response body.
-//
-// Return values:
-//   - string: a sanitized JSON string or a safe textual placeholder.
-func sanitizeBodyForLog(body []byte) string {
-	if len(body) == 0 {
-		return ""
-	}
-	if isLikelyBinary(body) {
-		return "<binary body omitted>"
-	}
-	trimmed := strings.TrimSpace(string(body))
-	if trimmed == "" {
-		return ""
-	}
-	if !json.Valid([]byte(trimmed)) {
-		return trimmed
-	}
-	var payload any
-	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
-		return trimmed
-	}
-	payload = scrubJSONValue(payload, "")
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return trimmed
-	}
-	return string(encoded)
-}
-
-// scrubJSONValue recursively redacts sensitive and binary-like JSON values.
-//
-// Parameters:
-//   - value: the decoded JSON value to sanitize.
-//   - keyHint: the parent field name used for redaction heuristics.
-//
-// Return values:
-//   - any: the sanitized JSON-compatible value.
-func scrubJSONValue(value any, keyHint string) any {
-	if value == nil {
-		return nil
-	}
-	switch typed := value.(type) {
-	case map[string]any:
-		for key, inner := range typed {
-			lower := strings.ToLower(key)
-			if isSensitiveKey(lower) {
-				typed[key] = "<redacted>"
-				continue
-			}
-			if isBinaryKey(lower) {
-				typed[key] = "<binary omitted>"
-				continue
-			}
-			typed[key] = scrubJSONValue(inner, lower)
-		}
-		return typed
-	case []any:
-		for index, inner := range typed {
-			typed[index] = scrubJSONValue(inner, keyHint)
-		}
-		return typed
-	case string:
-		lowerKey := strings.ToLower(keyHint)
-		if isSensitiveKey(lowerKey) {
-			return "<redacted>"
-		}
-		if isBinaryKey(lowerKey) || isLikelyBase64(typed) || strings.HasPrefix(typed, "data:") {
-			return "<binary omitted>"
-		}
-		return typed
-	default:
-		return value
-	}
-}
-
 // isSensitiveKey reports whether a field or header name is likely to contain a secret.
 //
 // Parameters:
@@ -699,73 +619,4 @@ func isSensitiveKey(key string) bool {
 		}
 	}
 	return false
-}
-
-// isBinaryKey reports whether a JSON field name is likely to contain binary payload data.
-//
-// Parameters:
-//   - key: a normalized JSON field name.
-//
-// Return values:
-//   - bool: true when the value should be omitted from logs.
-func isBinaryKey(key string) bool {
-	if key == "" {
-		return false
-	}
-	for _, token := range []string{"image", "audio", "video", "binary", "base64", "bytes", "file", "blob"} {
-		if strings.Contains(key, token) {
-			return true
-		}
-	}
-	return false
-}
-
-// isLikelyBinary reports whether a response body contains invalid UTF-8 or control-heavy data.
-//
-// Parameters:
-//   - body: the raw body to inspect.
-//
-// Return values:
-//   - bool: true when logging the body as text would be unsafe or unhelpful.
-func isLikelyBinary(body []byte) bool {
-	if len(body) == 0 {
-		return false
-	}
-	if !utf8.Valid(body) {
-		return true
-	}
-	nonPrintable := 0
-	for _, value := range body {
-		if value == '\n' || value == '\r' || value == '\t' {
-			continue
-		}
-		if value < 0x20 || value == 0x7f {
-			nonPrintable++
-		}
-	}
-	return nonPrintable > len(body)/20
-}
-
-// isLikelyBase64 reports whether a long string resembles encoded binary data.
-//
-// Parameters:
-//   - value: the string to inspect.
-//
-// Return values:
-//   - bool: true when the value should be omitted from logs.
-func isLikelyBase64(value string) bool {
-	trimmed := strings.TrimSpace(value)
-	if len(trimmed) < 128 {
-		return false
-	}
-	if strings.HasPrefix(trimmed, "data:") {
-		return true
-	}
-	for _, character := range trimmed {
-		if character == '=' || character == '+' || character == '/' || character == '-' || character == '_' || (character >= '0' && character <= '9') || (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') {
-			continue
-		}
-		return false
-	}
-	return true
 }

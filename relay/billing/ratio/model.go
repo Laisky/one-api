@@ -38,11 +38,6 @@ const (
 // 1. Check channel-specific overrides first
 // 2. Use adapter.GetModelRatio() and adapter.GetCompletionRatio() as fallback
 
-// GetModelRatio is used to get the model ratio for a given model name and channel type.
-func GetModelRatio(actualModelName string, channelType int) float64 {
-	return GetModelRatioWithChannel(actualModelName, channelType, nil)
-}
-
 // GetModelRatioWithChannel - LEGACY FUNCTION
 // This function is deprecated and should only be used for legacy compatibility.
 // New code should use the three-layer approach directly via pricing.ResolveModelRatioAt()
@@ -87,11 +82,6 @@ func GetModelRatioWithChannel(actualModelName string, channelType int, channelMo
 	// Final fallback: reasonable default
 	logger.Logger.Warn(fmt.Sprintf("Legacy pricing fallback for model %s (channel type: %d), consider migrating to three-layer pricing", actualModelName, channelType))
 	return 2.5 * MilliTokensUsd
-}
-
-// GetCompletionRatio returns the completion ratio for the given model name and channel type.
-func GetCompletionRatio(name string, channelType int) float64 {
-	return GetCompletionRatioWithChannel(name, channelType, nil)
 }
 
 // GetCompletionRatioWithChannel - LEGACY FUNCTION
@@ -144,38 +134,6 @@ func GetCompletionRatioWithChannel(name string, channelType int, channelCompleti
 
 // LEGACY ADMIN FUNCTIONS - These are kept for backward compatibility with admin interfaces
 // that may still reference the global pricing maps
-
-// ModelRatio2JSONString returns an empty JSON object since global ModelRatio has been removed
-func ModelRatio2JSONString() string {
-	// Return empty object since global ModelRatio has been removed
-	return "{}"
-}
-
-// UpdateModelRatioByJSONString is a no-op since global ModelRatio has been removed
-func UpdateModelRatioByJSONString(jsonStr string) error {
-	// No-op since global ModelRatio has been removed
-	logger.Logger.Warn("UpdateModelRatioByJSONString called but global ModelRatio has been removed. Use adapter-specific pricing instead.")
-	return nil
-}
-
-// CompletionRatio2JSONString returns an empty JSON object since global CompletionRatio has been removed
-func CompletionRatio2JSONString() string {
-	// Return empty object since global CompletionRatio has been removed
-	return "{}"
-}
-
-// UpdateCompletionRatioByJSONString is a no-op since global CompletionRatio has been removed
-func UpdateCompletionRatioByJSONString(jsonStr string) error {
-	// No-op since global CompletionRatio has been removed
-	logger.Logger.Warn("UpdateCompletionRatioByJSONString called but global CompletionRatio has been removed. Use adapter-specific pricing instead.")
-	return nil
-}
-
-// AddNewMissingRatio returns the input unchanged since global pricing has been removed
-func AddNewMissingRatio(oldRatio string) string {
-	// Return unchanged since global pricing has been removed
-	return oldRatio
-}
 
 // Note: All channel-specific pricing functions have been moved to individual adapters
 // Each adapter now implements its own GetDefaultModelPricing() method

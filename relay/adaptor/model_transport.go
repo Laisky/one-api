@@ -61,22 +61,6 @@ func IsLiveOnlyGoogleModel(model string) bool {
 	return live
 }
 
-// WithoutLiveOnlyGoogleModels filters a specifically REST-scoped list.
-// Parameters: models are candidate IDs. Returns: a fresh slice excluding known
-// native-only IDs. Do not use this to hide administrator model suggestions:
-// default channel model lists drop only models that need operator pricing
-// (controller.zeroConfigServableModels), and servable Live models stay listed.
-func WithoutLiveOnlyGoogleModels(models []string) []string {
-	filtered := make([]string, 0, len(models))
-	for _, model := range models {
-		if IsLiveOnlyGoogleModel(model) {
-			continue
-		}
-		filtered = append(filtered, model)
-	}
-	return filtered
-}
-
 // IsRESTTransportMismatch reports whether err is the local routing condition where
 // a Google REST adaptor cannot serve a Live-only model. Parameters: err is a
 // normalized or wrapped error. Returns: true when another channel may still provide

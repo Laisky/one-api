@@ -50,19 +50,3 @@ func (channel *Channel) ToResponse() dto.ChannelResponse {
 		InferenceProfileArnMap: channel.InferenceProfileArnMap,
 	}
 }
-
-// ChannelsToResponses maps a slice of channels to their external DTOs,
-// pre-allocating the result.
-//
-// Parameters:
-//   - channels: rows to convert; nil elements map to the zero shape.
-//
-// Return values:
-//   - []dto.ChannelResponse: one entry per input row.
-func ChannelsToResponses(channels []*Channel) []dto.ChannelResponse {
-	out := make([]dto.ChannelResponse, 0, len(channels))
-	for _, c := range channels {
-		out = append(out, c.ToResponse())
-	}
-	return out
-}
