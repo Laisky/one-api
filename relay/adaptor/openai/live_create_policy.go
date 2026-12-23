@@ -2,9 +2,8 @@ package openai
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
-
-	"github.com/Laisky/errors/v2"
 
 	"github.com/Laisky/one-api/relay/realtime"
 )
@@ -119,11 +118,10 @@ func (r *LiveCreateRequest) Admit(upstreamModel string, policy *LiveSessionPolic
 // browserEvents lists the data-channel events the gateway can allow without seeing
 // them. It takes no parameters.
 func (p *LiveSessionPolicy) browserEvents() []string {
-	allowed := append([]string(nil), liveBrowserClientEvents...)
-	if p.admitDecision(realtime.LiveDecisionModel) == nil {
-		allowed = append(allowed, liveBrowserDecisionEvents...)
+	if p.admitDecision(realtime.LiveDecisionModel) != nil {
+		return liveBrowserClientEvents
 	}
-	return allowed
+	return slices.Concat(liveBrowserClientEvents, liveBrowserDecisionEvents)
 }
 
 // lockLiveBrowserEvents restricts session.client.data_channel to the gateway
@@ -131,48 +129,28 @@ func (p *LiveSessionPolicy) browserEvents() []string {
 // decoded session object, modified in place, and allowed the gateway allow-list.
 // Returns: a refusal for a malformed client configuration.
 func lockLiveBrowserEvents(session map[string]json.RawMessage, allowed []string) error {
-	client := map[string]json.RawMessage{}
-	if raw, ok := session["client"]; ok && !isLiveEmpty(raw) {
-		decoded, err := decodeLiveObject(raw, "session.client")
-		if err != nil {
-			return err
-		}
-		client = decoded
-	}
-	channel := map[string]json.RawMessage{}
-	if raw, ok := client["data_channel"]; ok && !isLiveEmpty(raw) {
-		decoded, err := decodeLiveObject(raw, "session.client.data_channel")
-		if err != nil {
-			return err
-		}
-		channel = decoded
-	}
-	if raw, ok := channel["allowed_client_events"]; ok && !isLiveEmpty(raw) {
-		var all string
-		if err := json.Unmarshal(raw, &all); err == nil {
-			if all != "all" {
-				return liveRefusal("invalid_event", `allowed_client_events must be "all" or an array of event types`)
-			}
-		} else {
-			var requested []string
-			if err := json.Unmarshal(raw, &requested); err != nil {
-				return liveRefusal("invalid_event", `allowed_client_events must be "all" or an array of event types`)
-			}
-			allowed = intersectLiveEvents(allowed, requested)
-		}
-	}
-	encoded, err := json.Marshal(allowed)
+	client, err := optionalLiveObject(session, "client", "session.client")
 	if err != nil {
-		return errors.Wrap(err, "encode allowed client events")
+		return err
 	}
-	channel["allowed_client_events"] = encoded
-	if client["data_channel"], err = json.Marshal(channel); err != nil {
-		return errors.Wrap(err, "encode data channel")
+	channel, err := optionalLiveObject(client, "data_channel", "session.client.data_channel")
+	if err != nil {
+		return err
 	}
-	if session["client"], err = json.Marshal(client); err != nil {
-		return errors.Wrap(err, "encode client settings")
+	if raw := channel["allowed_client_events"]; !isLiveEmpty(raw) && !isJSONString(raw, "all") {
+		var requested []string
+		if err := json.Unmarshal(raw, &requested); err != nil {
+			return liveRefusal("invalid_event", `allowed_client_events must be "all" or an array of event types`)
+		}
+		allowed = intersectLiveEvents(allowed, requested)
 	}
-	return nil
+	if err := setLiveMember(channel, "allowed_client_events", allowed); err != nil {
+		return err
+	}
+	if err := setLiveMember(client, "data_channel", channel); err != nil {
+		return err
+	}
+	return setLiveMember(session, "client", client)
 }
 
 // intersectLiveEvents keeps only requested events the gateway allows, in
@@ -180,17 +158,9 @@ func lockLiveBrowserEvents(session map[string]json.RawMessage, allowed []string)
 // allow-list and requested the caller list. Returns: the effective list, empty
 // when nothing is allowed.
 func intersectLiveEvents(allowed, requested []string) []string {
-	wanted := make(map[string]struct{}, len(requested))
-	for _, event := range requested {
-		wanted[strings.TrimSpace(event)] = struct{}{}
-	}
-	out := make([]string, 0, len(allowed))
-	for _, event := range allowed {
-		if _, ok := wanted[event]; ok {
-			out = append(out, event)
-		}
-	}
-	return out
+	return slices.DeleteFunc(slices.Clone(allowed), func(event string) bool {
+		return !slices.ContainsFunc(requested, func(wanted string) bool { return strings.TrimSpace(wanted) == event })
+	})
 }
 
 // LiveSDPOffersVideo reports whether an SDP offer has an active video media

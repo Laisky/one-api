@@ -23,26 +23,16 @@ func TestResponseWSTerminalGateRejectsProvisional(t *testing.T) {
 		{"completed_with_progress_status", "response.completed", "in_progress"},
 		{"completed_with_unknown_status", "response.completed", "future_state"},
 	} {
-		payload := []byte(fmt.Sprintf(`{"type":%q,"response":{"id":"resp_gate","status":%q,"usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3}}}`, test.event, test.status))
-		t.Run(test.name+"/extract", func(t *testing.T) {
-			id, usage, ok := extractResponseAPIUsage(payload)
-			require.False(t, ok, "provisional event/status cannot be an authoritative receipt")
-			require.Empty(t, id)
-			require.Nil(t, usage)
-		})
-		t.Run(test.name+"/deduplication", func(t *testing.T) {
-			usage := &rmodel.Usage{}
-			counted := map[string]struct{}{}
-			accumulateResponseAPIUsage(payload, usage, counted)
-			require.Empty(t, counted, "a provisional snapshot must not claim the terminal receipt ID")
-			require.Zero(t, usage.PromptTokens)
-			require.Zero(t, usage.CompletionTokens)
-			require.Zero(t, usage.TotalTokens)
+		payload := fmt.Sprintf(`{"type":%q,"response":{"id":"resp_gate","status":%q,"usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3}}}`, test.event, test.status)
+		t.Run(test.name+"/usage", func(t *testing.T) {
+			collector := collectResponseUsage(payload)
+			require.Empty(t, collector.counted, "a provisional snapshot must not claim the terminal receipt ID")
+			require.Equal(t, &rmodel.Usage{}, collector.usage, "provisional event/status cannot be an authoritative receipt")
 		})
 		t.Run(test.name+"/ownership", func(t *testing.T) {
 			ownership := &responseWSSessionOwnership{}
 			collector := &responseAPIWSStoreCollector{ownership: ownership}
-			collector.collect(payload)
+			collector.collect([]byte(payload))
 			require.Empty(t, ownership.ids, "unfinished response IDs must not authorize a continuation")
 			require.Empty(t, collector.responses)
 			require.Empty(t, collector.seen)
@@ -53,21 +43,18 @@ func TestResponseWSTerminalGateRejectsProvisional(t *testing.T) {
 // TestResponseWSTerminalGateLaterReceipt keeps the final receipt authoritative
 // after provisional same-ID usage and counts duplicate terminal frames once.
 func TestResponseWSTerminalGateLaterReceipt(t *testing.T) {
-	usage := &rmodel.Usage{}
-	counted := map[string]struct{}{}
-	accumulateResponseAPIUsage([]byte(`{"type":"response.in_progress","response":{"id":"resp_later","status":"in_progress","usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3}}}`), usage, counted)
-	terminal := []byte(`{"type":"response.completed","response":{"id":"resp_later","status":"completed","usage":{"input_tokens":3,"output_tokens":100,"total_tokens":103}}}`)
-	accumulateResponseAPIUsage(terminal, usage, counted)
-	accumulateResponseAPIUsage(terminal, usage, counted)
+	const terminal = `{"type":"response.completed","response":{"id":"resp_later","status":"completed","usage":{"input_tokens":3,"output_tokens":100,"total_tokens":103}}}`
+	collector := collectResponseUsage(`{"type":"response.in_progress","response":{"id":"resp_later","status":"in_progress","usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3}}}`, terminal, terminal)
+	usage := collector.usage
 	require.Equal(t, 3, usage.PromptTokens)
 	require.Equal(t, 100, usage.CompletionTokens)
 	require.Equal(t, 103, usage.TotalTokens)
-	require.Len(t, counted, 1)
-	accumulateResponseAPIUsage([]byte(`{"type":"response.completed","response":{"id":"resp_independent","usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}`), usage, counted)
+	require.Len(t, collector.counted, 1)
+	collector.collect([]byte(`{"type":"response.completed","response":{"id":"resp_independent","usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}`))
 	require.Equal(t, 8, usage.PromptTokens)
 	require.Equal(t, 102, usage.CompletionTokens)
 	require.Equal(t, 110, usage.TotalTokens)
-	require.Len(t, counted, 2)
+	require.Len(t, collector.counted, 2)
 }
 
 // TestResponseWSTerminalGateReceiptControls preserves known terminal types,
@@ -87,11 +74,12 @@ func TestResponseWSTerminalGateReceiptControls(t *testing.T) {
 		{"cancelled_status_compatibility", "response.completed", `,"status":"cancelled"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			payload := []byte(fmt.Sprintf(`{"type":%q,"response":{"id":"resp_control"%s,"usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18,"cache_write_tokens":2,"cache_write_5m_tokens":3,"cache_write_1h_tokens":4,"input_tokens_details":{"cached_tokens":5},"output_tokens_details":{"reasoning_tokens":6}}}}`, test.event, test.status))
-			id, usage, ok := extractResponseAPIUsage(payload)
-			require.True(t, ok)
-			require.Equal(t, "resp_control", id)
-			require.NotNil(t, usage)
+			payload := fmt.Sprintf(`{"type":%q,"response":{"id":"resp_control"%s,"usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18,"cache_write_tokens":2,"cache_write_5m_tokens":3,"cache_write_1h_tokens":4,"input_tokens_details":{"cached_tokens":5},"output_tokens_details":{"reasoning_tokens":6}}}}`, test.event, test.status)
+			// The repeated receipt cannot duplicate any measured cache bucket.
+			collector := collectResponseUsage(payload, payload)
+			require.Len(t, collector.counted, 1)
+			require.Contains(t, collector.counted, "resp_control")
+			usage := collector.usage
 			require.Equal(t, 11, usage.PromptTokens)
 			require.Equal(t, 7, usage.CompletionTokens)
 			require.Equal(t, 18, usage.TotalTokens)
@@ -101,12 +89,6 @@ func TestResponseWSTerminalGateReceiptControls(t *testing.T) {
 			require.Equal(t, 5, usage.PromptTokensDetails.CachedTokens)
 			require.NotNil(t, usage.CompletionTokensDetails)
 			require.Equal(t, 6, usage.CompletionTokensDetails.ReasoningTokens)
-			aggregate := &rmodel.Usage{}
-			counted := map[string]struct{}{}
-			accumulateResponseAPIUsage(payload, aggregate, counted)
-			accumulateResponseAPIUsage(payload, aggregate, counted)
-			require.Equal(t, usage, aggregate, "duplicates cannot duplicate any measured cache bucket")
-			require.Len(t, counted, 1)
 		})
 	}
 }

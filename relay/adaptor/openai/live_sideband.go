@@ -152,10 +152,7 @@ func (s *liveSideband) attach(ctx context.Context) (*websocket.Conn, int) {
 		s.lg.Warn("GPT-Live sideband URL is invalid", zap.String("error", err.Error()))
 		return nil, 0
 	}
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+s.target.APIKey)
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: http.ProxyFromEnvironment}
-	conn, response, err := dialer.DialContext(ctx, dialURL, header)
+	conn, response, err := ProviderWebSocketDialer.DialContext(ctx, dialURL, bearer(s.target.APIKey))
 	if err != nil {
 		status := 0
 		if response != nil {
@@ -176,27 +173,10 @@ func (s *liveSideband) attach(ctx context.Context) (*websocket.Conn, int) {
 // been missed; and whether monitoring finished, where false asks the caller to
 // reattach.
 func (s *liveSideband) serve(ctx context.Context, conn *websocket.Conn) (LiveSidebandOutcome, time.Time, bool) {
-	frames, readErr, done := make(chan []byte), make(chan error, 1), make(chan struct{})
+	done := make(chan struct{})
 	defer close(done)
 	link := providerlink.New(conn, s.timings.Link)
-	go link.KeepAlive(done)
-	go func() {
-		for {
-			kind, message, err := link.Read()
-			if err != nil {
-				readErr <- err
-				return
-			}
-			if kind != websocket.TextMessage {
-				continue
-			}
-			select {
-			case frames <- message:
-			case <-done:
-				return
-			}
-		}
-	}()
+	frames, readErr := followProvider(link, done)
 	defer func() { s.noteClose(link) }()
 	stopping := s.control.Stopping()
 	var retryClose <-chan time.Time
@@ -243,8 +223,7 @@ func (s *liveSideband) noteClose(link *providerlink.Link) {
 // Parameters: conn is the attached socket and link watches it. Returns: none; a failed
 // write surfaces as a disconnect and is retried.
 func (s *liveSideband) sendClose(conn *websocket.Conn, link *providerlink.Link) {
-	_ = conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-	if err := conn.WriteMessage(websocket.TextMessage, liveCloseFrame); err != nil {
+	if err := writeFrame(conn, websocket.TextMessage, liveCloseFrame); err != nil {
 		s.lg.Debug("GPT-Live sideband session.close write failed", zap.String("error", err.Error()))
 		return
 	}

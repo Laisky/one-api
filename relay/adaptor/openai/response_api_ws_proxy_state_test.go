@@ -10,7 +10,7 @@ import (
 // store!=false completed responses, dedupes by id, and ignores non-terminal
 // frames (proposal ST-011 / Section 5.9, SEC06).
 func TestResponseAPIWSStoreCollector(t *testing.T) {
-	col := &responseAPIWSStoreCollector{}
+	col := &responseAPIWSStoreCollector{ownership: &responseWSSessionOwnership{}}
 
 	// store defaults to true -> collected.
 	col.collect([]byte(`{"type":"response.completed","response":{"id":"resp_up1","model":"gpt-5","output":[],"usage":{"input_tokens":1}}}`))

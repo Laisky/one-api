@@ -2,8 +2,10 @@ package openai
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,103 +20,48 @@ import (
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// ---------------------------------------------------------------------------
-// Unit tests for usage extraction helpers
-// ---------------------------------------------------------------------------
-
-func TestExtractResponseAPIUsage(t *testing.T) {
-	t.Parallel()
-
-	payload := []byte(`{"type":"response.completed","response":{"id":"resp_123","usage":{"input_tokens":10,"output_tokens":20,"cache_write_tokens":4,"input_tokens_details":{"cached_tokens":3},"output_tokens_details":{"reasoning_tokens":5}}}}`)
-
-	responseID, usage, ok := extractResponseAPIUsage(payload)
-	require.True(t, ok)
-	require.Equal(t, "resp_123", responseID)
-	require.NotNil(t, usage)
-	require.Equal(t, 10, usage.PromptTokens)
-	require.Equal(t, 20, usage.CompletionTokens)
-	require.Equal(t, 30, usage.TotalTokens)
-	require.Equal(t, 4, usage.CacheWrite5mTokens)
-	require.NotNil(t, usage.PromptTokensDetails)
-	require.Equal(t, 3, usage.PromptTokensDetails.CachedTokens)
-	require.NotNil(t, usage.CompletionTokensDetails)
-	require.Equal(t, 5, usage.CompletionTokensDetails.ReasoningTokens)
+// collectResponseUsage feeds provider events to the usage collector of a session.
+// Parameters: events are the frames. Returns: the collector.
+func collectResponseUsage(events ...string) *responseAPIWSUsageCollector {
+	collector := &responseAPIWSUsageCollector{usage: &rmodel.Usage{}}
+	for _, event := range events {
+		collector.collect([]byte(event))
+	}
+	return collector
 }
 
-func TestExtractResponseAPIUsageMissingUsage(t *testing.T) {
+// TestResponseAPIWSUsageCollectorCollect verifies that every finished response counts once
+// with all its measured buckets, and that an event without a usable receipt counts nothing.
+func TestResponseAPIWSUsageCollectorCollect(t *testing.T) {
 	t.Parallel()
 
-	payload := []byte(`{"type":"response.created","response":{"id":"resp_123"}}`)
-
-	responseID, usage, ok := extractResponseAPIUsage(payload)
-	require.False(t, ok)
-	require.Equal(t, "", responseID)
-	require.Nil(t, usage)
-}
-
-func TestAccumulateResponseAPIUsageDeduplicate(t *testing.T) {
-	t.Parallel()
-
-	payload := []byte(`{"type":"response.completed","response":{"id":"resp_123","usage":{"input_tokens":7,"output_tokens":9,"total_tokens":16}}}`)
-	usage := &rmodel.Usage{}
-	counted := map[string]struct{}{}
-
-	accumulateResponseAPIUsage(payload, usage, counted)
-	accumulateResponseAPIUsage(payload, usage, counted)
-
-	require.Equal(t, 7, usage.PromptTokens)
-	require.Equal(t, 9, usage.CompletionTokens)
-	require.Equal(t, 16, usage.TotalTokens)
-	require.Len(t, counted, 1)
-}
-
-// TestAccumulateResponseAPIUsageMultipleResponses verifies usage from different
-// response IDs are accumulated correctly.
-func TestAccumulateResponseAPIUsageMultipleResponses(t *testing.T) {
-	t.Parallel()
-
-	usage := &rmodel.Usage{}
-	counted := map[string]struct{}{}
-
-	payload1 := []byte(`{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":10,"output_tokens":20,"total_tokens":30}}}`)
-	payload2 := []byte(`{"type":"response.completed","response":{"id":"resp_2","usage":{"input_tokens":5,"output_tokens":15,"total_tokens":20}}}`)
-
-	accumulateResponseAPIUsage(payload1, usage, counted)
-	accumulateResponseAPIUsage(payload2, usage, counted)
-
-	require.Equal(t, 15, usage.PromptTokens)
-	require.Equal(t, 35, usage.CompletionTokens)
-	require.Equal(t, 50, usage.TotalTokens)
-	require.Len(t, counted, 2)
-}
-
-// TestExtractResponseAPIUsageIgnoresInvalidJSON verifies malformed JSON is ignored.
-func TestExtractResponseAPIUsageIgnoresInvalidJSON(t *testing.T) {
-	t.Parallel()
-
-	_, _, ok := extractResponseAPIUsage([]byte(`{invalid json`))
-	require.False(t, ok)
-}
-
-// TestExtractResponseAPIUsageIgnoresEmptyResponseID verifies events without
-// response ID are not counted.
-func TestExtractResponseAPIUsageIgnoresEmptyResponseID(t *testing.T) {
-	t.Parallel()
-
-	payload := []byte(`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":20}}}`)
-	_, _, ok := extractResponseAPIUsage(payload)
-	require.False(t, ok)
-}
-
-// TestAccumulateResponseAPIUsageNilUsage verifies nil usage pointer doesn't panic.
-func TestAccumulateResponseAPIUsageNilUsage(t *testing.T) {
-	t.Parallel()
-
-	payload := []byte(`{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":10}}}`)
-	counted := map[string]struct{}{}
-
-	// Should not panic
-	accumulateResponseAPIUsage(payload, nil, counted)
+	const single = `{"type":"response.completed","response":{"id":"resp_123","usage":{"input_tokens":7,"output_tokens":9,"total_tokens":16}}}`
+	for _, test := range []struct {
+		name    string
+		events  []string
+		counted []string
+		want    rmodel.Usage
+	}{
+		{"all buckets and a derived total", []string{`{"type":"response.completed","response":{"id":"resp_123","usage":{"input_tokens":10,"output_tokens":20,"cache_write_tokens":4,"input_tokens_details":{"cached_tokens":3},"output_tokens_details":{"reasoning_tokens":5}}}}`},
+			[]string{"resp_123"}, rmodel.Usage{PromptTokens: 10, CompletionTokens: 20, TotalTokens: 30, CacheWrite5mTokens: 4,
+				PromptTokensDetails:     &rmodel.UsagePromptTokensDetails{CachedTokens: 3},
+				CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{ReasoningTokens: 5}}},
+		{"a repeated receipt", []string{single, single}, []string{"resp_123"}, rmodel.Usage{PromptTokens: 7, CompletionTokens: 9, TotalTokens: 16}},
+		{"two responses", []string{single, `{"type":"response.completed","response":{"id":"resp_2","usage":{"input_tokens":5,"output_tokens":15,"total_tokens":20}}}`},
+			[]string{"resp_123", "resp_2"}, rmodel.Usage{PromptTokens: 12, CompletionTokens: 24, TotalTokens: 36}},
+		{"no usage", []string{`{"type":"response.created","response":{"id":"resp_123"}}`}, nil, rmodel.Usage{}},
+		{"no JSON", []string{`{invalid json`}, nil, rmodel.Usage{}},
+		{"no response ID", []string{`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":20}}}`}, nil, rmodel.Usage{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			collector := collectResponseUsage(test.events...)
+			require.ElementsMatch(t, test.counted, slices.Collect(maps.Keys(collector.counted)))
+			require.Len(t, collector.usage.SettlementReceipts, len(test.counted))
+			collector.usage.SettlementReceipts = nil
+			require.Equal(t, test.want, *collector.usage)
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------

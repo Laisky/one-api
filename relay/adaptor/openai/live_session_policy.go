@@ -123,15 +123,24 @@ type LiveSessionStart struct {
 // ParseLiveSessionStart validates the first client frame. Parameters: message
 // is the raw text frame. Returns: the parsed start or a LiveControlError.
 func ParseLiveSessionStart(message []byte) (*LiveSessionStart, error) {
+	root, err := decodeLiveStart(message)
+	if err != nil {
+		return nil, err
+	}
+	return parseLiveSessionConfig(root)
+}
+
+// decodeLiveStart decodes the first client frame of a session or a fork. Parameters:
+// message is the raw text frame. Returns: its members or a LiveControlError.
+func decodeLiveStart(message []byte) (map[string]json.RawMessage, error) {
 	root, err := decodeLiveObject(message, "event")
 	if err != nil {
 		return nil, err
 	}
-	var eventType string
-	if err := json.Unmarshal(root["type"], &eventType); err != nil || eventType != "session.start" {
+	if !isJSONString(root["type"], "session.start") {
 		return nil, liveRefusal("invalid_first_event", "the first GPT-Live client event must be session.start")
 	}
-	return parseLiveSessionConfig(root)
+	return root, nil
 }
 
 // parseLiveSessionConfig reads the session object of a session.start frame or a
@@ -258,7 +267,7 @@ func refuseLiveAdmission(err error, message string) error {
 // starting distinguishes a complete configuration from a sparse update; the
 // caller holds p.mu. Returns: nil or a LiveControlError.
 func (p *LiveSessionPolicy) admitSettings(session map[string]json.RawMessage, starting bool) error {
-	if raw, ok := session["triggers"]; ok && !isLiveEmpty(raw) {
+	if raw := session["triggers"]; !isLiveEmpty(raw) {
 		var triggers []json.RawMessage
 		if err := json.Unmarshal(raw, &triggers); err != nil {
 			return liveRefusal("invalid_event", "session.triggers must be an array")
@@ -270,12 +279,8 @@ func (p *LiveSessionPolicy) admitSettings(session map[string]json.RawMessage, st
 			p.deciding = true
 		}
 	}
-	raw, ok := session["delegation"]
-	if !ok || isLiveEmpty(raw) {
-		return nil
-	}
-	delegation, err := decodeLiveObject(raw, "session.delegation")
-	if err != nil {
+	delegation, err := optionalLiveObject(session, "delegation", "session.delegation")
+	if err != nil || isLiveEmpty(session["delegation"]) {
 		return err
 	}
 	kind := ""
@@ -296,7 +301,7 @@ func (p *LiveSessionPolicy) admitSettings(session map[string]json.RawMessage, st
 			return err
 		}
 		model := realtime.LiveDecisionModel
-		if raw, ok := decisions["model"]; ok && !isLiveEmpty(raw) {
+		if raw := decisions["model"]; !isLiveEmpty(raw) {
 			if err := json.Unmarshal(raw, &model); err != nil {
 				return liveRefusal("invalid_delegation", "session.delegation.decisions.model must be a string")
 			}
@@ -333,7 +338,7 @@ func (p *LiveSessionPolicy) admitResponses(delegation map[string]json.RawMessage
 	if next.Model == "" {
 		return liveRefusal("invalid_delegation", "session.delegation.responses.model is required")
 	}
-	if raw, ok := responses["include_input_audio"]; ok && !starting && !isLiveEmpty(raw) {
+	if !starting && !isLiveEmpty(responses["include_input_audio"]) {
 		return liveRefusal("invalid_delegation", "include_input_audio can only be set when the session is created")
 	}
 	if p.admitBackend == nil {
@@ -355,6 +360,7 @@ func (p *LiveSessionPolicy) admitResponses(delegation map[string]json.RawMessage
 	if err := refuseLiveAdmission(err, unbillable); err != nil {
 		return err
 	}
+	stated := map[string]any{"service_tier": next.ServiceTier}
 	limit, own := p.latest.maxOutput, p.latest.ownLimit
 	switch {
 	case change.limit > 0:
@@ -362,22 +368,18 @@ func (p *LiveSessionPolicy) admitResponses(delegation map[string]json.RawMessage
 	case change.unlimited || limit == 0 || (next.Model != p.latest.request.Model && !own):
 		// Without a limit in force one call could exceed any funded estimate.
 		limit, own = int64(grant.MaxOutputTokens), false
-		if err := setLiveMember(responses, "max_output_tokens", limit); err != nil {
-			return err
-		}
+		stated["max_output_tokens"] = limit
 	case p.acked.maxOutput == 0:
 		// The provider has not confirmed any limit yet, so it cannot be left out.
-		if err := setLiveMember(responses, "max_output_tokens", limit); err != nil {
-			return err
-		}
+		stated["max_output_tokens"] = limit
 	}
 	if _, named := responses["model"]; named {
-		if err := setLiveMember(responses, "model", grant.Model); err != nil {
+		stated["model"] = grant.Model
+	}
+	for key, value := range stated {
+		if err := setLiveMember(responses, key, value); err != nil {
 			return err
 		}
-	}
-	if err := setLiveMember(responses, "service_tier", next.ServiceTier); err != nil {
-		return err
 	}
 	if err := setLiveMember(delegation, "responses", responses); err != nil {
 		return err
@@ -452,6 +454,16 @@ func decodeLiveObject(raw json.RawMessage, name string) (map[string]json.RawMess
 		return nil, liveRefusal("invalid_event", name+" must be a JSON object")
 	}
 	return fields, nil
+}
+
+// optionalLiveObject decodes a member that may be left out. Parameters: object holds it, key
+// is its key and name labels it. Returns: its members, none when it is absent or null, or a
+// refusal.
+func optionalLiveObject(object map[string]json.RawMessage, key, name string) (map[string]json.RawMessage, error) {
+	if isLiveEmpty(object[key]) {
+		return map[string]json.RawMessage{}, nil
+	}
+	return decodeLiveObject(object[key], name)
 }
 
 // isLiveEmpty reports whether raw is absent or JSON null.

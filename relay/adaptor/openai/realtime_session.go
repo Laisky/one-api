@@ -1,10 +1,8 @@
 package openai
 
 import (
-	"encoding/json"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
@@ -89,18 +87,13 @@ func (w *realtimeClient) WriteMessage(kind int, message []byte) error {
 // sendError writes an error event in the provider's shape. Parameters: code and message
 // describe it. Returns: none; a failed write means the caller already left.
 func (w *realtimeClient) sendError(code, message string) {
-	event, err := json.Marshal(wsErrorEvent{Type: "error", Error: wsErrorEventBody{
-		Type: "invalid_request_error", Code: code, Message: message}})
-	if err != nil {
-		event = []byte(`{"type":"error"}`)
-	}
-	_ = w.WriteMessage(websocket.TextMessage, event)
+	_ = w.WriteMessage(websocket.TextMessage, wsErrorFrame(code, message))
 }
 
 // close sends a close frame. Parameters: code is the close status and reason its text.
 // Returns: none; a failed write means the caller already left.
 func (w *realtimeClient) close(code int, reason string) {
-	_ = w.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
+	_ = writeClose(w.conn, code, reason, closeFrameTimeout)
 }
 
 // budgetStop describes to the caller why a session ends when its audio cannot be

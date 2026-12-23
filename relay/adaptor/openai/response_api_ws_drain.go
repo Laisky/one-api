@@ -155,7 +155,7 @@ func (c *responseWSCaller) goAway(clientDone <-chan struct{}) {
 	}
 	defer c.leave()
 	deadline := time.Now().Add(responseWSCloseWait)
-	if err := c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, responseWSStoppingCode), deadline); err != nil {
+	if writeClose(c.conn, websocket.CloseGoingAway, responseWSStoppingCode, responseWSCloseWait) != nil {
 		return // The caller has gone or does not read, so nothing reaches it.
 	}
 	if clientDone != nil {

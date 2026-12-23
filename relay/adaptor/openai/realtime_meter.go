@@ -72,7 +72,7 @@ func copyMeteredRealtimeUpstream(src *providerlink.Link, dst *realtimeClient, ob
 				return err
 			}
 			var closeErr *websocket.CloseError
-			if providerLeft(err) && errors.As(err, &closeErr) {
+			if peerClosed(err) && errors.As(err, &closeErr) {
 				dst.close(closeErr.Code, closeErr.Text)
 				return err
 			}

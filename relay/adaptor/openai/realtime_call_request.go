@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/url"
@@ -40,9 +41,10 @@ type RealtimeCallRequest struct {
 // Parameters: contentType, body and query are the caller's request. Returns: the request,
 // or a LiveControlError that the caller can correct.
 func ParseRealtimeCallRequest(contentType string, body []byte, query url.Values) (*RealtimeCallRequest, error) {
+	unsupported := liveRefusal("invalid_content_type", "send multipart/form-data with the parts sdp and session, or an application/sdp body with ?model=")
 	media, params, err := mime.ParseMediaType(contentType)
 	if err != nil {
-		return nil, liveRefusal("invalid_content_type", "send multipart/form-data with the parts sdp and session, or an application/sdp body with ?model=")
+		return nil, unsupported
 	}
 	request := &RealtimeCallRequest{}
 	var session []byte
@@ -54,7 +56,7 @@ func ParseRealtimeCallRequest(contentType string, body []byte, query url.Values)
 			return nil, err
 		}
 	default:
-		return nil, liveRefusal("invalid_content_type", "send multipart/form-data with the parts sdp and session, or an application/sdp body with ?model=")
+		return nil, unsupported
 	}
 	if strings.TrimSpace(request.SDP) == "" || len(request.SDP) > realtimeCallMaxSDP {
 		return nil, liveRefusal("invalid_sdp", "the request needs an SDP offer of at most 64 KiB")
@@ -143,15 +145,10 @@ func (r *RealtimeCallRequest) readSession(raw []byte) error {
 		return liveRefusal("invalid_session_type", `session.type must be "realtime" or "transcription"`)
 	}
 	r.Transcription = kind == "transcription"
-	path := []string{"model"}
-	if r.Transcription {
-		path = []string{"audio", "input", "transcription", "model"}
-	}
-	name, err := realtimeSessionText(r.session, path)
-	if err != nil {
+	var err error
+	if r.Model, err = realtimeSessionText(r.session, r.modelPath()); err != nil {
 		return err
 	}
-	r.Model = name
 	var tools []struct {
 		Type string `json:"type"`
 	}
@@ -164,6 +161,15 @@ func (r *RealtimeCallRequest) readSession(raw []byte) error {
 		}
 	}
 	return nil
+}
+
+// modelPath returns the members that lead to the model in a session object of this type. It
+// takes no parameters.
+func (r *RealtimeCallRequest) modelPath() []string {
+	if r.Transcription {
+		return []string{"audio", "input", "transcription", "model"}
+	}
+	return []string{"model"}
 }
 
 // realtimeSessionText returns the text at a path of a session object. Parameters: object
@@ -196,16 +202,13 @@ func realtimeSessionText(object map[string]json.RawMessage, path []string) (stri
 // the caller's name to. Returns: the document; the request itself stays unchanged, so that
 // another channel can be tried with it.
 func (r *RealtimeCallRequest) Session(upstream string) ([]byte, error) {
-	session := make(map[string]json.RawMessage, len(r.session)+2)
-	for name, value := range r.session {
-		session[name] = value
-	}
-	path := []string{"model"}
+	session := map[string]json.RawMessage{}
+	maps.Copy(session, r.session)
 	session["type"] = json.RawMessage(`"realtime"`)
 	if r.Transcription {
-		session["type"], path = json.RawMessage(`"transcription"`), []string{"audio", "input", "transcription", "model"}
+		session["type"] = json.RawMessage(`"transcription"`)
 	}
-	if err := setRealtimeSessionText(session, path, upstream); err != nil {
+	if err := setRealtimeSessionText(session, r.modelPath(), upstream); err != nil {
 		return nil, err
 	}
 	document, err := json.Marshal(session)
@@ -216,28 +219,17 @@ func (r *RealtimeCallRequest) Session(upstream string) ([]byte, error) {
 // object is modified in place, path names the nested members, which are created when
 // absent, and text is the new value. Returns: an encoding error.
 func setRealtimeSessionText(object map[string]json.RawMessage, path []string, text string) error {
-	var encoded []byte
-	var err error
 	if len(path) == 1 {
-		encoded, err = json.Marshal(text)
-	} else {
-		child := map[string]json.RawMessage{}
-		if value, named := object[path[0]]; named {
-			if err := json.Unmarshal(value, &child); err != nil {
-				return errors.Wrap(err, "decode realtime call session")
-			}
-		}
-		if child == nil {
-			child = map[string]json.RawMessage{}
-		}
-		if err := setRealtimeSessionText(child, path[1:], text); err != nil {
-			return err
-		}
-		encoded, err = json.Marshal(child)
+		return setLiveMember(object, path[0], text)
 	}
-	if err != nil {
-		return errors.Wrap(err, "encode realtime call session")
+	child := map[string]json.RawMessage{}
+	if value := object[path[0]]; !isLiveEmpty(value) {
+		if err := json.Unmarshal(value, &child); err != nil {
+			return errors.Wrap(err, "decode realtime call session")
+		}
 	}
-	object[path[0]] = encoded
-	return nil
+	if err := setRealtimeSessionText(child, path[1:], text); err != nil {
+		return err
+	}
+	return setLiveMember(object, path[0], child)
 }

@@ -12,6 +12,9 @@ import (
 // from generic I/O errors.
 var ErrModelSwitchDenied = errors.New("ws_model_switch_denied")
 
+// modelSwitchDeniedCode is the caller-facing code and close reason of ErrModelSwitchDenied.
+const modelSwitchDeniedCode = "model_switch_denied"
+
 // wsErrorEvent is the JSON shape both OpenAI Realtime and Response WS APIs use
 // for server-emitted error events. The proxy emits the same shape so that
 // existing client SDKs (OpenAI Realtime / Responses) can parse it normally.
@@ -26,53 +29,31 @@ type wsErrorEventBody struct {
 	Message string `json:"message"`
 }
 
-// buildModelSwitchErrorEvent returns a JSON `error` event payload describing a
-// rejected model-switch attempt. The shape matches OpenAI's WS error event so
-// downstream clients can surface it without custom parsing.
-func buildModelSwitchErrorEvent(message string) []byte {
-	body, err := json.Marshal(wsErrorEvent{
-		Type: "error",
-		Error: wsErrorEventBody{
-			Type:    "invalid_request_error",
-			Code:    "model_switch_denied",
-			Message: message,
-		},
-	})
-	if err != nil {
-		// Should never happen for a static struct; fall back to a minimal payload.
-		return []byte(`{"type":"error","error":{"type":"invalid_request_error","code":"model_switch_denied","message":"model_switch_denied"}}`)
-	}
-	return body
+// wsErrorFrame renders an error event of the gateway. Parameters: code and message describe
+// the refusal. Returns: the event; texts always encode, so there is no error.
+func wsErrorFrame(code, message string) []byte {
+	event, _ := json.Marshal(wsErrorEvent{Type: "error", Error: wsErrorEventBody{
+		Type: "invalid_request_error", Code: code, Message: message}})
+	return event
 }
 
-// enforceResponseCreateModel inspects one client-to-upstream WebSocket frame
-// for the `/v1/responses` API. When the frame is a `response.create` event,
-// the function enforces strict model pinning against the handshake-bound
-// `boundOriginModel` (user-facing name) and `boundActualModel` (upstream name
-// after model mapping).
+// enforceResponseCreateModel pins the model of a `response.create` frame to the model that
+// the WebSocket handshake was authorized for. A missing model and the user-facing alias
+// become the upstream name. Every other event passes unchanged.
 //
-// Rules:
-//   - non-`response.create` frames are returned unchanged
-//   - frames with no `model` field have `boundActualModel` injected
-//   - frames whose `model` equals `boundActualModel` are forwarded as-is
-//   - frames whose `model` equals `boundOriginModel` (when origin differs from
-//     actual due to model mapping) are rewritten to `boundActualModel`
-//   - frames whose `model` differs from both bound names return ErrModelSwitchDenied
-//     so the caller can emit an error event and close the connection
-//   - frames naming `type` or `model` more than once or in non-canonical case
-//     return ErrModelSwitchDenied: the decoded map keeps only the last exact key,
-//     so validating it and forwarding the raw bytes would let a provider that
-//     reads another copy act on an unchecked model
+// A frame that names `type` or `model` more than once or in non-canonical case is denied:
+// the decoded map keeps only the last exact key, so a provider that reads another copy
+// could act on an unchecked model.
 //
 // Parameters:
 //   - frame: raw text frame bytes received from the client.
 //   - boundOriginModel: user-facing model name pinned at WS handshake; may be empty.
-//   - boundActualModel: upstream model name pinned at WS handshake; must be non-empty
-//     when callers enable enforcement.
+//   - boundActualModel: upstream model name pinned at WS handshake; empty disables the
+//     guard.
 //
 // Returns:
-//   - rewritten frame bytes to forward to upstream (may equal the input).
-//   - error: ErrModelSwitchDenied (wrapped) on model mismatch; nil otherwise.
+//   - the frame to forward, which may equal the input.
+//   - error: ErrModelSwitchDenied (wrapped) for another or an ambiguous model.
 func enforceResponseCreateModel(frame []byte, boundOriginModel, boundActualModel string) ([]byte, error) {
 	if len(frame) == 0 || boundActualModel == "" {
 		return frame, nil
@@ -97,33 +78,22 @@ func enforceResponseCreateModel(frame []byte, boundOriginModel, boundActualModel
 	}
 
 	var clientModel string
-	if rawModel, exists := raw["model"]; exists {
-		if err := json.Unmarshal(rawModel, &clientModel); err != nil {
-			// Preserve the existing non-string-model behavior: normalize it to
-			// the handshake-bound model just like an absent or empty model.
-			clientModel = ""
-		}
+	if err := json.Unmarshal(raw["model"], &clientModel); err != nil {
+		// A model that is absent or no string is replaced like an empty one.
+		clientModel = ""
 	}
-
-	switch {
-	case clientModel == boundActualModel:
+	switch clientModel {
+	case boundActualModel:
 		return frame, nil
-	case clientModel == "" || (boundOriginModel != "" && clientModel == boundOriginModel):
-		// Empty models and user-facing aliases use the bound upstream model.
+	case "", boundOriginModel:
 	default:
 		return frame, errors.Wrapf(ErrModelSwitchDenied,
 			"client model %q does not match handshake-bound model %q",
 			clientModel, boundActualModel)
 	}
-
-	encodedModel, err := json.Marshal(boundActualModel)
-	if err != nil {
-		return nil, errors.Wrap(err, "marshal bound response model")
+	if err := setLiveMember(raw, "model", boundActualModel); err != nil {
+		return nil, err
 	}
-	raw["model"] = encodedModel
 	out, err := json.Marshal(raw)
-	if err != nil {
-		return nil, errors.Wrap(err, "marshal response.create with rewritten model")
-	}
-	return out, nil
+	return out, errors.Wrap(err, "marshal response.create with rewritten model")
 }

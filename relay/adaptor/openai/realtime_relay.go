@@ -136,7 +136,7 @@ func (r *realtimeRelay) run(stopping <-chan struct{}) realtime.Unsettled {
 	if r.tracker == nil {
 		return realtime.Unsettled{}
 	}
-	return r.tracker.Finish(realtime.SessionEnd{Orderly: providerLeft(providerErr), Proved: !r.link.CloseRead().IsZero()})
+	return r.tracker.Finish(realtime.SessionEnd{Orderly: peerClosed(providerErr), Proved: !r.link.CloseRead().IsZero()})
 }
 
 // drain asks the provider to stop what it runs and to confirm that it has read
@@ -191,9 +191,8 @@ func (r *realtimeRelay) admit(frame []byte) ([]byte, func(), error) {
 // relayClose repeats the caller's close frame to the provider. Parameters: err ended the
 // caller's direction; without a close frame nothing is sent. Returns: none.
 func (r *realtimeRelay) relayClose(err error) {
-	var closed *websocket.CloseError
-	if errors.As(err, &closed) && closed.Code != websocket.CloseAbnormalClosure {
-		_ = r.upstream.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(closed.Code, closed.Text), time.Now().Add(time.Second))
+	if peerClosed(err) {
+		_ = repeatClose(r.upstream, err)
 	}
 }
 
@@ -205,9 +204,9 @@ func (r *realtimeRelay) logEnd(side string, err error) {
 	}
 }
 
-// providerLeft reports whether err is a close frame of the provider. A connection that
-// ends without one was lost. Parameters: err ended the provider direction.
-func providerLeft(err error) bool {
+// peerClosed reports whether err is a close frame. A connection that ends without one was
+// lost. Parameters: err ended the reads of the peer.
+func peerClosed(err error) bool {
 	var closed *websocket.CloseError
 	return errors.As(err, &closed) && closed.Code != websocket.CloseAbnormalClosure
 }

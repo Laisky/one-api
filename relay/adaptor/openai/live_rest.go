@@ -26,12 +26,18 @@ var ErrLiveNotSent = errors.New("the provider request was not sent")
 // usage may become available.
 var ErrLiveReceiptPending = errors.New("delegated response is still running")
 
+// bearer returns new request headers with a provider credential. Parameters: apiKey is the
+// credential.
+func bearer(apiKey string) http.Header {
+	return http.Header{"Authorization": {"Bearer " + apiKey}}
+}
+
 // LiveREST sends one request to a GPT-Live HTTP endpoint with the channel
 // credential. Parameters: ctx bounds the call, method and target name the
 // validated endpoint, apiKey is the provider credential and body the JSON document
 // or nil. Returns: as providerREST.
 func LiveREST(ctx context.Context, method, target, apiKey string, body []byte) (*http.Response, error) {
-	header := http.Header{"Authorization": {"Bearer " + apiKey}}
+	header := bearer(apiKey)
 	if body != nil {
 		header.Set("Content-Type", "application/json")
 	}

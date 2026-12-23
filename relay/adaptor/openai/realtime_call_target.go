@@ -143,7 +143,8 @@ func (t *RealtimeCallTarget) Create(ctx context.Context, offer RealtimeCallOffer
 		if err != nil || refused != nil {
 			return refused, false, err
 		}
-		header = http.Header{"Authorization": {"Bearer " + secret}, "Content-Type": {realtimeSDPMedia}}
+		header = bearer(secret)
+		header.Set("Content-Type", realtimeSDPMedia)
 		body = []byte(offer.SDP)
 	} else {
 		media, form, err := encodeRealtimeCallForm(offer)

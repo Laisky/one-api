@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
@@ -171,10 +170,7 @@ func isRealtimeTranscriptionIntent(query url.Values) bool {
 func RealtimeHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusCode, *rmodel.Usage) {
 	lg := gmw.GetLogger(c)
 	if meta.Mode != relaymode.Realtime {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "invalid mode for realtime handler", Type: rmodel.ErrorTypeOneAPI, Code: "invalid_mode", RawError: errors.New("invalid mode for realtime handler")},
-			StatusCode: http.StatusBadRequest,
-		}, nil
+		return ErrorWrapper(errors.New("invalid mode for realtime handler"), "invalid_mode", http.StatusBadRequest), nil
 	}
 
 	// Build upstream URL (honoring any per-endpoint "realtime" override) before
@@ -183,46 +179,20 @@ func RealtimeHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusC
 	// (mapped model, metered intent).
 	wsURL, droppedParams, urlErr := realtimeWebSocketUpstreamURL(meta, c.Request.URL.RawQuery)
 	if urlErr != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "resolve upstream url failed", Type: rmodel.ErrorTypeOneAPI, Code: "upstream_url_resolve_failed", RawError: urlErr},
-			StatusCode: http.StatusBadGateway,
-		}, nil
+		return gatewayError(http.StatusBadGateway, "upstream_url_resolve_failed", "resolve upstream url failed", urlErr), nil
 	}
 	if droppedParams > 0 {
 		lg.Debug("realtime handshake did not forward caller query parameters",
 			zap.Int("dropped_or_rewritten_params", droppedParams))
 	}
 
-	// Upgrade downstream connection.
-	// For browser clients using subprotocol-based auth, negotiate the "realtime"
-	// subprotocol so the browser accepts the connection. Filter out auth/beta
-	// subprotocols that should not be echoed back.
-	upgrader := websocket.Upgrader{
-		CheckOrigin:      func(r *http.Request) bool { return true },
-		HandshakeTimeout: 10 * time.Second,
-		Subprotocols:     NegotiateRealtimeSubprotocols(c.Request),
-	}
-
-	clientConn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	clientConn, err := upgradeCaller(c)
 	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "websocket upgrade failed: " + err.Error(), Type: rmodel.ErrorTypeOneAPI, Code: "ws_upgrade_failed", RawError: err},
-			StatusCode: http.StatusBadRequest,
-		}, nil
+		return gatewayError(http.StatusBadRequest, "ws_upgrade_failed", "websocket upgrade failed: "+err.Error(), err), nil
 	}
-	// Ensure close on exit
 	defer func() { _ = clientConn.Close() }()
 
-	// Prepare headers and subprotocols
-	requestHeader := http.Header{}
-	// Forward only the non-auth subprotocols. Browser clients cannot set headers
-	// on a WebSocket, so they carry their gateway key in the
-	// "openai-insecure-api-key.*" subprotocol. Relaying that upstream alongside
-	// the channel's own Authorization header makes OpenAI reject the handshake
-	// with "You must only send one of protocol api key and Authorization header".
-	if sp := NegotiateRealtimeSubprotocols(c.Request); len(sp) > 0 {
-		requestHeader.Set("Sec-WebSocket-Protocol", strings.Join(sp, ", "))
-	}
+	requestHeader := callerSubprotocols(c.Request)
 	// Only mirror OpenAI-Beta when the client explicitly asked for it. The
 	// Realtime beta interface was removed on 2026-05-12, and OpenAI's GA
 	// migration guide says to drop the header. Defaulting it selects the beta
@@ -354,8 +324,8 @@ func copyRealtimeClientToUpstream(src, dst *websocket.Conn, client *realtimeClie
 		if guardClientModel && (mt == websocket.TextMessage || mt == websocket.BinaryMessage) {
 			forward, guardErr := enforceRealtimeSessionUpdate(msg, boundModel, originModel, transcription)
 			if guardErr != nil {
-				client.sendError("model_switch_denied", guardErr.Error())
-				client.close(websocket.ClosePolicyViolation, "model_switch_denied")
+				client.sendError(modelSwitchDeniedCode, guardErr.Error())
+				client.close(websocket.ClosePolicyViolation, modelSwitchDeniedCode)
 				return errors.WithStack(guardErr)
 			}
 			msg = forward
@@ -402,6 +372,19 @@ func NegotiateRealtimeSubprotocols(r *http.Request) []string {
 		}
 	}
 	return result
+}
+
+// callerSubprotocols returns new provider handshake headers with the caller's subprotocols.
+// Browser clients cannot set headers on a WebSocket, so they carry their gateway key in the
+// "openai-insecure-api-key.*" subprotocol. Relaying that alongside the channel's own
+// Authorization header makes OpenAI reject the handshake with "You must only send one of
+// protocol api key and Authorization header". Parameters: r is the caller's handshake.
+func callerSubprotocols(r *http.Request) http.Header {
+	header := http.Header{}
+	if protocols := NegotiateRealtimeSubprotocols(r); len(protocols) > 0 {
+		header.Set("Sec-WebSocket-Protocol", strings.Join(protocols, ", "))
+	}
+	return header
 }
 
 // maybeParseRealtimeUsage attempts to extract token usage from response.done-like events.

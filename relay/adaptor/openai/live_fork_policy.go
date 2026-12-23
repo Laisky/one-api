@@ -54,13 +54,9 @@ type LiveForkRequest struct {
 // Parameters: message is the raw text frame. Returns: the fork or a
 // LiveControlError.
 func ParseLiveForkStart(message []byte) (*LiveForkRequest, error) {
-	root, err := decodeLiveObject(message, "event")
+	root, err := decodeLiveStart(message)
 	if err != nil {
 		return nil, err
-	}
-	var eventType string
-	if err := json.Unmarshal(root["type"], &eventType); err != nil || eventType != "session.start" {
-		return nil, liveRefusal("invalid_first_event", "the first GPT-Live client event must be session.start")
 	}
 	return parseLiveForkSession(root, false)
 }
@@ -91,18 +87,14 @@ func ParseLiveForkBody(body []byte) (*LiveForkRequest, error) {
 // the decoded outer object and browser whether an untrusted data channel follows.
 // Returns: the fork or a LiveControlError.
 func parseLiveForkSession(root map[string]json.RawMessage, browser bool) (*LiveForkRequest, error) {
-	fork := &LiveForkRequest{root: root, session: map[string]json.RawMessage{}, browser: browser}
-	if raw, ok := root["session"]; ok && !isLiveEmpty(raw) {
-		session, err := decodeLiveObject(raw, "session")
-		if err != nil {
-			return nil, err
-		}
-		fork.session = session
+	session, err := optionalLiveObject(root, "session", "session")
+	if err != nil {
+		return nil, err
 	}
-	if _, ok := fork.session["model"]; ok {
+	if _, ok := session["model"]; ok {
 		return nil, liveRefusal("invalid_model", "a fork keeps the model of its source; remove session.model")
 	}
-	return fork, nil
+	return &LiveForkRequest{root: root, session: session, browser: browser}, nil
 }
 
 // Admit applies the policy, which must have inherited the source session, and
@@ -119,16 +111,10 @@ func (f *LiveForkRequest) Admit(policy *LiveSessionPolicy) ([]byte, error) {
 	policy.mu.Lock()
 	defer policy.mu.Unlock()
 	inherited := policy.latest.request.Model != ""
-	raw, override := f.session["delegation"]
-	override = override && !isLiveEmpty(raw)
-	if inherited || override {
-		delegation := map[string]json.RawMessage{}
-		if override {
-			decoded, err := decodeLiveObject(raw, "session.delegation")
-			if err != nil {
-				return nil, err
-			}
-			delegation = decoded
+	if inherited || !isLiveEmpty(f.session["delegation"]) {
+		delegation, err := optionalLiveObject(f.session, "delegation", "session.delegation")
+		if err != nil {
+			return nil, err
 		}
 		if err := f.stateBackend(delegation, policy); err != nil {
 			return nil, err
@@ -163,13 +149,9 @@ func (f *LiveForkRequest) stateBackend(delegation map[string]json.RawMessage, po
 	if err := setLiveMember(delegation, "type", "responses"); err != nil {
 		return err
 	}
-	responses := map[string]json.RawMessage{}
-	if raw, ok := delegation["responses"]; ok && !isLiveEmpty(raw) {
-		decoded, err := decodeLiveObject(raw, "session.delegation.responses")
-		if err != nil {
-			return err
-		}
-		responses = decoded
+	responses, err := optionalLiveObject(delegation, "responses", "session.delegation.responses")
+	if err != nil {
+		return err
 	}
 	stated := map[string]any{}
 	if source := policy.latest; source.request.Model != "" {

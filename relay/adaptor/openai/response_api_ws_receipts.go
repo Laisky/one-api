@@ -214,9 +214,6 @@ func (c *responseAPIWSUsageCollector) report(outcome ResponseAPIWSTurnOutcome) {
 // until that same response produces a terminal usage receipt. Parameters: msg is
 // one provider event.
 func (c *responseAPIWSUsageCollector) collect(msg []byte) {
-	if c.usage == nil {
-		return
-	}
 	var event responseAPIWebSocketEvent
 	if err := json.Unmarshal(msg, &event); err != nil {
 		return
@@ -234,20 +231,48 @@ func (c *responseAPIWSUsageCollector) collect(msg []byte) {
 	if c.counted == nil {
 		c.counted = make(map[string]struct{})
 	}
-	accumulateResponseAPIUsage(msg, c.usage, c.counted)
-	if _, exists := c.counted[id]; exists {
+	terminal := isResponseAPIWSTerminalReceipt(event.Type, event.Response.Status)
+	if terminal && event.Response.Usage != nil {
+		c.counted[id] = struct{}{}
 		delete(c.pending, id)
+		c.add(event.Response.Usage.ToModelUsage())
 		c.settle(id, event.Response)
 		return
 	}
 	c.start(id)
-	if isResponseAPIWSTerminalReceipt(event.Type, event.Response.Status) {
+	if terminal {
 		c.end(id)
 	}
 	if c.pending == nil {
 		c.pending = make(map[string]struct{})
 	}
 	c.pending[id] = struct{}{}
+}
+
+// add sums the usage of a finished response. Parameters: receipt is its usage.
+func (c *responseAPIWSUsageCollector) add(receipt *rmodel.Usage) {
+	total := receipt.TotalTokens
+	if total == 0 {
+		total = receipt.PromptTokens + receipt.CompletionTokens
+	}
+	c.usage.PromptTokens += receipt.PromptTokens
+	c.usage.CompletionTokens += receipt.CompletionTokens
+	c.usage.TotalTokens += total
+	c.usage.CacheWrite5mTokens += receipt.CacheWrite5mTokens
+	c.usage.CacheWrite1hTokens += receipt.CacheWrite1hTokens
+	c.usage.CacheWrite12hTokens += receipt.CacheWrite12hTokens
+	if details := receipt.PromptTokensDetails; details != nil && details.CachedTokens > 0 {
+		if c.usage.PromptTokensDetails == nil {
+			c.usage.PromptTokensDetails = &rmodel.UsagePromptTokensDetails{}
+		}
+		c.usage.PromptTokensDetails.CachedTokens += details.CachedTokens
+	}
+	if details := receipt.CompletionTokensDetails; details != nil && details.ReasoningTokens > 0 {
+		if c.usage.CompletionTokensDetails == nil {
+			c.usage.CompletionTokensDetails = &rmodel.UsageCompletionTokensDetails{}
+		}
+		c.usage.CompletionTokensDetails.ReasoningTokens += details.ReasoningTokens
+	}
 }
 
 // settle appends the receipt of a finished response, priced by the tier the
@@ -292,9 +317,6 @@ func (c *responseAPIWSUsageCollector) refuse() {
 // Creates the provider refused before starting are not missing receipts.
 // It must be called only after both proxy legs have drained.
 func (c *responseAPIWSUsageCollector) finish(dispatchedCreates int64) {
-	if c.usage == nil {
-		return
-	}
 	if len(c.pending) > 0 || len(c.turns) > 0 || dispatchedCreates-c.refused > int64(len(c.counted)) {
 		c.usage.BillingEstimateReason = missingResponseReceiptReason
 	}

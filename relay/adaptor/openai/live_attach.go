@@ -2,9 +2,7 @@ package openai
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -72,10 +70,7 @@ func (r *liveAttachRelay) end(code int, reason string) {
 			// These codes describe a missing close frame and must not be sent.
 			code = websocket.CloseNormalClosure
 		}
-		if len(reason) > 120 {
-			reason = strings.ToValidUTF8(reason[:120], "")
-		}
-		message := websocket.FormatCloseMessage(code, reason)
+		message := websocket.FormatCloseMessage(code, boundedCloseReason(reason))
 		deadline := time.Now().Add(liveWriteTimeout)
 		_ = r.client.WriteControl(websocket.CloseMessage, message, deadline)
 		_ = r.upstream.WriteControl(websocket.CloseMessage, message, deadline)
@@ -128,8 +123,7 @@ func (r *liveAttachRelay) copyClient() {
 		if kind == websocket.TextMessage {
 			event, err := r.policy.FilterClientEvent(message)
 			if err == nil {
-				_ = r.upstream.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-				if err := r.upstream.WriteMessage(websocket.TextMessage, event.Frame); err != nil {
+				if err := writeFrame(r.upstream, websocket.TextMessage, event.Frame); err != nil {
 					r.end(websocket.CloseTryAgainLater, "the provider connection was lost")
 					return
 				}
@@ -140,13 +134,7 @@ func (r *liveAttachRelay) copyClient() {
 				refusal = &LiveControlError{Code: "invalid_event", Message: "the client event could not be processed"}
 			}
 		}
-		event, err := json.Marshal(map[string]any{"type": "error", "error": map[string]any{
-			"type": "invalid_request_error", "code": refusal.Code, "message": refusal.Message}})
-		if err != nil {
-			r.lg.Warn("encode GPT-Live error event failed", zap.String("error", err.Error()))
-			continue
-		}
-		if r.writeClient(websocket.TextMessage, event) != nil {
+		if r.writeClient(websocket.TextMessage, voiceErrorEvent(refusal.Code, refusal.Message)) != nil {
 			r.end(websocket.CloseNormalClosure, "sideband ended")
 			return
 		}
@@ -158,6 +146,5 @@ func (r *liveAttachRelay) copyClient() {
 func (r *liveAttachRelay) writeClient(kind int, message []byte) error {
 	r.clientMu.Lock()
 	defer r.clientMu.Unlock()
-	_ = r.client.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-	return errors.Wrap(r.client.WriteMessage(kind, message), "write GPT-Live sideband frame")
+	return writeFrame(r.client, kind, message)
 }

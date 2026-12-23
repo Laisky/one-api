@@ -109,7 +109,7 @@ func TestEnforceResponseCreateModel_EmptyFrame(t *testing.T) {
 func TestBuildModelSwitchErrorEventShape(t *testing.T) {
 	t.Parallel()
 
-	payload := buildModelSwitchErrorEvent("client model \"gpt-5\" does not match handshake-bound model \"gpt-4o-mini\"")
+	payload := wsErrorFrame(modelSwitchDeniedCode, "client model \"gpt-5\" does not match handshake-bound model \"gpt-4o-mini\"")
 
 	var parsed wsErrorEvent
 	require.NoError(t, json.Unmarshal(payload, &parsed))

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -36,8 +35,7 @@ type RealtimeCallBinding struct {
 func DialRealtimeCall(ctx context.Context, lg glog.Logger, target *RealtimeCallTarget, callID string) (*websocket.Conn, *rmodel.ErrorWithStatusCode) {
 	dialURL, err := target.SidebandURL(callID)
 	if err != nil {
-		return nil, &rmodel.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: rmodel.Error{
-			Message: "the Realtime URL of the channel is invalid", Type: rmodel.ErrorTypeOneAPI, Code: "upstream_url_resolve_failed", RawError: err}}
+		return nil, gatewayError(http.StatusBadGateway, "upstream_url_resolve_failed", "the Realtime URL of the channel is invalid", err)
 	}
 	return dialProviderWebSocket(ctx, lg, "realtime call", dialURL, target.header())
 }
@@ -50,9 +48,7 @@ func DialRealtimeCall(ctx context.Context, lg glog.Logger, target *RealtimeCallT
 func RelayRealtimeCallSocket(c *gin.Context, upstream *websocket.Conn, bound RealtimeCallBinding, control RealtimeSessionControl) {
 	lg := gmw.GetLogger(c)
 	defer func() { _ = upstream.Close() }()
-	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, HandshakeTimeout: 10 * time.Second,
-		Subprotocols: NegotiateRealtimeSubprotocols(c.Request)}
-	client, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	client, err := upgradeCaller(c)
 	if err != nil {
 		lg.Warn("realtime call websocket upgrade failed", zap.String("error", err.Error()))
 		return

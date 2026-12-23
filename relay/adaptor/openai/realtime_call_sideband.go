@@ -280,33 +280,15 @@ func (s *realtimeCallSideband) attach(ctx context.Context) (*websocket.Conn, int
 // ctx stops monitoring and conn is the open socket. Returns: the end of the call and true,
 // or false when the connection ended while the call may go on.
 func (s *realtimeCallSideband) serve(ctx context.Context, conn *websocket.Conn) (RealtimeCallEnd, bool) {
-	frames, failed, done := make(chan []byte), make(chan error, 1), make(chan struct{})
+	done := make(chan struct{})
 	defer close(done)
 	link := providerlink.New(conn, s.Target.LinkTimings(s.Timings.Link))
-	go link.KeepAlive(done)
-	go func() {
-		for {
-			kind, message, err := link.Read()
-			if err != nil {
-				failed <- err
-				return
-			}
-			if kind != websocket.TextMessage {
-				continue
-			}
-			select {
-			case frames <- message:
-			case <-done:
-				return
-			}
-		}
-	}()
+	frames, failed := followProvider(link, done)
 	send := func(event []byte) {
 		if event == nil {
 			return
 		}
-		_ = conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-		if err := conn.WriteMessage(websocket.TextMessage, event); err != nil {
+		if err := writeFrame(conn, websocket.TextMessage, event); err != nil {
 			// The same connection then also fails to be read.
 			s.lg.Debug("realtime call event was not sent", zap.String("error", err.Error()))
 		}

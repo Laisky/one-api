@@ -2,7 +2,6 @@ package openai
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"sync"
 	"time"
@@ -72,16 +71,8 @@ type LiveControl interface {
 // is the request context. Returns: the client connection, or an error after
 // the upgrader has answered the HTTP request.
 func UpgradeLiveClient(c *gin.Context) (*websocket.Conn, error) {
-	upgrader := websocket.Upgrader{
-		CheckOrigin:      func(r *http.Request) bool { return true },
-		HandshakeTimeout: 10 * time.Second,
-		Subprotocols:     NegotiateRealtimeSubprotocols(c.Request),
-	}
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
-	if err != nil {
-		return nil, errors.Wrap(err, "upgrade GPT-Live websocket")
-	}
-	return conn, nil
+	conn, err := upgradeCaller(c)
+	return conn, errors.Wrap(err, "upgrade GPT-Live websocket")
 }
 
 // ReadLiveFirstFrame reads the frame that configures a session. Parameters: conn is
@@ -109,18 +100,8 @@ func ReadLiveFirstFrame(conn *websocket.Conn) ([]byte, error) {
 // closeCode is the WebSocket close status. Returns: nothing; write failures
 // mean the client already left.
 func SendLiveError(conn *websocket.Conn, code, message string, closeCode int) {
-	event, err := json.Marshal(map[string]any{"type": "error", "error": map[string]any{
-		"type": "invalid_request_error", "code": code, "message": message}})
-	if err == nil {
-		_ = conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-		_ = conn.WriteMessage(websocket.TextMessage, event)
-	}
-	reason := code
-	if len(reason) > 120 {
-		reason = reason[:120]
-	}
-	_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(closeCode, reason),
-		time.Now().Add(liveWriteTimeout))
+	_ = writeFrame(conn, websocket.TextMessage, voiceErrorEvent(code, message))
+	_ = writeClose(conn, closeCode, boundedCloseReason(code), liveWriteTimeout)
 }
 
 // RunLiveSession dials the provider, forwards the admitted start frame and relays
@@ -139,9 +120,7 @@ func RunLiveSession(ctx context.Context, lg glog.Logger, client *websocket.Conn,
 	}
 	defer func() { _ = upstream.Close() }()
 	if err := writeLiveProvider(upstream, startFrame); err != nil {
-		return &rmodel.ErrorWithStatusCode{StatusCode: http.StatusBadGateway, Error: rmodel.Error{
-			Message: "forward GPT-Live session.start failed", Type: rmodel.ErrorTypeOneAPI,
-			Code: "upstream_connect_failed", RawError: err}}
+		return gatewayError(http.StatusBadGateway, "upstream_connect_failed", "forward GPT-Live session.start failed", err)
 	}
 	client.SetReadLimit(liveMessageReadLimit)
 	pump := &livePump{lg: lg, client: client, upstream: upstream, policy: policy, control: control,
@@ -150,22 +129,17 @@ func RunLiveSession(ctx context.Context, lg glog.Logger, client *websocket.Conn,
 	return nil
 }
 
-// writeLiveProvider writes one text frame to the provider and never waits longer than
-// liveWriteTimeout for a provider that has stopped reading. Parameters: conn is the
-// provider socket and frame the event. Returns: a wrapped write error, after which the
-// socket accepts no further frame.
+// writeLiveProvider writes one text frame to the provider. Parameters: conn is the
+// provider socket and frame the event. Returns: as writeFrame.
 func writeLiveProvider(conn *websocket.Conn, frame []byte) error {
-	_ = conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-	return errors.Wrap(conn.WriteMessage(websocket.TextMessage, frame), "write voice provider frame")
+	return errors.Wrap(writeFrame(conn, websocket.TextMessage, frame), "write voice provider frame")
 }
 
 // DialLiveWebSocket opens a provider WebSocket with the channel credential.
 // Parameters: ctx bounds the dial, lg logs, dialURL is a validated URL and apiKey
 // the provider credential. Returns: the connection or the classified failure.
 func DialLiveWebSocket(ctx context.Context, lg glog.Logger, dialURL, apiKey string) (*websocket.Conn, *rmodel.ErrorWithStatusCode) {
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+apiKey)
-	conn, failure := dialProviderWebSocket(ctx, lg, "GPT-Live", dialURL, header)
+	conn, failure := dialProviderWebSocket(ctx, lg, "GPT-Live", dialURL, bearer(apiKey))
 	if failure != nil {
 		return nil, failure
 	}
@@ -214,7 +188,7 @@ func (p *livePump) run() {
 	wg.Go(p.awaitStop)
 	wg.Go(func() { p.link.KeepAlive(p.upstreamDone) })
 	err := p.copyUpstream()
-	p.lost = !p.finished && !providerLeft(err)
+	p.lost = !p.finished && !peerClosed(err)
 	p.control.Detached(p.link.MissedSince(err))
 	close(p.upstreamDone)
 	code, reason := websocket.CloseNormalClosure, "session ended"
@@ -226,7 +200,7 @@ func (p *livePump) run() {
 	}
 	p.clientMu.Lock()
 	if !p.clientGone {
-		_ = p.client.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(liveWriteTimeout))
+		_ = writeClose(p.client, code, reason, liveWriteTimeout)
 	}
 	p.clientMu.Unlock()
 	_ = p.client.Close()
@@ -362,8 +336,7 @@ func (p *livePump) writeClient(kind int, message []byte) bool {
 	if p.clientGone {
 		return false
 	}
-	_ = p.client.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-	if err := p.client.WriteMessage(kind, message); err != nil {
+	if err := writeFrame(p.client, kind, message); err != nil {
 		p.lg.Debug("voice session client write failed", zap.String("error", err.Error()))
 		p.clientGone = true
 		return false
@@ -374,13 +347,7 @@ func (p *livePump) writeClient(kind int, message []byte) bool {
 // writeClientError sends one error event to the caller. Parameters: code and
 // message describe the refusal. Returns: none.
 func (p *livePump) writeClientError(code, message string) {
-	event, err := json.Marshal(map[string]any{"type": "error", "error": map[string]any{
-		"type": "invalid_request_error", "code": code, "message": message}})
-	if err != nil {
-		p.lg.Warn("encode voice session error event failed", zap.String("error", err.Error()))
-		return
-	}
-	p.writeClient(websocket.TextMessage, event)
+	p.writeClient(websocket.TextMessage, voiceErrorEvent(code, message))
 }
 
 // IsLiveModel reports whether name is a GPT-Live model ID served only on the

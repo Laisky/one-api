@@ -35,20 +35,18 @@ func ParseLiveConnectionRequest(body []byte) (*LiveConnectionRequest, error) {
 		return nil, liveRefusal("unsupported_live_startup",
 			"an Instant Connect ticket needs session settings, which start the session automatically; server startup is not supported, because the gateway cannot meter it")
 	}
-	request := &LiveConnectionRequest{LiveCreateRequest: &LiveCreateRequest{}, app: map[string]json.RawMessage{}}
+	request := &LiveConnectionRequest{LiveCreateRequest: &LiveCreateRequest{}}
 	if request.Transport, request.OfferHasVideo, err = parseLiveTransport(root["transport"]); err != nil {
 		return nil, err
 	}
 	if request.Transport != "webrtc" {
 		return nil, liveRefusal("unsupported_live_transport", "an Instant Connect ticket requires transport.type webrtc")
 	}
-	if raw := root["app"]; !isLiveEmpty(raw) {
-		if request.app, err = decodeLiveObject(raw, "app"); err != nil {
-			return nil, err
-		}
-		if _, taken := request.app[liveTicketMember]; taken {
-			return nil, liveRefusal("invalid_app", "app must not contain "+liveTicketMember+", which the gateway sets")
-		}
+	if request.app, err = optionalLiveObject(root, "app", "app"); err != nil {
+		return nil, err
+	}
+	if _, taken := request.app[liveTicketMember]; taken {
+		return nil, liveRefusal("invalid_app", "app must not contain "+liveTicketMember+", which the gateway sets")
 	}
 	if request.Start, err = parseLiveSessionConfig(root); err != nil {
 		return nil, err

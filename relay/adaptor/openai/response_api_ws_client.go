@@ -73,25 +73,11 @@ type ResponseWSClient struct {
 // is the authenticated handshake. Returns: the caller, or an error after the upgrader
 // has answered the handshake.
 func AcceptResponseWSClient(c *gin.Context) (*ResponseWSClient, error) {
-	conn, err := upgradeResponseWSClient(c)
+	conn, err := upgradeCaller(c)
 	if err != nil {
 		return nil, errors.Wrap(err, "upgrade response websocket")
 	}
 	return &ResponseWSClient{conn: conn}, nil
-}
-
-// upgradeResponseWSClient upgrades the handshake of a Responses WebSocket. Parameters: c
-// is the request. Returns: the caller's socket or the error of the upgrader. It names one
-// of the subprotocols that the caller offers, as a browser requires, but never the one
-// that carries an API key.
-func upgradeResponseWSClient(c *gin.Context) (*websocket.Conn, error) {
-	upgrader := websocket.Upgrader{
-		CheckOrigin:      func(r *http.Request) bool { return true },
-		Subprotocols:     NegotiateRealtimeSubprotocols(c.Request),
-		HandshakeTimeout: 10 * time.Second,
-	}
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
-	return conn, errors.WithStack(err)
 }
 
 // ReadModel waits for the first event and returns the model it names. The event is kept
@@ -239,7 +225,7 @@ func (r *ResponseWSClient) socket(c *gin.Context) (*websocket.Conn, error) {
 	if r != nil {
 		return r.conn, nil
 	}
-	return upgradeResponseWSClient(c)
+	return upgradeCaller(c)
 }
 
 // serve hands the socket over to a session, which closes it. It does nothing for a nil
@@ -314,11 +300,8 @@ func (r *ResponseWSClient) Close() {
 // frame.
 func (r *ResponseWSClient) close(code int, reason string) {
 	defer r.Close()
-	if len(reason) > 120 {
-		reason = reason[:120] // A close frame carries at most 123 bytes.
-	}
 	deadline := time.Now().Add(responseWSCloseWait)
-	if err := r.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), deadline); err == nil {
+	if writeClose(r.conn, code, boundedCloseReason(reason), responseWSCloseWait) == nil {
 		awaitResponseWSClose(r.conn, deadline)
 	}
 }

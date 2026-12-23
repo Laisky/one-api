@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -110,13 +109,10 @@ func realtimeTranslationURL(m *rmeta.Meta) (string, error) {
 // is the caller's handshake and m the channel metadata. Returns: the channel credential
 // plus the caller's safety identifier and non-credential subprotocols.
 func realtimeTranslationHeader(request *http.Request, m *rmeta.Meta) http.Header {
-	header := http.Header{}
+	header := callerSubprotocols(request)
 	setRealtimeCredential(header, m)
 	if id := request.Header.Get(safetyIdentifierHeader); id != "" {
 		header.Set(safetyIdentifierHeader, id)
-	}
-	if protocols := NegotiateRealtimeSubprotocols(request); len(protocols) > 0 {
-		header.Set("Sec-WebSocket-Protocol", strings.Join(protocols, ", "))
 	}
 	return header
 }
