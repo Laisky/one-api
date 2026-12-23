@@ -68,9 +68,10 @@ func TestGeminiDeveloperToolIDs(t *testing.T) {
 		require.NotEmpty(t, calls[1].Id)
 		require.NotEqual(t, calls[0].Id, calls[1].Id)
 	}
-	blocks := appendClaudeNativeBlocks(c, nil, candidate.Content.Parts[0])
-	require.Len(t, blocks, 1)
-	require.Equal(t, "req42", blocks[0].ID)
+	var answer claudeGeminiAnswer
+	answer.add(c, &candidate, false)
+	require.Len(t, answer.blocks, 2)
+	require.Equal(t, "req42", answer.blocks[0].ID)
 	EnableVertexPartPositions(c)
 	vertexCalls := geminiToolCalls(c, &candidate, false)
 	require.Len(t, vertexCalls, 2)
