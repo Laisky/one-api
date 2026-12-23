@@ -10,7 +10,7 @@ import (
 	"github.com/Laisky/one-api/common/conv"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/coze/constant/messagetype"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
@@ -87,7 +87,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	var responseText string
 	createdTime := helper.GetTimestamp()
 	ended := false
-	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *StreamResponse) *openai.ChatCompletionsStreamResponse {
+	readErr := nativeapi.RelayEvents(c, resp.Body, func(event *StreamResponse) *openai.ChatCompletionsStreamResponse {
 		ended = ended || event.Event == "done"
 		chunk := StreamResponseCoze2OpenAI(event)
 		if chunk == nil {
@@ -97,7 +97,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		chunk.Created = createdTime
 		return chunk
 	})
-	if failed := nativeanswer.EndStream(c, resp, readErr, ended, nil); failed != nil {
+	if failed := nativeapi.EndStream(c, resp, readErr, ended, nil); failed != nil {
 		return failed, nil
 	}
 	return nil, &responseText
@@ -109,7 +109,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 // when Coze refused the request or its answer was lost.
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *string) {
 	var cozeResponse Response
-	if failed := nativeanswer.ReadJSON(resp, &cozeResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &cozeResponse); failed != nil {
 		return failed, nil
 	}
 	if cozeResponse.Code != 0 {
@@ -126,5 +126,5 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	fullTextResponse.Model = modelName
 	responseText := fullTextResponse.Choices[0].Message.StringContent()
 	fullTextResponse.Usage = *openai.ResponseText2Usage(responseText, modelName, promptTokens)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &responseText
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &responseText
 }

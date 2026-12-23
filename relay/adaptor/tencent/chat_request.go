@@ -6,6 +6,7 @@ import (
 	"github.com/Laisky/errors/v2"
 
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -84,17 +85,13 @@ func convertMessage(message *model.Message) (*Message, error) {
 	if converted.Role == "developer" {
 		converted.Role = "system"
 	}
-	for i := range message.ToolCalls {
-		call := &message.ToolCalls[i]
-		if call.Function == nil {
-			return nil, errors.WithStack(adaptor.UnsupportedTool(call.CallerType()))
-		}
-		arguments, err := call.Function.ArgumentsJSON()
-		if err != nil {
-			return nil, errors.Wrap(err, "encode tool call")
-		}
-		native := ToolCall{Id: call.Id, Type: "function"}
-		native.Function.Name, native.Function.Arguments = call.Function.Name, arguments
+	calls, err := nativeapi.HistoryCalls(message)
+	if err != nil {
+		return nil, err
+	}
+	for _, call := range calls {
+		native := ToolCall{Id: call.ID, Type: "function"}
+		native.Function.Name, native.Function.Arguments = call.Name, call.Arguments
 		converted.ToolCalls = append(converted.ToolCalls, native)
 	}
 	parts, hasImage := message.ParseContent(), false

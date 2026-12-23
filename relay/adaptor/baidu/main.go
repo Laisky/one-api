@@ -13,7 +13,7 @@ import (
 
 	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -172,14 +172,14 @@ func applyBaiduStreamUsage(usage *model.Usage, reported model.Usage) {
 func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var usage model.Usage
 	ended := false
-	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *ChatStreamResponse) *openai.ChatCompletionsStreamResponse {
+	readErr := nativeapi.RelayEvents(c, resp.Body, func(event *ChatStreamResponse) *openai.ChatCompletionsStreamResponse {
 		ended = ended || event.IsEnd
 		applyBaiduStreamUsage(&usage, event.Usage)
 		chunk := streamResponseBaidu2OpenAI(event)
 		chunk.Model = openai_compatible.ResponseModelName(c, chunk.Model)
 		return chunk
 	})
-	if failed := nativeanswer.EndStream(c, resp, readErr, ended, &usage); failed != nil {
+	if failed := nativeapi.EndStream(c, resp, readErr, ended, &usage); failed != nil {
 		return failed, nil
 	}
 	return nil, &usage
@@ -204,7 +204,7 @@ func refusal(status int, failure Error) *model.ErrorWithStatusCode {
 // charge, nil when the provider refused the request or its answer was lost.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var baiduResponse ChatResponse
-	if failed := nativeanswer.ReadJSON(resp, &baiduResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &baiduResponse); failed != nil {
 		return failed, nil
 	}
 	if baiduResponse.ErrorMsg != "" {
@@ -213,7 +213,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 	fullTextResponse := responseBaidu2OpenAI(&baiduResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "ernie-bot")
 	openai.CompleteAnswerUsage(c, fullTextResponse)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 // EmbeddingHandler converts a Qianfan V1 embedding answer. Parameters: c is the request
@@ -221,14 +221,14 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 // when the provider refused the request or its answer was lost.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var baiduResponse EmbeddingResponse
-	if failed := nativeanswer.ReadJSON(resp, &baiduResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &baiduResponse); failed != nil {
 		return failed, nil
 	}
 	if baiduResponse.ErrorMsg != "" {
 		return refusal(resp.StatusCode, baiduResponse.Error), nil
 	}
 	fullTextResponse := embeddingResponseBaidu2OpenAI(&baiduResponse)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func GetAccessToken(apiKey string) (string, error) {

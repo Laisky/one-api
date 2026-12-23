@@ -14,7 +14,7 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/constant"
 	"github.com/Laisky/one-api/relay/model"
@@ -97,7 +97,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelN
 	var answer strings.Builder
 	var documents []LibraryDocument
 	finished := false
-	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *LibraryStreamResponse) *openai.ChatCompletionsStreamResponse {
+	readErr := nativeapi.RelayEvents(c, resp.Body, func(event *LibraryStreamResponse) *openai.ChatCompletionsStreamResponse {
 		if len(event.Documents) != 0 {
 			documents = event.Documents
 		}
@@ -114,8 +114,8 @@ func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelN
 		}
 		return openai.ErrorWrapper(readErr, "read_stream_failed", http.StatusInternalServerError), usage
 	}
-	nativeanswer.RenderChunk(c, documentsAIProxyLibrary(c, documents))
-	if failed := nativeanswer.EndStream(c, resp, nil, finished, usage); failed != nil {
+	nativeapi.RenderChunk(c, documentsAIProxyLibrary(c, documents))
+	if failed := nativeapi.EndStream(c, resp, nil, finished, usage); failed != nil {
 		return failed, nil
 	}
 	return nil, usage
@@ -127,7 +127,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelN
 // and modelName the tokenizer's model. Returns: any error and the estimated usage.
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	var answer LibraryResponse
-	if failed := nativeanswer.ReadJSON(resp, &answer); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &answer); failed != nil {
 		return failed, nil
 	}
 	if answer.ErrCode != 0 {
@@ -136,5 +136,5 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	}
 	fullTextResponse := responseAIProxyLibrary2OpenAI(c, &answer)
 	fullTextResponse.Usage = *openai.ResponseText2Usage(answer.Answer, modelName, promptTokens)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }

@@ -16,7 +16,7 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -126,9 +126,9 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			usage.CompletionTokens = event.EvalCount
 			usage.TotalTokens = event.PromptEvalCount + event.EvalCount
 		}
-		nativeanswer.RenderChunk(c, streamResponseOllama2OpenAI(c, &event, &called))
+		nativeapi.RenderChunk(c, streamResponseOllama2OpenAI(c, &event, &called))
 	}
-	if failed := nativeanswer.EndStream(c, resp, readErr, ended, &usage); failed != nil {
+	if failed := nativeapi.EndStream(c, resp, readErr, ended, &usage); failed != nil {
 		return failed, nil
 	}
 	return nil, &usage
@@ -162,14 +162,14 @@ func refusal(status int, message string) *model.ErrorWithStatusCode {
 // whose delivery is not checked, and the usage to charge.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var ollamaResponse EmbeddingResponse
-	if failed := nativeanswer.DecodeJSON(resp, &ollamaResponse); failed != nil {
+	if failed := nativeapi.DecodeJSON(resp, &ollamaResponse); failed != nil {
 		return failed, nil
 	}
 	if ollamaResponse.Error != "" {
 		return refusal(resp.StatusCode, ollamaResponse.Error), nil
 	}
 	fullTextResponse := embeddingResponseOllama2OpenAI(&ollamaResponse)
-	_ = nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse)
+	_ = nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse)
 	return nil, &fullTextResponse.Usage
 }
 
@@ -195,13 +195,13 @@ func embeddingResponseOllama2OpenAI(response *EmbeddingResponse) *openai.Embeddi
 // request context and resp the provider answer. Returns: any error up to the client's
 // answer, whose delivery is not checked, and the usage to charge.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	responseBody, failed := nativeanswer.ReadBody(resp)
+	responseBody, failed := nativeapi.ReadBody(resp)
 	if failed != nil {
 		return failed, nil
 	}
 	gmw.GetLogger(c).Debug("ollama response", zap.ByteString("body", responseBody))
 	var ollamaResponse ChatResponse
-	if failed = nativeanswer.Decode(responseBody, &ollamaResponse); failed != nil {
+	if failed = nativeapi.Decode(responseBody, &ollamaResponse); failed != nil {
 		return failed, nil
 	}
 	if ollamaResponse.Error != "" {
@@ -209,6 +209,6 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 	}
 	fullTextResponse := responseOllama2OpenAI(c, &ollamaResponse)
 	openai.CompleteAnswerUsage(c, fullTextResponse)
-	_ = nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse)
+	_ = nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse)
 	return nil, &fullTextResponse.Usage
 }

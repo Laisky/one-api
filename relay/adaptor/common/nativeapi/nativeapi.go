@@ -1,7 +1,7 @@
-// Package nativeanswer holds the steps that every adaptor with a wire format of its own
-// repeats: read the provider's answer, write the converted one, and turn a stream of
-// "data:" events into Chat chunks.
-package nativeanswer
+// Package nativeapi holds the steps that every adaptor with a wire format of its own
+// repeats: read the calls of the history and the provider's answer, write the converted one,
+// and turn a stream of "data:" events into Chat chunks.
+package nativeapi
 
 import (
 	"encoding/json"
@@ -16,10 +16,32 @@ import (
 	"github.com/Laisky/one-api/common"
 	commonsse "github.com/Laisky/one-api/common/sse"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/model"
 )
+
+// Call is a function call of the history with its arguments as JSON text.
+type Call struct{ ID, Name, Arguments string }
+
+// HistoryCalls reads the function calls of a history message. Parameters: message is the
+// Chat message. Returns: the calls, or a refusal for a call that is no function call.
+func HistoryCalls(message *model.Message) ([]Call, error) {
+	calls := make([]Call, len(message.ToolCalls))
+	for i := range message.ToolCalls {
+		call := &message.ToolCalls[i]
+		if call.Function == nil {
+			return nil, errors.WithStack(adaptor.UnsupportedTool(call.CallerType()))
+		}
+		arguments, err := call.Function.ArgumentsJSON()
+		if err != nil {
+			return nil, errors.Wrap(err, "encode tool call")
+		}
+		calls[i] = Call{ID: call.Id, Name: call.Function.Name, Arguments: arguments}
+	}
+	return calls, nil
+}
 
 // failure reports a broken step as a gateway error. Parameters: err is the cause and
 // code names the step. Returns: the error (HTTP 500).

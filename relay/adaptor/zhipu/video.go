@@ -90,7 +90,6 @@ func VideoHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCo
 		if !validVideoID(payload.ID) || payload.TaskStatus == "FAIL" {
 			return openai.ErrorWrapper(errors.New("video creation was not accepted"), "invalid_video_response", http.StatusBadGateway), nil
 		}
-		c.Set(adaptor.AsyncVideoAcceptedKey, true)
 		asyncvideo.PersistTask(c, body)
 	}
 	if lg := gmw.GetLogger(c); lg != nil {

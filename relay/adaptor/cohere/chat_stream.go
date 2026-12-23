@@ -14,7 +14,7 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -82,7 +82,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelN
 	lg := gmw.GetLogger(c)
 	common.SetEventStreamHeaders(c)
 	stream := &chatStream{c: c, id: tracing.GenerateChatCompletionID(c), created: helper.GetTimestamp(), calls: map[int]*streamedCall{}}
-	readErr := nativeanswer.ReadEvents(c, resp.Body, func(event *chatEvent) {
+	readErr := nativeapi.ReadEvents(c, resp.Body, func(event *chatEvent) {
 		if err := stream.handle(event); err != nil {
 			lg.Error("error handling Cohere stream event", zap.String("event", event.Type), zap.Error(err))
 		}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/reasoningreplay"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -209,17 +210,13 @@ func convertMessage(message *model.Message) (ChatMessage, error) {
 			converted.ToolPlan += "\n"
 		}
 		converted.ToolPlan += text
-		for i := range message.ToolCalls {
-			call := &message.ToolCalls[i]
-			if call.Function == nil {
-				return converted, errors.WithStack(adaptor.UnsupportedTool(call.CallerType()))
-			}
-			arguments, err := call.Function.ArgumentsJSON()
-			if err != nil {
-				return converted, errors.Wrap(err, "encode tool call")
-			}
-			native := ChatToolCall{ID: call.Id, Type: "function"}
-			native.Function.Name, native.Function.Arguments = call.Function.Name, arguments
+		calls, err := nativeapi.HistoryCalls(message)
+		if err != nil {
+			return converted, err
+		}
+		for _, call := range calls {
+			native := ChatToolCall{ID: call.ID, Type: "function"}
+			native.Function.Name, native.Function.Arguments = call.Name, call.Arguments
 			converted.ToolCalls = append(converted.ToolCalls, native)
 		}
 		return converted, nil

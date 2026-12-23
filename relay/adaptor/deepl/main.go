@@ -10,7 +10,7 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/constant"
 	"github.com/Laisky/one-api/relay/constant/finishreason"
@@ -71,7 +71,7 @@ func ResponseDeepL2OpenAI(deeplResponse *Response) *openai.TextResponse {
 
 func StreamHandler(c *gin.Context, resp *http.Response, modelName string) *model.ErrorWithStatusCode {
 	var deeplResponse Response
-	if failed := nativeanswer.ReadJSON(resp, &deeplResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &deeplResponse); failed != nil {
 		return failed
 	}
 	fullTextResponse := StreamResponseDeepL2OpenAI(&deeplResponse)
@@ -96,7 +96,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string) *model
 
 func Handler(c *gin.Context, resp *http.Response, modelName string) *model.ErrorWithStatusCode {
 	var deeplResponse Response
-	if failed := nativeanswer.ReadJSON(resp, &deeplResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &deeplResponse); failed != nil {
 		return failed
 	}
 	if deeplResponse.Message != "" {
@@ -112,5 +112,5 @@ func Handler(c *gin.Context, resp *http.Response, modelName string) *model.Error
 	fullTextResponse := ResponseDeepL2OpenAI(&deeplResponse)
 	fullTextResponse.Model = modelName
 	fullTextResponse.Id = helper.GetResponseID(c)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse)
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse)
 }

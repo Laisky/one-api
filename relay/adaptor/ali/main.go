@@ -11,7 +11,7 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -78,7 +78,7 @@ func refusal(status int, message, code, requestID string) *model.ErrorWithStatus
 // charge, nil when the provider refused the request or its answer was lost.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var aliResponse EmbeddingResponse
-	if failed := nativeanswer.DecodeJSON(resp, &aliResponse); failed != nil {
+	if failed := nativeapi.DecodeJSON(resp, &aliResponse); failed != nil {
 		return failed, nil
 	}
 	if aliResponse.Code != "" {
@@ -86,7 +86,7 @@ func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStat
 	}
 	fullTextResponse := embeddingResponseAli2OpenAI(&aliResponse)
 	fullTextResponse.Model = c.GetString(ctxkey.RequestModel)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func embeddingResponseAli2OpenAI(response *EmbeddingResponse) *openai.EmbeddingResponse {
@@ -201,7 +201,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	var usage model.Usage
 	var calls openai_compatible.NativeStreamCalls
 	ended := false
-	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *ChatResponse) *openai.ChatCompletionsStreamResponse {
+	readErr := nativeapi.RelayEvents(c, resp.Body, func(event *ChatResponse) *openai.ChatCompletionsStreamResponse {
 		ended = ended || aliStreamEnded(event)
 		if event.Usage.InputTokens != 0 || event.Usage.OutputTokens != 0 {
 			applyAliStreamUsage(&usage, event.Usage)
@@ -215,7 +215,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		openai_compatible.ApplyReasoningFormat(c, &chunk.Choices[0].Delta)
 		return chunk
 	})
-	if failed := nativeanswer.EndStream(c, resp, readErr, ended, &usage); failed != nil {
+	if failed := nativeapi.EndStream(c, resp, readErr, ended, &usage); failed != nil {
 		return failed, nil
 	}
 	return nil, &usage
@@ -225,7 +225,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 // request context and resp the provider answer. Returns: any error, and the usage to
 // charge, nil when the provider refused the request or its answer was lost.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	responseBody, failed := nativeanswer.ReadBody(resp)
+	responseBody, failed := nativeapi.ReadBody(resp)
 	if failed != nil {
 		return failed, nil
 	}
@@ -234,7 +234,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 		zap.Int("response_bytes", len(responseBody)),
 	)
 	var aliResponse ChatResponse
-	if failed = nativeanswer.Decode(responseBody, &aliResponse); failed != nil {
+	if failed = nativeapi.Decode(responseBody, &aliResponse); failed != nil {
 		return failed, nil
 	}
 	if aliResponse.Code != "" {
@@ -249,5 +249,5 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 		openai_compatible.ApplyReasoningFormat(c, &fullTextResponse.Choices[i].Message)
 	}
 	openai.CompleteAnswerUsage(c, fullTextResponse)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }

@@ -17,7 +17,7 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -45,7 +45,7 @@ func refusal(status int, code, message string) *model.ErrorWithStatusCode {
 // when the provider refused the request or its answer was lost.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var envelope EmbeddingResponseP
-	if failed := nativeanswer.DecodeJSON(resp, &envelope); failed != nil {
+	if failed := nativeapi.DecodeJSON(resp, &envelope); failed != nil {
 		return failed, nil
 	}
 	tencentResponse := envelope.Response
@@ -54,7 +54,7 @@ func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStat
 	}
 	fullTextResponse := embeddingResponseTencent2OpenAI(&tencentResponse)
 	fullTextResponse.Model = c.GetString(ctxkey.RequestModel)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func embeddingResponseTencent2OpenAI(response *EmbeddingResponse) *openai.EmbeddingResponse {
@@ -150,7 +150,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string, prompt
 	var reported Usage
 	var calls openai_compatible.NativeStreamCalls
 	ended := false
-	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *ChatResponse) *openai.ChatCompletionsStreamResponse {
+	readErr := nativeapi.RelayEvents(c, resp.Body, func(event *ChatResponse) *openai.ChatCompletionsStreamResponse {
 		ended = ended || (len(event.Choices) > 0 && event.Choices[0].FinishReason != "")
 		reported = event.Usage.latest(reported)
 		chunk := streamResponseTencent2OpenAI(c, event, &calls)
@@ -164,7 +164,7 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string, prompt
 	})
 	receipt := model.Usage{PromptTokens: reported.PromptTokens, CompletionTokens: reported.CompletionTokens, TotalTokens: reported.TotalTokens}
 	usage := openai.CompleteTextUsage(c, receipt, generated.String(), false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
-	return nativeanswer.EndStream(c, resp, readErr, ended, usage), usage
+	return nativeapi.EndStream(c, resp, readErr, ended, usage), usage
 }
 
 // generatedText returns everything that the model generated in a message or a delta, for
@@ -196,7 +196,7 @@ func (u Usage) latest(earlier Usage) Usage {
 // usage.
 func Handler(c *gin.Context, resp *http.Response, modelName string, promptTokens int) (*model.ErrorWithStatusCode, *model.Usage) {
 	var envelope ChatResponseP
-	if failed := nativeanswer.ReadJSON(resp, &envelope); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &envelope); failed != nil {
 		return failed, nil
 	}
 	tencentResponse := envelope.Response
@@ -211,7 +211,7 @@ func Handler(c *gin.Context, resp *http.Response, modelName string, promptTokens
 		fullTextResponse.Usage = *openai.CompleteTextUsage(c, fullTextResponse.Usage, generatedText(message), false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
 		openai_compatible.ApplyReasoningFormat(c, message)
 	}
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func ParseConfig(config string) (appId int64, secretId string, secretKey string, err error) {

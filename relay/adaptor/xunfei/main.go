@@ -26,7 +26,7 @@ import (
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -286,7 +286,7 @@ func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 			usage.PromptTokens += xunfeiResponse.Payload.Usage.Text.PromptTokens
 			usage.CompletionTokens += xunfeiResponse.Payload.Usage.Text.CompletionTokens
 			usage.TotalTokens += xunfeiResponse.Payload.Usage.Text.TotalTokens
-			nativeanswer.RenderChunk(c, streamResponseXunfei2OpenAI(c, &xunfeiResponse, &called))
+			nativeapi.RenderChunk(c, streamResponseXunfei2OpenAI(c, &xunfeiResponse, &called))
 			return true
 		case <-stopChan:
 			if !providerEnded {
@@ -349,7 +349,7 @@ func bufferAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 	if empty {
 		return openai.ErrorWrapper(errors.New("xunfei answer ended without its last frame"), "xunfei_empty_response_detected", http.StatusInternalServerError), &response.Usage
 	}
-	return nativeanswer.WriteJSON(c, http.StatusOK, response), &response.Usage
+	return nativeapi.WriteJSON(c, http.StatusOK, response), &response.Usage
 }
 
 // xunfeiMakeRequest opens a Spark connection, sends the request and reads the answer in

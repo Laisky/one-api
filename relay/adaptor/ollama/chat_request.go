@@ -7,6 +7,7 @@ import (
 
 	"github.com/Laisky/one-api/common/image"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/reasoningreplay"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -112,24 +113,17 @@ func convertMessage(message *model.Message, names map[string]string) (Message, e
 				"content of type %q is not supported by the %s API of this channel; send text or images", part.Type, chatAPI))
 		}
 	}
-	for i := range message.ToolCalls {
-		call := &message.ToolCalls[i]
-		if call.Function == nil {
-			return converted, errors.WithStack(adaptor.UnsupportedTool(call.CallerType()))
-		}
-		arguments, err := call.Function.ArgumentsJSON()
-		if err != nil {
-			return converted, errors.Wrap(err, "encode tool call")
-		}
-		names[call.Id] = call.Function.Name
-		native := ToolCall{ID: call.Id}
-		native.Function.Index, native.Function.Name = i, call.Function.Name
+	calls, err := nativeapi.HistoryCalls(message)
+	for i, call := range calls {
+		names[call.ID] = call.Name
+		native := ToolCall{ID: call.ID}
+		native.Function.Index, native.Function.Name = i, call.Name
 		// The arguments are a JSON object here. Text that is none is wrapped in one, as
 		// for Claude, so that the model sees what it wrote.
-		native.Function.Arguments, _ = model.NormalizeClaudeToolInput([]byte(arguments))
+		native.Function.Arguments, _ = model.NormalizeClaudeToolInput([]byte(call.Arguments))
 		converted.ToolCalls = append(converted.ToolCalls, native)
 	}
-	return converted, nil
+	return converted, err
 }
 
 // toChat converts the message of an answer or a stream event to Chat's form. Every call

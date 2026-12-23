@@ -12,7 +12,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -108,7 +108,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	}
 
 	var palmResponse ChatResponse
-	if failed := nativeanswer.Decode(responseBody, &palmResponse); failed != nil {
+	if failed := nativeapi.Decode(responseBody, &palmResponse); failed != nil {
 		return failed, ""
 	}
 
@@ -123,7 +123,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		openai_compatible.MarkStreamInterrupted(c)
 	}
 
-	nativeanswer.RenderChunk(c, fullTextResponse)
+	nativeapi.RenderChunk(c, fullTextResponse)
 	openai_compatible.FinalizeStreamWithBridge(c, nil)
 
 	return nil, responseText
@@ -135,7 +135,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 // model. Returns: any error and the estimated usage.
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	var palmResponse ChatResponse
-	if failed := nativeanswer.ReadJSON(resp, &palmResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &palmResponse); failed != nil {
 		return failed, nil
 	}
 	if palmResponse.Error.Code != 0 || len(palmResponse.Candidates) == 0 {
@@ -147,5 +147,5 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	fullTextResponse := responsePaLM2OpenAI(&palmResponse)
 	fullTextResponse.Model = modelName
 	fullTextResponse.Usage = *openai.ResponseText2Usage(palmResponse.Candidates[0].Content, modelName, promptTokens)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }

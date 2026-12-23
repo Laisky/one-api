@@ -7,6 +7,7 @@ import (
 
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/reasoningreplay"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -110,18 +111,11 @@ func convertMessage(message *model.Message) (Message, error) {
 	case "assistant":
 		converted.ReasoningContent = reasoningreplay.Text(message)
 	}
-	for i := range message.ToolCalls {
-		call := &message.ToolCalls[i]
-		if call.Function == nil {
-			return converted, errors.WithStack(adaptor.UnsupportedTool(call.CallerType()))
-		}
-		arguments, err := call.Function.ArgumentsJSON()
-		if err != nil {
-			return converted, errors.Wrap(err, "encode tool call")
-		}
+	calls, err := nativeapi.HistoryCalls(message)
+	for _, call := range calls {
 		converted.ToolCalls = append(converted.ToolCalls, model.Tool{
-			Id: call.Id, Type: "function", Function: &model.Function{Name: call.Function.Name, Arguments: arguments},
+			Id: call.ID, Type: "function", Function: &model.Function{Name: call.Name, Arguments: call.Arguments},
 		})
 	}
-	return converted, nil
+	return converted, err
 }

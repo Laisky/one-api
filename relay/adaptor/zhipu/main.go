@@ -17,7 +17,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
 	commonsse "github.com/Laisky/one-api/common/sse"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -191,9 +191,9 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 			continue
 		}
 		chunk.Model = openai_compatible.ResponseModelName(c, chunk.Model)
-		nativeanswer.RenderChunk(c, chunk)
+		nativeapi.RenderChunk(c, chunk)
 	}
-	if failed := nativeanswer.EndStream(c, resp, readErr, ended, usage); failed != nil {
+	if failed := nativeapi.EndStream(c, resp, readErr, ended, usage); failed != nil {
 		return failed, nil
 	}
 	return nil, usage
@@ -204,7 +204,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 // to charge, nil when the provider refused the request or its answer was lost.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var zhipuResponse Response
-	if failed := nativeanswer.ReadJSON(resp, &zhipuResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &zhipuResponse); failed != nil {
 		return failed, nil
 	}
 	if !zhipuResponse.Success {
@@ -221,7 +221,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 	fullTextResponse := responseZhipu2OpenAI(&zhipuResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "chatglm")
 	openai.CompleteAnswerUsage(c, fullTextResponse)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 // EmbeddingsHandler converts an embedding answer. Parameters: c is the request context and
@@ -229,11 +229,11 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 // answer was lost.
 func EmbeddingsHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var zhipuResponse EmbeddingResponse
-	if failed := nativeanswer.ReadJSON(resp, &zhipuResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &zhipuResponse); failed != nil {
 		return failed, nil
 	}
 	fullTextResponse := embeddingResponseZhipu2OpenAI(&zhipuResponse)
-	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func isOCRModel(modelName string) bool {

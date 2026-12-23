@@ -15,7 +15,7 @@ import (
 	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -46,7 +46,7 @@ func ImageHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCo
 	}
 
 	var aliTaskResponse TaskResponse
-	if failed := nativeanswer.ReadJSON(resp, &aliTaskResponse); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &aliTaskResponse); failed != nil {
 		return failed, nil
 	}
 

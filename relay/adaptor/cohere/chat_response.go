@@ -10,7 +10,7 @@ import (
 
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
-	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/meta"
@@ -129,7 +129,7 @@ func failedGeneration(detail string) *model.ErrorWithStatusCode {
 // charge, which is present whenever the provider generated something.
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
 	var reply chatReply
-	if failed := nativeanswer.ReadJSON(resp, &reply); failed != nil {
+	if failed := nativeapi.ReadJSON(resp, &reply); failed != nil {
 		return failed, nil
 	}
 	var failure string
@@ -139,7 +139,7 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		return model.NewUpstreamError(resp.StatusCode, failure, model.ErrorType(failure), resp.StatusCode), nil
 	}
 	var message chatReplyMessage
-	if failed := nativeanswer.Decode(reply.Message, &message); failed != nil {
+	if failed := nativeapi.Decode(reply.Message, &message); failed != nil {
 		return failed, nil
 	}
 
@@ -159,7 +159,7 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		Choices: []openai.TextResponseChoice{{Message: answer, FinishReason: chatFinishReason(reply.FinishReason)}},
 		Usage:   *usage,
 	}
-	return nativeanswer.WriteJSON(c, resp.StatusCode, completion), usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, completion), usage
 }
 
 // convertReplyMessage converts the assistant message of a buffered answer. Thinking

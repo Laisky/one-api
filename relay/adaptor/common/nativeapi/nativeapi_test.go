@@ -1,4 +1,4 @@
-package nativeanswer
+package nativeapi
 
 import (
 	"errors"
