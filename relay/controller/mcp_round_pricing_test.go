@@ -5,15 +5,18 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 )
 
@@ -347,4 +350,36 @@ func TestMCPRoundIsFundedOnTopOfFinishedRounds(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestMCPRoundQuoteOmitsNoPriceOrLimit proves two parts of the hold before a tool round. A
+// model name in another spelling than the price list's is quoted at the default price, also
+// where the provider meters cache writes. An answer without a limit is quoted at the largest
+// limit that is known, for the request as a whole as for the round alone.
+func TestMCPRoundQuoteOmitsNoPriceOrLimit(t *testing.T) {
+	body, finished := []byte(`{}`), &relaymodel.Usage{PromptTokens: 10, CompletionTokens: 10}
+
+	const respelled = "GPT-5.6-Sol"
+	c, _, _ := protocolContext(t, channeltype.OpenAI, respelled, "/v1/chat/completions", "{}", "", 1_000_000, 1, false, nil)
+	m := metalib.GetByContext(c)
+	m.OriginModelName, m.ActualModelName = respelled, respelled
+	require.True(t, promptCacheContractFor(m, respelled).meteredAutomaticWrites(), "the case needs a host that meters cache writes")
+	round, total, err := quotePreparedRound(c, m, respelled, 100_000, 10, 1, body, finished)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, round, int64(125_000), "2.5 USD per million tokens")
+	require.GreaterOrEqual(t, total, round)
+
+	// The channel states 5,000 tokens, which only prices an answer, and Anthropic more.
+	const limited = "claude-haiku-5-5"
+	published, _ := pricing.ResolveModelMetadata(limited, &anthropic.Adaptor{}, time.Now())
+	require.Greater(t, published.MaxOutputTokens, int32(5_000))
+	local := model.ModelConfigLocal{Ratio: 1, CompletionRatio: 2, MaxTokens: 5_000,
+		Tiers: []model.ModelRatioTierLocal{{InputTokenThreshold: 1_000_000, Ratio: 2, CompletionRatio: 2}}}
+	c, _, _ = protocolContext(t, channeltype.Anthropic, limited, "/v1/messages", "{}", "", 1_000_000, 1, false, &local)
+	m = metalib.GetByContext(c)
+	m.OriginModelName, m.ActualModelName = limited, limited
+	round, total, err = quotePreparedRound(c, m, limited, 100, 0, 1, body, finished)
+	require.NoError(t, err)
+	require.EqualValues(t, 100+2*int64(published.MaxOutputTokens), round)
+	require.EqualValues(t, round+10+2*10, total)
 }

@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"cmp"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -27,8 +26,8 @@ func quoteMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, round m
 	input.Usage = requestedProcessingUsage(round.body, &relaymodel.Usage{PromptTokens: round.promptTokens})
 	measured := measuredGooglePrompt(c, meta, round.promptTokens)
 	contract := promptCacheContractFor(meta, modelName)
-	cfg, _ := pricing.ResolveModelConfigRatioOnly(modelName, input.ChannelModelConfigs, input.PricingAdaptor, meta.StartTime)
-	if contract.completeAdmission(cfg) {
+	cfg, known := pricing.ResolveModelConfigRatioOnly(modelName, input.ChannelModelConfigs, input.PricingAdaptor, meta.StartTime)
+	if known && contract.completeAdmission(cfg) { // an unknown model has the default price
 		cache, err := decideTierAdmissionCacheWrites(meta, modelName, json.RawMessage(round.body))
 		if err != nil {
 			return 0, 0, true, errors.Wrap(err, "inspect prepared MCP cache controls")
@@ -107,13 +106,12 @@ func quoteMCPTierRound(input quotautil.ComputeInput, round mcpRound, options quo
 		}
 		prompt += bucket
 	}
-	// The quote of the round resolved a missing limit itself. Here it is needed to add the
-	// output that the earlier rounds produced, never their limits.
-	maxOutput, count := round.maxOutput, cmp.Or(round.count, 1)
-	if maxOutput == 0 && input.GroupRatio != 0 {
-		maxOutput = knownOutputLimit(input)
+	if input.GroupRatio == 0 {
+		return quote, accumulated.ToolsCost, nil
 	}
-	if count < 1 || maxOutput > math.MaxInt/count || maxOutput*count > math.MaxInt-accumulated.CompletionTokens {
+	// What the earlier rounds produced comes on top of the limit of this one.
+	output, err := quotautil.AdmittedOutputTokens(input, round.maxOutput, round.count)
+	if err != nil || output > math.MaxInt-accumulated.CompletionTokens {
 		return 0, 0, errors.New("accumulated MCP output exceeds integer range")
 	}
 	usage := *accumulated
@@ -125,7 +123,7 @@ func quoteMCPTierRound(input quotautil.ComputeInput, round mcpRound, options quo
 	}
 	input.Usage = &usage
 	options.OutputCount = 1
-	total, _, err := quotautil.EstimateTierAdmission(input, accumulated.CompletionTokens+maxOutput*count, 0, options)
+	total, _, err := quotautil.EstimateTierAdmission(input, accumulated.CompletionTokens+output, 0, options)
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "quote accumulated MCP tier allowance")
 	}
@@ -133,20 +131,6 @@ func quoteMCPTierRound(input quotautil.ComputeInput, round mcpRound, options quo
 		return 0, 0, errors.New("accumulated MCP cost exceeds integer range")
 	}
 	return quote, total + accumulated.ToolsCost, nil
-}
-
-// knownOutputLimit returns the output limit that the channel's configuration or the
-// published metadata of the model of input states, or 0.
-func knownOutputLimit(input quotautil.ComputeInput) int {
-	cfg, _ := pricing.ResolveModelConfig(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
-	if cfg.MaxOutputTokens > 0 {
-		return int(cfg.MaxOutputTokens)
-	}
-	if cfg.MaxTokens > 0 {
-		return int(cfg.MaxTokens)
-	}
-	cfg, _ = pricing.ResolveModelMetadata(input.ModelName, input.PricingAdaptor, input.RequestTime)
-	return int(cfg.MaxOutputTokens)
 }
 
 // reserveMCPRoundQuota holds the larger independent-round delta and

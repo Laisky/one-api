@@ -99,7 +99,7 @@ func EstimateTierAdmission(input ComputeInput, maxOutputTokens int, bufferTokens
 	if input.GroupRatio == 0 {
 		return 0, true, nil
 	}
-	maxOutputTokens, err := admittedOutputTokens(input, maxOutputTokens, options.OutputCount)
+	maxOutputTokens, err := AdmittedOutputTokens(input, maxOutputTokens, options.OutputCount)
 	if err != nil {
 		return 0, true, errors.WithStack(err)
 	}
@@ -123,13 +123,13 @@ func EstimateTierAdmission(input ComputeInput, maxOutputTokens int, bufferTokens
 	return int64(math.Ceil(highest)), true, nil
 }
 
-// admittedOutputTokens bounds the output of a whole request. Parameters: input
+// AdmittedOutputTokens bounds the output of a whole request. Parameters: input
 // identifies the model, limit is the request's own limit per answer (0 for none)
 // and count its number of answers (0 for one). Returns: the bound, or an error when
 // nothing bounds the output or the product overflows. Channel MaxTokens may be a
 // pricing estimate, not an enforced upstream limit, so a request without a limit
 // covers the provider's published output bound as well as a local override.
-func admittedOutputTokens(input ComputeInput, limit, count int) (int, error) {
+func AdmittedOutputTokens(input ComputeInput, limit, count int) (int, error) {
 	if limit == 0 {
 		full, _ := pricing.ResolveModelConfig(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
 		provider, _ := pricing.ResolveModelMetadata(input.ModelName, input.PricingAdaptor, input.RequestTime)
