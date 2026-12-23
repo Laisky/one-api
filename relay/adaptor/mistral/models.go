@@ -59,7 +59,7 @@ var magistralReasoningEfforts = []string{"low", "medium", "high"}
 // https://docs.mistral.ai/models/leanstral-1-5
 // https://docs.mistral.ai/resources/changelogs
 // https://docs.mistral.ai/inference/conversations/reasoning
-var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
+var ModelRatios = withPriorityTier(withReplacementPrices(adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 
 	// codestral models.
 	"codestral-2508": {
@@ -110,9 +110,6 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 
 	// devstral models.
 	"devstral-2512": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               262144,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -121,24 +118,18 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-2-123B-Instruct-2512",
-		Description:                 "Devstral 2 (2025-12) 123B agentic coding (text-to-text) model with 256k context. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Devstral 2 (2025-12) 123B agentic coding (text-to-text) model with 256k context. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5).",
 	},
 	"devstral-medium-2507": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
 		OutputModalities:            textOnlyModalities,
 		SupportedFeatures:           chatFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Devstral Medium 2025-07 agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Devstral Medium 2025-07 agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31.",
 	},
 	"devstral-medium-latest": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               262144,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -147,12 +138,9 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-2-123B-Instruct-2512",
-		Description:                 "Devstral Medium agentic coding model (alias for the latest release; currently devstral-2512). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Devstral Medium agentic coding model (alias for the latest release; currently devstral-2512).",
 	},
 	"devstral-small-2507": {
-		Ratio:                       0.15 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.015 * ratio.MilliTokensUsd,
-		CompletionRatio:             0.6 / 0.15,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -161,12 +149,9 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-Small-2507",
-		Description:                 "Devstral Small 2025-07 open-weight agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Small 4.",
+		Description:                 "Devstral Small 2025-07 open-weight agentic coding model. Deprecated 2026-02-27; RETIRED 2026-05-31.",
 	},
 	"devstral-small-latest": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             textOnlyModalities,
@@ -175,7 +160,7 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Devstral-Small-2507",
-		Description:                 "Devstral Small agentic coding model (alias for the latest release; currently devstral-small-2507). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Devstral Small agentic coding model (alias for the latest release; currently devstral-small-2507).",
 	},
 
 	// labs models.
@@ -195,9 +180,6 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 
 	// magistral models.
 	"magistral-medium-2509": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -205,12 +187,9 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedFeatures:           reasoningFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
 		SupportedReasoningEfforts:   magistralReasoningEfforts,
-		Description:                 "Magistral Medium 1.2 reasoning model snapshot 2509 with native vision and tool use. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Magistral Medium 1.2 reasoning model snapshot 2509 with native vision and tool use. Deprecated 2026-05-22; retires 2026-07-31 (replaced by Mistral Medium 3.5).",
 	},
 	"magistral-medium-latest": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -218,7 +197,7 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedFeatures:           reasoningFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
 		SupportedReasoningEfforts:   magistralReasoningEfforts,
-		Description:                 "Magistral Medium reasoning model (alias for the latest release; currently magistral-medium-2509, which is deprecated 2026-05-22 and retires 2026-07-31, replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Magistral Medium reasoning model (alias for the latest release; currently magistral-medium-2509, which is deprecated 2026-05-22 and retires 2026-07-31, replaced by Mistral Medium 3.5).",
 	},
 	"magistral-small-2509": {
 		Ratio:                       0.5 * ratio.MilliTokensUsd,
@@ -350,16 +329,13 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 	"mistral-large-4-0":    large4ModelConfig(),
 	"mistral-large-latest": large4LatestModelConfig(),
 	"mistral-medium-2508": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
 		OutputModalities:            textOnlyModalities,
 		SupportedFeatures:           chatFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Mistral Medium 3.1 (2025-08) multimodal chat model with 128k context. Deprecated 2026-05-22; retires 2026-08-31 (replaced by Mistral Medium 3.5). Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Mistral Medium 3.1 (2025-08) multimodal chat model with 128k context. Deprecated 2026-05-22; retires 2026-08-31 (replaced by Mistral Medium 3.5).",
 	},
 	"mistral-medium-2604": {
 		Ratio:                       1.5 * ratio.MilliTokensUsd, // $1.50 input
@@ -401,9 +377,6 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		CachedInputRatio:            .15 * ratio.MilliTokensUsd,
 	},
 	"mistral-small-2506": {
-		Ratio:                       0.15 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.015 * ratio.MilliTokensUsd,
-		CompletionRatio:             0.6 / 0.15,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -412,7 +385,7 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
-		Description:                 "Mistral Small 3.2 24B open-weight multimodal chat model snapshot 2506. Deprecated 2026-04-30; retires 2026-07-31. Mistral bills a retired name at the price of its replacement, Mistral Small 4.",
+		Description:                 "Mistral Small 3.2 24B open-weight multimodal chat model snapshot 2506. Deprecated 2026-04-30; retires 2026-07-31.",
 	},
 	"mistral-small-2603": {
 		Ratio:                       0.15 * ratio.MilliTokensUsd, // $0.15 input
@@ -462,9 +435,6 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 
 	// pixtral models.
 	"pixtral-large-2411": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
@@ -473,19 +443,16 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedSamplingParameters: commonSamplingParams,
 		Quantization:                "bf16",
 		HuggingFaceID:               "mistralai/Pixtral-Large-Instruct-2411",
-		Description:                 "Pixtral Large 2024-11 124B open-weight multimodal vision-language model. Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Pixtral Large 2024-11 124B open-weight multimodal vision-language model. Deprecated 2026-02-27; RETIRED 2026-05-31.",
 	},
 	"pixtral-large-latest": {
-		Ratio:                       1.5 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.15 * ratio.MilliTokensUsd,
-		CompletionRatio:             7.5 / 1.5,
 		ContextLength:               131072,
 		MaxOutputTokens:             8192,
 		InputModalities:             multimodalInputModalities,
 		OutputModalities:            textOnlyModalities,
 		SupportedFeatures:           chatFeatures,
 		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Pixtral Large 124B multimodal vision-language model (alias for pixtral-large-2411). Deprecated 2026-02-27; RETIRED 2026-05-31. Mistral bills a retired name at the price of its replacement, Mistral Medium 3.5.",
+		Description:                 "Pixtral Large 124B multimodal vision-language model (alias for pixtral-large-2411). Deprecated 2026-02-27; RETIRED 2026-05-31.",
 	},
 
 	// voxtral models.
@@ -588,7 +555,7 @@ var ModelRatios = withPriorityTier(adaptor.JoinModelCatalogs(map[string]adaptor.
 		SupportedSamplingParameters: []string{"temperature", "top_p", "max_tokens", "stop", "response_format", "tools", "tool_choice", "reasoning_effort"},
 		Description:                 "Mistral-hosted GLM 5.3 Flash, generally available since 2026-10-22, with text/image input, 1M context and 128K maximum output. Mistral USD/M input/cache/output: 0.15/0.03/0.50. Native low/high/max reasoning; no unsupported none value or undocumented default is advertised.",
 	},
-}))
+})))
 
 // ModelList derived from ModelRatios for backward compatibility
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)

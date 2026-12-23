@@ -7,7 +7,7 @@
 package toolnamesafe
 
 import (
-	"encoding/hex"
+	"fmt"
 	"hash/fnv"
 	"regexp"
 
@@ -40,34 +40,14 @@ func SanitizeToolName(name string) (sanitized string, changed bool) {
 	return cleaned, cleaned != name
 }
 
-// collisionSuffix derives a stable 8-character hexadecimal suffix from the
-// original name, used to break ties when two different originals collapse to
-// the same sanitized base.
-func collisionSuffix(original string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(original))
-	var buf [4]byte
-	sum := h.Sum32()
-	buf[0] = byte(sum >> 24)
-	buf[1] = byte(sum >> 16)
-	buf[2] = byte(sum >> 8)
-	buf[3] = byte(sum)
-	return hex.EncodeToString(buf[:])
-}
-
-// applyCollisionSuffix appends a deterministic suffix derived from original so
-// the final identifier remains unique even after multiple collisions, while
-// staying within MaxToolNameLen bytes.
+// applyCollisionSuffix makes a sanitized name unique when two different originals collapse
+// to the same one. Parameters: base is the sanitized name and original the client's.
+// Returns: base with a stable hash of original, within MaxToolNameLen bytes.
 func applyCollisionSuffix(base, original string) string {
-	suffix := "_" + collisionSuffix(original)
-	maxBase := MaxToolNameLen - len(suffix)
-	if maxBase < 0 {
-		maxBase = 0
-	}
-	if len(base) > maxBase {
-		base = base[:maxBase]
-	}
-	return base + suffix
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(original))
+	suffix := fmt.Sprintf("_%08x", hash.Sum32())
+	return base[:min(len(base), MaxToolNameLen-len(suffix))] + suffix
 }
 
 // ReserveClaudeToolNames reserves already valid function names in the expanded
@@ -75,7 +55,10 @@ func applyCollisionSuffix(base, original string) string {
 // already sanitized request. A new local slot can also displace a provisional
 // alias from the first, unexpanded conversion.
 func ReserveClaudeToolNames(c *gin.Context, tools []model.ClaudeTool) {
-	names, _ := getOrInitToolNameMap(c)
+	names := toolNameMap(c)
+	if names == nil {
+		names = map[string]string{}
+	}
 	for _, tool := range tools {
 		if name, changed := SanitizeToolName(tool.Name); name != "" && !changed {
 			names[name] = name
@@ -104,7 +87,10 @@ func SanitizeRequestToolNames(c *gin.Context, request *model.GeneralOpenAIReques
 		return 0
 	}
 
-	revMap, _ := getOrInitToolNameMap(c)
+	revMap := toolNameMap(c)
+	if revMap == nil {
+		revMap = map[string]string{}
+	}
 	rewrites := 0
 
 	register := func(original string) string {
@@ -200,17 +186,10 @@ func renameToolChoice(choice map[string]any, rename func(string) string) {
 // allowing callers that emit raw upstream JSON to detect when they must
 // re-marshal a chunk before forwarding.
 func RestoreToolCallNames(c *gin.Context, toolCalls []model.Tool) bool {
-	if len(toolCalls) == 0 {
-		return false
-	}
-	mp, ok := lookupToolNameMap(c)
-	if !ok {
-		return false
-	}
-	changed := false
+	names, changed := toolNameMap(c), false
 	for i := range toolCalls {
 		for _, name := range toolNames(&toolCalls[i]) {
-			if original, found := mp[*name]; found && original != *name {
+			if original, found := names[*name]; found && original != *name {
 				*name = original
 				changed = true
 			}
@@ -223,46 +202,19 @@ func RestoreToolCallNames(c *gin.Context, toolCalls []model.Tool) bool {
 // identifier. It returns the input unchanged when no map exists or no entry
 // matches.
 func RestoreToolName(c *gin.Context, sanitized string) string {
-	if sanitized == "" {
-		return sanitized
-	}
-	mp, ok := lookupToolNameMap(c)
-	if !ok {
-		return sanitized
-	}
-	if orig, found := mp[sanitized]; found {
-		return orig
+	if original, found := toolNameMap(c)[sanitized]; found {
+		return original
 	}
 	return sanitized
 }
 
-// getOrInitToolNameMap fetches the per-request rename table from c, creating
-// it on demand. The second return value reports whether a pre-existing map was
-// found.
-func getOrInitToolNameMap(c *gin.Context) (map[string]string, bool) {
+// toolNameMap returns the rename table (sanitized to original) of the request. Parameters:
+// c is the request context or nil. Returns: the table, or nil when no name was changed.
+func toolNameMap(c *gin.Context) map[string]string {
 	if c == nil {
-		return map[string]string{}, false
+		return nil
 	}
-	if raw, exists := c.Get(ctxkey.ToolNameSanitizeMap); exists {
-		if mp, ok := raw.(map[string]string); ok {
-			return mp, true
-		}
-	}
-	return map[string]string{}, false
-}
-
-// lookupToolNameMap returns the rename table when one has been published on c.
-func lookupToolNameMap(c *gin.Context) (map[string]string, bool) {
-	if c == nil {
-		return nil, false
-	}
-	raw, exists := c.Get(ctxkey.ToolNameSanitizeMap)
-	if !exists {
-		return nil, false
-	}
-	mp, ok := raw.(map[string]string)
-	if !ok || len(mp) == 0 {
-		return nil, false
-	}
-	return mp, true
+	raw, _ := c.Get(ctxkey.ToolNameSanitizeMap)
+	names, _ := raw.(map[string]string)
+	return names
 }
