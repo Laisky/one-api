@@ -26,6 +26,7 @@ import (
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -241,15 +242,15 @@ func buildXunfeiAuthUrl(hostUrl string, apiKey, apiSecret string) (string, error
 	return callUrl, nil
 }
 
-// StreamHandler asks Spark and streams its answer. Parameters: c is the request context,
-// meta the attempt, textRequest the Chat request, and appId, apiSecret and apiKey the
-// account. Returns: any error, and the usage of the answer.
-func StreamHandler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpenAIRequest, appId string, apiSecret string, apiKey string) (*model.ErrorWithStatusCode, *model.Usage) {
+// Handler asks Spark and renders its answer as one chat completion or as a stream.
+// Parameters: c is the request context, meta the attempt, textRequest the Chat request, and
+// appId, apiSecret and apiKey the account. Returns: any error, and the usage of the answer.
+func Handler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpenAIRequest, appId string, apiSecret string, apiKey string) (*model.ErrorWithStatusCode, *model.Usage) {
 	domain, authUrl, err := getXunfeiAuthUrl(meta.Config.APIVersion, apiKey, apiSecret)
 	if err != nil {
 		return openai.ErrorWrapper(err, "xunfei_auth_url_failed", http.StatusInternalServerError), nil
 	}
-	return relayAnswer(c, textRequest, domain, authUrl, appId, true)
+	return relayAnswer(c, textRequest, domain, authUrl, appId, meta.IsStream)
 }
 
 // relayAnswer sends the request to Spark and renders the answer. The provider connection
@@ -275,7 +276,6 @@ func relayAnswer(c *gin.Context, textRequest model.GeneralOpenAIRequest, domain,
 // connection. Returns: no error, and the usage that Spark reports in its last frame,
 // which is empty when the client leaves before it.
 func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan bool) (*model.ErrorWithStatusCode, *model.Usage) {
-	lg := gmw.GetLogger(c)
 	common.SetEventStreamHeaders(c)
 	var usage model.Usage
 	called, providerEnded := 0, false
@@ -286,11 +286,7 @@ func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 			usage.PromptTokens += xunfeiResponse.Payload.Usage.Text.PromptTokens
 			usage.CompletionTokens += xunfeiResponse.Payload.Usage.Text.CompletionTokens
 			usage.TotalTokens += xunfeiResponse.Payload.Usage.Text.TotalTokens
-			response := streamResponseXunfei2OpenAI(c, &xunfeiResponse, &called)
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("error rendering stream response", zap.Error(err))
-				return true
-			}
+			nativeanswer.RenderChunk(c, streamResponseXunfei2OpenAI(c, &xunfeiResponse, &called))
 			return true
 		case <-stopChan:
 			if !providerEnded {
@@ -306,17 +302,6 @@ func streamAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 		}
 	})
 	return nil, &usage
-}
-
-// Handler asks Spark and renders its answer as one chat completion. Parameters: c is the
-// request context, meta the attempt, textRequest the Chat request, and appId, apiSecret
-// and apiKey the account. Returns: any error, and the usage of the answer.
-func Handler(c *gin.Context, meta *meta.Meta, textRequest model.GeneralOpenAIRequest, appId string, apiSecret string, apiKey string) (*model.ErrorWithStatusCode, *model.Usage) {
-	domain, authUrl, err := getXunfeiAuthUrl(meta.Config.APIVersion, apiKey, apiSecret)
-	if err != nil {
-		return openai.ErrorWrapper(err, "xunfei_auth_url_failed", http.StatusInternalServerError), nil
-	}
-	return relayAnswer(c, textRequest, domain, authUrl, appId, false)
 }
 
 // bufferAnswer collects the frames of a Spark answer and renders one chat completion.
@@ -364,15 +349,7 @@ func bufferAnswer(c *gin.Context, dataChan <-chan ChatResponse, stopChan <-chan 
 	if empty {
 		return openai.ErrorWrapper(errors.New("xunfei answer ended without its last frame"), "xunfei_empty_response_detected", http.StatusInternalServerError), &response.Usage
 	}
-	jsonResponse, err := json.Marshal(response)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), &response.Usage
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	if _, err := c.Writer.Write(jsonResponse); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &response.Usage
-	}
-	return nil, &response.Usage
+	return nativeanswer.WriteJSON(c, http.StatusOK, response), &response.Usage
 }
 
 // xunfeiMakeRequest opens a Spark connection, sends the request and reads the answer in

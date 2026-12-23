@@ -2,7 +2,6 @@ package cohere
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 
@@ -14,8 +13,8 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
-	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -83,7 +82,11 @@ func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelN
 	lg := gmw.GetLogger(c)
 	common.SetEventStreamHeaders(c)
 	stream := &chatStream{c: c, id: tracing.GenerateChatCompletionID(c), created: helper.GetTimestamp(), calls: map[int]*streamedCall{}}
-	readErr := stream.read(resp.Body)
+	readErr := nativeanswer.ReadEvents(c, resp.Body, func(event *chatEvent) {
+		if err := stream.handle(event); err != nil {
+			lg.Error("error handling Cohere stream event", zap.String("event", event.Type), zap.Error(err))
+		}
+	})
 	if readErr != nil {
 		lg.Error("error reading Cohere stream", zap.Error(readErr))
 	}
@@ -114,42 +117,6 @@ func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelN
 		return failure, usage
 	}
 	return nil, usage
-}
-
-// read consumes the events of the stream. Parameters: body is the provider response.
-// Returns: the transport error that interrupted it, or nil at its end.
-func (s *chatStream) read(body io.Reader) error {
-	lg := gmw.GetLogger(s.c)
-	reader := commonsse.NewLineReader(body, commonsse.DefaultLineBufferSize)
-	for {
-		line, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return errors.Wrap(err, "read Cohere stream")
-		}
-		if line.Kind != commonsse.LineKindData && !line.Oversized {
-			continue // the event name is repeated in the data
-		}
-		var event chatEvent
-		if line.Oversized {
-			err = json.NewDecoder(line.Large).Decode(&event)
-		} else {
-			payload := strings.TrimSpace(strings.TrimPrefix(line.Text(), "data:"))
-			if payload == "" || payload == "[DONE]" {
-				continue
-			}
-			err = json.Unmarshal([]byte(payload), &event)
-		}
-		if err != nil {
-			lg.Error("error unmarshalling Cohere stream event", zap.Error(err))
-			continue
-		}
-		if err := s.handle(&event); err != nil {
-			lg.Error("error handling Cohere stream event", zap.String("event", event.Type), zap.Error(err))
-		}
-	}
 }
 
 // handle converts one event. Parameters: event is the decoded event. Returns: a

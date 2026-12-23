@@ -1,8 +1,6 @@
 package ali
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 
@@ -11,10 +9,9 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
-	commonsse "github.com/Laisky/one-api/common/sse"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -69,38 +66,27 @@ func ConvertImageRequest(request model.ImageRequest) *ImageRequest {
 	return &imageRequest
 }
 
+// refusal reports a failure that DashScope describes in its answer. Parameters: status is
+// the HTTP status of the answer, and message, code and requestID are its fields. Returns:
+// an error marked as the provider's, because its code may read like one of ours.
+func refusal(status int, message, code, requestID string) *model.ErrorWithStatusCode {
+	return model.NewUpstreamError(status, message, model.ErrorType(code), code, model.WithUpstreamErrorParam(requestID))
+}
+
+// EmbeddingHandler converts a DashScope text-embedding answer. Parameters: c is the
+// request context and resp the provider answer. Returns: any error, and the usage to
+// charge, nil when the provider refused the request or its answer was lost.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var aliResponse EmbeddingResponse
-	err := json.NewDecoder(resp.Body).Decode(&aliResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeanswer.DecodeJSON(resp, &aliResponse); failed != nil {
+		return failed, nil
 	}
-
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-
 	if aliResponse.Code != "" {
-		// The provider reported the failure, so keep its fields and mark the
-		// error FromUpstream (a provider "one_api_error" code is not ours).
-		return model.NewUpstreamError(resp.StatusCode, aliResponse.Message, model.ErrorType(aliResponse.Code), aliResponse.Code,
-			model.WithUpstreamErrorParam(aliResponse.RequestId)), nil
+		return refusal(resp.StatusCode, aliResponse.Message, aliResponse.Code, aliResponse.RequestId), nil
 	}
-	requestModel := c.GetString(ctxkey.RequestModel)
 	fullTextResponse := embeddingResponseAli2OpenAI(&aliResponse)
-	fullTextResponse.Model = requestModel
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	fullTextResponse.Model = c.GetString(ctxkey.RequestModel)
+	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func embeddingResponseAli2OpenAI(response *EmbeddingResponse) *openai.EmbeddingResponse {
@@ -213,95 +199,46 @@ func streamResponseAli2OpenAI(aliResponse *ChatResponse, calls *openai_compatibl
 // the usage to charge, which DashScope repeats with the running counts in every event.
 func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var usage model.Usage
-	lg := gmw.GetLogger(c)
-	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
-
-	common.SetEventStreamHeaders(c)
-
-	var streamErr error
 	var calls openai_compatible.NativeStreamCalls
-	providerEnded := false
-	for {
-		line, err := lineReader.Next()
-		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				streamErr = err
-			}
-			break
+	ended := false
+	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *ChatResponse) *openai.ChatCompletionsStreamResponse {
+		ended = ended || aliStreamEnded(event)
+		if event.Usage.InputTokens != 0 || event.Usage.OutputTokens != 0 {
+			applyAliStreamUsage(&usage, event.Usage)
 		}
-
-		var aliResponse ChatResponse
-		if line.Oversized {
-			err = json.NewDecoder(line.Large).Decode(&aliResponse)
-		} else {
-			data, isData := strings.CutPrefix(line.Text(), "data:")
-			if !isData {
-				continue
-			}
-			err = json.Unmarshal([]byte(data), &aliResponse)
+		chunk := streamResponseAli2OpenAI(event, &calls)
+		if chunk == nil {
+			return nil
 		}
-		if err != nil {
-			lg.Error("error unmarshalling stream response", zap.Error(err))
-			continue
-		}
-		providerEnded = providerEnded || aliStreamEnded(&aliResponse)
-		if aliResponse.Usage.InputTokens != 0 || aliResponse.Usage.OutputTokens != 0 {
-			applyAliStreamUsage(&usage, aliResponse.Usage)
-		}
-		response := streamResponseAli2OpenAI(&aliResponse, &calls)
-		if response == nil {
-			continue
-		}
-		response.Model = openai_compatible.ResponseModelName(c, response.Model)
-		toolnamesafe.RestoreToolCallNames(c, response.Choices[0].Delta.ToolCalls)
-		openai_compatible.ApplyReasoningFormat(c, &response.Choices[0].Delta)
-		if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-			lg.Error("error rendering response", zap.Error(err))
-		}
-	}
-
-	if streamErr != nil {
-		lg.Error("error reading stream", zap.Error(streamErr))
-	}
-	// A read error or EOF before the provider's end event is an interruption;
-	// report it so a Claude client never sees the stream as complete.
-	if streamErr != nil || !providerEnded {
-		openai_compatible.MarkStreamInterrupted(c)
-	}
-
-	openai_compatible.FinalizeStreamWithBridge(c, &usage)
-
-	err := resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
+		chunk.Model = openai_compatible.ResponseModelName(c, chunk.Model)
+		toolnamesafe.RestoreToolCallNames(c, chunk.Choices[0].Delta.ToolCalls)
+		openai_compatible.ApplyReasoningFormat(c, &chunk.Choices[0].Delta)
+		return chunk
+	})
+	if failed := nativeanswer.EndStream(c, resp, readErr, ended, &usage); failed != nil {
+		return failed, nil
 	}
 	return nil, &usage
 }
 
+// Handler converts a buffered DashScope answer to a chat completion. Parameters: c is the
+// request context and resp the provider answer. Returns: any error, and the usage to
+// charge, nil when the provider refused the request or its answer was lost.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	lg := gmw.GetLogger(c)
-	var aliResponse ChatResponse
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError), nil
+	responseBody, failed := nativeanswer.ReadBody(resp)
+	if failed != nil {
+		return failed, nil
 	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-	lg.Debug("received Ali upstream response",
+	gmw.GetLogger(c).Debug("received Ali upstream response",
 		zap.Int("status_code", resp.StatusCode),
 		zap.Int("response_bytes", len(responseBody)),
 	)
-	err = json.Unmarshal(responseBody, &aliResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	var aliResponse ChatResponse
+	if failed = nativeanswer.Decode(responseBody, &aliResponse); failed != nil {
+		return failed, nil
 	}
 	if aliResponse.Code != "" {
-		// The provider reported the failure, so keep its fields and mark the
-		// error FromUpstream (a provider "one_api_error" code is not ours).
-		return model.NewUpstreamError(resp.StatusCode, aliResponse.Message, model.ErrorType(aliResponse.Code), aliResponse.Code,
-			model.WithUpstreamErrorParam(aliResponse.RequestId)), nil
+		return refusal(resp.StatusCode, aliResponse.Message, aliResponse.Code, aliResponse.RequestId), nil
 	}
 	fullTextResponse := responseAli2OpenAI(&aliResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "qwen")
@@ -312,15 +249,5 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 		openai_compatible.ApplyReasoningFormat(c, &fullTextResponse.Choices[i].Message)
 	}
 	openai.CompleteAnswerUsage(c, fullTextResponse)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }

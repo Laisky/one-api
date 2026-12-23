@@ -6,23 +6,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Laisky/zap"
-
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
-	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -36,43 +31,30 @@ func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) *EmbeddingReque
 	}
 }
 
+// refusal reports a failure that Tencent describes in its answer. Parameters: status is
+// the HTTP status of the answer, and code and message are Tencent's. Returns: the error.
+func refusal(status int, code, message string) *model.ErrorWithStatusCode {
+	return &model.ErrorWithStatusCode{
+		Error:      model.Error{Message: message, Code: code, RawError: errors.New(message)},
+		StatusCode: status,
+	}
+}
+
+// EmbeddingHandler converts a Hunyuan embedding answer. Parameters: c is the request
+// context and resp the provider answer. Returns: any error, and the usage to charge, nil
+// when the provider refused the request or its answer was lost.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	var tencentResponseP EmbeddingResponseP
-	err := json.NewDecoder(resp.Body).Decode(&tencentResponseP)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	var envelope EmbeddingResponseP
+	if failed := nativeanswer.DecodeJSON(resp, &envelope); failed != nil {
+		return failed, nil
 	}
-
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-
-	tencentResponse := tencentResponseP.Response
+	tencentResponse := envelope.Response
 	if tencentResponse.Error.Code != "" {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  tencentResponse.Error.Message,
-				Code:     tencentResponse.Error.Code,
-				RawError: errors.New(tencentResponse.Error.Message),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return refusal(resp.StatusCode, tencentResponse.Error.Code, tencentResponse.Error.Message), nil
 	}
-	requestModel := c.GetString(ctxkey.RequestModel)
 	fullTextResponse := embeddingResponseTencent2OpenAI(&tencentResponse)
-	fullTextResponse.Model = requestModel
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	fullTextResponse.Model = c.GetString(ctxkey.RequestModel)
+	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func embeddingResponseTencent2OpenAI(response *EmbeddingResponse) *openai.EmbeddingResponse {
@@ -167,70 +149,22 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string, prompt
 	var generated strings.Builder
 	var reported Usage
 	var calls openai_compatible.NativeStreamCalls
-	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
-
-	common.SetEventStreamHeaders(c)
-
-	lg := gmw.GetLogger(c)
-	var streamErr error
-	providerEnded := false
-	for {
-		line, err := lineReader.Next()
-		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				streamErr = err
-			}
-			break
-		}
-
-		var tencentResponse ChatResponse
-		if line.Oversized {
-			err = json.NewDecoder(line.Large).Decode(&tencentResponse)
-		} else {
-			data, isData := strings.CutPrefix(line.Text(), "data:")
-			if !isData {
-				continue
-			}
-			err = json.Unmarshal([]byte(data), &tencentResponse)
-		}
-		if err != nil {
-			lg.Error("error unmarshalling stream response", zap.Error(err))
-			continue
-		}
-
-		providerEnded = providerEnded || (len(tencentResponse.Choices) > 0 && tencentResponse.Choices[0].FinishReason != "")
-		reported = tencentResponse.Usage.latest(reported)
-		response := streamResponseTencent2OpenAI(c, &tencentResponse, &calls)
-		if len(response.Choices) != 0 {
-			delta := &response.Choices[0].Delta
+	ended := false
+	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *ChatResponse) *openai.ChatCompletionsStreamResponse {
+		ended = ended || (len(event.Choices) > 0 && event.Choices[0].FinishReason != "")
+		reported = event.Usage.latest(reported)
+		chunk := streamResponseTencent2OpenAI(c, event, &calls)
+		if len(chunk.Choices) != 0 {
+			delta := &chunk.Choices[0].Delta
 			toolnamesafe.RestoreToolCallNames(c, delta.ToolCalls)
 			generated.WriteString(generatedText(delta))
 			openai_compatible.ApplyReasoningFormat(c, delta)
 		}
-		if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-			lg.Error("error rendering stream response", zap.Error(err))
-		}
-	}
-
-	if streamErr != nil {
-		lg.Error("error reading stream", zap.Error(streamErr))
-	}
-	// A read error or EOF before the provider's end event is an interruption;
-	// report it so a Claude client never sees the stream as complete.
-	if streamErr != nil || !providerEnded {
-		openai_compatible.MarkStreamInterrupted(c)
-	}
-
+		return chunk
+	})
 	receipt := model.Usage{PromptTokens: reported.PromptTokens, CompletionTokens: reported.CompletionTokens, TotalTokens: reported.TotalTokens}
 	usage := openai.CompleteTextUsage(c, receipt, generated.String(), false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
-	openai_compatible.FinalizeStreamWithBridge(c, usage)
-
-	err := resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), usage
-	}
-
-	return nil, usage
+	return nativeanswer.EndStream(c, resp, readErr, ended, usage), usage
 }
 
 // generatedText returns everything that the model generated in a message or a delta, for
@@ -261,32 +195,15 @@ func (u Usage) latest(earlier Usage) Usage {
 // describe the request for the estimate of a missing count. Returns: any error and the
 // usage.
 func Handler(c *gin.Context, resp *http.Response, modelName string, promptTokens int) (*model.ErrorWithStatusCode, *model.Usage) {
-	var TencentResponse ChatResponse
-	var responseP ChatResponseP
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError), nil
+	var envelope ChatResponseP
+	if failed := nativeanswer.ReadJSON(resp, &envelope); failed != nil {
+		return failed, nil
 	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
+	tencentResponse := envelope.Response
+	if tencentResponse.Error.Code != "" {
+		return refusal(resp.StatusCode, tencentResponse.Error.Code, tencentResponse.Error.Message), nil
 	}
-	err = json.Unmarshal(responseBody, &responseP)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	TencentResponse = responseP.Response
-	if TencentResponse.Error.Code != "" {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  TencentResponse.Error.Message,
-				Code:     TencentResponse.Error.Code,
-				RawError: errors.New(TencentResponse.Error.Message),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
-	}
-	fullTextResponse := responseTencent2OpenAI(&TencentResponse)
+	fullTextResponse := responseTencent2OpenAI(&tencentResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "hunyuan")
 	if len(fullTextResponse.Choices) > 0 {
 		message := &fullTextResponse.Choices[0].Message
@@ -294,18 +211,7 @@ func Handler(c *gin.Context, resp *http.Response, modelName string, promptTokens
 		fullTextResponse.Usage = *openai.CompleteTextUsage(c, fullTextResponse.Usage, generatedText(message), false, &meta.Meta{ActualModelName: modelName, PromptTokens: promptTokens})
 		openai_compatible.ApplyReasoningFormat(c, message)
 	}
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
-	if err != nil {
-		// Return usage even on write failure so billing can proceed for forwarded requests
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func ParseConfig(config string) (appId int64, secretId string, secretKey string, err error) {
@@ -351,16 +257,12 @@ func GetSign(req any, adaptor *Adaptor, secId, secKey string) string {
 		hashedRequestPayload)
 	// build string to sign
 	algorithm := "TC3-HMAC-SHA256"
-	requestTimestamp := strconv.FormatInt(adaptor.Timestamp, 10)
-	timestamp, _ := strconv.ParseInt(requestTimestamp, 10, 64)
-	t := time.Unix(timestamp, 0).UTC()
-	// must be the format 2006-01-02, ref to package time for more info
-	date := t.Format("2006-01-02")
+	date := time.Unix(adaptor.Timestamp, 0).UTC().Format(time.DateOnly)
 	credentialScope := fmt.Sprintf("%s/%s/tc3_request", date, "hunyuan")
 	hashedCanonicalRequest := sha256hex(canonicalRequest)
-	string2sign := fmt.Sprintf("%s\n%s\n%s\n%s",
+	string2sign := fmt.Sprintf("%s\n%d\n%s\n%s",
 		algorithm,
-		requestTimestamp,
+		adaptor.Timestamp,
 		credentialScope,
 		hashedCanonicalRequest)
 

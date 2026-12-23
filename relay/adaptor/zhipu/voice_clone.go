@@ -2,12 +2,12 @@ package zhipu
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
@@ -35,12 +35,9 @@ func (a *Adaptor) ConvertVoiceCloneRequest(_ *gin.Context, request *model.VoiceC
 // Returns: a business error when Zhipu reports failure, nil otherwise, along
 // with nil usage (voice cloning is billed per call, not per token).
 func (a *Adaptor) DoVoiceCloneResponse(c *gin.Context, resp *http.Response, _ *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, openai.ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
-	}
-	if err = resp.Body.Close(); err != nil {
-		return nil, openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError)
+	body, failed := nativeanswer.ReadBody(resp)
+	if failed != nil {
+		return nil, failed
 	}
 
 	var maybeError struct {
@@ -84,7 +81,7 @@ func (a *Adaptor) DoVoiceCloneResponse(c *gin.Context, resp *http.Response, _ *m
 		}
 	}
 	c.Writer.WriteHeader(resp.StatusCode)
-	if _, err = c.Writer.Write(body); err != nil {
+	if _, err := c.Writer.Write(body); err != nil {
 		return nil, openai.ErrorWrapper(err, "write_response_body_failed", http.StatusInternalServerError)
 	}
 	return nil, nil

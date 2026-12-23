@@ -3,21 +3,17 @@ package baidu
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/client"
-	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -170,160 +166,69 @@ func applyBaiduStreamUsage(usage *model.Usage, reported model.Usage) {
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 }
 
+// StreamHandler converts a Qianfan V1 stream to Chat Completions chunks. Parameters: c is
+// the request context and resp the provider stream. Returns: a relay error or nil, and the
+// usage to charge.
 func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	lg := gmw.GetLogger(c)
 	var usage model.Usage
-	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
-
-	common.SetEventStreamHeaders(c)
-
-	var streamErr error
-	providerEnded := false
-	for {
-		line, err := lineReader.Next()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-
-			streamErr = err
-			break
-		}
-
-		if line.Oversized {
-			var baiduResponse ChatStreamResponse
-			if err := json.NewDecoder(line.Large).Decode(&baiduResponse); err != nil {
-				lg.Error("error unmarshalling oversized stream response", zap.Error(err))
-				continue
-			}
-			providerEnded = providerEnded || baiduResponse.IsEnd
-			applyBaiduStreamUsage(&usage, baiduResponse.Usage)
-			response := streamResponseBaidu2OpenAI(&baiduResponse)
-			response.Model = openai_compatible.ResponseModelName(c, response.Model)
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("error rendering stream response", zap.Error(err))
-			}
-			continue
-		}
-
-		data := line.Text()
-		if len(data) < 6 {
-			continue
-		}
-		data = data[6:]
-
-		var baiduResponse ChatStreamResponse
-		err = json.Unmarshal([]byte(data), &baiduResponse)
-		if err != nil {
-			lg.Error("error unmarshalling stream response", zap.Error(err))
-			continue
-		}
-		providerEnded = providerEnded || baiduResponse.IsEnd
-		applyBaiduStreamUsage(&usage, baiduResponse.Usage)
-		response := streamResponseBaidu2OpenAI(&baiduResponse)
-		response.Model = openai_compatible.ResponseModelName(c, response.Model)
-		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
-		if err != nil {
-			lg.Error("error rendering stream response", zap.Error(err))
-		}
-	}
-
-	if streamErr != nil {
-		lg.Error("error reading stream", zap.Error(streamErr))
-	}
-	// A read error or EOF before the provider's end event is an interruption;
-	// report it so a Claude client never sees the stream as complete.
-	if streamErr != nil || !providerEnded {
-		openai_compatible.MarkStreamInterrupted(c)
-	}
-
-	openai_compatible.FinalizeStreamWithBridge(c, &usage)
-
-	err := resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
+	ended := false
+	readErr := nativeanswer.RelayEvents(c, resp.Body, func(event *ChatStreamResponse) *openai.ChatCompletionsStreamResponse {
+		ended = ended || event.IsEnd
+		applyBaiduStreamUsage(&usage, event.Usage)
+		chunk := streamResponseBaidu2OpenAI(event)
+		chunk.Model = openai_compatible.ResponseModelName(c, chunk.Model)
+		return chunk
+	})
+	if failed := nativeanswer.EndStream(c, resp, readErr, ended, &usage); failed != nil {
+		return failed, nil
 	}
 	return nil, &usage
 }
 
+// refusal reports a failure that Baidu describes in its answer. Parameters: status is the
+// HTTP status of the answer and failure Baidu's fields. Returns: the error.
+func refusal(status int, failure Error) *model.ErrorWithStatusCode {
+	return &model.ErrorWithStatusCode{
+		Error: model.Error{
+			Message:  failure.ErrorMsg,
+			Type:     model.ErrorTypeBaidu,
+			Code:     failure.ErrorCode,
+			RawError: errors.New(failure.ErrorMsg),
+		},
+		StatusCode: status,
+	}
+}
+
+// Handler converts a buffered Qianfan V1 answer to a chat completion. Parameters: c is the
+// request context and resp the provider answer. Returns: any error, and the usage to
+// charge, nil when the provider refused the request or its answer was lost.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var baiduResponse ChatResponse
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = json.Unmarshal(responseBody, &baiduResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeanswer.ReadJSON(resp, &baiduResponse); failed != nil {
+		return failed, nil
 	}
 	if baiduResponse.ErrorMsg != "" {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  baiduResponse.ErrorMsg,
-				Type:     model.ErrorTypeBaidu,
-				Param:    "",
-				Code:     baiduResponse.ErrorCode,
-				RawError: errors.New(baiduResponse.ErrorMsg),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return refusal(resp.StatusCode, baiduResponse.Error), nil
 	}
 	fullTextResponse := responseBaidu2OpenAI(&baiduResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "ernie-bot")
 	openai.CompleteAnswerUsage(c, fullTextResponse)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	if _, err = c.Writer.Write(jsonResponse); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
+// EmbeddingHandler converts a Qianfan V1 embedding answer. Parameters: c is the request
+// context and resp the provider answer. Returns: any error, and the usage to charge, nil
+// when the provider refused the request or its answer was lost.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var baiduResponse EmbeddingResponse
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = json.Unmarshal(responseBody, &baiduResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeanswer.ReadJSON(resp, &baiduResponse); failed != nil {
+		return failed, nil
 	}
 	if baiduResponse.ErrorMsg != "" {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  baiduResponse.ErrorMsg,
-				Type:     model.ErrorTypeBaidu,
-				Param:    "",
-				Code:     baiduResponse.ErrorCode,
-				RawError: errors.New(baiduResponse.ErrorMsg),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return refusal(resp.StatusCode, baiduResponse.Error), nil
 	}
 	fullTextResponse := embeddingResponseBaidu2OpenAI(&baiduResponse)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	if _, err = c.Writer.Write(jsonResponse); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func GetAccessToken(apiKey string) (string, error) {

@@ -121,40 +121,25 @@ func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Read
 	return adaptor.DoRequestHelper(a, c, meta, requestBody)
 }
 
-// DoResponse renders the provider answer for the client and returns the
-// billing usage. When the client called the Claude Messages API, the chat
-// output of doChatResponse is rendered as Claude Messages through the shared
-// bridge, keeping the usage unchanged. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
+// DoResponse renders the provider answer for the client, as Claude Messages when the client
+// called that API. Parameters: c is the request context, resp the provider answer and meta
+// the attempt. Returns: the usage to charge and any error.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
-	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (*model.Usage, *model.ErrorWithStatusCode) {
-		return a.doChatResponse(c, resp, meta)
-	})
-}
-
-// doChatResponse renders the provider answer as OpenAI chat output (or the
-// mode-specific output) on c.Writer. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
-func (a *Adaptor) doChatResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
-	if meta.IsStream {
-		err, usage = StreamHandler(c, resp)
-	} else {
-		switch meta.Mode {
-		case relaymode.Embeddings:
-			if IsMultimodalEmbeddingModel(meta.ActualModelName) {
-				err, usage = MultimodalEmbeddingHandler(c, resp, meta)
-			} else {
-				err, usage = EmbeddingHandler(c, resp)
-			}
-		case relaymode.ImagesGenerations:
+	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (usage *model.Usage, err *model.ErrorWithStatusCode) {
+		switch {
+		case meta.IsStream:
+			err, usage = StreamHandler(c, resp)
+		case meta.Mode == relaymode.Embeddings && IsMultimodalEmbeddingModel(meta.ActualModelName):
+			err, usage = MultimodalEmbeddingHandler(c, resp, meta)
+		case meta.Mode == relaymode.Embeddings:
+			err, usage = EmbeddingHandler(c, resp)
+		case meta.Mode == relaymode.ImagesGenerations:
 			err, usage = ImageHandler(c, resp)
 		default:
 			err, usage = Handler(c, resp)
 		}
-	}
-	return
+		return usage, err
+	})
 }
 
 func (a *Adaptor) GetModelList() []string {

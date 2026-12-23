@@ -10,6 +10,7 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/constant"
 	"github.com/Laisky/one-api/relay/constant/finishreason"
@@ -69,18 +70,9 @@ func ResponseDeepL2OpenAI(deeplResponse *Response) *openai.TextResponse {
 }
 
 func StreamHandler(c *gin.Context, resp *http.Response, modelName string) *model.ErrorWithStatusCode {
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError)
-	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError)
-	}
 	var deeplResponse Response
-	err = json.Unmarshal(responseBody, &deeplResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError)
+	if failed := nativeanswer.ReadJSON(resp, &deeplResponse); failed != nil {
+		return failed
 	}
 	fullTextResponse := StreamResponseDeepL2OpenAI(&deeplResponse)
 	fullTextResponse.Model = modelName
@@ -99,23 +91,13 @@ func StreamHandler(c *gin.Context, resp *http.Response, modelName string) *model
 		c.Render(-1, common.CustomEvent{Data: "data: [DONE]"})
 		return false
 	})
-	_ = resp.Body.Close()
 	return nil
 }
 
 func Handler(c *gin.Context, resp *http.Response, modelName string) *model.ErrorWithStatusCode {
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError)
-	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError)
-	}
 	var deeplResponse Response
-	err = json.Unmarshal(responseBody, &deeplResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError)
+	if failed := nativeanswer.ReadJSON(resp, &deeplResponse); failed != nil {
+		return failed
 	}
 	if deeplResponse.Message != "" {
 		return &model.ErrorWithStatusCode{
@@ -130,18 +112,5 @@ func Handler(c *gin.Context, resp *http.Response, modelName string) *model.Error
 	fullTextResponse := ResponseDeepL2OpenAI(&deeplResponse)
 	fullTextResponse.Model = modelName
 	fullTextResponse.Id = helper.GetResponseID(c)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError)
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	n, err := c.Writer.Write(jsonResponse)
-	if err == nil && n != len(jsonResponse) {
-		err = io.ErrShortWrite
-	}
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError)
-	}
-	return nil
+	return nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse)
 }

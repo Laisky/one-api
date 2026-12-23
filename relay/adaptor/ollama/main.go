@@ -16,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/random"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -89,75 +90,47 @@ func streamResponseOllama2OpenAI(c *gin.Context, ollamaResponse *ChatResponse, c
 	return &response
 }
 
+// StreamHandler converts an Ollama stream, one JSON object per line, to Chat Completions
+// chunks. Parameters: c is the request context and resp the provider stream. Returns: a
+// relay error or nil, and the usage to charge.
 func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	lg := gmw.GetLogger(c)
 	var usage model.Usage
 	reader := bufio.NewReaderSize(resp.Body, 64*1024)
-
 	common.SetEventStreamHeaders(c)
 
-	var streamErr error
-	called, providerEnded := 0, false
+	var readErr error
+	called, ended := 0, false
 	for {
-		data, readErr := reader.ReadString('\n')
-		if readErr != nil {
-			if readErr == io.EOF {
-				if data == "" {
-					break
-				}
-			} else {
-				streamErr = readErr
-				break
-			}
+		data, err := reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			readErr = err
+			break
 		}
-
-		data = strings.TrimSuffix(data, "\n")
-		data = strings.TrimSuffix(data, "\r")
+		if data == "" {
+			break
+		}
+		data = strings.TrimSuffix(strings.TrimSuffix(data, "\n"), "\r")
 		if after, ok := strings.CutPrefix(data, "}"); ok {
 			data = after + "}"
 		}
 
-		var ollamaResponse ChatResponse
-		err := json.Unmarshal([]byte(data), &ollamaResponse)
-		if err != nil {
+		var event ChatResponse
+		if err := json.Unmarshal([]byte(data), &event); err != nil {
 			lg.Error("error unmarshalling stream response", zap.Error(err))
 			continue
 		}
-
-		providerEnded = providerEnded || ollamaResponse.Done
-		if ollamaResponse.PromptEvalCount != 0 || ollamaResponse.EvalCount != 0 {
-			usage.PromptTokens = ollamaResponse.PromptEvalCount
-			usage.CompletionTokens = ollamaResponse.EvalCount
-			usage.TotalTokens = ollamaResponse.PromptEvalCount + ollamaResponse.EvalCount
+		ended = ended || event.Done
+		if event.PromptEvalCount != 0 || event.EvalCount != 0 {
+			usage.PromptTokens = event.PromptEvalCount
+			usage.CompletionTokens = event.EvalCount
+			usage.TotalTokens = event.PromptEvalCount + event.EvalCount
 		}
-
-		response := streamResponseOllama2OpenAI(c, &ollamaResponse, &called)
-		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
-		if err != nil {
-			lg.Error("error rendering response", zap.Error(err))
-		}
-
-		if readErr == io.EOF {
-			break
-		}
+		nativeanswer.RenderChunk(c, streamResponseOllama2OpenAI(c, &event, &called))
 	}
-
-	if streamErr != nil {
-		lg.Error("error reading stream", zap.Error(streamErr))
+	if failed := nativeanswer.EndStream(c, resp, readErr, ended, &usage); failed != nil {
+		return failed, nil
 	}
-	// A read error or EOF before the provider's end event is an interruption;
-	// report it so a Claude client never sees the stream as complete.
-	if streamErr != nil || !providerEnded {
-		openai_compatible.MarkStreamInterrupted(c)
-	}
-
-	openai_compatible.FinalizeStreamWithBridge(c, &usage)
-
-	err := resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-
 	return nil, &usage
 }
 
@@ -175,39 +148,28 @@ func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) *EmbeddingReque
 	}
 }
 
+// refusal reports a failure that Ollama describes in its answer. Parameters: status is the
+// HTTP status of the answer and message Ollama's text. Returns: the error.
+func refusal(status int, message string) *model.ErrorWithStatusCode {
+	return &model.ErrorWithStatusCode{
+		Error:      model.Error{Message: message, Type: model.ErrorTypeOllama, Code: "ollama_error", RawError: errors.New(message)},
+		StatusCode: status,
+	}
+}
+
+// EmbeddingHandler converts an Ollama embedding answer. Parameters: c is the request
+// context and resp the provider answer. Returns: any error up to the client's answer,
+// whose delivery is not checked, and the usage to charge.
 func EmbeddingHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var ollamaResponse EmbeddingResponse
-	err := json.NewDecoder(resp.Body).Decode(&ollamaResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeanswer.DecodeJSON(resp, &ollamaResponse); failed != nil {
+		return failed, nil
 	}
-
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-
 	if ollamaResponse.Error != "" {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  ollamaResponse.Error,
-				Type:     model.ErrorTypeOllama,
-				Param:    "",
-				Code:     "ollama_error",
-				RawError: errors.New(ollamaResponse.Error),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return refusal(resp.StatusCode, ollamaResponse.Error), nil
 	}
-
 	fullTextResponse := embeddingResponseOllama2OpenAI(&ollamaResponse)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
+	_ = nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse)
 	return nil, &fullTextResponse.Usage
 }
 
@@ -229,41 +191,24 @@ func embeddingResponseOllama2OpenAI(response *EmbeddingResponse) *openai.Embeddi
 	return &openAIEmbeddingResponse
 }
 
+// Handler converts a buffered Ollama answer to a chat completion. Parameters: c is the
+// request context and resp the provider answer. Returns: any error up to the client's
+// answer, whose delivery is not checked, and the usage to charge.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	var ollamaResponse ChatResponse
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError), nil
+	responseBody, failed := nativeanswer.ReadBody(resp)
+	if failed != nil {
+		return failed, nil
 	}
 	gmw.GetLogger(c).Debug("ollama response", zap.ByteString("body", responseBody))
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = json.Unmarshal(responseBody, &ollamaResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	var ollamaResponse ChatResponse
+	if failed = nativeanswer.Decode(responseBody, &ollamaResponse); failed != nil {
+		return failed, nil
 	}
 	if ollamaResponse.Error != "" {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  ollamaResponse.Error,
-				Type:     model.ErrorTypeOllama,
-				Param:    "",
-				Code:     "ollama_error",
-				RawError: errors.New(ollamaResponse.Error),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return refusal(resp.StatusCode, ollamaResponse.Error), nil
 	}
 	fullTextResponse := responseOllama2OpenAI(c, &ollamaResponse)
 	openai.CompleteAnswerUsage(c, fullTextResponse)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
+	_ = nativeanswer.WriteJSON(c, resp.StatusCode, fullTextResponse)
 	return nil, &fullTextResponse.Usage
 }

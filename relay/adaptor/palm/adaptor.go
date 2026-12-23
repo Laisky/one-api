@@ -68,31 +68,19 @@ func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Read
 	return adaptor.DoRequestHelper(a, c, meta, requestBody)
 }
 
-// DoResponse renders the provider answer for the client and returns the
-// billing usage. When the client called the Claude Messages API, the chat
-// output of doChatResponse is rendered as Claude Messages through the shared
-// bridge, keeping the usage unchanged. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
+// DoResponse renders the provider answer for the client, as Claude Messages when the client
+// called that API. Parameters: c is the request context, resp the provider answer and meta
+// the attempt. Returns: the usage to charge and any error.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
-	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (*model.Usage, *model.ErrorWithStatusCode) {
-		return a.doChatResponse(c, resp, meta)
-	})
-}
-
-// doChatResponse renders the provider answer as OpenAI chat output (or the
-// mode-specific output) on c.Writer. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
-func (a *Adaptor) doChatResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
-	if meta.IsStream {
-		var responseText string
-		err, responseText = StreamHandler(c, resp)
-		usage = openai.ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens)
-	} else {
+	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (usage *model.Usage, err *model.ErrorWithStatusCode) {
+		if meta.IsStream {
+			var responseText string
+			err, responseText = StreamHandler(c, resp)
+			return openai.ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens), err
+		}
 		err, usage = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
-	}
-	return
+		return usage, err
+	})
 }
 
 func (a *Adaptor) GetModelList() []string {

@@ -2,16 +2,15 @@ package cohere
 
 import (
 	"encoding/json"
-	"io"
 	"math"
 	"net/http"
 	"strings"
 
-	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeanswer"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/meta"
@@ -129,16 +128,9 @@ func failedGeneration(detail string) *model.ErrorWithStatusCode {
 // modelName the model the client sees. Returns: an error or nil, and the usage to
 // charge, which is present whenever the provider generated something.
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError), nil
-	}
-	if err = resp.Body.Close(); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
 	var reply chatReply
-	if err = json.Unmarshal(responseBody, &reply); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeanswer.ReadJSON(resp, &reply); failed != nil {
+		return failed, nil
 	}
 	var failure string
 	if json.Unmarshal(reply.Message, &failure) == nil || reply.ID == "" {
@@ -147,19 +139,18 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		return model.NewUpstreamError(resp.StatusCode, failure, model.ErrorType(failure), resp.StatusCode), nil
 	}
 	var message chatReplyMessage
-	if err = json.Unmarshal(reply.Message, &message); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeanswer.Decode(reply.Message, &message); failed != nil {
+		return failed, nil
 	}
 
 	answer, shown, reasoning := convertReplyMessage(c, &message)
+	usage := reply.Usage.settle(c, shown, reasoning, promptTokens, modelName)
 	if reply.FinishReason == finishError {
-		usage := reply.Usage.settle(c, shown, reasoning, promptTokens, modelName)
 		if usage.PromptTokens+usage.CompletionTokens == 0 || (shown == "" && usage.BillingEstimateReason != "") {
 			usage = nil // nothing was generated or billed
 		}
 		return failedGeneration(""), usage
 	}
-	usage := reply.Usage.settle(c, shown, reasoning, promptTokens, modelName)
 	completion := openai.TextResponse{
 		Id:      tracing.GenerateChatCompletionID(c),
 		Model:   modelName,
@@ -168,16 +159,7 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		Choices: []openai.TextResponseChoice{{Message: answer, FinishReason: chatFinishReason(reply.FinishReason)}},
 		Usage:   *usage,
 	}
-	payload, err := json.Marshal(completion)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), usage
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	if _, err = c.Writer.Write(payload); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), usage
-	}
-	return nil, usage
+	return nativeanswer.WriteJSON(c, resp.StatusCode, completion), usage
 }
 
 // convertReplyMessage converts the assistant message of a buffered answer. Thinking
