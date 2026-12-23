@@ -10,7 +10,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/ai360"
 	"github.com/Laisky/one-api/relay/adaptor/aiproxy"
-	awsopenai "github.com/Laisky/one-api/relay/adaptor/aws/openai"
+	"github.com/Laisky/one-api/relay/adaptor/aws/converse"
 	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/adaptor/cerebras"
 	"github.com/Laisky/one-api/relay/adaptor/cloudflare"
@@ -107,8 +107,8 @@ func TestGPTProviderCatalogBoundaries20260930(t *testing.T) {
 	}
 	// Bedrock upstream supports closed GPT models, but this repository's current
 	// Converse mapping implements only GPT-OSS. Do not advertise unsupported I/O.
-	require.Contains(t, awsopenai.AwsModelIDMap, "gpt-oss-120b")
-	require.NotContains(t, awsopenai.AwsModelIDMap, "gpt-6.1-sol")
+	require.Contains(t, converse.OpenAI.ModelIDs, "gpt-oss-120b")
+	require.NotContains(t, converse.OpenAI.ModelIDs, "gpt-6.1-sol")
 	// Copilot's account-dependent catalog must not be replaced by OpenAI's list.
 	require.Empty(t, (&copilot.Adaptor{}).GetModelList())
 }
