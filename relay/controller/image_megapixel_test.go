@@ -171,19 +171,19 @@ func TestQuoteImageMegapixelChargeScope(t *testing.T) {
 	t.Parallel()
 	jsonEdit := &relaymodel.ImageRequest{Model: "m", Prompt: "p", Size: "2048x2048", IsEdit: true}
 	for _, cfg := range []*relayadaptor.ImagePricingConfig{nil, {PricePerImageUsd: 0.04, DefaultSize: "1024x1024"}} {
-		charge, bizErr := quoteImageMegapixelCharge(newMegapixelTestContext("application/json"), []byte(`{}`), jsonEdit, cfg)
+		charge, bizErr := quoteImageMegapixelCharge(newMegapixelTestContext("application/json"), []byte(`{}`), jsonEdit, cfg, pricing.ImageMegapixelQuoteOptions{})
 		require.Nil(t, bizErr)
 		require.Nil(t, charge, "a flat tariff must keep its existing billing")
 	}
 
-	charge, bizErr := quoteImageMegapixelCharge(newMegapixelTestContext("application/json"), []byte(`{}`), jsonEdit, megapixelTestTariff())
+	charge, bizErr := quoteImageMegapixelCharge(newMegapixelTestContext("application/json"), []byte(`{}`), jsonEdit, megapixelTestTariff(), pricing.ImageMegapixelQuoteOptions{})
 	require.Nil(t, charge)
 	require.NotNil(t, bizErr)
 	require.Equal(t, http.StatusBadRequest, bizErr.StatusCode)
 
 	broken := megapixelTestTariff()
 	broken.Megapixel.FirstMegapixelUsd = 0
-	_, bizErr = quoteImageMegapixelCharge(newMegapixelTestContext("application/json"), []byte(`{}`), &relaymodel.ImageRequest{Size: "1024x1024"}, broken)
+	_, bizErr = quoteImageMegapixelCharge(newMegapixelTestContext("application/json"), []byte(`{}`), &relaymodel.ImageRequest{Size: "1024x1024"}, broken, pricing.ImageMegapixelQuoteOptions{})
 	require.NotNil(t, bizErr)
 	require.Equal(t, http.StatusServiceUnavailable, bizErr.StatusCode)
 
@@ -193,7 +193,7 @@ func TestQuoteImageMegapixelChargeScope(t *testing.T) {
 		testMultipartPart{name: "image", filename: "b.bin", content: []byte("??")},
 	)
 	edit := &relaymodel.ImageRequest{Model: "m", Prompt: "p", Size: "1440x1440", IsEdit: true}
-	charge, bizErr = quoteImageMegapixelCharge(newMegapixelTestContext("multipart/form-data; boundary="+boundary), body, edit, megapixelTestTariff())
+	charge, bizErr = quoteImageMegapixelCharge(newMegapixelTestContext("multipart/form-data; boundary="+boundary), body, edit, megapixelTestTariff(), pricing.ImageMegapixelQuoteOptions{})
 	require.Nil(t, bizErr)
 	require.NotNil(t, charge)
 	// $0.07 + $0.03 (2 MP output) + 2 MP x $0.03 + 16 MP fallback x $0.03.

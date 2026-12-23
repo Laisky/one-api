@@ -59,7 +59,7 @@ func TestImageUpstreamFailure_ForwardedChargeRemainsVisible(t *testing.T) {
 	c.Set(ctxkey.ProvisionalLogId, provisionalLogID)
 	c.Set(ctxkey.Meta, &metalib.Meta{UserId: 1, TokenId: 1, ChannelId: 5, ActualModelName: "gpt-image-1-mini"})
 	markPreConsumed(c, charged)
-	reconcileImageFailureBilling(c, context.Background(), 1, charged, provisionalLogID, "upstream_http_error")
+	reconcileImageFailureBilling(c, 1, charged, "upstream_http_error")
 	SettleTerminalRetainedReservation(c) // as the relay does after the last attempt
 	drainCriticalTasks(t)
 

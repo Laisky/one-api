@@ -51,17 +51,6 @@ func isGPTImage26Model(name string) bool {
 	}
 }
 
-// imagePostConsumeDelta computes the remaining debit or reservation refund.
-// Parameters: name selects the billing policy; used and reserved are quota units.
-// Returns: a signed delta for GPT Image 2.5/2.6, preserving legacy settlement elsewhere.
-func imagePostConsumeDelta(name string, used, reserved int64) int64 {
-	delta := used - reserved
-	if delta < 0 && !usesStrictGPTImageTokenBilling(name) {
-		return 0
-	}
-	return delta
-}
-
 // strictGPTImageQuote is the token-priced outcome of one strict GPT Image
 // receipt. quota is in quota units and is zero when the receipt is unusable;
 // upperBound reports that the receipt did not fully state its input modality

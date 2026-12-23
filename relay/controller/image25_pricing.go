@@ -20,17 +20,6 @@ func resolveStrictGPTImageUsageConfig(name string, configs map[string]model.Mode
 	return pricing.ResolveStrictGPTImageTokenTariff(name, configs, ratios, provider, at)
 }
 
-// computeStrictGPTImageConfiguredQuote honors channel prices across all token buckets.
-// Parameters: usage is normalized provider usage, cfg is request-start pricing,
-// and group scales quota. Returns: the strict quote (zero quota for unusable
-// usage; upperBound when the receipt omitted part of its modality/cache split).
-func computeStrictGPTImageConfiguredQuote(usage *relaymodel.Usage, cfg adaptor.ModelConfig, group float64) strictGPTImageQuote {
-	if usage == nil {
-		return strictGPTImageQuote{}
-	}
-	return computeStrictGPTImageTokenQuote(usage, strictGPTImageConfiguredPrices(usage, cfg), group)
-}
-
 // strictGPTImageConfiguredPrices converts request-start channel pricing into
 // the five strict bucket prices for the tier the receipt reaches. Parameters:
 // usage selects the tier and cfg is the resolved configuration. Returns: USD
@@ -58,17 +47,4 @@ func strictGPTImageConfiguredPrices(usage *relaymodel.Usage, cfg adaptor.ModelCo
 		CachedInputImageUSD: cached * imageRatio / billingratio.MilliTokensUsd,
 		OutputImageUSD:      effective.OutputRatio / billingratio.MilliTokensUsd,
 	}
-}
-
-// strictGPTImagePrices returns the bucket prices settlement applies to a
-// strict GPT Image receipt: request-start channel pricing when supplied, else
-// the model's published catalog prices. Parameters: name is the mapped model,
-// usage selects the tier, and configs optionally carries channel pricing.
-// Returns: the prices and whether any are known for the model.
-func strictGPTImagePrices(name string, usage *relaymodel.Usage, configs []adaptor.ModelConfig) (gptImageTokenBucketPricing, bool) {
-	if len(configs) > 0 {
-		return strictGPTImageConfiguredPrices(usage, configs[0]), true
-	}
-	prices, ok := pricing.GPTImageTokenBucketPrices(name)
-	return prices, ok
 }

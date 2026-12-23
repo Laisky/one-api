@@ -43,14 +43,14 @@ func TestGPTImage25TokenBuckets(t *testing.T) {
 					},
 				}
 				for _, group := range []float64{1, 1.5} {
-					got := computeImageUsageQuota(name, usage, group)
+					got := strictCatalogQuote(name, usage, group).quota
 					require.InDelta(t, tc.usd*billingratio.QuotaPerUsd*group, got, 1e-9)
 				}
 			})
 		}
 	}
-	require.Zero(t, computeImageUsageQuota("gpt-image-2.5-sunburst", nil, 1))
-	require.Zero(t, computeImageUsageQuota("gpt-image-2.5-sunburst", &relaymodel.Usage{}, 1))
+	require.Zero(t, strictCatalogQuote("gpt-image-2.5-sunburst", nil, 1).quota)
+	require.Zero(t, strictCatalogQuote("gpt-image-2.5-sunburst", &relaymodel.Usage{}, 1).quota)
 	require.Zero(t, computeImageUsageQuota("gpt-image-unknown", &relaymodel.Usage{CompletionTokens: 1000}, 1))
 }
 
@@ -76,11 +76,10 @@ func TestGPTImage25UsageReconciliation(t *testing.T) {
 		require.False(t, perImage)
 		base := mustImageBaseQuota(t, cfg.Image.PricePerImageUsd, cfg.Ratio, 1, 1, 1)
 		require.Positive(t, base)
-		summary := finalizeImageQuota(base, perImage, name, name, usage, 1)
+		summary := finalizeImageQuota(base, perImage, name, usage, 1, catalogImageTariff(name))
 		want := int64(math.Ceil(0.0091 * billingratio.QuotaPerUsd))
 		require.Equal(t, want, summary.TotalQuota, name)
 		require.Equal(t, want, summary.TokenQuota, name)
-		require.InDelta(t, 0.0091*billingratio.QuotaPerUsd, summary.TokenQuotaFloat, 1e-9)
 		require.NotEqual(t, base+want, summary.TotalQuota, "usage replaces the estimate instead of adding a render fee")
 	}
 }
