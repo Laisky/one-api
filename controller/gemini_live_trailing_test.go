@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"testing"
@@ -30,23 +31,23 @@ const (
 const liveVoiceSetup = `{"setup":{"model":"` + liveBudgetModel + `"}}`
 
 // Frames that Google sends beside the output of a turn, as captured on Vertex.
-var (
-	liveSpeechStart = []byte(`{"voiceActivity":{"type":"ACTIVITY_START","audioOffset":"20.320s"}}`)
-	liveSpeechEnd   = []byte(`{"voiceActivity":{"type":"ACTIVITY_END","audioOffset":"23.160s"}}`)
-	liveSpeechText  = []byte(`{"serverContent":{"inputTranscription":{"text":"What is 2 + 2?"}}}`)
-	liveAnnounced   = []byte(`{"serverContent":{}}`)
-	liveInterrupted = []byte(`{"serverContent":{"interrupted":true}}`)
-	liveVoiceBill   = []byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":86,"responseTokenCount":56,"thoughtsTokenCount":48,"totalTokenCount":190,` +
-		`"promptTokensDetails":[{"modality":"AUDIO","tokenCount":70},{"modality":"TEXT","tokenCount":16}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":12},{"modality":"AUDIO","tokenCount":44}]}}`)
+const (
+	liveSpeechStart = `{"voiceActivity":{"type":"ACTIVITY_START","audioOffset":"20.320s"}}`
+	liveSpeechEnd   = `{"voiceActivity":{"type":"ACTIVITY_END","audioOffset":"23.160s"}}`
+	liveSpeechText  = `{"serverContent":{"inputTranscription":{"text":"What is 2 + 2?"}}}`
+	liveAnnounced   = `{"serverContent":{}}`
+	liveInterrupted = `{"serverContent":{"interrupted":true}}`
+	liveVoiceBill   = `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":86,"responseTokenCount":56,"thoughtsTokenCount":48,"totalTokenCount":190,` +
+		`"promptTokensDetails":[{"modality":"AUDIO","tokenCount":70},{"modality":"TEXT","tokenCount":16}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":12},{"modality":"AUDIO","tokenCount":44}]}}`
 )
 
 // liveVoiceTurn returns the frames of one spoken question and its answer. Parameters: vad
 // adds the voice activity signals, which not every endpoint sends.
-func liveVoiceTurn(vad bool) (frames [][]byte) {
+func liveVoiceTurn(vad bool) (frames []string) {
 	if vad {
 		frames = append(frames, liveSpeechStart, liveSpeechText, liveSpeechEnd, liveAnnounced)
 	}
-	return append(frames, liveSays, []byte(`{"serverContent":{"generationComplete":true}}`), liveVoiceBill)
+	return append(frames, liveSays, `{"serverContent":{"generationComplete":true}}`, liveVoiceBill)
 }
 
 // requireTrailingAudio checks a session that only left microphone audio open. Parameters:
@@ -77,12 +78,12 @@ func TestGeminiLiveTrailingAudio(t *testing.T) {
 		// The Developer API may not say when it hears speech.
 		"without_voice_activity": {developer: true, steps: []liveAvatarStep{{input: liveAudioInput(3), frames: liveVoiceTurn(false)}, silence}, known: liveVoiceQuota, bound: bound},
 		// The speech that interrupts a turn is answered by the next one.
-		"after_a_barge_in": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: [][]byte{liveAnnounced, liveSays}},
-			{input: liveAudioInput(1), frames: slices.Concat([][]byte{liveSpeechStart, liveInterrupted, liveVoiceBill, liveSpeechText, liveSpeechEnd}, liveVoiceTurn(false))}, silence},
+		"after_a_barge_in": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: []string{liveAnnounced, liveSays}},
+			{input: liveAudioInput(1), frames: slices.Concat([]string{liveSpeechStart, liveInterrupted, liveVoiceBill, liveSpeechText, liveSpeechEnd}, liveVoiceTurn(false))}, silence},
 			known: 2 * liveVoiceQuota, bound: bound},
 		// Audio that arrives while the model speaks is not covered by the receipt of that turn.
-		"microphone_open_during_the_answer": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: [][]byte{liveSays}},
-			{input: liveAudioInput(6), frames: [][]byte{liveVoiceBill}}}, known: liveVoiceQuota, bound: bound},
+		"microphone_open_during_the_answer": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: []string{liveSays}},
+			{input: liveAudioInput(6), frames: []string{liveVoiceBill}}}, known: liveVoiceQuota, bound: bound},
 		// The caller limits a whole answer to 50 tokens.
 		"short_answers": {setup: `{"setup":{"generationConfig":{"maxOutputTokens":50}}}`,
 			steps: []liveAvatarStep{{input: liveAudioInput(3), frames: liveVoiceTurn(true)}, silence}, known: liveVoiceQuota, bound: bound - 78*6},
@@ -92,33 +93,29 @@ func TestGeminiLiveTrailingAudio(t *testing.T) {
 			steps: []liveAvatarStep{{input: liveAudioInput(3), frames: liveVoiceTurn(true)}, silence}, known: liveVoiceQuota, bound: bound + 2872*6},
 	} {
 		t.Run(name, func(t *testing.T) {
-			options := liveBudgetOptions{Group: 1, Vertex: !tc.developer, NoEntry: true}
-			setup := tc.setup
-			if setup == "" {
-				setup = liveVoiceSetup
-			}
+			options := liveBudgetOptions{Vertex: !tc.developer, NoEntry: true}
 			if name == "extended_thinking" {
 				options.Model = "gemini-3.8-live-extended-thinking"
 			}
-			outcome := playLiveSession(t, options, true, setup, tc.steps...)
+			outcome := playLiveSession(t, options, true, cmp.Or(tc.setup, liveVoiceSetup), tc.steps...)
 			requireTrailingAudio(t, outcome, tc.known, tc.bound)
 		})
 	}
 
 	// Two receipts of 30,000 quota exceed the initial reservation, and the bound is added
 	// to them as well: 20,000 tokens of context, the audio and the first output.
-	long := liveAvatarStep{input: liveAudioInput(1), frames: [][]byte{liveReceiptFrame(8000, 0, 0, 12000, 0, 0)}}
-	vertex := liveBudgetOptions{Group: 1, Vertex: true, NoEntry: true}
+	long := liveAvatarStep{input: liveAudioInput(1), frames: []string{liveReceiptFrame(8000, 0, 0, 12000, 0, 0)}}
+	vertex := liveBudgetOptions{Vertex: true, NoEntry: true}
 	quiet := playLiveSession(t, vertex, true, liveVoiceSetup, long, long, silence)
 	requireTrailingAudio(t, quiet, 60_000, 30_000+liveSilenceQuota+liveUnseenQuota)
 
 	// Speech that Google heard and nothing answered never costs less than silence.
-	spoken := playLiveSession(t, vertex, true, liveVoiceSetup, long, long, liveAvatarStep{input: silence.input, frames: [][]byte{liveSpeechStart}})
+	spoken := playLiveSession(t, vertex, true, liveVoiceSetup, long, long, liveAvatarStep{input: silence.input, frames: []string{liveSpeechStart}})
 	require.Equal(t, quiet.charge, spoken.charge)
 	require.NotContains(t, spoken.row.Metadata, "billing_estimate_reason")
 
 	// A free group pays nothing, and nothing is called an estimate.
-	free := playLiveSession(t, liveBudgetOptions{Vertex: true, NoEntry: true}, true, liveVoiceSetup, liveAvatarStep{input: liveAudioInput(3), frames: liveVoiceTurn(true)}, silence)
+	free := playLiveSession(t, liveBudgetOptions{Vertex: true, NoEntry: true, Free: true}, true, liveVoiceSetup, liveAvatarStep{input: liveAudioInput(3), frames: liveVoiceTurn(true)}, silence)
 	require.Zero(t, free.charge)
 	require.NotContains(t, free.row.Metadata, "billing_estimate_reason")
 }
@@ -139,8 +136,7 @@ func TestGeminiLiveOpenWorkKeepsItsReservation(t *testing.T) {
 	const function = `{"setup":{"model":"` + liveBudgetModel + `","tools":[{"functionDeclarations":[{"name":"lookup"}]}]}}`
 	question := liveAvatarStep{input: liveAudioInput(3), frames: liveVoiceTurn(true)}
 	silence := liveAvatarStep{input: liveAudioInput(6)}
-	hears := func(frames ...[]byte) liveAvatarStep { return liveAvatarStep{input: liveAudioInput(6), frames: frames} }
-	call := []byte(`{"toolCall":{"functionCalls":[{"id":"call-1","name":"lookup","args":{}}]}}`)
+	hears := func(frames ...string) liveAvatarStep { return liveAvatarStep{input: liveAudioInput(6), frames: frames} }
 	for name, tc := range map[string]struct {
 		setup string
 		lost  bool
@@ -149,28 +145,24 @@ func TestGeminiLiveOpenWorkKeepsItsReservation(t *testing.T) {
 		"speech_detected":            {steps: []liveAvatarStep{question, hears(liveSpeechStart)}},
 		"speech_ended":               {steps: []liveAvatarStep{question, hears(liveSpeechStart, liveSpeechEnd)}},
 		"speech_transcribed":         {steps: []liveAvatarStep{question, hears(liveSpeechText)}},
-		"speech_partly_transcribed":  {steps: []liveAvatarStep{question, hears([]byte(`{"serverContent":{"interimInputTranscription":{"text":"What"}}}`))}},
-		"allowlisted_signal":         {steps: []liveAvatarStep{question, hears([]byte(`{"voiceActivityDetectionSignal":{"vadSignalType":"VAD_SIGNAL_TYPE_SOS"}}`))}},
+		"speech_partly_transcribed":  {steps: []liveAvatarStep{question, hears(`{"serverContent":{"interimInputTranscription":{"text":"What"}}}`)}},
+		"allowlisted_signal":         {steps: []liveAvatarStep{question, hears(`{"voiceActivityDetectionSignal":{"vadSignalType":"VAD_SIGNAL_TYPE_SOS"}}`)}},
 		"turn_announced":             {steps: []liveAvatarStep{question, hears(liveAnnounced)}},
 		"turn_begun":                 {steps: []liveAvatarStep{question, hears(liveAnnounced, liveSays)}},
-		"background_work_announced":  {steps: []liveAvatarStep{question, hears([]byte(`{"interactionStatus":"IN_PROGRESS"}`))}},
-		"interrupted_and_unanswered": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: [][]byte{liveSays}}, hears(liveSpeechStart, liveInterrupted, liveVoiceBill)}},
-		"interrupted_unannounced":    {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: [][]byte{liveSays}}, hears(liveInterrupted, liveVoiceBill)}},
+		"background_work_announced":  {steps: []liveAvatarStep{question, hears(`{"interactionStatus":"IN_PROGRESS"}`)}},
+		"interrupted_and_unanswered": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: []string{liveSays}}, hears(liveSpeechStart, liveInterrupted, liveVoiceBill)}},
+		"interrupted_unannounced":    {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: []string{liveSays}}, hears(liveInterrupted, liveVoiceBill)}},
 		"text":                       {steps: []liveAvatarStep{question, silence, {input: `{"clientContent":{"turns":[{"role":"user","parts":[{"text":"note"}]}]}}`}}},
 		"picture":                    {steps: []liveAvatarStep{question, silence, {input: liveVideoFrameInput(64, 64)}}},
 		"end_of_the_microphone":      {steps: []liveAvatarStep{question, silence, {input: `{"realtimeInput":{"audioStreamEnd":true}}`}}},
 		"function_result": {setup: function, steps: []liveAvatarStep{
-			{input: liveAudioInput(3), frames: [][]byte{call, liveVoiceBill}}, {input: liveToolResponse(`"response":{"scheduling":"SILENT"}`)}, silence}},
-		"earlier_turn_without_receipt": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: [][]byte{liveSays, []byte(`{"serverContent":{"turnComplete":true}}`)}}, question, silence}},
+			{input: liveAudioInput(3), frames: []string{liveLookupCall, liveVoiceBill}}, {input: liveToolResponse(`"response":{"scheduling":"SILENT"}`)}, silence}},
+		"earlier_turn_without_receipt": {steps: []liveAvatarStep{{input: liveTextInput("Count."), frames: []string{liveSays, `{"serverContent":{"turnComplete":true}}`}}, question, silence}},
 		"provider_lost":                {lost: true, steps: []liveAvatarStep{question, silence}},
 		"no_receipt_at_all":            {steps: []liveAvatarStep{silence}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			setup := tc.setup
-			if setup == "" {
-				setup = liveVoiceSetup
-			}
-			outcome := playLiveSession(t, liveBudgetOptions{Group: 1, Vertex: true, NoEntry: true}, !tc.lost, setup, tc.steps...)
+			outcome := playLiveSession(t, liveBudgetOptions{Vertex: true, NoEntry: true}, !tc.lost, cmp.Or(tc.setup, liveVoiceSetup), tc.steps...)
 			require.EqualValues(t, liveInitialQuota, outcome.charge)
 			require.Equal(t, false, outcome.row.Metadata["realtime_billing_complete"])
 			require.NotContains(t, outcome.row.Metadata, "billing_estimate_reason")

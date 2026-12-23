@@ -40,7 +40,7 @@ type geminiLiveProvider struct {
 
 // pay sends the receipt of one complete turn. It takes no parameters.
 func (p geminiLiveProvider) pay() {
-	_ = p.conn.WriteMessage(websocket.TextMessage, liveReceiptFrame(8000, 0, 0, 12000, 0, 0))
+	p.say(liveReceiptFrame(8000, 0, 0, 12000, 0, 0))
 }
 
 // openGeminiLive starts a session whose provider reports one paid turn, receives the
@@ -52,7 +52,7 @@ func openGeminiLive(t *testing.T, quota int64, events []string, script func(gemi
 	gone := make(chan struct{})
 	t.Cleanup(func() { close(gone) })
 	provider := geminiLiveProvider{scriptedProvider: scriptedProvider{t: t, gone: gone}, asked: make(chan struct{}), ended: make(chan struct{})}
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: quota, TokenQuota: quota, Group: 1}, func(conn *websocket.Conn) error {
+	env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: quota}, func(conn *websocket.Conn) error {
 		p := provider
 		p.conn = conn
 		p.pay()
@@ -65,28 +65,11 @@ func openGeminiLive(t *testing.T, quota int64, events []string, script func(gemi
 		script(p)
 		return nil
 	})
-	conn := env.connect()
+	conn := env.connect("")
 	_, _, err := conn.ReadMessage()
 	require.NoError(t, err)
-	for _, event := range events {
-		require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(event)))
-	}
+	sendLive(t, conn, events...)
 	return env, conn, provider
-}
-
-// requireGeminiLiveCharge waits for the settlement and checks the single consume log and
-// both balances. Parameters: env is the session's environment, quota the seeded balance
-// and want the charge. Returns: none.
-func requireGeminiLiveCharge(t *testing.T, env *liveBudgetEnv, quota, want int64) {
-	t.Helper()
-	env.finish()
-	user, token := env.balances()
-	require.Equal(t, want, quota-user)
-	require.Equal(t, user, token)
-	for _, rows := range env.consumeLogs() {
-		require.Len(t, rows, 1)
-		require.EqualValues(t, want, rows[0].Quota)
-	}
 }
 
 // TestGeminiLiveProviderFallsSilent checks a Live session whose provider vanishes without
@@ -124,7 +107,7 @@ func TestGeminiLiveProviderFallsSilent(t *testing.T) {
 				if tc.code == websocket.CloseNormalClosure {
 					require.Greater(t, time.Since(began), 900*time.Millisecond)
 				}
-				requireGeminiLiveCharge(t, env, quota, tc.want)
+				require.EqualValues(t, tc.want, env.settled().Quota)
 			})
 		}
 	}
@@ -144,7 +127,7 @@ func TestGeminiLiveGatewayShutdown(t *testing.T) {
 		}{
 			{"between_turns", nil, func(p geminiLiveProvider) { p.quiet() }, geminiLiveReceipt},
 			{"receipt_arrives_in_the_drain", []string{geminiLiveAsk}, func(p geminiLiveProvider) {
-				_ = p.conn.WriteMessage(websocket.TextMessage, []byte(`{"serverContent":{"modelTurn":{"parts":[{"text":"hello"}]}}}`))
+				p.say(`{"serverContent":{"modelTurn":{"parts":[{"text":"hello"}]}}}`)
 				<-p.ended
 				time.Sleep(100 * time.Millisecond)
 				p.pay()
@@ -167,7 +150,7 @@ func TestGeminiLiveGatewayShutdown(t *testing.T) {
 				require.NotNil(t, closed, "the caller is told to reconnect")
 				require.Equal(t, websocket.CloseGoingAway, closed.Code)
 				require.Less(t, time.Since(stopped), time.Second, "at once")
-				requireGeminiLiveCharge(t, env, quota, tc.want)
+				require.EqualValues(t, tc.want, env.settled().Quota)
 				require.Less(t, time.Since(stopped), 4*time.Second, "the wait for final receipts is short")
 			})
 		}
@@ -189,7 +172,7 @@ func TestGeminiLiveProviderWithoutPongs(t *testing.T) {
 	require.Len(t, turns, 1)
 	require.NotNil(t, closed)
 	require.Equal(t, websocket.CloseNormalClosure, closed.Code)
-	requireGeminiLiveCharge(t, env, quota, 2*geminiLiveReceipt)
+	require.EqualValues(t, 2*geminiLiveReceipt, env.settled().Quota)
 }
 
 // TestGeminiLiveLateTranscription sends the text of a finished turn after its receipt, which
@@ -199,8 +182,7 @@ func TestGeminiLiveProviderWithoutPongs(t *testing.T) {
 func TestGeminiLiveLateTranscription(t *testing.T) {
 	useFastLiveTimings(t, func(timings *liveEngineTimings) { timings.Link.Silence = time.Second })
 	const quota = int64(1_000_000)
-	late := []byte(`{"serverContent":{"outputTranscription":{"text":"goodbye"}}}`)
-	say := func(p geminiLiveProvider, frame []byte) { _ = p.conn.WriteMessage(websocket.TextMessage, frame) }
+	const late = `{"serverContent":{"outputTranscription":{"text":"goodbye"}}}`
 	for _, tc := range []struct {
 		name   string
 		events []string
@@ -208,19 +190,19 @@ func TestGeminiLiveLateTranscription(t *testing.T) {
 		want   int64
 	}{
 		{"before_the_next_question", nil, func(p geminiLiveProvider) {
-			say(p, late)
+			p.say(late)
 			_, _, _ = p.conn.ReadMessage()
 			time.Sleep(300 * time.Millisecond) // An answer takes a moment.
-			say(p, liveSays)
+			p.say(liveSays)
 			p.pay()
 			p.leave()
 		}, 2 * geminiLiveReceipt},
 		{"after_input_that_nothing_answers", []string{liveAudioInput(1)}, func(p geminiLiveProvider) {
-			say(p, late)
+			p.say(late)
 			p.leave()
 		}, geminiLiveReceipt + 50 + geminiLiveTrailing}, // One second of audio, at most 33 tokens at 1.5 quota.
 		{"after_a_question_to_a_lost_provider", []string{geminiLiveAsk}, func(p geminiLiveProvider) {
-			say(p, late)
+			p.say(late)
 			p.fallSilent()
 		}, geminiLiveReceipt + geminiLiveAskQuota + geminiLiveUnseen},
 	} {
@@ -231,14 +213,13 @@ func TestGeminiLiveLateTranscription(t *testing.T) {
 			if tc.events == nil {
 				_, text, err := conn.ReadMessage()
 				require.NoError(t, err)
-				require.Equal(t, string(late), string(text))
-				require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(liveTextInput("and?"))))
+				require.Equal(t, late, string(text))
+				sendLive(t, conn, liveTextInput("and?"))
 			}
 			readUntilClose(conn)
-			requireGeminiLiveCharge(t, env, quota, tc.want)
-			for _, rows := range env.consumeLogs() {
-				require.Equal(t, tc.events == nil, rows[0].Metadata["realtime_billing_complete"])
-			}
+			row := env.settled()
+			require.EqualValues(t, tc.want, row.Quota)
+			require.Equal(t, tc.events == nil, row.Metadata["realtime_billing_complete"])
 		})
 	}
 }

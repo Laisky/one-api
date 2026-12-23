@@ -14,14 +14,14 @@ import (
 // liveTranscript returns the frames that gemini-3.5-transcribe-live sent on Vertex AI for one
 // sentence on 2026-12-22, which contain no turnComplete. Parameters: audio and text are the
 // counts of the receipt. Returns: the frames from the first sign of speech.
-func liveTranscript(audio, text int) [][]byte {
-	return [][]byte{
-		[]byte(`{"voiceActivity":{"type":"ACTIVITY_START","audioOffset":"0.280s"}}`),
-		[]byte(`{"serverContent":{"interimInputTranscription":{"text":"Stop, please."}}}`),
-		fmt.Appendf(nil, `{"serverContent":{"inputTranscription":{"text":"Stop, please. What is two plus two?"}},"usageMetadata":{"promptTokenCount":%d,"candidatesTokenCount":%d,"totalTokenCount":%d,`+
+func liveTranscript(audio, text int) []string {
+	return []string{
+		`{"voiceActivity":{"type":"ACTIVITY_START","audioOffset":"0.280s"}}`,
+		`{"serverContent":{"interimInputTranscription":{"text":"Stop, please."}}}`,
+		fmt.Sprintf(`{"serverContent":{"inputTranscription":{"text":"Stop, please. What is two plus two?"}},"usageMetadata":{"promptTokenCount":%d,"candidatesTokenCount":%d,"totalTokenCount":%d,`+
 			`"promptTokensDetails":[{"modality":"AUDIO","tokenCount":%d}],"candidatesTokensDetails":[{"modality":"TEXT","tokenCount":%d}]}}`, audio, text, audio+text, audio, text),
-		[]byte(`{"serverContent":{"generationComplete":true}}`),
-		[]byte(`{"voiceActivity":{"type":"ACTIVITY_END","audioOffset":"3s"}}`),
+		`{"serverContent":{"generationComplete":true}}`,
+		`{"voiceActivity":{"type":"ACTIVITY_END","audioOffset":"3s"}}`,
 	}
 }
 
@@ -36,7 +36,7 @@ func TestGeminiLiveTranscriptBalance(t *testing.T) {
 		return liveAvatarStep{input: liveAudioInput(seconds), frames: liveTranscript(25*seconds, words)}
 	}
 	started := liveTranscript(0, 0)[:2]
-	broken := []byte(`{"serverContent":{"inputTranscription":{"text":"Stop."}},"usageMetadata":{"promptTokenCount":-1}}`)
+	broken := `{"serverContent":{"inputTranscription":{"text":"Stop."}},"usageMetadata":{"promptTokenCount":-1}}`
 	for name, tc := range map[string]struct {
 		steps            []liveAvatarStep
 		setup            string
@@ -57,11 +57,11 @@ func TestGeminiLiveTranscriptBalance(t *testing.T) {
 		"instructions": {setup: `{"setup":{"inputAudioTranscription":{},"systemInstruction":{"parts":[{"text":"Names: Ada."}]}}}`,
 			steps: []liveAvatarStep{{input: liveAudioInput(20)}}, bound: 500*speech + silence*text + float64(len(`{"parts":[{"text":"Names: Ada."}]}`))*speech},
 		// A receipt that cannot be read leaves nothing to rely on.
-		"broken receipt": {steps: []liveAvatarStep{say(3, 10), {input: liveAudioInput(1), frames: [][]byte{broken}}}, receipts: 75*speech + 10*text, wholeReservation: true},
+		"broken receipt": {steps: []liveAvatarStep{say(3, 10), {input: liveAudioInput(1), frames: []string{broken}}}, receipts: 75*speech + 10*text, wholeReservation: true},
 	} {
 		for host, vertex := range map[string]bool{"developer": false, "vertex": true} {
 			t.Run(name+"/"+host, func(t *testing.T) {
-				options := liveBudgetOptions{Group: 1, NoEntry: true, Vertex: vertex, Model: "gemini-3.5-transcribe-live"}
+				options := liveBudgetOptions{NoEntry: true, Vertex: vertex, Model: "gemini-3.5-transcribe-live"}
 				outcome := playLiveSession(t, options, !tc.lost, cmp.Or(tc.setup, setup), tc.steps...)
 				metadata := outcome.row.Metadata
 				if tc.wholeReservation {
@@ -92,7 +92,7 @@ func TestGeminiLiveTranscriptFunding(t *testing.T) {
 		steps = append(steps, liveAvatarStep{input: liveAudioInput(60)})
 	}
 	steps = append(steps, liveAvatarStep{frames: liveTranscript(75, 10)}, liveAvatarStep{input: liveAudioInput(1)})
-	options := liveBudgetOptions{Group: 1, NoEntry: true, Vertex: true, Model: "gemini-3.5-transcribe-live"}
+	options := liveBudgetOptions{NoEntry: true, Vertex: true, Model: "gemini-3.5-transcribe-live"}
 	outcome := playLiveSession(t, options, false, `{"setup":{"inputAudioTranscription":{}}}`, steps...)
 	const all = 22_500 * (1.75 + 10.5)
 	require.GreaterOrEqual(t, float64(outcome.held[14]), all)

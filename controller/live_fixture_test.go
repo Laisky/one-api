@@ -21,9 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/middleware"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -49,9 +47,6 @@ const (
 	liveTestWarmUp       = int64(512 + 29)
 	liveTestStatedWarmUp = int64(512 + 9)
 	liveTestSearchWarmUp = int64(512 + 42 + 4_096)
-	liveTestUserUUID     = "018f0000-0000-7000-8000-000000009701"
-	liveTestTokenUUID    = "018f0000-0000-7000-8000-000000009702"
-	liveTestChannelUUID  = "018f0000-0000-7000-8000-000000009703"
 	liveTestProviderKey  = "live-test-provider-key"
 	// liveTestOtherKey belongs to a provider project that knows no session.
 	liveTestOtherKey  = "live-test-other-key"
@@ -131,38 +126,21 @@ func useFastLiveTimings(t *testing.T, change ...func(*liveEngineTimings)) {
 // t owns cleanup and quota seeds the user and the finite token. Returns: the fixture.
 func newLiveEnv(t *testing.T, quota int64) *liveEnv {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
-	setupTokenAuthListModelsEnv(t)
-	sqlDB, err := model.DB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
-	previousLog, previousBatch, previousLogEnabled := model.LOG_DB, config.BatchUpdateEnabled, config.IsLogConsumeEnabled()
-	model.LOG_DB, config.BatchUpdateEnabled = model.DB, false
-	config.SetLogConsumeEnabled(true)
-	require.NoError(t, model.DB.AutoMigrate(&model.Log{}, &model.AsyncTaskLogReceipt{}, &model.LiveSession{}, &model.LiveConnection{}, &model.LiveWebhook{}))
-	env := &liveEnv{t: t, userID: 9701, tokenID: 9702, channelID: 9703, quota: quota, group: 1,
+	env := &liveEnv{t: t, userID: liveTestUserID, tokenID: liveTestTokenID, channelID: liveTestChannelID, quota: quota, group: 1,
 		answer: webrtcAnswerAudio, createCode: http.StatusCreated}
-	t.Cleanup(func() {
+	useLiveLedger(t, ":memory:", func() {
 		env.handlers.Wait()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		require.NoError(t, model.WaitForBackgroundWorkers(ctx))
-		require.NoError(t, graceful.Drain(ctx))
-		model.LOG_DB, config.BatchUpdateEnabled = previousLog, previousBatch
-		config.SetLogConsumeEnabled(previousLogEnabled)
-	})
-	userUUID := liveTestUserUUID
-	require.NoError(t, model.DB.Create(&model.User{Id: env.userID, UUID: userUUID, Username: "live-user",
-		Password: "hash", Status: model.UserStatusEnabled, Group: "default", Quota: quota}).Error)
-	require.NoError(t, model.DB.Create(&model.Token{Id: env.tokenID, UUID: liveTestTokenUUID, UserId: env.userID,
-		UserUUID: &userUUID, Key: "live-token-key", Name: "live-token", Status: model.TokenStatusEnabled,
-		ExpiredTime: -1, RemainQuota: quota}).Error)
+	}, &model.AsyncTaskLogReceipt{}, &model.LiveSession{}, &model.LiveConnection{}, &model.LiveWebhook{})
+	seedLiveWallet(t, quota, quota, false)
 	env.provider = httptest.NewServer(http.HandlerFunc(env.serveProvider))
 	t.Cleanup(env.provider.Close)
 	base := env.provider.URL
 	env.addChannel(env.channelID, liveTestChannelUUID, liveTestProviderKey, 1, base)
 
+	var err error
 	env.logger, err = glog.New(glog.WithName("live-e2e"))
 	require.NoError(t, err)
 	engine := gin.New()

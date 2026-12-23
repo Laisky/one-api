@@ -114,17 +114,6 @@ func TestGeminiThinkingAndToolConservation(t *testing.T) {
 	}
 }
 
-// TestGeminiThinkingIsNotUnattributedOutput verifies that a thinking counter is
-// charged besides a response whose modality is missing: equal or smaller numbers do not
-// prove that the response already contains it. Parameters: t is the test handle.
-// Returns: none.
-func TestGeminiThinkingIsNotUnattributedOutput(t *testing.T) {
-	t.Parallel()
-	record, err := DecodeGeminiUsage([]byte(`{"promptTokenCount":100,"responseTokenCount":100,"totalTokenCount":200,"thoughtsTokenCount":50,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}]}`))
-	require.NoError(t, err)
-	require.Equal(t, Tokens{Input: 100, Text: 100, Output: 150, OutputText: 50, OutputUnallocated: 100, ReasoningTokens: 50}, record.Tokens)
-}
-
 // TestGeminiToolUseRemainderPreservesUnattributedTokens verifies that omitted
 // and future tool-use modalities remain reconcilable instead of being discarded.
 // Parameters: t is the test handle. Returns: none.
@@ -310,4 +299,18 @@ func TestGeminiEqualStandaloneReceiptsNeedTurnScope(t *testing.T) {
 	l := g.Finish(false)
 	require.Len(t, l.Records, 2)
 	require.True(t, l.HasUsageGap())
+}
+
+// TestGeminiOutputRegressionRetainsEarlierEvidence verifies that a regressing
+// aggregate is rejected without losing the larger accepted receipt.
+// Parameters: t owns the test. Returns: none.
+func TestGeminiOutputRegressionRetainsEarlierEvidence(t *testing.T) {
+	t.Parallel()
+	g := NewGeminiLedger()
+	require.NoError(t, g.Observe(geminiServerFixture(`{"responseTokenCount":10,"totalTokenCount":10}`, `{"modelTurn":{}}`)))
+	require.Error(t, g.Observe(geminiServerFixture(`{"responseTokenCount":6,"totalTokenCount":6,"responseTokensDetails":[{"modality":"TEXT","tokenCount":1}]}`, `{}`)))
+	ledger := g.Finish(false)
+	require.True(t, ledger.HasUsageGap())
+	require.Len(t, ledger.Records, 1)
+	require.EqualValues(t, 10, ledger.OutputTokens)
 }

@@ -66,9 +66,9 @@ func TestGeminiLiveTurnRequestedBeforeTheEnd(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			gone, read := make(chan struct{}), make(chan struct{})
 			t.Cleanup(func() { close(gone) })
-			env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: 1_000_000, TokenQuota: 1_000_000, Group: 1}, func(conn *websocket.Conn) error {
-				if err := conn.WriteMessage(websocket.TextMessage, liveReceiptFrame(8000, 0, 0, 12000, 0, 0)); err != nil {
-					return errors.Wrap(err, "send the receipt")
+			env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: 1_000_000}, func(conn *websocket.Conn) error {
+				if err := writeFrames(conn, liveReceiptFrame(8000, 0, 0, 12000, 0, 0)); err != nil {
+					return err
 				}
 				for range tc.events {
 					if _, _, err := conn.ReadMessage(); err != nil {
@@ -79,29 +79,21 @@ func TestGeminiLiveTurnRequestedBeforeTheEnd(t *testing.T) {
 				tc.end(conn, gone)
 				return nil
 			})
-			conn := env.connectSetup(tc.setup)
+			conn := env.connect(tc.setup)
 			_, _, err := conn.ReadMessage()
 			require.NoError(t, err)
-			for _, event := range tc.events {
-				require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(event)))
-			}
+			sendLive(t, conn, tc.events...)
 			if tc.hangsUp {
 				<-read
 				require.NoError(t, conn.Close())
 			} else {
 				_ = awaitClose(conn, 10*time.Second)
 			}
-			env.finish()
-			user, token := env.balances()
-			require.Equal(t, tc.want, 1_000_000-user)
-			require.Equal(t, user, token)
-			for _, rows := range env.consumeLogs() {
-				require.Len(t, rows, 1)
-				require.EqualValues(t, tc.want, rows[0].Quota)
-				if tc.want >= receipt+unseen {
-					require.Equal(t, true, rows[0].Metadata[model.LogMetadataKeyEstimatedCharge])
-					require.Equal(t, false, rows[0].Metadata["realtime_billing_complete"])
-				}
+			row := env.settled()
+			require.EqualValues(t, tc.want, row.Quota)
+			if tc.want >= receipt+unseen {
+				require.Equal(t, true, row.Metadata[model.LogMetadataKeyEstimatedCharge])
+				require.Equal(t, false, row.Metadata["realtime_billing_complete"])
 			}
 		})
 	}

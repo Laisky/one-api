@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
@@ -16,7 +15,7 @@ import (
 func TestGeminiLiveContextUpdateDeclaresTools(t *testing.T) {
 	const setup = `{"setup":{"model":"` + liveBudgetModel + `","tools":[{"functionDeclarations":[{"name":"f"}]}]}}`
 	const update = `{"context_update":{"tools":{"tools":[{"google_search":{}},{"functionDeclarations":[{"name":"g"}]}]}}}`
-	paid := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][][]byte{
+	paid := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][]string{
 		2: {liveSays, liveGrounding("a"), liveReceiptFrame(1000, 0, 0, 100, 0, 0)},
 	}, 2, update, liveTextInput("go"))
 	require.JSONEq(t, `{"contextUpdate":{"tools":{"tools":[{"googleSearch":{}},{"functionDeclarations":[{"name":"g"}]}]}}}`, paid.frames[0].JSON)
@@ -24,7 +23,7 @@ func TestGeminiLiveContextUpdateDeclaresTools(t *testing.T) {
 	require.Equal(t, map[string]int64{"web_search": 2}, paid.toolRows)
 	require.GreaterOrEqual(t, paid.frames[1].UserDebit, int64(5*liveQueryQuota), "five queries are funded before the turn")
 
-	lost := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][][]byte{2: {liveSays}}, 2, update, liveTextInput("go"))
+	lost := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][]string{2: {liveSays}}, 2, update, liveTextInput("go"))
 	require.Equal(t, map[string]int64{"web_search": 1}, lost.toolRows)
 	require.Greater(t, lost.charge, int64(liveQueryQuota))
 
@@ -44,8 +43,8 @@ func TestGeminiLiveFunctionResponseStream(t *testing.T) {
 		return `{"toolResponse":{"functionResponses":[{"id":"1","name":"f","response":{"output":"x"},` + fields + `}]}}`
 	}
 	first, last := part(`"willContinue":true,"scheduling":"SILENT"`), part(`"willContinue":false,"scheduling":"WHEN_IDLE"`)
-	session := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][][]byte{
-		1: {[]byte(`{"toolCall":{"functionCalls":[{"id":"1","name":"f","args":{}}]}}`)},
+	session := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][]string{
+		1: {`{"toolCall":{"functionCalls":[{"id":"1","name":"f","args":{}}]}}`},
 		2: {liveSays},
 		3: {liveReceiptFrame(1000, 0, 0, 100, 0, 0)},
 		4: {liveSays, liveReceiptFrame(2000, 0, 0, 100, 0, 0)},
@@ -55,8 +54,8 @@ func TestGeminiLiveFunctionResponseStream(t *testing.T) {
 	require.JSONEq(t, last, session.frames[2].JSON)
 	require.EqualValues(t, 600+975, session.charge)
 
-	finished := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][][]byte{
-		1: {[]byte(`{"toolCall":{"functionCalls":[{"id":"1","name":"f","args":{}}]}}`)},
+	finished := runLiveToolSession(t, liveBudgetOptions{}, setup, map[int][]string{
+		1: {`{"toolCall":{"functionCalls":[{"id":"1","name":"f","args":{}}]}}`},
 	}, 0, liveTextInput("go"), last, first)
 	require.Contains(t, finished.reason, "gemini_live_unrequested_tool_response")
 	require.Len(t, finished.frames, 2)
@@ -75,12 +74,11 @@ func TestGeminiLiveUnknownClientFieldIsNamed(t *testing.T) {
 // TestGeminiLiveAvatarNeedsAVideoPrice refuses an avatar where Google publishes no price for
 // generated video, such as on the Developer API, before the setup is forwarded.
 func TestGeminiLiveAvatarNeedsAVideoPrice(t *testing.T) {
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: 1_000_000, TokenQuota: 1_000_000, Group: 1}, newLiveRecorder(1_000_000, 1_000_000, nil).serve)
-	conn, _, err := websocket.DefaultDialer.Dial(env.gateway, nil)
-	require.NoError(t, err)
-	defer conn.Close()
-	require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(liveAvatarSetup)))
-	require.Equal(t, "gemini_live_unpriceable_input", awaitClose(conn, 5*time.Second))
+	env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: 1_000_000}, nil)
+	conn, _, _ := env.dial()
+	require.NotNil(t, conn)
+	sendLive(t, conn, liveAvatarSetup)
+	require.Equal(t, liveCloseUnpriceable, awaitClose(conn, 5*time.Second))
 	env.finish()
 	require.Zero(t, env.setups.Load())
 }

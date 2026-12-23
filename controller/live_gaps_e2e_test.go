@@ -210,44 +210,6 @@ func TestGPTLiveSettlementAssumesNoLaterWork(t *testing.T) {
 	require.Less(t, used, int64(8_000+1_320), "no assumed call")
 }
 
-// TestGPTLiveLostCallAnswers checks which failed answers to an outbound call prove that
-// no call was placed. An intermediary's error does not.
-func TestGPTLiveLostCallAnswers(t *testing.T) {
-	const longest = int64(3_131_250)
-	for name, test := range map[string]struct {
-		create http.HandlerFunc
-		status int
-		want   int64
-	}{
-		"provider busy":            {answer(503, "application/json", `{"error":{"message":"busy"}}`), 503, 0},
-		"provider busy text":       {answer(503, "text/plain; charset=utf-8", "Service temporarily unavailable."), 503, 0},
-		"provider error":           {answer(500, "text/plain", "Internal server error"), 500, 0},
-		"blocked before delivery":  {answer(403, "text/html", "<html>blocked</html>"), 403, 0},
-		"proxy page 503":           {answer(503, "text/html", "<html>unavailable</html>"), 502, longest},
-		"proxy page 500":           {answer(500, "text/html", "<html>error</html>"), 502, longest},
-		"cloudflare 520":           {answer(520, "text/html", "<html>unknown error</html>"), 502, longest},
-		"cloudflare 520 text":      {answer(520, "text/plain", "error code: 520"), 502, longest},
-		"envoy reset":              {answer(503, "text/plain", "upstream connect error or disconnect/reset before headers. reset reason: connection termination"), 502, longest},
-		"envoy timeout":            {answer(504, "text/plain", "upstream request timeout"), 502, longest},
-		"proxy gave up on request": {answer(408, "text/html", "<html>request timeout</html>"), 502, longest},
-		"untyped":                  {answer(503, "", ""), 502, longest},
-	} {
-		t.Run(name, func(t *testing.T) {
-			env := newLiveEnv(t, liveTestQuota)
-			env.create = test.create
-			code, body := env.post(sipOutbound)
-			require.Equal(t, test.status, code, body)
-			state := model.LiveSessionFailed
-			if test.want > 0 {
-				state = model.LiveSessionSettled
-			}
-			used, _ := env.settled(state)
-			require.Equal(t, test.want, used)
-			require.Equal(t, int64(1), env.creates.Load(), "a call is never placed twice")
-		})
-	}
-}
-
 // TestGPTLivePricesSurviveChannelEdits checks that a session keeps the prices it was
 // admitted at when the channel's prices are removed, or the whole channel deleted,
 // before another instance takes the session over.

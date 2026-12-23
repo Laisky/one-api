@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,9 +32,9 @@ const (
 // media bytes are fake: the video before the request, from the request to the first sign of
 // the turn, the turn without its receipt, the receipt and the video after it.
 type liveAvatarCapture struct {
-	idle, thinking, turn [][]byte
-	receipt              []byte
-	after                [][]byte
+	idle, thinking, turn []string
+	receipt              string
+	after                []string
 }
 
 // readLiveAvatarCapture loads the captured frames. Parameters: t fails on a bad fixture.
@@ -53,13 +54,13 @@ func readLiveAvatarCapture(t *testing.T) (capture liveAvatarCapture) {
 		case step.Sent != "":
 			stage = &capture.thinking
 			continue
-		case bytes.Equal(step.Frame, []byte(`{"serverContent":{}}`)):
+		case string(step.Frame) == liveAnnounced:
 			stage = &capture.turn
 		case bytes.Contains(step.Frame, []byte(`"usageMetadata"`)):
-			capture.receipt, stage = step.Frame, &capture.after
+			capture.receipt, stage = string(step.Frame), &capture.after
 			continue
 		}
-		*stage = append(*stage, step.Frame)
+		*stage = append(*stage, string(step.Frame))
 	}
 	require.NotEmpty(t, capture.idle)
 	require.NotEmpty(t, capture.thinking)
@@ -70,7 +71,7 @@ func readLiveAvatarCapture(t *testing.T) (capture liveAvatarCapture) {
 
 // quiet returns idle video. Parameters: seconds is its approximate length. Returns: the
 // frames, about 47 a second.
-func (c liveAvatarCapture) quiet(seconds int) (frames [][]byte) {
+func (c liveAvatarCapture) quiet(seconds int) (frames []string) {
 	for len(frames) < 47*seconds {
 		frames = append(frames, c.after...)
 	}
@@ -80,7 +81,7 @@ func (c liveAvatarCapture) quiet(seconds int) (frames [][]byte) {
 // liveAvatarStep is one step of a scripted avatar session: frames of the provider, which
 // the caller reads, or one frame of the caller, which the provider reads.
 type liveAvatarStep struct {
-	frames [][]byte
+	frames []string
 	input  string
 }
 
@@ -97,7 +98,7 @@ type liveAvatarOutcome struct {
 // settled outcome.
 func playLiveAvatar(t *testing.T, setup string, steps ...liveAvatarStep) liveAvatarOutcome {
 	t.Helper()
-	return playLiveSession(t, liveBudgetOptions{Group: 1, Vertex: true, NoEntry: true}, true, setup, steps...)
+	return playLiveSession(t, liveBudgetOptions{Vertex: true, NoEntry: true}, true, setup, steps...)
 }
 
 // playLiveSession is playLiveAvatar for any channel. Parameters: options describe the
@@ -105,11 +106,10 @@ func playLiveAvatar(t *testing.T, setup string, steps ...liveAvatarStep) liveAva
 // vanishing at it, and the others are those of playLiveAvatar. Returns: the outcome.
 func playLiveSession(t *testing.T, options liveBudgetOptions, proves bool, setup string, steps ...liveAvatarStep) liveAvatarOutcome {
 	t.Helper()
-	const balance = int64(100_000_000)
-	options.UserQuota, options.TokenQuota = balance, balance
-	recorder := newLiveRecorder(balance, balance, nil)
+	options.Balance = 100_000_000
 	arrived := make(chan struct{})
-	env := newLiveBudgetEnv(t, options, func(conn *websocket.Conn) error {
+	var env *liveBudgetEnv
+	env = newLiveBudgetEnv(t, options, func(conn *websocket.Conn) error {
 		// The gateway's last ping follows everything that the caller sent. The provider then
 		// goes away, so that the test does not wait for late receipts.
 		conn.SetPingHandler(func(data string) error {
@@ -125,7 +125,7 @@ func playLiveSession(t *testing.T, options liveBudgetOptions, proves bool, setup
 		reader := make(chan error, 1)
 		go func() {
 			for {
-				if err := recorder.record(conn); err != nil {
+				if err := env.record(conn); err != nil {
 					reader <- err
 					return
 				}
@@ -136,55 +136,43 @@ func playLiveSession(t *testing.T, options liveBudgetOptions, proves bool, setup
 			if step.input != "" {
 				<-arrived
 			}
-			for _, frame := range step.frames {
-				if err := conn.WriteMessage(websocket.TextMessage, frame); err != nil {
-					return errors.Wrap(err, "send a frame of the avatar")
-				}
+			if err := writeFrames(conn, step.frames...); err != nil {
+				return err
 			}
 		}
 		<-reader
 		return nil
 	})
-	conn := env.connectSetup(setup)
+	conn := env.connect(setup)
 	for _, step := range steps {
 		if step.input != "" {
-			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(step.input)))
+			sendLive(t, conn, step.input)
 		}
 		for _, frame := range step.frames {
 			_, got, err := conn.ReadMessage()
 			require.NoError(t, err, "the session is not cut")
-			require.Equal(t, string(frame), string(got), "every frame reaches the caller")
+			require.Equal(t, frame, string(got), "every frame reaches the caller")
 		}
 	}
 	require.NoError(t, conn.Close())
-	env.finish()
-	outcome := liveAvatarOutcome{}
-	frames, errs := recorder.snapshot()
-	require.Empty(t, errs)
-	for _, frame := range frames {
+	outcome := liveAvatarOutcome{row: env.settled()}
+	outcome.charge = int64(outcome.row.Quota)
+	for _, frame := range env.received() {
 		outcome.held = append(outcome.held, frame.UserDebit)
 	}
-	user, token := env.balances()
-	require.Equal(t, user, token)
-	outcome.charge = balance - user
-	for _, rows := range env.consumeLogs() {
-		require.Len(t, rows, 1, "a session settles once")
-		outcome.row = rows[0]
-	}
-	require.EqualValues(t, outcome.charge, outcome.row.Quota)
 	return outcome
 }
 
 // say returns the frames of a turn up to its end. Parameters: times repeats the 39 pictures
 // of the captured speech, 1.625 seconds. Returns: the frames from the first sign of the turn.
-func (c liveAvatarCapture) say(times int) [][]byte {
+func (c liveAvatarCapture) say(times int) []string {
 	media := c.turn[1 : len(c.turn)-1]
 	return slices.Concat(c.turn[:1], slices.Repeat(media, times))
 }
 
 // answer returns a complete captured turn after the caller's request. Parameters: none.
-func (c liveAvatarCapture) answer() [][]byte {
-	return slices.Concat(c.thinking, c.turn, [][]byte{c.receipt})
+func (c liveAvatarCapture) answer() []string {
+	return slices.Concat(c.thinking, c.turn, []string{c.receipt})
 }
 
 // playBesideIdleVideo plays a session twice, without and with half a minute of idle video
@@ -260,22 +248,21 @@ func requireLiveAvatarSeconds(t *testing.T, outcome liveAvatarOutcome, known, se
 func TestGeminiLiveAvatarTurnWithoutReceipt(t *testing.T) {
 	capture := readLiveAvatarCapture(t)
 	speech := slices.Concat(capture.thinking, capture.say(12))
-	done := []byte(`{"serverContent":{"turnComplete":true}}`)
-	interrupted := []byte(`{"serverContent":{"interrupted":true}}`)
+	const done = `{"serverContent":{"turnComplete":true}}`
 	paid := liveAvatarStep{input: liveTextInput("Say yes."), frames: capture.answer()}
 
 	cut := playLiveAvatar(t, liveAvatarSetup, liveAvatarStep{frames: capture.idle}, paid, liveAvatarStep{input: liveTextInput("Count."), frames: speech})
 	requireLiveAvatarSeconds(t, cut, liveAvatarTurnQuota, 19.5)
 
-	for name, end := range map[string][]byte{"no_receipt": done, "interrupted": interrupted} {
+	for name, end := range map[string]string{"no_receipt": done, "interrupted": liveInterrupted} {
 		t.Run(name, func(t *testing.T) {
-			outcome := playBesideIdleVideo(t, paid, liveAvatarStep{input: liveTextInput("Count."), frames: slices.Concat(speech, [][]byte{end})})
+			outcome := playBesideIdleVideo(t, paid, liveAvatarStep{input: liveTextInput("Count."), frames: slices.Concat(speech, []string{end})})
 			requireLiveAvatarSeconds(t, outcome, liveAvatarTurnQuota, 19.5)
 		})
 	}
 
 	// The next turn has a receipt, and the first keeps its video.
-	next := playBesideIdleVideo(t, liveAvatarStep{input: liveTextInput("Count."), frames: slices.Concat(speech, [][]byte{done})}, paid)
+	next := playBesideIdleVideo(t, liveAvatarStep{input: liveTextInput("Count."), frames: slices.Concat(speech, []string{done})}, paid)
 	requireLiveAvatarSeconds(t, next, liveAvatarTurnQuota, 19.5)
 }
 
@@ -283,7 +270,7 @@ func TestGeminiLiveAvatarTurnWithoutReceipt(t *testing.T) {
 // caller goes on at once: both receipts are the whole charge.
 func TestGeminiLiveAvatarBargeIn(t *testing.T) {
 	capture := readLiveAvatarCapture(t)
-	cut := slices.Concat(capture.thinking, capture.say(3), [][]byte{[]byte(`{"serverContent":{"interrupted":true}}`)}, capture.quiet(1), [][]byte{capture.receipt})
+	cut := slices.Concat(capture.thinking, capture.say(3), []string{liveInterrupted}, capture.quiet(1), []string{capture.receipt})
 	outcome := playBesideIdleVideo(t, liveAvatarStep{},
 		liveAvatarStep{input: liveTextInput("Count."), frames: cut},
 		liveAvatarStep{input: liveAudioInput(1), frames: capture.answer()})
@@ -295,12 +282,12 @@ func TestGeminiLiveAvatarBargeIn(t *testing.T) {
 // Google's empty first frame and text.
 func TestGeminiLiveAvatarSpeaksUnasked(t *testing.T) {
 	capture := readLiveAvatarCapture(t)
-	unannounced := func(frames [][]byte) [][]byte {
-		return slices.DeleteFunc(slices.Clone(frames), func(frame []byte) bool { return !bytes.Contains(frame, []byte("video/mp4")) })
+	unannounced := func(frames []string) []string {
+		return slices.DeleteFunc(slices.Clone(frames), func(frame string) bool { return !strings.Contains(frame, "video/mp4") })
 	}
-	for name, speech := range map[string][][]byte{"announced": capture.say(12), "unannounced": unannounced(capture.say(12))} {
+	for name, speech := range map[string][]string{"announced": capture.say(12), "unannounced": unannounced(capture.say(12))} {
 		t.Run(name, func(t *testing.T) {
-			paid := playBesideIdleVideo(t, liveAvatarStep{}, liveAvatarStep{frames: slices.Concat(speech, [][]byte{capture.receipt})})
+			paid := playBesideIdleVideo(t, liveAvatarStep{}, liveAvatarStep{frames: slices.Concat(speech, []string{capture.receipt})})
 			require.EqualValues(t, liveAvatarTurnQuota, paid.charge)
 			require.Equal(t, true, paid.row.Metadata["realtime_billing_complete"])
 			// Without an announcement the turn begins with its first sound, 0.1 s later.
@@ -316,13 +303,12 @@ func TestGeminiLiveAvatarWaitsForAFunction(t *testing.T) {
 	const setup = `{"setup":{"model":"` + liveBudgetModel + `","generationConfig":{"responseModalities":["VIDEO"]},"avatarConfig":{"avatarName":"Kira"},` +
 		`"tools":[{"functionDeclarations":[{"name":"lookup","behavior":"BLOCKING"}]}]}}`
 	capture := readLiveAvatarCapture(t)
-	call := []byte(`{"toolCall":{"functionCalls":[{"id":"call-1","name":"lookup","args":{}}]}}`)
 	// 40,000 bytes of text are at most 15,000 quota.
-	result := liveToolResponse(`"response":{"result":"` + string(bytes.Repeat([]byte("x"), 40_000)) + `"}`)
-	play := func(answer [][]byte) liveAvatarOutcome {
+	result := liveToolResponse(`"response":{"result":"` + strings.Repeat("x", 40_000) + `"}`)
+	play := func(answer []string) liveAvatarOutcome {
 		return playLiveAvatar(t, setup, liveAvatarStep{frames: capture.idle},
-			liveAvatarStep{input: liveTextInput("Weather?"), frames: slices.Concat(capture.thinking, capture.say(1), [][]byte{call}, capture.quiet(3))},
-			liveAvatarStep{input: result, frames: slices.Concat(answer, [][]byte{capture.receipt})})
+			liveAvatarStep{input: liveTextInput("Weather?"), frames: slices.Concat(capture.thinking, capture.say(1), []string{liveLookupCall}, capture.quiet(3))},
+			liveAvatarStep{input: result, frames: slices.Concat(answer, []string{capture.receipt})})
 	}
 	spoken := play(capture.say(1))
 	require.EqualValues(t, liveAvatarTurnQuota, spoken.charge)

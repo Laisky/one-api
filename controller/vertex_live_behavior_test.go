@@ -5,21 +5,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/logger"
-	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
-	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -75,6 +72,27 @@ func TestVertexLiveEndpointMetadata(t *testing.T) {
 	require.Contains(t, body.Data.Endpoints, "realtime")
 }
 
+// TestVertexLiveUsesActualRequestMetadata verifies that ordinary metadata
+// construction does not replace the configured region with a REST default.
+// Parameters: t owns the request fixture. Returns: none; no endpoint is dialed.
+func TestVertexLiveUsesActualRequestMetadata(t *testing.T) {
+	t.Parallel()
+	fixture := vertexLiveFixtureMeta("gemini-3.8-live")
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/realtime?model=alias", nil)
+	gmw.SetLogger(c, logger.Logger)
+	c.Set(ctxkey.Channel, channeltype.VertextAI)
+	fixture.Config.Region = "asia-south1"
+	c.Set(ctxkey.Config, fixture.Config)
+	c.Set(ctxkey.RequestModel, "alias")
+	c.Set(ctxkey.ModelMapping, map[string]string{"alias": fixture.ActualModelName})
+	m := meta.GetByContext(c)
+	require.Equal(t, fixture.ActualModelName, m.ActualModelName)
+	endpoint, err := vertexai.LiveRequestURL(m)
+	require.NoError(t, err)
+	require.Equal(t, fmt.Sprintf("wss://%s-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent", fixture.Config.Region), endpoint)
+}
+
 // TestVertexLiveEligibilityDoesNotGuessEntitlements accepts operator-configured
 // models without consulting IAM, release stage, or a model allowlist. Parameters:
 // t owns the test. Returns: none; the upstream remains the authority on access.
@@ -93,121 +111,27 @@ func TestVertexLiveEligibilityDoesNotGuessEntitlements(t *testing.T) {
 	}
 }
 
-// TestVertexLiveNativeDispatchAndReceipt exercises actual WebSockets through
-// controller dispatch, OAuth isolation, resource binding, and the receipt ledger.
-// Parameters: t owns the fixtures. Returns: none; no paid provider is contacted.
+// TestVertexLiveNativeDispatchAndReceipt sends one conversation about each model through the
+// production route: the caller's alias is bound to the channel's Vertex resource, the input
+// arrives unchanged and the receipt is the whole bill. The provider of the environment accepts
+// only Vertex's own credential and endpoint.
 func TestVertexLiveNativeDispatchAndReceipt(t *testing.T) {
-	for _, name := range append(vertexLegacyLiveModelIDs(), "gemini-3.8-live",
-		"gemini-live-2.5-flash-native-audio", "operator-configured-live-id") {
-		t.Run(name, func(t *testing.T) { runVertexLiveNativeFixture(t, name) })
-	}
-}
-
-// runVertexLiveNativeFixture drives one mapped conversation against a real
-// loopback provider. Parameters: t owns cleanup and name selects the model.
-// Returns: none after checking native frame forwarding and joined usage.
-func runVertexLiveNativeFixture(t *testing.T, name string) {
-	t.Helper()
-	m := vertexLiveFixtureMeta(name)
-	vertexai.Cache.Set("vertexai-token-984211", "vertex-fixture-token", time.Minute)
-	t.Cleanup(func() { vertexai.Cache.Delete("vertexai-token-984211") })
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer vertex-fixture-token" || r.Header.Get("X-Goog-Api-Key") != "" || r.URL.RawQuery != "" {
-			t.Error("Vertex credentials were not isolated")
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		if r.URL.Path != "/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent" {
-			t.Errorf("wrong Vertex endpoint: %s", r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		u := websocket.Upgrader{}
-		conn, err := u.Upgrade(w, r, nil)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer conn.Close()
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		var setup struct {
-			Setup struct {
-				Model string `json:"model"`
-			} `json:"setup"`
-		}
-		if err := conn.ReadJSON(&setup); err != nil {
-			t.Error(err)
-			return
-		}
-		if setup.Setup.Model != "projects/operator-project/locations/europe-west4/publishers/google/models/"+name {
-			t.Errorf("setup did not bind the configured Vertex resource: %s", setup.Setup.Model)
-			return
-		}
-		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"setupComplete":{}}`)); err != nil {
-			t.Error(err)
-			return
-		}
-		_, input, err := conn.ReadMessage()
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		if string(input) != `{"realtimeInput":{"text":"Hello"}}` {
-			t.Error("native input changed")
-			return
-		}
-		frame := `{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AQI="}}]},"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":20,"totalTokenCount":30,"promptTokensDetails":[{"modality":"TEXT","tokenCount":10}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":20}]}}`
-		if err := conn.WriteMessage(websocket.TextMessage, []byte(frame)); err != nil {
-			t.Error(err)
-			return
-		}
-		_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "complete"), time.Now().Add(time.Second))
-	}))
-	t.Cleanup(upstream.Close)
-	m.BaseURL = upstream.URL
-	results := make(chan *relaymodel.Usage, 1)
-	engine := gin.New()
-	engine.GET("/v1/realtime", func(c *gin.Context) {
-		gmw.SetLogger(c, logger.Logger)
-		gemini.SetLiveSpendGate(c, unmeteredLiveGate{})
-		if err := validateGeminiRealtimeTransport(m); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		biz, usage := runRealtimeProviderWithGemini(c, m)
-		if biz != nil {
-			c.JSON(biz.StatusCode, gin.H{"error": biz.Error})
-			return
-		}
-		results <- usage
-	})
-	gateway := httptest.NewServer(engine)
-	t.Cleanup(gateway.Close)
-	client, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gateway.URL, "http")+"/v1/realtime?model=my-live-alias",
-		http.Header{"Authorization": []string{"Bearer caller-fixture"}})
-	if resp != nil && resp.Body != nil {
-		defer resp.Body.Close()
-	}
-	require.NoError(t, err)
-	defer client.Close()
-	require.NoError(t, client.SetReadDeadline(time.Now().Add(5*time.Second)))
-	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"setup":{"model":"my-live-alias"}}`)))
-	_, ack, err := client.ReadMessage()
-	require.NoError(t, err)
-	require.JSONEq(t, `{"setupComplete":{}}`, string(ack))
-	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"realtimeInput":{"text":"Hello"}}`)))
-	_, frame, err := client.ReadMessage()
-	require.NoError(t, err)
-	require.Contains(t, string(frame), "usageMetadata")
-	select {
-	case usage := <-results:
-		require.NotNil(t, usage)
-		require.NotNil(t, usage.Realtime)
-		require.False(t, usage.Realtime.HasUsageGap())
-		require.Len(t, usage.Realtime.Records, 1)
-		require.Equal(t, 10, usage.PromptTokens)
-		require.Equal(t, 20, usage.CompletionTokens)
-	case <-time.After(5 * time.Second):
-		t.Fatal("Vertex session did not finish with usage")
+	const input = `{"realtimeInput":{"text":"Hello"}}`
+	const receipt = `{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AQI="}}]},"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":20,"totalTokenCount":30,"promptTokensDetails":[{"modality":"TEXT","tokenCount":10}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":20}]}}`
+	for _, name := range append(vertexLegacyLiveModelIDs(), "gemini-3.8-live", "gemini-live-2.5-flash-native-audio", "operator-configured-live-id") {
+		t.Run(name, func(t *testing.T) {
+			env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: 1_000_000, Vertex: true, Model: name, Alias: "my-live-alias",
+				Script: map[int][]string{1: {receipt}}, Final: 1}, nil)
+			conn := env.connect("")
+			require.Contains(t, env.setup.Load(), `"model":"projects/operator-project/locations/europe-west4/publishers/google/models/`+name+`"`)
+			liveExchange(t, conn, input)
+			awaitClose(conn, 5*time.Second)
+			row := env.settled()
+			require.Equal(t, input, env.received()[0].JSON)
+			require.Equal(t, []int{10, 20}, []int{row.PromptTokens, row.CompletionTokens})
+			require.Equal(t, true, row.Metadata["realtime_billing_complete"])
+			// vertexLivePrices are 1 quota per text input and 20 per audio output token.
+			require.Equal(t, 10+20*20, row.Quota)
+		})
 	}
 }

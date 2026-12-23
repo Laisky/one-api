@@ -69,19 +69,32 @@ func TestGPTLiveSIPOutboundCall(t *testing.T) {
 
 // TestGPTLiveSIPCreationOutcomes checks what a failed outbound call costs: nothing when
 // the provider says that it did not place it, and the longest possible call when it may
-// be running unobserved.
+// be running unobserved. An intermediary's error proves nothing.
 func TestGPTLiveSIPCreationOutcomes(t *testing.T) {
+	// 125 minutes and 15 s of initialization.
+	const longest = int64(3_131_250)
 	for name, test := range map[string]struct {
 		create http.HandlerFunc
 		status int
 		want   int64
 	}{
-		"trunk refused": {answer(502, "text/plain", "The SIP gateway could not initialize the outbound call."), 502, 0},
-		"setup timeout": {answer(504, "application/json", `{"error":{"code":"sip_setup_timeout","message":"timeout"}}`), 504, 0},
-		"rate limited":  {answer(429, "application/json", `{"error":{"message":"slow down"}}`), 429, 0},
-		// 125 minutes and 15 s of initialization.
-		"answer lost": {answer(502, "text/html", "<html>bad gateway</html>"), 502, 3_131_250},
-		"no id":       {answer(201, "application/json", `{"transport":{"type":"sip"}}`), 502, 3_131_250},
+		"trunk refused":            {answer(502, "text/plain", "The SIP gateway could not initialize the outbound call."), 502, 0},
+		"setup timeout":            {answer(504, "application/json", `{"error":{"code":"sip_setup_timeout","message":"timeout"}}`), 504, 0},
+		"rate limited":             {answer(429, "application/json", `{"error":{"message":"slow down"}}`), 429, 0},
+		"answer lost":              {answer(502, "text/html", "<html>bad gateway</html>"), 502, longest},
+		"no id":                    {answer(201, "application/json", `{"transport":{"type":"sip"}}`), 502, longest},
+		"provider busy":            {answer(503, "application/json", `{"error":{"message":"busy"}}`), 503, 0},
+		"provider busy text":       {answer(503, "text/plain; charset=utf-8", "Service temporarily unavailable."), 503, 0},
+		"provider error":           {answer(500, "text/plain", "Internal server error"), 500, 0},
+		"blocked before delivery":  {answer(403, "text/html", "<html>blocked</html>"), 403, 0},
+		"proxy page 503":           {answer(503, "text/html", "<html>unavailable</html>"), 502, longest},
+		"proxy page 500":           {answer(500, "text/html", "<html>error</html>"), 502, longest},
+		"cloudflare 520":           {answer(520, "text/html", "<html>unknown error</html>"), 502, longest},
+		"cloudflare 520 text":      {answer(520, "text/plain", "error code: 520"), 502, longest},
+		"envoy reset":              {answer(503, "text/plain", "upstream connect error or disconnect/reset before headers. reset reason: connection termination"), 502, longest},
+		"envoy timeout":            {answer(504, "text/plain", "upstream request timeout"), 502, longest},
+		"proxy gave up on request": {answer(408, "text/html", "<html>request timeout</html>"), 502, longest},
+		"untyped":                  {answer(503, "", ""), 502, longest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newLiveEnv(t, liveTestQuota)

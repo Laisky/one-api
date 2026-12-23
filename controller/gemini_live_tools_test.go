@@ -1,12 +1,12 @@
 package controller
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
@@ -27,14 +27,14 @@ const liveSearchSetup = `{"setup":{"model":"` + liveBudgetModel + `","tools":[{"
 
 // liveGrounding returns a server frame with grounding metadata. Parameters: queries are
 // the reported search queries. Returns: the frame.
-func liveGrounding(queries ...string) []byte {
+func liveGrounding(queries ...string) string {
 	list, _ := json.Marshal(queries)
-	return []byte(`{"serverContent":{"groundingMetadata":{"webSearchQueries":` + string(list) +
-		`,"groundingChunks":[{"web":{"uri":"https://example.invalid","title":"t"}}]}}}`)
+	return `{"serverContent":{"groundingMetadata":{"webSearchQueries":` + string(list) +
+		`,"groundingChunks":[{"web":{"uri":"https://example.invalid","title":"t"}}]}}}`
 }
 
 // liveSays is a frame of model output.
-var liveSays = []byte(`{"serverContent":{"modelTurn":{"parts":[{"text":"hi"}]}}}`)
+const liveSays = `{"serverContent":{"modelTurn":{"parts":[{"text":"hi"}]}}}`
 
 // liveToolSession is the settled outcome of one scripted session.
 type liveToolSession struct {
@@ -50,20 +50,14 @@ type liveToolSession struct {
 // seeds the ledger; setup is the caller's first frame; script maps the count of client
 // frames to the provider frames sent after it; final ends the provider's side after that
 // many client frames; inputs are the caller's frames. Returns: the settled outcome.
-func runLiveToolSession(t *testing.T, opts liveBudgetOptions, setup string, script map[int][][]byte, final int, inputs ...string) liveToolSession {
+func runLiveToolSession(t *testing.T, opts liveBudgetOptions, setup string, script map[int][]string, final int, inputs ...string) liveToolSession {
 	t.Helper()
-	if opts.UserQuota == 0 {
-		opts.UserQuota, opts.TokenQuota = 10_000_000, 10_000_000
-	}
-	if opts.Group == 0 {
-		opts.Group = 1
-	}
-	recorder := newLiveRecorder(opts.UserQuota, opts.TokenQuota, script)
-	recorder.final = final
-	env := newLiveBudgetEnv(t, opts, recorder.serve)
-	conn := env.connectSetup(setup)
+	opts.Balance = cmp.Or(opts.Balance, 10_000_000)
+	opts.Script, opts.Final = script, final
+	env := newLiveBudgetEnv(t, opts, nil)
+	conn := env.connect(setup)
 	for i, input := range inputs {
-		require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(input)))
+		sendLive(t, conn, input)
 		if i == len(inputs)-1 {
 			break
 		}
@@ -73,18 +67,8 @@ func runLiveToolSession(t *testing.T, opts liveBudgetOptions, setup string, scri
 		}
 	}
 	session := liveToolSession{reason: awaitClose(conn, 5*time.Second), toolRows: map[string]int64{}, toolCost: map[string]int64{}}
-	env.finish()
-	frames, errs := recorder.snapshot()
-	require.Empty(t, errs)
-	session.frames = frames
-	user, token := env.balances()
-	require.Equal(t, opts.UserQuota-user, opts.TokenQuota-token, "key and account pay the same")
-	session.charge = opts.UserQuota - user
-	for _, rows := range env.consumeLogs() {
-		require.Len(t, rows, 1, "a session settles once")
-		session.row = rows[0]
-	}
-	require.EqualValues(t, session.charge, session.row.Quota)
+	session.row = env.settled()
+	session.charge, session.frames = int64(session.row.Quota), env.received()
 	var tools []model.Log
 	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeTool).Find(&tools).Error)
 	for _, row := range tools {
@@ -106,7 +90,7 @@ func runLiveToolSession(t *testing.T, opts liveBudgetOptions, setup string, scri
 // Google does not report are charged once, on top of the exact tokens; the next turn, which
 // does not search, costs its tokens only.
 func TestGeminiLiveSearchIsChargedPerUniqueQuery(t *testing.T) {
-	session := runLiveToolSession(t, liveBudgetOptions{}, liveSearchSetup, map[int][][]byte{
+	session := runLiveToolSession(t, liveBudgetOptions{}, liveSearchSetup, map[int][]string{
 		1: {liveSays, liveGrounding("rain rome"), liveGrounding("rain rome", "rain pisa"), liveGrounding("rain pisa", " ", "rain bari"),
 			liveReceiptFrame(1000, 0, 0, 100, 0, 0), liveGrounding("rain rome", "rain bari")},
 		2: {liveSays, liveReceiptFrame(2000, 0, 0, 100, 0, 0)},
@@ -125,50 +109,46 @@ func TestGeminiLiveSearchIsChargedPerUniqueQuery(t *testing.T) {
 // the price lists: Gemini 2 charges a grounded prompt once.
 func TestGeminiLiveToolCharges(t *testing.T) {
 	const live25 = "gemini-2.5-flash-native-audio-preview-12-2025"
-	call := func(kind, args string) []byte {
-		return []byte(`{"serverContent":{"modelTurn":{"parts":[{"toolCall":{"id":"1","toolType":"` + kind + `","args":` + args + `}}]}}}`)
+	call := func(kind, args string) string {
+		return `{"serverContent":{"modelTurn":{"parts":[{"toolCall":{"id":"1","toolType":"` + kind + `","args":` + args + `}}]}}}`
 	}
 	for _, tc := range []struct {
 		name  string
 		opts  liveBudgetOptions
 		tools string
-		turn  [][]byte
+		turn  []string
 		// tokens is the charge of the receipt and uses what is added by tool.
 		tokens int64
 		uses   map[string]int64
 		price  int64
 	}{
-		{name: "declared_but_unused", tools: `{"googleSearch":{}}`, turn: [][]byte{liveSays}, tokens: 600, uses: map[string]int64{}},
-		{name: "chunks_without_queries", tools: `{"googleSearch":{}}`, turn: [][]byte{liveSays, liveGrounding()}, tokens: 600,
+		{name: "declared_but_unused", tools: `{"googleSearch":{}}`, turn: []string{liveSays}, tokens: 600, uses: map[string]int64{}},
+		{name: "chunks_without_queries", tools: `{"googleSearch":{}}`, turn: []string{liveSays, liveGrounding()}, tokens: 600,
 			uses: map[string]int64{"web_search": 2}, price: liveQueryQuota},
-		{name: "queries_only_in_tool_call", tools: `{"googleSearch":{}}`, turn: [][]byte{call("GOOGLE_SEARCH_WEB", `{"queries":["a","b"]}`), liveGrounding("a")},
+		{name: "queries_only_in_tool_call", tools: `{"googleSearch":{}}`, turn: []string{call("GOOGLE_SEARCH_WEB", `{"queries":["a","b"]}`), liveGrounding("a")},
 			tokens: 600, uses: map[string]int64{"web_search": 3}, price: liveQueryQuota},
 		{name: "maps_does_not_report_queries", tools: `{"googleMaps":{}}`,
-			turn:   [][]byte{liveSays, []byte(`{"serverContent":{"groundingMetadata":{"groundingChunks":[{"maps":{"title":"cafe"}}]}}}`)},
+			turn:   []string{liveSays, `{"serverContent":{"groundingMetadata":{"groundingChunks":[{"maps":{"title":"cafe"}}]}}}`},
 			tokens: 600, uses: map[string]int64{"google_maps_grounding": 4}, price: liveQueryQuota},
 		{name: "code_execution_costs_tokens", tools: `{"codeExecution":{}}`,
-			turn:   [][]byte{[]byte(`{"serverContent":{"modelTurn":{"parts":[{"executableCode":{"language":"PYTHON","code":"print(1)"}},{"codeExecutionResult":{"output":"1"}}]}}}`)},
+			turn:   []string{`{"serverContent":{"modelTurn":{"parts":[{"executableCode":{"language":"PYTHON","code":"print(1)"}},{"codeExecutionResult":{"output":"1"}}]}}}`},
 			tokens: 600, uses: map[string]int64{"code_execution": 1}},
 		{name: "operator_price_and_free_group", opts: liveBudgetOptions{Group: 0.5, Tooling: &model.ChannelToolingConfig{
 			Pricing: map[string]model.ToolPricingLocal{"web_search": {QuotaPerCall: 11}}}}, tools: `{"googleSearch":{}}`,
-			turn: [][]byte{liveSays, liveGrounding("a")}, tokens: 300, uses: map[string]int64{"web_search": 2}, price: 11},
+			turn: []string{liveSays, liveGrounding("a")}, tokens: 300, uses: map[string]int64{"web_search": 2}, price: 11},
 		{name: "enterprise_search_on_vertex", opts: liveBudgetOptions{Vertex: true, NoEntry: true}, tools: `{"enterpriseWebSearch":{}}`,
-			turn: [][]byte{liveSays, liveGrounding("a", "b")}, tokens: 600, uses: map[string]int64{"web_grounding_enterprise": 3}, price: liveQueryQuota},
+			turn: []string{liveSays, liveGrounding("a", "b")}, tokens: 600, uses: map[string]int64{"web_grounding_enterprise": 3}, price: liveQueryQuota},
 		{name: "gemini_2_charges_the_prompt", opts: liveBudgetOptions{Model: live25}, tools: `{"googleSearch":{}}`,
 			// The fixture's channel prices are 1 quota per input and 3 per output token.
-			turn: [][]byte{liveSays, liveGrounding("a", "b", "c")}, tokens: 1300, uses: map[string]int64{"web_search": 1}, price: livePromptQuota},
+			turn: []string{liveSays, liveGrounding("a", "b", "c")}, tokens: 1300, uses: map[string]int64{"web_search": 1}, price: livePromptQuota},
 		{name: "gemini_2_on_vertex", opts: liveBudgetOptions{Vertex: true, Model: "gemini-live-2.5-flash-native-audio", NoEntry: true},
 			// 1000 text tokens at $0.50/M are 250 quota and 100 at $2/M are 100.
-			tools: `{"enterpriseWebSearch":{}}`, turn: [][]byte{liveSays, liveGrounding("a", "b")}, tokens: 350,
+			tools: `{"enterpriseWebSearch":{}}`, turn: []string{liveSays, liveGrounding("a", "b")}, tokens: 350,
 			uses: map[string]int64{"web_grounding_enterprise": 1}, price: liveEnterprisePromptQuota},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			name := tc.opts.Model
-			if name == "" {
-				name = liveBudgetModel
-			}
-			session := runLiveToolSession(t, tc.opts, `{"setup":{"model":"`+name+`","tools":[`+tc.tools+`]}}`,
-				map[int][][]byte{1: append(tc.turn, liveReceiptFrame(1000, 0, 0, 100, 0, 0))}, 1, liveTextInput("go"))
+			session := runLiveToolSession(t, tc.opts, `{"setup":{"model":"`+cmp.Or(tc.opts.Model, liveBudgetModel)+`","tools":[`+tc.tools+`]}}`,
+				map[int][]string{1: append(tc.turn, liveReceiptFrame(1000, 0, 0, 100, 0, 0))}, 1, liveTextInput("go"))
 			want := tc.tokens
 			for _, n := range tc.uses {
 				want += n * tc.price
@@ -188,7 +168,7 @@ func TestGeminiLiveToolsWithoutReceipt(t *testing.T) {
 	const none = `{"setup":{"model":"` + liveBudgetModel + `"}}`
 	for _, tc := range []struct {
 		name   string
-		script map[int][][]byte
+		script map[int][]string
 		final  int
 		uses   map[string]int64
 		// tokens bounds the charge besides the tools; zero means the admission reservation.
@@ -197,12 +177,12 @@ func TestGeminiLiveToolsWithoutReceipt(t *testing.T) {
 		// 3,000 output tokens at 6, 8,192 text tokens at 0.375 from each of three tools, and
 		// the setup.
 		{name: "requested_turn_is_never_seen", final: 1, uses: map[string]int64{"web_search": 1, "google_maps_grounding": 1}, tokens: 18_000 + 9_216 + 500},
-		{name: "turn_breaks_off", script: map[int][][]byte{1: {liveSays}}, final: 1,
+		{name: "turn_breaks_off", script: map[int][]string{1: {liveSays}}, final: 1,
 			uses: map[string]int64{"web_search": 1, "google_maps_grounding": 1}},
-		{name: "metadata_proves_more", script: map[int][][]byte{1: {liveSays, liveGrounding("a", "b", "c")}}, final: 1,
+		{name: "metadata_proves_more", script: map[int][]string{1: {liveSays, liveGrounding("a", "b", "c")}}, final: 1,
 			uses: map[string]int64{"web_search": 4, "google_maps_grounding": 1}},
 		{name: "turn_ends_without_receipt_before_the_next", final: 2,
-			script: map[int][][]byte{1: {liveSays, liveGrounding("a"), []byte(`{"serverContent":{"turnComplete":true}}`)}, 2: {liveSays, liveReceiptFrame(1000, 0, 0, 100, 0, 0)}},
+			script: map[int][]string{1: {liveSays, liveGrounding("a"), `{"serverContent":{"turnComplete":true}}`}, 2: {liveSays, liveReceiptFrame(1000, 0, 0, 100, 0, 0)}},
 			uses:   map[string]int64{"web_search": 2, "google_maps_grounding": 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -233,22 +213,22 @@ func TestGeminiLiveToolsWithoutReceipt(t *testing.T) {
 func TestGeminiLiveToolsMustBeFunded(t *testing.T) {
 	// A turn reserves 3000 output tokens at 6 = 18,000 and 8192 tokens of search results at
 	// 0.375 = 3,072 besides five searches = 35,000. An account of 50,000 cannot pay that.
-	poor := runLiveToolSession(t, liveBudgetOptions{UserQuota: 50_000, TokenQuota: 50_000}, liveSearchSetup, nil, 0, liveTextInput("weather"))
+	poor := runLiveToolSession(t, liveBudgetOptions{Balance: 50_000}, liveSearchSetup, nil, 0, liveTextInput("weather"))
 	require.Equal(t, liveQuotaCloseReason, poor.reason)
 	require.Empty(t, poor.frames, "the request never reached Google")
 
-	enough := runLiveToolSession(t, liveBudgetOptions{UserQuota: 60_000, TokenQuota: 60_000}, liveSearchSetup,
-		map[int][][]byte{1: {liveSays, liveReceiptFrame(1000, 0, 0, 100, 0, 0)}}, 1, liveTextInput("weather"))
+	enough := runLiveToolSession(t, liveBudgetOptions{Balance: 60_000}, liveSearchSetup,
+		map[int][]string{1: {liveSays, liveReceiptFrame(1000, 0, 0, 100, 0, 0)}}, 1, liveTextInput("weather"))
 	require.Len(t, enough.frames, 1)
 	require.GreaterOrEqual(t, enough.frames[0].UserDebit, int64(35_000+18_000+3_072))
 	require.EqualValues(t, 600, enough.charge, "unused reservations are refunded")
 
-	// Eight queries and the unreported one cost 63,000; the session stops at the frame
-	// that proves them and still pays what the balance holds.
-	greedy := runLiveToolSession(t, liveBudgetOptions{UserQuota: 62_000, TokenQuota: 62_000}, liveSearchSetup,
-		map[int][][]byte{1: {liveSays, liveGrounding("1", "2", "3", "4", "5", "6", "7", "8"), liveSays}}, 0, liveTextInput("weather"))
+	// Eight queries and the unreported one cost 63,000. The session stops at the frame that
+	// proves them, and pays them although the balance does not hold that much.
+	greedy := runLiveToolSession(t, liveBudgetOptions{Balance: 62_000, Debt: 1_000}, liveSearchSetup,
+		map[int][]string{1: {liveSays, liveGrounding("1", "2", "3", "4", "5", "6", "7", "8"), liveSays}}, 0, liveTextInput("weather"))
 	require.Equal(t, liveQuotaCloseReason, greedy.reason)
-	require.Positive(t, greedy.charge)
+	require.EqualValues(t, 63_000, greedy.charge)
 }
 
 // TestGeminiLiveToolPolicy applies the channel's tool policy to the setup and to a later
@@ -282,24 +262,21 @@ func TestGeminiLiveToolPolicy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := tc.opts
-			opts.UserQuota, opts.TokenQuota, opts.Group = 1_000_000, 1_000_000, 1
-			env := newLiveBudgetEnv(t, opts, newLiveRecorder(1_000_000, 1_000_000, nil).serve)
+			opts.Balance = 1_000_000
+			env := newLiveBudgetEnv(t, opts, nil)
 			setup := `{"setup":{"model":"` + liveBudgetModel + `","tools":` + tc.tools + `}}`
 			if tc.refusal == "" {
-				_ = env.connectSetup(setup).Close()
+				require.NoError(t, env.connect(setup).Close())
 				env.finish()
 				require.EqualValues(t, 1, env.setups.Load())
 				return
 			}
-			conn, _, err := websocket.DefaultDialer.Dial(env.gateway, nil)
-			require.NoError(t, err)
-			defer conn.Close()
-			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(setup)))
+			conn, _, _ := env.dial()
+			require.NotNil(t, conn)
+			sendLive(t, conn, setup)
 			require.Contains(t, awaitClose(conn, 5*time.Second), "gemini_live_invalid_setup: "+tc.refusal)
-			env.finish()
+			env.untouched()
 			require.Zero(t, env.setups.Load(), "a refused setup is never forwarded")
-			user, _ := env.balances()
-			require.EqualValues(t, 1_000_000, user)
 		})
 	}
 }

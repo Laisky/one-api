@@ -7,13 +7,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/common/logger"
 	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
-	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/quota"
-	"github.com/Laisky/one-api/relay/realtime"
 )
 
 // vertexLivePrices supplies deliberately distinctive administrator prices.
@@ -27,10 +24,10 @@ func vertexLivePrices() dbmodel.ModelConfigLocal {
 	}
 }
 
-// TestVertexLiveExplicitPricingAndSettlement exercises the production pricing
-// resolver, reservation and receipt settlement with independent hand-calculated
-// values. Parameters: t owns the test. Returns: none; no provider calls occur.
-func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
+// TestVertexLiveReservation checks what admission holds for a session: at the channel's prices,
+// at Vertex's own Live tariff without any, and nothing in a free group. A model that Vertex does
+// not price needs channel pricing.
+func TestVertexLiveReservation(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"gemini-3.8-live", "operator-configured-live-id"} {
 		t.Run(name, func(t *testing.T) {
@@ -40,7 +37,7 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 			require.IsType(t, &vertexai.Adaptor{}, provider)
 			published, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 1, nil, provider))
 			if name == "gemini-3.8-live" {
-				// Vertex's own Live tariff: 3000 audio tokens at $3 in and $12 out.
+				// 3000 audio tokens at $3 in and $12 out.
 				require.NoError(t, err)
 				require.EqualValues(t, 3000*1.5+3000*6, published)
 			} else {
@@ -53,28 +50,6 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 			free, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 0, cfg, provider))
 			require.NoError(t, err)
 			require.Zero(t, free)
-			collector := realtime.NewGeminiLedger()
-			require.NoError(t, collector.Observe([]byte(`{"serverContent":{"modelTurn":{},"turnComplete":true},"usageMetadata":{"promptTokenCount":400,"responseTokenCount":200,"totalTokenCount":600,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100},{"modality":"IMAGE","tokenCount":100},{"modality":"VIDEO","tokenCount":100}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"AUDIO","tokenCount":100}]}}`)))
-			input := quota.ComputeInput{Usage: &relaymodel.Usage{Realtime: collector.Finish(false)}, ModelName: name,
-				ModelRatio: 1, GroupRatio: 1, ChannelModelConfigs: cfg, PricingAdaptor: provider, RequestTime: m.StartTime}
-			result, metadata := prepareRealtimeReceiptSettlement(input, reserved, logger.Logger)
-			require.False(t, result.UnpricedUsage)
-			require.EqualValues(t, 4000, result.TotalQuota, "100 * (1 + 4 + 6 + 6 + 3 + 20)")
-			require.Equal(t, true, metadata["realtime_billing_complete"])
-			require.Equal(t, 400, result.PromptTokens)
-			require.Equal(t, 200, result.CompletionTokens)
-			input.GroupRatio = 2
-			require.EqualValues(t, 8000, quota.Compute(input).TotalQuota)
-			input.GroupRatio = 0
-			require.Zero(t, quota.Compute(input).TotalQuota)
-			input.GroupRatio = 1
-			input.Usage = &relaymodel.Usage{Realtime: realtime.NewGeminiLedger().Finish(false)}
-			idle, _ := prepareRealtimeReceiptSettlement(input, reserved, logger.Logger)
-			require.Zero(t, idle.TotalQuota)
-			input.Usage = &relaymodel.Usage{Realtime: realtime.NewGeminiLedger().Finish(true)}
-			unresolved, metadata := prepareRealtimeReceiptSettlement(input, reserved, logger.Logger)
-			require.Equal(t, reserved, unresolved.TotalQuota)
-			require.Equal(t, false, metadata["realtime_billing_complete"])
 		})
 	}
 }

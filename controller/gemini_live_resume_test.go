@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,7 +18,6 @@ import (
 
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/middleware"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -77,11 +75,9 @@ func (p *liveResumeProvider) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		p.reserved = append(p.reserved, liveResumeQuota-user.Quota)
 		p.mu.Unlock()
 		// The turn read 40,000 tokens and wrote 10,000, so the next one reads 50,000.
-		for _, frame := range [][]byte{liveSays, liveReceiptFrame(40_000, 0, 0, 10_000, 0, 0),
-			fmt.Appendf(nil, `{"sessionResumptionUpdate":{"newHandle":"google-secret-%d-%d","resumable":true,"lastConsumedClientMessageIndex":"%d"}}`, p.channel, n, n)} {
-			if conn.WriteMessage(websocket.TextMessage, frame) != nil {
-				return
-			}
+		if writeFrames(conn, liveSays, liveReceiptFrame(40_000, 0, 0, 10_000, 0, 0),
+			fmt.Sprintf(`{"sessionResumptionUpdate":{"newHandle":"google-secret-%d-%d","resumable":true,"lastConsumedClientMessageIndex":"%d"}}`, p.channel, n, n)) != nil {
+			return
 		}
 	}
 }
@@ -113,22 +109,11 @@ type liveResumeCall struct {
 // newLiveResumeEnv seeds the ledger and starts the sockets. Parameters: t owns them.
 func newLiveResumeEnv(t *testing.T) *liveResumeEnv {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
-	setupTokenAuthListModelsEnv(t)
-	sqlDB, err := model.DB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	previousLog, previousBatch, previousCache := model.LOG_DB, config.BatchUpdateEnabled, config.MemoryCacheEnabled
-	previousLogEnabled := config.IsLogConsumeEnabled()
-	model.LOG_DB, config.BatchUpdateEnabled, config.MemoryCacheEnabled = model.DB, false, false
-	config.SetLogConsumeEnabled(true)
-	require.NoError(t, model.DB.AutoMigrate(&model.Log{}))
 	env := &liveResumeEnv{t: t, providers: map[int]*liveResumeProvider{}}
-	t.Cleanup(func() {
-		env.settle()
-		model.LOG_DB, config.BatchUpdateEnabled, config.MemoryCacheEnabled = previousLog, previousBatch, previousCache
-		config.SetLogConsumeEnabled(previousLogEnabled)
-	})
+	cache := config.MemoryCacheEnabled
+	config.MemoryCacheEnabled = false
+	t.Cleanup(func() { config.MemoryCacheEnabled = cache })
+	useLiveLedger(t, ":memory:", env.handlers.Wait)
 	for user := 1; user <= 2; user++ {
 		require.NoError(t, model.DB.Create(&model.User{Id: user, Username: fmt.Sprintf("resume-%d", user), Password: "hash",
 			Status: model.UserStatusEnabled, Group: "default", Quota: liveResumeQuota, AccessToken: fmt.Sprintf("access-%d", user), AffCode: strconv.Itoa(user)}).Error)
@@ -184,9 +169,7 @@ func newLiveResumeEnv(t *testing.T) *liveResumeEnv {
 func (e *liveResumeEnv) settle() {
 	e.t.Helper()
 	e.handlers.Wait()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	require.NoError(e.t, graceful.Drain(ctx))
+	drainLiveSettlements(e.t)
 }
 
 // dial connects and sends a setup with a resumption configuration. Parameters: call is

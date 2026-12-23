@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/http"
@@ -11,414 +12,224 @@ import (
 	"testing"
 	"time"
 
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/common/logger"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/middleware"
-	dbmodel "github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
 )
 
-// Identity of the single user, token and channel every realtime handshake
-// scenario routes through.
 const (
-	realtimeHandshakeUserID    = 9701
-	realtimeHandshakeTokenID   = 9702
-	realtimeHandshakeChannelID = 9703
-	realtimeHandshakeGroup     = "default"
 	// realtimeHandshakeRevision is the channel's persisted upstream revision.
 	realtimeHandshakeRevision int64 = 3
 	// realtimeHandshakeQuota is a balance far above any session reservation.
 	realtimeHandshakeQuota int64 = 1_000_000_000_000
 )
 
-// realtimeHandshakeEnv is one end-to-end realtime fixture: the production
-// RelayRealtime handler behind a real gin engine, a loopback provider and an
-// isolated in-memory SQLite ledger with the routed ability. Every attempt the
-// relay hands to channel error processing is captured and then processed by
-// the real policy.
-type realtimeHandshakeEnv struct {
-	t        *testing.T
-	gateway  string
+// realtimeHandshake is one session that is routed to a channel of a type and a model. mapping is
+// the channel's model mapping, provider answers the WebSocket handshake (nil dials a closed port)
+// and revision is the upstream revision of the channel that the request was routed with.
+type realtimeHandshake struct {
+	channel  int
 	model    string
-	handlers sync.WaitGroup
-	mu       sync.Mutex
-	captured []processChannelRelayErrorParams
+	mapping  string
+	provider http.HandlerFunc
+	revision int64
 }
 
-// realtimeHandshakeScenario selects the provider backend and routing snapshot.
-// ChannelType picks the adaptor, Model the routed name, ModelMapping the
-// channel's optional JSON model mapping, Provider answers the upstream
-// WebSocket handshake (nil dials a closed port) and RoutedRevision is the
-// upstream revision of the channel snapshot the request was routed with.
-type realtimeHandshakeScenario struct {
-	ChannelType    int
-	Model          string
-	ModelMapping   string
-	Provider       http.HandlerFunc
-	RoutedRevision int64
-}
-
-// newRealtimeHandshakeEnv provisions the ledger, channel, ability, provider and
-// gateway for one scenario and restores every global on cleanup.
-//
-// Parameters:
-//   - t: the running test, which owns cleanup.
-//   - scenario: the backend, model, provider behavior and routed revision.
-//
-// Returns:
-//   - *realtimeHandshakeEnv: a fixture whose gateway runs RelayRealtime.
-func newRealtimeHandshakeEnv(t *testing.T, scenario realtimeHandshakeScenario) *realtimeHandshakeEnv {
+// run opens the session through the production handler until the gateway ends it. Parameters: t
+// owns cleanup. Returns: every attempt that reached channel error processing, which the real policy
+// then handled, and the routed ability.
+func (h realtimeHandshake) run(t *testing.T) ([]processChannelRelayErrorParams, model.Ability) {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
 	for _, name := range []string{"CHANNEL_SUSPEND_SECONDS_FOR_429", "CHANNEL_SUSPEND_SECONDS_FOR_5XX"} {
 		t.Setenv(name, "") // registers restoration of the original value
 		require.NoError(t, os.Unsetenv(name))
 	}
-
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	// A single connection keeps every query on the same in-memory database.
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&dbmodel.User{}, &dbmodel.Token{}, &dbmodel.Channel{},
-		&dbmodel.ChannelGroup{}, &dbmodel.Ability{}, &dbmodel.Log{}))
-	previousDB, previousLogDB := dbmodel.DB, dbmodel.LOG_DB
-	previousSQLite, previousRedis := common.UsingSQLite.Load(), common.IsRedisEnabled()
-	previousBatch, previousMemory := config.BatchUpdateEnabled, config.MemoryCacheEnabled
-	previousAutoDisable := config.AutomaticDisableChannelEnabled
-	dbmodel.DB, dbmodel.LOG_DB = db, db
-	common.UsingSQLite.Store(true)
-	common.SetRedisEnabled(false)
-	config.BatchUpdateEnabled, config.MemoryCacheEnabled = false, false
+	memory, disable := config.MemoryCacheEnabled, config.AutomaticDisableChannelEnabled
 	// Auto-disable notifies the root user; the auth suspension is asserted instead.
-	config.AutomaticDisableChannelEnabled = false
-
-	env := &realtimeHandshakeEnv{t: t, model: scenario.Model}
+	config.MemoryCacheEnabled, config.AutomaticDisableChannelEnabled = false, false
+	var (
+		handlers sync.WaitGroup
+		mu       sync.Mutex
+		captured []processChannelRelayErrorParams
+	)
 	processChannelRelayErrorForTest = func(ctx context.Context, params processChannelRelayErrorParams) {
-		env.mu.Lock()
-		env.captured = append(env.captured, params)
-		env.mu.Unlock()
+		mu.Lock()
+		captured = append(captured, params)
+		mu.Unlock()
 		processChannelRelayError(ctx, params)
 	}
 	t.Cleanup(func() {
-		env.handlers.Wait()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		require.NoError(t, graceful.Drain(ctx))
 		processChannelRelayErrorForTest = nil
-		dbmodel.DB, dbmodel.LOG_DB = previousDB, previousLogDB
-		common.UsingSQLite.Store(previousSQLite)
-		common.SetRedisEnabled(previousRedis)
-		config.BatchUpdateEnabled, config.MemoryCacheEnabled = previousBatch, previousMemory
-		config.AutomaticDisableChannelEnabled = previousAutoDisable
-		require.NoError(t, sqlDB.Close())
+		config.MemoryCacheEnabled, config.AutomaticDisableChannelEnabled = memory, disable
 	})
+	useLiveLedger(t, ":memory:", handlers.Wait)
+	seedLiveWallet(t, realtimeHandshakeQuota, realtimeHandshakeQuota, false)
 
-	baseURL := closedLoopbackURL(t)
-	if scenario.Provider != nil {
-		provider := httptest.NewServer(scenario.Provider)
+	// Nothing listens on the port of a closed server.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	base := "http://" + listener.Addr().String()
+	require.NoError(t, listener.Close())
+	if h.provider != nil {
+		provider := httptest.NewServer(h.provider)
 		t.Cleanup(provider.Close)
-		baseURL = provider.URL
+		base = provider.URL
 	}
-	userUUID := "018f0000-0000-7000-8000-000000009701"
-	tokenUUID := "018f0000-0000-7000-8000-000000009702"
-	require.NoError(t, db.Create(&dbmodel.User{Id: realtimeHandshakeUserID, UUID: userUUID, Username: "realtime-handshake-user",
-		Password: "hash", Status: dbmodel.UserStatusEnabled, Group: realtimeHandshakeGroup, Quota: realtimeHandshakeQuota}).Error)
-	require.NoError(t, db.Create(&dbmodel.Token{Id: realtimeHandshakeTokenID, UUID: tokenUUID, UserId: realtimeHandshakeUserID,
-		UserUUID: &userUUID, Key: "realtime-handshake-token-key", Name: "realtime-handshake-token", Status: dbmodel.TokenStatusEnabled,
-		ExpiredTime: -1, RemainQuota: realtimeHandshakeQuota}).Error)
-	channel := &dbmodel.Channel{Id: realtimeHandshakeChannelID, UUID: "018f0000-0000-7000-8000-000000009703",
-		Type: scenario.ChannelType, Name: "realtime-handshake-channel", Key: "realtime-handshake-provider-key",
-		Status: dbmodel.ChannelStatusEnabled, Group: realtimeHandshakeGroup, Models: scenario.Model, BaseURL: &baseURL}
-	if scenario.ModelMapping != "" {
-		channel.ModelMapping = &scenario.ModelMapping
+	channel := &model.Channel{Id: liveTestChannelID, UUID: liveTestChannelUUID, Type: h.channel, Name: "live-channel", Key: liveTestProviderKey,
+		Status: model.ChannelStatusEnabled, Group: "default", Models: h.model, BaseURL: &base}
+	if h.mapping != "" {
+		channel.ModelMapping = &h.mapping
 	}
-	require.NoError(t, db.Create(channel).Error)
-	require.NoError(t, db.Model(&dbmodel.Channel{}).Where("id = ?", channel.Id).
-		Update("upstream_revision", realtimeHandshakeRevision).Error)
-	require.NoError(t, db.First(channel, channel.Id).Error)
+	require.NoError(t, model.DB.Create(channel).Error)
+	require.NoError(t, model.DB.Model(channel).Update("upstream_revision", realtimeHandshakeRevision).Error)
+	require.NoError(t, model.DB.First(channel, channel.Id).Error)
 	require.Equal(t, realtimeHandshakeRevision, channel.UpstreamRevision)
 	require.NoError(t, channel.AddAbilities())
-	// The request was routed with this snapshot; a different revision models a
-	// replica whose cache still holds a replaced key or endpoint.
+	// A replica may still route with a key or an endpoint that has been replaced since.
 	routed := *channel
-	routed.UpstreamRevision = scenario.RoutedRevision
+	routed.UpstreamRevision = h.revision
 
 	engine := gin.New()
 	engine.GET("/v1/realtime", func(c *gin.Context) {
-		env.handlers.Add(1)
-		defer env.handlers.Done()
+		handlers.Add(1)
+		defer handlers.Done()
 		gmw.SetLogger(c, logger.Logger)
 		// These are the values TokenAuth and Distribute publish in production.
 		c.Set(ctxkey.RequestId, "realtime-handshake-request")
-		c.Set(ctxkey.Id, realtimeHandshakeUserID)
-		c.Set(ctxkey.UserUUID, userUUID)
-		c.Set(ctxkey.Group, realtimeHandshakeGroup)
-		c.Set(ctxkey.TokenId, realtimeHandshakeTokenID)
-		c.Set(ctxkey.TokenUUID, tokenUUID)
-		c.Set(ctxkey.TokenName, "realtime-handshake-token")
+		c.Set(ctxkey.Id, liveTestUserID)
+		c.Set(ctxkey.UserUUID, liveTestUserUUID)
+		c.Set(ctxkey.Group, "default")
+		c.Set(ctxkey.TokenId, liveTestTokenID)
+		c.Set(ctxkey.TokenUUID, liveTestTokenUUID)
+		c.Set(ctxkey.TokenName, "live-token")
 		c.Set(ctxkey.TokenQuota, realtimeHandshakeQuota)
-		c.Set(ctxkey.RequestModel, scenario.Model)
-		middleware.SetupContextForSelectedChannel(c, &routed, scenario.Model)
+		c.Set(ctxkey.RequestModel, h.model)
+		middleware.SetupContextForSelectedChannel(c, &routed, h.model)
 		RelayRealtime(c)
 	})
 	gateway := httptest.NewServer(engine)
 	t.Cleanup(gateway.Close)
-	env.gateway = "ws" + strings.TrimPrefix(gateway.URL, "http") + "/v1/realtime?model=" + scenario.Model
-	return env
-}
 
-// closedLoopbackURL returns an http URL on a loopback port nothing listens on.
-//
-// Parameters:
-//   - t: the running test.
-//
-// Returns:
-//   - string: a URL whose dial fails before any provider answers.
-func closedLoopbackURL(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	closedURL := "http://" + listener.Addr().String()
-	require.NoError(t, listener.Close())
-	return closedURL
-}
-
-// run opens one downstream session, waits until the gateway ends it, and waits
-// for every handler and detached processor to finish.
-//
-// Parameters: none.
-//
-// Returns:
-//   - []processChannelRelayErrorParams: every attempt handed to channel error
-//     processing, in order.
-func (e *realtimeHandshakeEnv) run() []processChannelRelayErrorParams {
-	e.t.Helper()
-	conn, response, err := websocket.DefaultDialer.Dial(e.gateway, nil)
+	conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gateway.URL, "http")+"/v1/realtime?model="+h.model, nil)
 	if response != nil && response.Body != nil {
-		require.NoError(e.t, response.Body.Close())
+		require.NoError(t, response.Body.Close())
 	}
 	if err == nil {
-		// The OpenAI-protocol adaptors upgrade the client before dialing the
-		// provider; wait for the close frame or the provider's own close.
-		require.NoError(e.t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
-		for {
-			if _, _, readErr := conn.ReadMessage(); readErr != nil {
-				break
-			}
-		}
-		require.NoError(e.t, conn.Close())
+		// The OpenAI-protocol adaptors upgrade the client before dialing the provider.
+		awaitClose(conn, 10*time.Second)
+		require.NoError(t, conn.Close())
 	}
 	done := make(chan struct{})
-	go func() { e.handlers.Wait(); close(done) }()
+	go func() { handlers.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(15 * time.Second):
-		require.FailNow(e.t, "RelayRealtime did not return")
+		require.FailNow(t, "RelayRealtime did not return")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	require.NoError(e.t, graceful.Drain(ctx))
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return append([]processChannelRelayErrorParams(nil), e.captured...)
+	drainLiveSettlements(t)
+	var ability model.Ability
+	require.NoError(t, model.DB.Where("channel_id = ? AND model = ?", channel.Id, h.model).Take(&ability).Error)
+	mu.Lock()
+	defer mu.Unlock()
+	return captured, ability
 }
 
-// ability reads the routed ability row.
-//
-// Parameters: none.
-//
-// Returns:
-//   - dbmodel.Ability: the persisted ability of the fixture channel.
-func (e *realtimeHandshakeEnv) ability() dbmodel.Ability {
-	e.t.Helper()
-	var row dbmodel.Ability
-	require.NoError(e.t, dbmodel.DB.Where("channel_id = ? AND model = ?", realtimeHandshakeChannelID, e.model).Take(&row).Error)
-	return row
-}
-
-// balances reads the durable user quota and token remaining quota.
-//
-// Parameters: none.
-//
-// Returns:
-//   - int64: the user quota.
-//   - int64: the token remaining quota.
-func (e *realtimeHandshakeEnv) balances() (int64, int64) {
-	e.t.Helper()
-	var user dbmodel.User
-	var token dbmodel.Token
-	require.NoError(e.t, dbmodel.DB.First(&user, realtimeHandshakeUserID).Error)
-	require.NoError(e.t, dbmodel.DB.First(&token, realtimeHandshakeTokenID).Error)
-	return user.Quota, token.RemainQuota
-}
-
-// refuseHandshake returns a provider that answers every WebSocket upgrade with
-// status and a private body.
-//
-// Parameters:
-//   - status: the HTTP status the provider answers with.
-//
-// Returns:
-//   - http.HandlerFunc: the provider handler.
-func refuseHandshake(status int) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "private-provider-handshake-detail", status)
+// TestRealtimeHandshakeFeedsChannelPolicy verifies what a session that never starts does to its
+// channel. A provider's 429 or 5xx reaches the same policy as over HTTP and cools the routed
+// ability on the adaptive ladder, and its 401 suspends the ability. A session that started, a dial
+// that no provider answered and a failure of a replaced channel snapshot leave the ability alone.
+// In every case the caller pays nothing.
+func TestRealtimeHandshakeFeedsChannelPolicy(t *testing.T) {
+	const cooled, suspended = "cooled", "suspended"
+	refuse := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "private-provider-handshake-detail", status)
+		}
 	}
-}
-
-// requireRealtimeHandshakeParams asserts that the captured attempt carries the
-// complete routing identity of a pre-session realtime failure.
-//
-// Parameters:
-//   - t: the running test.
-//   - params: the attempt handed to channel error processing.
-//   - routed: the routed model name whose ability exists.
-//   - actual: the channel-mapped upstream model name.
-//   - revision: the routed snapshot's upstream revision.
-//   - status: the expected failure status.
-//
-// Returns: none.
-func requireRealtimeHandshakeParams(t *testing.T, params processChannelRelayErrorParams, routed, actual string, revision int64, status int) {
-	t.Helper()
-	require.Equal(t, status, params.Err.StatusCode)
-	require.Equal(t, realtimeHandshakeChannelID, params.ChannelId)
-	require.Equal(t, "realtime-handshake-channel", params.ChannelName)
-	require.Equal(t, realtimeHandshakeGroup, params.Group)
-	require.Equal(t, routed, params.OriginalModel, "channel policy must address the routed ability")
-	require.Equal(t, actual, params.ActualModel)
-	require.Equal(t, revision, params.Revision)
-	require.False(t, params.ReadOnly, "a WebSocket upgrade is a GET but opens a generation session")
-	require.Equal(t, 1, params.Attempt)
-	require.Equal(t, "realtime-handshake-request", params.RequestID)
-	require.Equal(t, realtimeHandshakeUserID, params.UserId)
-	require.Equal(t, realtimeHandshakeTokenID, params.TokenId)
-	require.True(t, strings.HasPrefix(params.RequestURL, "/v1/realtime?model="), params.RequestURL)
-	require.False(t, params.StartedAt.IsZero())
-	require.False(t, params.CompletedAt.IsZero())
-	require.Equal(t, time.UTC, params.StartedAt.Location())
-	require.False(t, params.CompletedAt.Before(params.StartedAt))
-	require.WithinDuration(t, time.Now().UTC(), params.CompletedAt, time.Minute)
-}
-
-// TestRealtimeHandshakeProviderFailureFeedsChannelPolicy drives the production
-// RelayRealtime handler against OpenAI-protocol and Gemini Live providers that
-// refuse the WebSocket handshake. A provider 429 or 5xx must reach the same
-// channel policy as the HTTP relay and cool the routed ability on the adaptive
-// ladder; a provider 401 must suspend it for authentication. No session
-// started, so the reservation is refunded and nothing is charged.
-//
-// Parameters:
-//   - t: the running test.
-//
-// Returns: none.
-func TestRealtimeHandshakeProviderFailureFeedsChannelPolicy(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		channelType int
-		model       string
-		mapping     string
-		actual      string
-		status      int
-		adaptive    bool
+	start := func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "done"), time.Now().Add(time.Second))
+		_ = conn.Close()
+	}
+	for name, tc := range map[string]struct {
+		channel         int
+		model           string
+		mapping, actual string
+		provider        http.HandlerFunc
+		stale           bool
+		// status is the reported failure, zero for none. local tells that no provider caused it.
+		status int
+		local  bool
+		effect string
 	}{
-		{name: "openai_429", channelType: channeltype.OpenAI, model: "gpt-realtime", status: http.StatusTooManyRequests, adaptive: true},
-		{name: "openai_503", channelType: channeltype.OpenAI, model: "gpt-realtime", status: http.StatusServiceUnavailable, adaptive: true},
-		{name: "openai_401", channelType: channeltype.OpenAI, model: "gpt-realtime", status: http.StatusUnauthorized},
-		{name: "openai_mapped_alias_429", channelType: channeltype.OpenAI, model: "realtime-handshake-alias",
-			mapping: `{"realtime-handshake-alias":"gpt-realtime"}`, actual: "gpt-realtime", status: http.StatusTooManyRequests, adaptive: true},
-		{name: "gemini_live_429", channelType: channeltype.Gemini, model: liveBudgetModel, status: http.StatusTooManyRequests, adaptive: true},
-		{name: "gemini_live_500", channelType: channeltype.Gemini, model: liveBudgetModel, status: http.StatusInternalServerError, adaptive: true},
+		"openai 429": {channel: channeltype.OpenAI, model: "gpt-realtime", provider: refuse(429), status: 429, effect: cooled},
+		"openai 503": {channel: channeltype.OpenAI, model: "gpt-realtime", provider: refuse(503), status: 503, effect: cooled},
+		"openai 401": {channel: channeltype.OpenAI, model: "gpt-realtime", provider: refuse(401), status: 401, effect: suspended},
+		"openai mapped alias 429": {channel: channeltype.OpenAI, model: "realtime-handshake-alias", mapping: `{"realtime-handshake-alias":"gpt-realtime"}`,
+			actual: "gpt-realtime", provider: refuse(429), status: 429, effect: cooled},
+		"gemini 429":      {channel: channeltype.Gemini, model: liveBudgetModel, provider: refuse(429), status: 429, effect: cooled},
+		"gemini 500":      {channel: channeltype.Gemini, model: liveBudgetModel, provider: refuse(500), status: 500, effect: cooled},
+		"session started": {channel: channeltype.OpenAI, model: "gpt-realtime", provider: start},
+		"no provider":     {channel: channeltype.OpenAI, model: "gpt-realtime", status: http.StatusBadGateway, local: true},
+		"stale snapshot":  {channel: channeltype.OpenAI, model: "gpt-realtime", provider: refuse(429), stale: true, status: 429},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			env := newRealtimeHandshakeEnv(t, realtimeHandshakeScenario{ChannelType: tc.channelType, Model: tc.model,
-				ModelMapping: tc.mapping, Provider: refuseHandshake(tc.status), RoutedRevision: realtimeHandshakeRevision})
-			actual := tc.actual
-			if actual == "" {
-				actual = tc.model
+		t.Run(name, func(t *testing.T) {
+			revision := realtimeHandshakeRevision
+			if tc.stale {
+				revision--
 			}
-
-			captured := env.run()
-			require.Len(t, captured, 1, "the failed handshake must reach channel error processing exactly once")
-			requireRealtimeHandshakeParams(t, captured[0], tc.model, actual, realtimeHandshakeRevision, tc.status)
-			require.True(t, captured[0].Err.FromUpstream, "a provider handshake status is provider-caused")
-
-			ability := env.ability()
-			if tc.adaptive {
+			captured, ability := realtimeHandshake{channel: tc.channel, model: tc.model, mapping: tc.mapping, provider: tc.provider, revision: revision}.run(t)
+			if tc.status == 0 {
+				require.Empty(t, captured, "a session that started is settled by billing, not channel error processing")
+			} else {
+				require.Len(t, captured, 1, "the failed handshake must reach channel error processing exactly once")
+				params := captured[0]
+				require.Equal(t, tc.status, params.Err.StatusCode)
+				require.Equal(t, !tc.local, params.Err.FromUpstream)
+				require.Equal(t, liveTestChannelID, params.ChannelId)
+				require.Equal(t, "live-channel", params.ChannelName)
+				require.Equal(t, "default", params.Group)
+				require.Equal(t, tc.model, params.OriginalModel, "channel policy must address the routed ability")
+				require.Equal(t, cmp.Or(tc.actual, tc.model), params.ActualModel)
+				require.Equal(t, revision, params.Revision)
+				require.False(t, params.ReadOnly, "a WebSocket upgrade is a GET but opens a generation session")
+				require.Equal(t, 1, params.Attempt)
+				require.Equal(t, "realtime-handshake-request", params.RequestID)
+				require.Equal(t, liveTestUserID, params.UserId)
+				require.Equal(t, liveTestTokenID, params.TokenId)
+				require.True(t, strings.HasPrefix(params.RequestURL, "/v1/realtime?model="), params.RequestURL)
+				require.False(t, params.StartedAt.IsZero())
+				require.Equal(t, time.UTC, params.StartedAt.Location())
+				require.False(t, params.CompletedAt.Before(params.StartedAt))
+				require.WithinDuration(t, time.Now().UTC(), params.CompletedAt, time.Minute)
+			}
+			if tc.effect == cooled {
 				require.Equal(t, 1, ability.CooldownFailures, "the provider failure must climb the adaptive ladder")
 				require.NotNil(t, ability.AdaptiveSuspendUntil)
 				require.True(t, ability.AdaptiveSuspendUntil.After(time.Now().UTC()))
 			} else {
+				require.Zero(t, ability.CooldownFailures)
+				require.Nil(t, ability.AdaptiveSuspendUntil)
+			}
+			if tc.effect == suspended {
 				require.NotNil(t, ability.SuspendUntil, "a provider 401 must suspend the ability for authentication")
 				require.True(t, ability.SuspendUntil.After(time.Now().UTC()))
+			} else {
+				require.Nil(t, ability.SuspendUntil)
 			}
-			userQuota, tokenQuota := env.balances()
-			require.Equal(t, realtimeHandshakeQuota, userQuota, "a session that never started is not charged")
-			require.Equal(t, realtimeHandshakeQuota, tokenQuota, "the reservation of a session that never started is refunded")
+			user, token := liveBalances(t)
+			require.Equal(t, []int64{realtimeHandshakeQuota, realtimeHandshakeQuota}, []int64{user, token}, "a session without work is free")
 		})
 	}
-}
-
-// TestRealtimeHandshakeChannelPolicyControls pins the cases that must not cool
-// the channel: a session that started, a dial that no provider answered, and a
-// provider failure measured against a replaced channel snapshot.
-//
-// Parameters:
-//   - t: the running test.
-//
-// Returns: none.
-func TestRealtimeHandshakeChannelPolicyControls(t *testing.T) {
-	t.Run("started_session_is_not_a_failure", func(t *testing.T) {
-		env := newRealtimeHandshakeEnv(t, realtimeHandshakeScenario{ChannelType: channeltype.OpenAI, Model: "gpt-realtime",
-			RoutedRevision: realtimeHandshakeRevision, Provider: func(w http.ResponseWriter, r *http.Request) {
-				conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
-				if err != nil {
-					return
-				}
-				_ = conn.WriteControl(websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.CloseNormalClosure, "done"), time.Now().Add(time.Second))
-				_ = conn.Close()
-			}})
-
-		require.Empty(t, env.run(), "a session that started is settled by billing, not channel error processing")
-		ability := env.ability()
-		require.Zero(t, ability.CooldownFailures)
-		require.Nil(t, ability.AdaptiveSuspendUntil)
-		require.Nil(t, ability.SuspendUntil)
-	})
-	t.Run("dial_without_provider_status_stays_local", func(t *testing.T) {
-		env := newRealtimeHandshakeEnv(t, realtimeHandshakeScenario{ChannelType: channeltype.OpenAI, Model: "gpt-realtime",
-			RoutedRevision: realtimeHandshakeRevision})
-
-		captured := env.run()
-		require.Len(t, captured, 1)
-		requireRealtimeHandshakeParams(t, captured[0], "gpt-realtime", "gpt-realtime", realtimeHandshakeRevision, http.StatusBadGateway)
-		require.False(t, captured[0].Err.FromUpstream)
-		ability := env.ability()
-		require.Zero(t, ability.CooldownFailures, "one-api's own dial failure is not provider evidence")
-		require.Nil(t, ability.AdaptiveSuspendUntil)
-		require.Nil(t, ability.SuspendUntil)
-	})
-	t.Run("stale_routed_revision_is_fenced", func(t *testing.T) {
-		env := newRealtimeHandshakeEnv(t, realtimeHandshakeScenario{ChannelType: channeltype.OpenAI, Model: "gpt-realtime",
-			Provider: refuseHandshake(http.StatusTooManyRequests), RoutedRevision: realtimeHandshakeRevision - 1})
-
-		captured := env.run()
-		require.Len(t, captured, 1)
-		requireRealtimeHandshakeParams(t, captured[0], "gpt-realtime", "gpt-realtime", realtimeHandshakeRevision-1, http.StatusTooManyRequests)
-		ability := env.ability()
-		require.Zero(t, ability.CooldownFailures, "an attempt routed with a replaced snapshot must not cool the channel")
-		require.Nil(t, ability.AdaptiveSuspendUntil)
-	})
 }

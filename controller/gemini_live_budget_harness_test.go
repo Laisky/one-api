@@ -1,12 +1,14 @@
 package controller
 
 import (
-	"context"
+	"cmp"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,14 +24,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/channeltype"
-	"github.com/Laisky/one-api/relay/realtime"
 )
 
 // liveBudgetModel is the documented Developer API Live model whose bundled
@@ -40,116 +40,97 @@ const liveBudgetModel = "gemini-3.8-live"
 // liveBudgetTextQuotaPerToken is the published text input price in quota.
 const liveBudgetTextQuotaPerToken = 0.375
 
-// liveBudgetEnv is one end-to-end Live billing fixture: the production
-// RelayRealtime handler, a loopback Google upstream and an isolated SQLite
-// quota ledger. Fields are read by the owning test goroutine only after the
-// sessions finished; counters shared with server goroutines are atomic.
+// liveBudgetEnv is one end-to-end Live billing fixture: the production RelayRealtime handler, a
+// loopback Google upstream and an isolated SQLite quota ledger.
 type liveBudgetEnv struct {
-	t         *testing.T
-	userID    int
-	tokenID   int
-	channelID int
-	gateway   string
-	model     string
-	logs      *observer.ObservedLogs
-	handlers  sync.WaitGroup
-	requests  atomic.Int64
-	requestMu sync.Mutex
-	requestID []string
-	// dials counts provider WebSocket upgrades and setups the setup frames the
-	// provider read; scripted sessions count their own later frames.
+	t        *testing.T
+	options  liveBudgetOptions
+	gateway  string
+	logs     *observer.ObservedLogs
+	handlers sync.WaitGroup
+	requests atomic.Int64
+	// dials counts the provider's WebSocket upgrades and setups the setup frames that it read,
+	// of which setup is the last.
 	dials, setups atomic.Int64
+	setup         atomic.Value
+
+	// mu guards what record collected.
+	mu     sync.Mutex
+	frames []liveProviderFrame
+	errs   []error
 }
 
-// unmeteredLiveGate funds all work for transport tests that bypass admission.
-type unmeteredLiveGate struct{}
+// liveProviderFrame is one client frame the provider read, with the quota that the user and the
+// token had already been debited when it arrived.
+type liveProviderFrame struct {
+	Kind                  string
+	JSON                  string
+	UserDebit, TokenDebit int64
+}
 
-// Commit ignores receipts. Parameters: record is unused. Returns: none.
-func (unmeteredLiveGate) Commit(realtime.Record) {}
-
-// Ensure funds everything. Parameters: pending is unused. Returns: nil.
-func (unmeteredLiveGate) Ensure(realtime.Estimate) error { return nil }
-
-// Finish ignores evidence. Parameters: evidence is unused. Returns: none.
-func (unmeteredLiveGate) Finish(realtime.Estimate) {}
-
-// Priceable prices everything. Parameters: e is unused. Returns: nil.
-func (unmeteredLiveGate) Priceable(realtime.Estimate) error { return nil }
-
-// liveBudgetServe scripts one provider session after setupComplete. Parameters:
-// conn is the provider-side socket. Returns: an error for fixture violations.
+// liveBudgetServe scripts one provider session after setupComplete. Returns: an error for fixture
+// violations.
 type liveBudgetServe func(conn *websocket.Conn) error
 
-// liveBudgetOptions seeds one ledger. UserQuota and TokenQuota are balances,
-// Unlimited marks the token unlimited, Group is the channel group ratio and
-// Vertex selects the Vertex AI OAuth backend with explicit channel prices.
-// Entry, when set, replaces the channel's model_configs entry for Model;
-// EntryJSON instead stores that entry as raw persisted JSON, so a test can
-// tell an omitted price from an explicit zero.
+// liveBudgetOptions describes the account, the channel and the provider of an environment.
 type liveBudgetOptions struct {
-	UserQuota, TokenQuota int64
-	Unlimited, Vertex     bool
+	// Balance is what the user and the token have. UserQuota and TokenQuota replace it, and
+	// Unlimited gives the token no limit of its own.
+	Balance, UserQuota, TokenQuota int64
+	Unlimited                      bool
+	// Debt is what the tool uses that one provider frame proves may cost beyond the balance.
+	Debt int64
 	// FileBacked stores the ledger in a fresh SQLite file for the test.
 	FileBacked bool
-	Group      float64
-	Model      string
-	Entry      *model.ModelConfigLocal
-	EntryJSON  string
-	// NoEntry leaves the channel without any model_configs entry.
+	// Group is the group ratio, 1 by default, and Free makes it zero.
+	Group float64
+	Free  bool
+	// Vertex selects the Vertex AI OAuth backend with explicit channel prices.
+	Vertex bool
+	// Model is the channel's model, liveBudgetModel by default, and Alias the name under which
+	// the caller asks for it.
+	Model, Alias string
+	// Entry is the channel's model_configs entry for Model as raw persisted JSON, so that a test
+	// can tell an omitted price from an explicit zero. NoEntry leaves the channel without any.
+	Entry   string
 	NoEntry bool
 	// Tooling is the channel's tool whitelist and prices.
 	Tooling *model.ChannelToolingConfig
+	// Script maps a count of client frames to the provider frames that follow the last of them,
+	// and a positive Final ends the provider's side after that many client frames. Both apply to
+	// a provider without a function of its own.
+	Script map[int][]string
+	Final  int
 }
 
-// newLiveBudgetEnv provisions the user/token/channel ledger and both sockets.
-// Parameters: t owns cleanup; opts seeds balances and backend; serve scripts
-// every provider session. Returns: a fixture whose gateway runs the unmodified
-// production RelayRealtime handler.
+// newLiveBudgetEnv provisions the ledger and both sockets. Parameters: t owns cleanup, opts
+// describes the environment and serve plays every provider session; nil records the client's
+// frames and answers them with the script of opts. Returns: a fixture whose gateway runs the
+// unmodified production RelayRealtime handler.
 func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServe) *liveBudgetEnv {
 	t.Helper()
-	userQuota, tokenQuota, unlimited := opts.UserQuota, opts.TokenQuota, opts.Unlimited
-	modelName := opts.Model
-	if modelName == "" {
-		modelName = liveBudgetModel
+	opts.Model = cmp.Or(opts.Model, liveBudgetModel)
+	opts.UserQuota, opts.TokenQuota = cmp.Or(opts.UserQuota, opts.Balance), cmp.Or(opts.TokenQuota, opts.Balance)
+	opts.Group = cmp.Or(opts.Group, 1)
+	if opts.Free {
+		opts.Group = 0
 	}
-	gin.SetMode(gin.TestMode)
+	modelName, name := opts.Model, cmp.Or(opts.Alias, opts.Model)
+	env := &liveBudgetEnv{t: t, options: opts}
+	if serve == nil {
+		serve = env.play
+	}
+	dsn := ":memory:"
 	if opts.FileBacked {
-		setupTokenAuthSQLite(t, filepath.Join(t.TempDir(), "billing.sqlite"))
-	} else {
-		setupTokenAuthListModelsEnv(t)
+		dsn = filepath.Join(t.TempDir(), "billing.sqlite")
 	}
-	sqlDB, err := model.DB.DB()
-	require.NoError(t, err)
-	// In-memory SQLite gives each connection a separate database.
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
-	previousLog, previousBatch := model.LOG_DB, config.BatchUpdateEnabled
-	previousLogEnabled, previousTraceMode := config.IsLogConsumeEnabled(), config.TraceWriteMode
-	model.LOG_DB, config.BatchUpdateEnabled, config.TraceWriteMode = model.DB, false, "batch"
-	config.SetLogConsumeEnabled(true)
-	require.NoError(t, model.DB.AutoMigrate(&model.Log{}))
-	env := &liveBudgetEnv{t: t, userID: 9601, tokenID: 9602, channelID: 9603}
-	t.Cleanup(func() {
-		env.handlers.Wait()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		require.NoError(t, graceful.Drain(ctx))
-		model.LOG_DB, config.BatchUpdateEnabled, config.TraceWriteMode = previousLog, previousBatch, previousTraceMode
-		config.SetLogConsumeEnabled(previousLogEnabled)
-	})
-	userUUID := "018f0000-0000-7000-8000-000000009601"
-	tokenUUID := "018f0000-0000-7000-8000-000000009602"
-	channelUUID := "018f0000-0000-7000-8000-000000009603"
-	require.NoError(t, model.DB.Create(&model.User{Id: env.userID, UUID: userUUID, Username: "live-budget-user",
-		Password: "hash", Status: model.UserStatusEnabled, Group: "default", Quota: userQuota}).Error)
-	require.NoError(t, model.DB.Create(&model.Token{Id: env.tokenID, UUID: tokenUUID, UserId: env.userID,
-		UserUUID: &userUUID, Key: "live-budget-token-key", Name: "live-budget-token", Status: model.TokenStatusEnabled,
-		ExpiredTime: -1, RemainQuota: tokenQuota, UnlimitedQuota: unlimited}).Error)
+	useLiveLedger(t, dsn, env.handlers.Wait)
+	seedLiveWallet(t, opts.UserQuota, opts.TokenQuota, opts.Unlimited)
 	channelType := channeltype.Gemini
 	if opts.Vertex {
 		channelType = channeltype.VertextAI
 	}
-	channel := &model.Channel{Id: env.channelID, UUID: channelUUID, Type: channelType, Name: "live-budget-channel",
+	channel := &model.Channel{Id: liveTestChannelID, UUID: liveTestChannelUUID, Type: channelType, Name: "live-budget-channel",
 		Status: model.ChannelStatusEnabled, Group: "default", Models: modelName}
 	if opts.Tooling != nil {
 		require.NoError(t, channel.SetToolingConfig(opts.Tooling))
@@ -157,11 +138,9 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 	channelConfig := model.ChannelConfig{}
 	switch {
 	case opts.NoEntry:
-	case opts.EntryJSON != "":
-		raw := fmt.Sprintf(`{%q:%s}`, modelName, opts.EntryJSON)
+	case opts.Entry != "":
+		raw := fmt.Sprintf(`{%q:%s}`, modelName, opts.Entry)
 		channel.ModelConfigs = &raw
-	case opts.Entry != nil:
-		require.NoError(t, channel.SetModelPriceConfigs(map[string]model.ModelConfigLocal{modelName: *opts.Entry}))
 	case opts.Vertex || modelName != liveBudgetModel:
 		// Vertex and operator-configured models require explicit channel prices.
 		require.NoError(t, channel.SetModelPriceConfigs(map[string]model.ModelConfigLocal{modelName: vertexLivePrices()}))
@@ -169,17 +148,17 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 	if opts.Vertex {
 		channelConfig = model.ChannelConfig{VertexAIProjectID: "operator-project", Region: "europe-west4",
 			VertexAIADC: `{"type":"service_account","client_email":"fixture@example.invalid"}`}
-		cacheKey := fmt.Sprintf("vertexai-token-%d", env.channelID)
+		cacheKey := fmt.Sprintf("vertexai-token-%d", channel.Id)
 		vertexai.Cache.Set(cacheKey, "vertex-fixture-token", time.Hour)
 		t.Cleanup(func() { vertexai.Cache.Delete(cacheKey) })
 	}
 	require.NoError(t, model.DB.Create(channel).Error)
-	require.NoError(t, model.DB.First(channel, env.channelID).Error)
+	require.NoError(t, model.DB.First(channel, channel.Id).Error)
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		credential := r.Header.Get("X-Goog-Api-Key") == "live-budget-provider-key"
 		if opts.Vertex {
-			credential = r.Header.Get("Authorization") == "Bearer vertex-fixture-token" &&
+			credential = r.Header.Get("Authorization") == "Bearer vertex-fixture-token" && r.Header.Get("X-Goog-Api-Key") == "" && r.URL.RawQuery == "" &&
 				r.URL.Path == "/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
 		}
 		if !credential {
@@ -198,10 +177,12 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 			t.Error(err)
 			return
 		}
-		if _, _, err := conn.ReadMessage(); err != nil {
+		_, setup, err := conn.ReadMessage()
+		if err != nil {
 			// The gateway may refuse a setup it cannot price before forwarding it.
 			return
 		}
+		env.setup.Store(string(setup))
 		env.setups.Add(1)
 		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"setupComplete":{}}`)); err != nil {
 			t.Error(errors.Wrap(err, "acknowledge provider setup"))
@@ -222,74 +203,123 @@ func newLiveBudgetEnv(t *testing.T, opts liveBudgetOptions, serve liveBudgetServ
 	engine.GET("/v1/realtime", func(c *gin.Context) {
 		env.handlers.Add(1)
 		defer env.handlers.Done()
-		requestID := fmt.Sprintf("live-budget-%d", env.requests.Add(1))
-		env.requestMu.Lock()
-		env.requestID = append(env.requestID, requestID)
-		env.requestMu.Unlock()
 		gmw.SetLogger(c, requestLogger)
 		// These are the values TokenAuth and Distribute publish in production.
 		c.Request.Header.Set("Authorization", "Bearer live-budget-provider-key")
-		c.Set(ctxkey.RequestId, requestID)
-		c.Set(ctxkey.Id, env.userID)
-		c.Set(ctxkey.UserUUID, userUUID)
+		c.Set(ctxkey.RequestId, fmt.Sprintf("live-budget-%d", env.requests.Add(1)))
+		c.Set(ctxkey.Id, liveTestUserID)
+		c.Set(ctxkey.UserUUID, liveTestUserUUID)
 		c.Set(ctxkey.Group, "default")
-		c.Set(ctxkey.TokenId, env.tokenID)
-		c.Set(ctxkey.TokenUUID, tokenUUID)
-		c.Set(ctxkey.TokenName, "live-budget-token")
-		c.Set(ctxkey.TokenQuota, tokenQuota)
-		c.Set(ctxkey.TokenQuotaUnlimited, unlimited)
+		c.Set(ctxkey.TokenId, liveTestTokenID)
+		c.Set(ctxkey.TokenUUID, liveTestTokenUUID)
+		c.Set(ctxkey.TokenName, "live-token")
+		c.Set(ctxkey.TokenQuota, opts.TokenQuota)
+		c.Set(ctxkey.TokenQuotaUnlimited, opts.Unlimited)
 		c.Set(ctxkey.Channel, channelType)
 		c.Set(ctxkey.Config, channelConfig)
-		c.Set(ctxkey.ChannelId, env.channelID)
-		c.Set(ctxkey.ChannelUUID, channelUUID)
+		c.Set(ctxkey.ChannelId, channel.Id)
+		c.Set(ctxkey.ChannelUUID, channel.UUID)
 		c.Set(ctxkey.ChannelName, channel.Name)
 		c.Set(ctxkey.ChannelModel, channel)
 		c.Set(ctxkey.ChannelRatio, opts.Group)
 		c.Set(ctxkey.BaseURL, upstream.URL)
-		c.Set(ctxkey.RequestModel, modelName)
+		c.Set(ctxkey.RequestModel, name)
+		if opts.Alias != "" {
+			c.Set(ctxkey.ModelMapping, map[string]string{name: modelName})
+		}
 		RelayRealtime(c)
 	})
 	gateway := httptest.NewServer(engine)
 	t.Cleanup(gateway.Close)
-	env.gateway = "ws" + strings.TrimPrefix(gateway.URL, "http") + "/v1/realtime?model=" + modelName
-	env.model = modelName
+	env.gateway = "ws" + strings.TrimPrefix(gateway.URL, "http") + "/v1/realtime?model=" + name
 	return env
 }
 
-// connect opens one downstream session and completes native setup. Parameters:
-// none. Returns: the client socket, or a test failure when admission is refused.
-func (e *liveBudgetEnv) connect() *websocket.Conn {
+// play answers the client's frames with the script of the environment. Returns: nil, also when the
+// gateway ends the session.
+func (e *liveBudgetEnv) play(conn *websocket.Conn) error {
+	for n := 1; e.record(conn) == nil && writeFrames(conn, e.options.Script[n]...) == nil && n != e.options.Final; n++ {
+	}
+	return nil
+}
+
+// record reads one client frame with the durable reservation in force on its arrival. Returns:
+// the read error when the gateway ended the session; ledger errors are kept for received.
+func (e *liveBudgetEnv) record(conn *websocket.Conn) error {
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	var user model.User
+	var token model.Token
+	// One transaction reads both balances, because the gateway may already be extending the
+	// reservation for the caller's next frame.
+	ledgerErr := model.DB.Transaction(func(tx *gorm.DB) error {
+		return errors.Join(tx.Select("quota").First(&user, liveTestUserID).Error, tx.Select("remain_quota").First(&token, liveTestTokenID).Error)
+	})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if ledgerErr != nil {
+		e.errs = append(e.errs, errors.Wrapf(ledgerErr, "read ledger on frame %d", len(e.frames)+1))
+	}
+	e.frames = append(e.frames, liveProviderFrame{Kind: liveFrameKind(data), JSON: string(data),
+		UserDebit: e.options.UserQuota - user.Quota, TokenDebit: e.options.TokenQuota - token.RemainQuota})
+	return nil
+}
+
+// received returns the client frames that the provider recorded.
+func (e *liveBudgetEnv) received() []liveProviderFrame {
+	e.t.Helper()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	require.Empty(e.t, e.errs)
+	return slices.Clone(e.frames)
+}
+
+// kinds returns the kinds of those frames.
+func (e *liveBudgetEnv) kinds() []string {
+	e.t.Helper()
+	kinds := []string{}
+	for _, frame := range e.received() {
+		kinds = append(kinds, frame.Kind)
+	}
+	return kinds
+}
+
+// dial opens one downstream session. Returns: the client socket, nil when the session was refused
+// before it began, and then the status and the body of the refusal.
+func (e *liveBudgetEnv) dial() (*websocket.Conn, int, string) {
 	e.t.Helper()
 	conn, response, err := websocket.DefaultDialer.Dial(e.gateway, http.Header{"Authorization": []string{"Bearer caller-fixture"}})
-	if response != nil && response.Body != nil {
-		_ = response.Body.Close()
+	if err != nil {
+		require.ErrorIs(e.t, err, websocket.ErrBadHandshake)
+		body, readErr := io.ReadAll(response.Body)
+		require.NoError(e.t, readErr)
+		require.NoError(e.t, response.Body.Close())
+		return nil, response.StatusCode, string(body)
 	}
-	require.NoError(e.t, err)
 	e.t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(e.t, conn.SetReadDeadline(time.Now().Add(time.Minute)))
-	require.NoError(e.t, conn.WriteMessage(websocket.TextMessage, []byte(`{"setup":{"model":"`+e.model+`"}}`)))
+	return conn, response.StatusCode, ""
+}
+
+// connect opens one downstream session and completes its setup. Parameters: setup is the first
+// client frame, empty for a plain one. Returns: the client socket.
+func (e *liveBudgetEnv) connect(setup string) *websocket.Conn {
+	e.t.Helper()
+	conn, status, body := e.dial()
+	require.NotNil(e.t, conn, "status %d: %s", status, body)
+	sendLive(e.t, conn, cmp.Or(setup, `{"setup":{"model":"`+cmp.Or(e.options.Alias, e.options.Model)+`"}}`))
 	_, ack, err := conn.ReadMessage()
 	require.NoError(e.t, err)
 	require.JSONEq(e.t, `{"setupComplete":{}}`, string(ack))
 	return conn
 }
 
-// connectSetup opens one downstream session with a caller-chosen native setup.
-// Parameters: setup is the first client frame. Returns: the client socket.
-func (e *liveBudgetEnv) connectSetup(setup string) *websocket.Conn {
-	e.t.Helper()
-	conn, response, err := websocket.DefaultDialer.Dial(e.gateway, http.Header{"Authorization": []string{"Bearer caller-fixture"}})
-	if response != nil && response.Body != nil {
-		_ = response.Body.Close()
-	}
-	require.NoError(e.t, err)
-	e.t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(e.t, conn.SetReadDeadline(time.Now().Add(time.Minute)))
-	require.NoError(e.t, conn.WriteMessage(websocket.TextMessage, []byte(setup)))
-	_, ack, err := conn.ReadMessage()
-	require.NoError(e.t, err)
-	require.JSONEq(e.t, `{"setupComplete":{}}`, string(ack))
-	return conn
+// sendLive writes the caller's frames.
+func sendLive(t *testing.T, conn *websocket.Conn, frames ...string) {
+	t.Helper()
+	require.NoError(t, writeFrames(conn, frames...))
 }
 
 // awaitClose reads until the gateway closes the session or wait elapses.
@@ -320,36 +350,40 @@ func (e *liveBudgetEnv) finish() {
 	case <-time.After(45 * time.Second):
 		e.t.Fatal("Live handlers did not finish")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	require.NoError(e.t, graceful.Drain(ctx))
+	drainLiveSettlements(e.t)
 }
 
-// balances returns the durable user quota and token remaining quota.
-// Parameters: none. Returns: both balances after settlement.
-func (e *liveBudgetEnv) balances() (int64, int64) {
+// consumeLogs returns the consume rows of all sessions.
+func (e *liveBudgetEnv) consumeLogs() []model.Log {
 	e.t.Helper()
-	var user model.User
-	var token model.Token
-	require.NoError(e.t, model.DB.First(&user, e.userID).Error)
-	require.NoError(e.t, model.DB.First(&token, e.tokenID).Error)
-	return user.Quota, token.RemainQuota
+	var rows []model.Log
+	require.NoError(e.t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Order("id").Find(&rows).Error)
+	return rows
 }
 
-// consumeLogs returns every settled consume row per gateway request.
-// Parameters: none. Returns: rows keyed by request ID.
-func (e *liveBudgetEnv) consumeLogs() map[string][]model.Log {
+// settled waits for the only session of the environment and checks that it was settled once, and
+// that its log, the user and a limited token state the same charge. Returns: that log.
+func (e *liveBudgetEnv) settled() model.Log {
 	e.t.Helper()
-	e.requestMu.Lock()
-	ids := append([]string(nil), e.requestID...)
-	e.requestMu.Unlock()
-	result := map[string][]model.Log{}
-	for _, id := range ids {
-		var rows []model.Log
-		require.NoError(e.t, model.LOG_DB.Where("request_id = ? AND type = ?", id, model.LogTypeConsume).Find(&rows).Error)
-		result[id] = rows
+	e.finish()
+	rows := e.consumeLogs()
+	require.Len(e.t, rows, 1, "a session settles exactly once")
+	user, token := liveBalances(e.t)
+	require.EqualValues(e.t, rows[0].Quota, e.options.UserQuota-user, "the user pays what the log states")
+	if !e.options.Unlimited {
+		require.EqualValues(e.t, rows[0].Quota, e.options.TokenQuota-token, "the token pays what the log states")
 	}
-	return result
+	require.GreaterOrEqual(e.t, user, -e.options.Debt, "a prepaid session leaves no debt")
+	require.GreaterOrEqual(e.t, token, -e.options.Debt)
+	return rows[0]
+}
+
+// untouched waits for the sessions of the environment and checks that they cost nothing.
+func (e *liveBudgetEnv) untouched() {
+	e.t.Helper()
+	e.finish()
+	user, token := liveBalances(e.t)
+	require.Equal(e.t, []int64{e.options.UserQuota, e.options.TokenQuota}, []int64{user, token}, "refused work must cost nothing")
 }
 
 // liveTextFrame returns one valid native text input of exactly size bytes.
@@ -361,17 +395,17 @@ func liveTextFrame(size int) string {
 
 // liveAudioOutputFrame returns one provider audio chunk of seconds of 24 kHz PCM.
 // Parameters: seconds is the chunk duration. Returns: a native modelTurn frame.
-func liveAudioOutputFrame(seconds int) []byte {
+func liveAudioOutputFrame(seconds int) string {
 	data := base64.StdEncoding.EncodeToString(make([]byte, 48000*seconds))
-	return []byte(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"` + data + `"}}]}}}`)
+	return `{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"` + data + `"}}]}}}`
 }
 
 // liveReceiptFrame returns a terminal Live receipt in the real provider shape:
 // thinking is reported outside totalTokenCount. Parameters: textIn, audioIn,
 // remainder, textOut, audioOut and thoughts are token counts. Returns: JSON.
-func liveReceiptFrame(textIn, audioIn, remainder, textOut, audioOut, thoughts int64) []byte {
+func liveReceiptFrame(textIn, audioIn, remainder, textOut, audioOut, thoughts int64) string {
 	prompt, response := textIn+audioIn+remainder, textOut+audioOut
-	return fmt.Appendf(nil, `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":%d,"responseTokenCount":%d,"totalTokenCount":%d,"thoughtsTokenCount":%d,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d},{"modality":"AUDIO","tokenCount":%d}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":%d},{"modality":"AUDIO","tokenCount":%d}]}}`,
+	return fmt.Sprintf(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":%d,"responseTokenCount":%d,"totalTokenCount":%d,"thoughtsTokenCount":%d,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d},{"modality":"AUDIO","tokenCount":%d}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":%d},{"modality":"AUDIO","tokenCount":%d}]}}`,
 		prompt, response, prompt+response, thoughts, textIn, audioIn, textOut, audioOut)
 }
 

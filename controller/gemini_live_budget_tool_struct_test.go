@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Laisky/errors/v2"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 )
@@ -20,6 +19,9 @@ const liveToolSetup = `{"setup":{"model":"` + liveBudgetModel + `","tools":[{"fu
 // liveMediaNamedSchemaSetup declares parameters whose names collide with Part
 // media fields; a Schema's property names are application data, not media.
 const liveMediaNamedSchemaSetup = `{"setup":{"model":"` + liveBudgetModel + `","tools":[{"functionDeclarations":[{"name":"lookup","parameters":{"type":"OBJECT","properties":{"inlineData":{"type":"STRING"},"fileData":{"type":"STRING"}}}}]}]}}`
+
+// liveLookupCall calls the function that the tests declare.
+const liveLookupCall = `{"toolCall":{"functionCalls":[{"id":"call-1","name":"lookup","args":{}}]}}`
 
 // liveToolResponse builds a native function result. Parameters: body is the
 // FunctionResponse fields after id and name. Returns: the client frame.
@@ -73,31 +75,26 @@ func TestSecurityGeminiLiveFunctionResultStructIsText(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			received := make(chan string, 1)
-			env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: balance, TokenQuota: balance, Group: 1},
-				func(conn *websocket.Conn) error {
-					if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"toolCall":{"functionCalls":[{"id":"call-1","name":"lookup","args":{}}]}}`)); err != nil {
-						return errors.Wrap(err, "issue function call")
-					}
-					_, raw, err := conn.ReadMessage()
-					if err != nil {
-						received <- ""
-						return nil
-					}
-					received <- string(raw)
+			env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: balance}, func(conn *websocket.Conn) error {
+				if err := writeFrames(conn, liveLookupCall); err != nil {
+					return err
+				}
+				_, raw, err := conn.ReadMessage()
+				received <- string(raw)
+				if err == nil {
 					_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "done"), time.Now().Add(time.Second))
-					return nil
-				})
-			conn := env.connectSetup(tc.setup)
+				}
+				return nil
+			})
+			conn := env.connect(tc.setup)
 			_, call, err := conn.ReadMessage()
 			require.NoError(t, err)
 			require.Contains(t, string(call), "call-1")
-			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(tc.response)))
+			sendLive(t, conn, tc.response)
 			reason := awaitClose(conn, 3*time.Second)
-			env.finish()
+			env.settled()
 
 			got := <-received
-			userQuota, tokenQuota := env.balances()
-			t.Logf("forwarded=%v close=%q user_quota=%d", got != "", reason, userQuota)
 			// Compare without dumping multi-kilobyte payloads into failure output.
 			if tc.forwarded {
 				require.True(t, got == tc.response, "a funded function result reaches the provider unchanged (got %d bytes)", len(got))
@@ -105,11 +102,6 @@ func TestSecurityGeminiLiveFunctionResultStructIsText(t *testing.T) {
 			} else {
 				require.Zero(t, len(got), "the provider must not receive underfunded function-result text")
 				require.Equal(t, tc.reason, reason)
-			}
-			require.GreaterOrEqual(t, userQuota, int64(0))
-			require.GreaterOrEqual(t, tokenQuota, int64(0))
-			for _, rows := range env.consumeLogs() {
-				require.Len(t, rows, 1, "the session settles exactly once")
 			}
 		})
 	}
