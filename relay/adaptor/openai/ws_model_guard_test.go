@@ -4,165 +4,89 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 )
 
-func TestEnforceResponseCreateModel_NonCreateFramePassThrough(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{"type":"response.output_text.delta","delta":"hi"}`)
-	out, err := enforceResponseCreateModel(in, "gpt-4o-mini", "gpt-4o-mini")
-	require.NoError(t, err)
-	require.Equal(t, in, out)
-}
-
-func TestEnforceResponseCreateModel_MissingModelFieldInjects(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{"type":"response.create","input":[]}`)
-	out, err := enforceResponseCreateModel(in, "", "gpt-4o-mini")
-	require.NoError(t, err)
-
+// requireGuardedFrame checks what a model guard does with one client frame. Parameters:
+// guard is the guard under test and in the frame; model is the name the forwarded frame
+// must carry, empty when it must pass byte for byte; denied is true for a frame whose
+// model the handshake did not authorize. A denied frame comes back unchanged and is not
+// forwarded: the caller sends an error event and closes the connection.
+func requireGuardedFrame(t *testing.T, guard func([]byte) ([]byte, error), in, model string, denied bool) {
+	t.Helper()
+	out, err := guard([]byte(in))
+	if denied {
+		require.ErrorIs(t, err, ErrModelSwitchDenied)
+	} else {
+		require.NoError(t, err)
+	}
+	if model == "" {
+		require.Equal(t, in, string(out))
+		return
+	}
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(out, &parsed))
-	require.Equal(t, "gpt-4o-mini", parsed["model"])
+	require.Equal(t, model, parsed["model"])
 }
 
-func TestEnforceResponseCreateModel_EmptyStringModelInjects(t *testing.T) {
+// TestEnforceResponseCreateModel checks that a client cannot switch to another, more
+// expensive model once the handshake has pinned one, and that every other frame passes.
+func TestEnforceResponseCreateModel(t *testing.T) {
 	t.Parallel()
-
-	in := []byte(`{"type":"response.create","model":"","input":[]}`)
-	out, err := enforceResponseCreateModel(in, "", "gpt-4o-mini")
-	require.NoError(t, err)
-
-	var parsed map[string]any
-	require.NoError(t, json.Unmarshal(out, &parsed))
-	require.Equal(t, "gpt-4o-mini", parsed["model"])
+	const bound = "gpt-4o-mini"
+	for name, tc := range map[string]struct {
+		frame, origin, actual string
+		model                 string
+		denied                bool
+	}{
+		"another event":       {frame: `{"type":"response.output_text.delta","delta":"hi"}`, origin: bound, actual: bound},
+		"missing model":       {frame: `{"type":"response.create","input":[]}`, actual: bound, model: bound},
+		"empty model":         {frame: `{"type":"response.create","model":"","input":[]}`, actual: bound, model: bound},
+		"bound model":         {frame: `{"type":"response.create","model":"gpt-4o-mini","input":[]}`, origin: bound, actual: bound},
+		"mapped channel name": {frame: `{"type":"response.create","model":"gpt-mini-alias","input":[]}`, origin: "gpt-mini-alias", actual: bound, model: bound},
+		"another model":       {frame: `{"type":"response.create","model":"gpt-5","input":[]}`, origin: bound, actual: bound, denied: true},
+		// Without a model of the handshake (no ?model=) there is nothing to enforce.
+		"nothing bound":  {frame: `{"type":"response.create","model":"gpt-5","input":[]}`},
+		"malformed JSON": {frame: `{not json`, origin: bound, actual: bound},
+		"empty frame":    {frame: ``, origin: bound, actual: bound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			requireGuardedFrame(t, func(frame []byte) ([]byte, error) {
+				return enforceResponseCreateModel(frame, tc.origin, tc.actual)
+			}, tc.frame, tc.model, tc.denied)
+		})
+	}
 }
 
-func TestEnforceResponseCreateModel_MatchingActualForwardsUnchanged(t *testing.T) {
+// TestEnforceRealtimeSessionUpdate checks that session.update cannot change the model of a
+// Realtime connection, and that every other frame passes.
+func TestEnforceRealtimeSessionUpdate(t *testing.T) {
 	t.Parallel()
-
-	in := []byte(`{"type":"response.create","model":"gpt-4o-mini","input":[]}`)
-	out, err := enforceResponseCreateModel(in, "gpt-4o-mini", "gpt-4o-mini")
-	require.NoError(t, err)
-	require.Equal(t, in, out)
+	for name, tc := range map[string]struct {
+		frame  string
+		denied bool
+	}{
+		"another event":   {frame: `{"type":"conversation.item.create","item":{"type":"message"}}`},
+		"without a model": {frame: `{"type":"session.update","session":{"instructions":"be brief"}}`},
+		"another model":   {frame: `{"type":"session.update","session":{"model":"gpt-4o-realtime-preview","instructions":"x"}}`, denied: true},
+		"malformed JSON":  {frame: `{not json`},
+		"no session":      {frame: `{"type":"session.update"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			requireGuardedFrame(t, func(frame []byte) ([]byte, error) {
+				return enforceRealtimeSessionUpdate(frame, "gpt-realtime", "", false)
+			}, tc.frame, "", tc.denied)
+		})
+	}
 }
 
-func TestEnforceResponseCreateModel_OriginNameRewrittenToActual(t *testing.T) {
+// TestModelSwitchErrorEventShape checks the error event that client SDKs parse.
+func TestModelSwitchErrorEventShape(t *testing.T) {
 	t.Parallel()
-
-	// User-facing alias `gpt-mini-alias` maps to upstream `gpt-4o-mini` via channel model mapping.
-	in := []byte(`{"type":"response.create","model":"gpt-mini-alias","input":[]}`)
-	out, err := enforceResponseCreateModel(in, "gpt-mini-alias", "gpt-4o-mini")
-	require.NoError(t, err)
-
-	var parsed map[string]any
-	require.NoError(t, json.Unmarshal(out, &parsed))
-	require.Equal(t, "gpt-4o-mini", parsed["model"])
-}
-
-// CORE SECURITY TEST: a client cannot upgrade to a different (more expensive) model
-// once the WS handshake has pinned a model.
-func TestEnforceResponseCreateModel_MismatchedModelDenied(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{"type":"response.create","model":"gpt-5","input":[]}`)
-	out, err := enforceResponseCreateModel(in, "gpt-4o-mini", "gpt-4o-mini")
-	require.Error(t, err)
-	require.True(t, errors.Is(err, ErrModelSwitchDenied))
-	// The frame should not be forwarded on rejection; the caller is responsible
-	// for emitting an error event and closing the connection.
-	require.Equal(t, in, out)
-}
-
-func TestEnforceResponseCreateModel_NoEnforcementWhenActualEmpty(t *testing.T) {
-	t.Parallel()
-
-	// Backward compat: if the caller could not resolve a bound model (e.g. WS
-	// handshake without `?model=`), the guard returns the frame unchanged so
-	// downstream behavior is preserved while billing remains the legacy gap.
-	in := []byte(`{"type":"response.create","model":"gpt-5","input":[]}`)
-	out, err := enforceResponseCreateModel(in, "", "")
-	require.NoError(t, err)
-	require.Equal(t, in, out)
-}
-
-func TestEnforceResponseCreateModel_MalformedJSONPassThrough(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{not json`)
-	out, err := enforceResponseCreateModel(in, "gpt-4o-mini", "gpt-4o-mini")
-	require.NoError(t, err)
-	require.Equal(t, in, out)
-}
-
-func TestEnforceResponseCreateModel_EmptyFrame(t *testing.T) {
-	t.Parallel()
-
-	out, err := enforceResponseCreateModel(nil, "gpt-4o-mini", "gpt-4o-mini")
-	require.NoError(t, err)
-	require.Nil(t, out)
-}
-
-func TestBuildModelSwitchErrorEventShape(t *testing.T) {
-	t.Parallel()
-
-	payload := wsErrorFrame(modelSwitchDeniedCode, "client model \"gpt-5\" does not match handshake-bound model \"gpt-4o-mini\"")
-
-	var parsed wsErrorEvent
-	require.NoError(t, json.Unmarshal(payload, &parsed))
-	require.Equal(t, "error", parsed.Type)
-	require.Equal(t, "invalid_request_error", parsed.Error.Type)
-	require.Equal(t, "model_switch_denied", parsed.Error.Code)
-	require.Contains(t, parsed.Error.Message, "gpt-5")
-	require.Contains(t, parsed.Error.Message, "gpt-4o-mini")
-}
-
-func TestEnforceRealtimeSessionUpdate_NonSessionUpdatePassThrough(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{"type":"conversation.item.create","item":{"type":"message"}}`)
-	out, err := enforceRealtimeSessionUpdate(in, "gpt-realtime", "", false)
-	require.NoError(t, err)
-	require.Equal(t, in, out)
-}
-
-func TestEnforceRealtimeSessionUpdate_WithoutModelFieldAllowed(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{"type":"session.update","session":{"instructions":"be brief"}}`)
-	out, err := enforceRealtimeSessionUpdate(in, "gpt-realtime", "", false)
-	require.NoError(t, err)
-	require.Equal(t, in, out)
-}
-
-// CORE SECURITY TEST: realtime session.update cannot change model field.
-func TestEnforceRealtimeSessionUpdate_WithModelFieldDenied(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{"type":"session.update","session":{"model":"gpt-4o-realtime-preview","instructions":"x"}}`)
-	out, err := enforceRealtimeSessionUpdate(in, "gpt-realtime", "", false)
-	require.Error(t, err)
-	require.True(t, errors.Is(err, ErrModelSwitchDenied))
-	require.Equal(t, in, out)
-}
-
-func TestEnforceRealtimeSessionUpdate_MalformedJSONPassThrough(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{not json`)
-	out, err := enforceRealtimeSessionUpdate(in, "gpt-realtime", "", false)
-	require.NoError(t, err)
-	require.Equal(t, in, out)
-}
-
-func TestEnforceRealtimeSessionUpdate_NoSessionFieldPassThrough(t *testing.T) {
-	t.Parallel()
-
-	in := []byte(`{"type":"session.update"}`)
-	out, err := enforceRealtimeSessionUpdate(in, "gpt-realtime", "", false)
-	require.NoError(t, err)
-	require.Equal(t, in, out)
+	const message = `client model "gpt-5" does not match handshake-bound model "gpt-4o-mini"`
+	require.JSONEq(t, `{"type":"error","error":{"type":"invalid_request_error","code":"model_switch_denied",
+		"message":"client model \"gpt-5\" does not match handshake-bound model \"gpt-4o-mini\""}}`,
+		string(wsErrorFrame(modelSwitchDeniedCode, message)))
 }

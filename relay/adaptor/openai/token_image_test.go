@@ -6,59 +6,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCountImageTokens_HighDetail_Square_1024_4o(t *testing.T) {
-	// 1024x1024 => tiles = ceil(1024/512)*ceil(1024/512)=2*2=4
-	// gpt-4.1 family: base=85, tile=170 => 4*170+85=765
+// TestCountImageTokens checks the base and tile prices of the model families, and that a
+// large image is first scaled into 2048 px and to a shortest side of 768 px.
+func TestCountImageTokens(t *testing.T) {
 	old := getImageSizeFn
-	getImageSizeFn = func(_ string) (int, int, error) { return 1024, 1024, nil }
 	defer func() { getImageSizeFn = old }()
-
-	got, err := CountImageTokens("https://example.com/img.jpg", "high", "gpt-4.1")
-	require.NoError(t, err)
-	want := 4*170 + 85
-	require.Equal(t, want, got)
-}
-
-func TestCountImageTokens_HighDetail_2048x4096_4o(t *testing.T) {
-	// Scale to fit in 2048 square and shortest side to 768 => tiles = 2*3=6, tokens=6*170+85=1105
-	old := getImageSizeFn
-	getImageSizeFn = func(_ string) (int, int, error) { return 2048, 4096, nil }
-	defer func() { getImageSizeFn = old }()
-
-	got, err := CountImageTokens("u", "high", "gpt-4.1")
-	require.NoError(t, err)
-	want := 6*170 + 85
-	require.Equal(t, want, got)
-}
-
-func TestCountImageTokens_LowDetail_Flat(t *testing.T) {
-	// Low detail uses base only
-	got, err := CountImageTokens("u", "low", "gpt-4.1")
-	require.NoError(t, err)
-	require.Equal(t, 85, got)
-
-	got, err = CountImageTokens("u", "low", "gpt-4o-mini")
-	require.NoError(t, err)
-	require.Equal(t, 2833, got)
-}
-
-func TestCountImageTokens_ModelFamilies(t *testing.T) {
-	old := getImageSizeFn
-	getImageSizeFn = func(_ string) (int, int, error) { return 1024, 1024, nil }
-	defer func() { getImageSizeFn = old }()
-
-	// gpt-5: base 70, tile 140 => 4*140+70=630
-	got, err := CountImageTokens("u", "high", "gpt-5-chat-latest")
-	require.NoError(t, err)
-	require.Equal(t, 4*140+70, got, "gpt-5")
-
-	// o1/o3: base 75, tile 150 => 4*150+75=675
-	got, err = CountImageTokens("u", "high", "o3")
-	require.NoError(t, err)
-	require.Equal(t, 4*150+75, got, "o3")
-
-	// computer-use-preview: base 65, tile 129
-	got, err = CountImageTokens("u", "high", "computer-use-preview")
-	require.NoError(t, err)
-	require.Equal(t, 4*129+65, got, "computer-use-preview")
+	for _, tc := range []struct {
+		model, detail string
+		width, height int
+		want          int
+	}{
+		{"gpt-4.1", "high", 1024, 1024, 4*170 + 85},
+		{"gpt-4.1", "high", 2048, 4096, 6*170 + 85},
+		{"gpt-4.1", "low", 0, 0, 85},
+		{"gpt-4o-mini", "low", 0, 0, 2833},
+		{"gpt-5-chat-latest", "high", 1024, 1024, 4*140 + 70},
+		{"o3", "high", 1024, 1024, 4*150 + 75},
+		{"computer-use-preview", "high", 1024, 1024, 4*129 + 65},
+	} {
+		getImageSizeFn = func(string) (int, int, error) { return tc.width, tc.height, nil }
+		got, err := CountImageTokens("https://example.com/img.jpg", tc.detail, tc.model)
+		require.NoError(t, err, tc)
+		require.Equal(t, tc.want, got, tc)
+	}
 }

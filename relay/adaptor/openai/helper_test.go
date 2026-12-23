@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -90,10 +91,11 @@ func TestGetFullRequestURLForOtherTypes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		base   string
-		path   string
-		expect string
+		name        string
+		base        string
+		path        string
+		channelType int
+		expect      string
 	}{
 		{
 			name:   "plain-openai",
@@ -107,38 +109,16 @@ func TestGetFullRequestURLForOtherTypes(t *testing.T) {
 			path:   " v1/chat/completions ",
 			expect: "https://api.openai.com/v1/chat/completions",
 		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := GetFullRequestURL(tt.base, tt.path, channeltype.OpenAI)
-			require.Equal(t, tt.expect, got)
-		})
-	}
-}
-
-func TestGetFullRequestURLForCloudflareGateway(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		base        string
-		path        string
-		channelType int
-		expect      string
-	}{
 		{
-			name:        "openai-strips-v1-prefix",
-			base:        "https://gateway.ai.cloudflare.com/account/gateway/openai/",
-			path:        " /v1/chat/completions ",
-			channelType: channeltype.OpenAI,
-			expect:      "https://gateway.ai.cloudflare.com/account/gateway/openai/chat/completions",
+			name:   "cloudflare-openai-strips-v1-prefix",
+			base:   "https://gateway.ai.cloudflare.com/account/gateway/openai/",
+			path:   " /v1/chat/completions ",
+			expect: "https://gateway.ai.cloudflare.com/account/gateway/openai/chat/completions",
 		},
 		{
 			// Trailing slash on the base URL must not produce a double slash after the
 			// /openai/deployments prefix is stripped.
-			name:        "azure-trailing-slash-collapses",
+			name:        "cloudflare-azure-trailing-slash-collapses",
 			base:        "https://gateway.ai.cloudflare.com/account/gateway/azure/",
 			path:        "/openai/deployments/mygpt/chat/completions",
 			channelType: channeltype.Azure,
@@ -149,7 +129,7 @@ func TestGetFullRequestURLForCloudflareGateway(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := GetFullRequestURL(tt.base, tt.path, tt.channelType)
+			got := GetFullRequestURL(tt.base, tt.path, cmp.Or(tt.channelType, channeltype.OpenAI))
 			require.Equal(t, tt.expect, got)
 		})
 	}
