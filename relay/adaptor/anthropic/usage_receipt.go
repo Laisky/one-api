@@ -195,6 +195,9 @@ func (r *httpUsageReceipt) applyCounters(update httpUsageUpdate) error {
 	return nil
 }
 
+// complete reports whether the provider stated both input and output tokens.
+func (r *httpUsageReceipt) complete() bool { return r.input != nil && r.output != nil }
+
 // snapshot returns the last verified token receipt, or nil when no counters
 // were reported. It returns a fresh value so clients cannot mutate the state.
 func (r *httpUsageReceipt) snapshot() *model.Usage {

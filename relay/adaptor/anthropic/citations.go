@@ -6,7 +6,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -74,14 +73,12 @@ func citedSpan(start, end int, citations []model.UrlCitation) model.Annotations 
 // writeCitations emits the web sources of a finished text block in one chunk, after the
 // text they cover. Parameters: c is the request context and block the finished block.
 // Returns: a delivery error from the Chat-to-Responses bridge.
-func (s *httpStreamState) writeCitations(c *gin.Context, block *httpContentBlock) error {
+func (s *Stream) writeCitations(c *gin.Context, block *contentBlock) error {
 	if len(block.text.citations) == 0 {
 		return nil
 	}
 	if !block.text.placed {
 		block.text.start, block.text.end = s.textLength, s.textLength
 	}
-	chunk := &openai.ChatCompletionsStreamResponse{Choices: []openai.ChatCompletionsStreamResponseChoice{{}}}
-	chunk.Choices[0].Delta.Annotations = citedSpan(block.text.start, block.text.end, block.text.citations)
-	return s.writeChat(c, chunk)
+	return s.writeChat(c, chatChunk(model.Message{Annotations: citedSpan(block.text.start, block.text.end, block.text.citations)}))
 }

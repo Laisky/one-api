@@ -106,11 +106,8 @@ type streamServerBlock struct {
 // and no server block ever reaches the caller as text or a tool call.
 // Parameters: c is the request context, eventType the Claude event, raw its
 // JSON and block the registered block. Returns: a decode or delivery error.
-func (s *httpStreamState) consumeServerBlock(c *gin.Context, eventType string, raw []byte, block *httpContentBlock) error {
-	if block.server == nil {
-		block.server = &streamServerBlock{}
-	}
-	server := block.server
+func (s *Stream) consumeServerBlock(c *gin.Context, eventType string, raw []byte, block *contentBlock) error {
+	server := &block.server
 	switch eventType {
 	case "content_block_start":
 		var start struct {
@@ -187,21 +184,15 @@ func (b *streamServerBlock) appendInput(part []byte) {
 // writeWebSearchCall emits one converted chunk describing a web search.
 // Parameters: c is the request context and call the search. Returns: a
 // delivery error from the Chat-to-Responses bridge.
-func (s *httpStreamState) writeWebSearchCall(c *gin.Context, call model.WebSearchCall) error {
-	chunk := &openai.ChatCompletionsStreamResponse{Choices: []openai.ChatCompletionsStreamResponseChoice{{}}}
-	chunk.Choices[0].Delta.Role = "assistant"
-	chunk.Choices[0].Delta.WebSearchCalls = []model.WebSearchCall{call}
-	return s.writeChat(c, chunk)
+func (s *Stream) writeWebSearchCall(c *gin.Context, call model.WebSearchCall) error {
+	return s.writeChat(c, chatChunk(model.Message{Role: "assistant", WebSearchCalls: []model.WebSearchCall{call}}))
 }
 
 // placeText prefixes the first text written after a server-tool round with
 // claudeServerTextSeparator, and records which characters of the converted message the
 // text covers. Parameters: chunk is a converted text chunk, updated in place, and block
 // the text block it belongs to.
-func (s *httpStreamState) placeText(chunk *openai.ChatCompletionsStreamResponse, block *streamTextBlock) {
-	if chunk == nil || len(chunk.Choices) == 0 {
-		return
-	}
+func (s *Stream) placeText(chunk *openai.ChatCompletionsStreamResponse, block *streamTextBlock) {
 	text, ok := chunk.Choices[0].Delta.Content.(string)
 	if !ok || text == "" {
 		return

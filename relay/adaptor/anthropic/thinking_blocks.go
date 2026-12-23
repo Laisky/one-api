@@ -6,7 +6,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -154,16 +153,6 @@ func (t *ThinkingBlockTracker) Complete(index int) *model.ClaudeThinkingBlock {
 		return nil
 	}
 	return block
-}
-
-// ThinkingBlockChunk wraps one completed thinking block in a Chat stream chunk
-// for the Responses bridge. The block parameter must be replayable; the chunk
-// carries no text, so streaming billing observes nothing twice.
-func ThinkingBlockChunk(block model.ClaudeThinkingBlock) *openai.ChatCompletionsStreamResponse {
-	chunk := &openai.ChatCompletionsStreamResponse{Choices: []openai.ChatCompletionsStreamResponseChoice{{}}}
-	chunk.Choices[0].Delta.Role = "assistant"
-	chunk.Choices[0].Delta.ClaudeThinkingBlocks = []model.ClaudeThinkingBlock{block}
-	return chunk
 }
 
 // claudeReplayThinkingBlocks returns the replayable gateway thinking blocks of
