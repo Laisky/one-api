@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
-	"math"
 	"os/exec"
 	"strings"
 	"unicode/utf8"
@@ -108,32 +107,17 @@ func Prepare(body []byte, actualModel string, provider Provider) (*Plan, error) 
 	if req.Model != actualModel {
 		return nil, errors.New("speech model mapping mismatch")
 	}
-	if strings.TrimSpace(req.Input) == "" || !utf8.ValidString(req.Input) || utf8.RuneCountInString(req.Input) > 4096 {
+	if strings.TrimSpace(req.Input) == "" || utf8.RuneCountInString(req.Input) > 4096 {
 		return nil, errors.New("speech input must contain 1 to 4096 valid UTF-8 characters")
 	}
 	if utf8.RuneCountInString(req.Instructions) > 4096 {
 		return nil, errors.New("speech instructions exceed 4096 characters")
 	}
-	plan := &Plan{Format: cmp.Or(req.ResponseFormat, "mp3"), Stream: req.Stream, Speed: 1}
-	if _, ok := speechFormats[plan.Format]; !ok {
-		return nil, errors.New("unsupported speech response_format")
-	}
-	switch req.StreamFormat {
-	case "", "audio":
-	case "sse":
-		plan.SSE = true
-		plan.Stream = true
-	default:
-		return nil, errors.New("speech stream_format must be audio or sse")
-	}
-	if req.Speed != nil {
-		plan.Speed = *req.Speed
-	}
-	if math.IsNaN(plan.Speed) || math.IsInf(plan.Speed, 0) || plan.Speed < 0.25 || plan.Speed > 4 {
-		return nil, errors.New("speech speed must be between 0.25 and 4")
+	plan, err := newPlan(req)
+	if err != nil {
+		return nil, err
 	}
 	plan.UpstreamStream = plan.Stream && (provider == VertexAI || !speech.unaryOnGeminiAPI)
-	var err error
 	if plan.OutputLimit, err = outputLimit(req.Gemini.MaxOutputTokens, provider); err != nil {
 		return nil, err
 	}
@@ -145,21 +129,8 @@ func Prepare(body []byte, actualModel string, provider Provider) (*Plan, error) 
 	if req.Gemini.LanguageCode != "" {
 		speechConfig["languageCode"] = req.Gemini.LanguageCode
 	}
-	generation := map[string]any{"responseModalities": []string{"AUDIO"}, "speechConfig": speechConfig}
-	if provider != VertexAI {
-		// Vertex AI answers 400 to every value of this field.
-		generation["maxOutputTokens"] = plan.OutputLimit
-	}
-	if speech.speechMetadata {
-		// Older models always return headerless 16-bit PCM at 24 kHz.
-		generation["responseFormat"] = map[string]any{"audio": map[string]any{"mimeType": "AUDIO_L16", "sampleRate": sampleRate}}
-	}
-	plan.Body, err = json.Marshal(map[string]any{
-		"contents":         []any{map[string]any{"role": "user", "parts": parts}},
-		"generationConfig": generation,
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "encode native speech request")
+	if plan.Body, err = plan.nativeBody(parts, speechConfig, speech, provider); err != nil {
+		return nil, err
 	}
 	if plan.Speed != 1 || (plan.Format != "pcm" && plan.Format != "wav") {
 		plan.Encoder, err = exec.LookPath("ffmpeg")
@@ -168,6 +139,46 @@ func Prepare(body []byte, actualModel string, provider Provider) (*Plan, error) 
 		}
 	}
 	return plan, nil
+}
+
+// newPlan validates how the client wants the audio. Parameter req is its request. Returns:
+// a plan with the format, the streaming and the speed, or an error naming a bad option.
+func newPlan(req speechRequest) (*Plan, error) {
+	sse := req.StreamFormat == "sse"
+	plan := &Plan{Format: cmp.Or(req.ResponseFormat, "mp3"), Stream: req.Stream || sse, SSE: sse, Speed: 1}
+	if _, ok := speechFormats[plan.Format]; !ok {
+		return nil, errors.New("unsupported speech response_format")
+	}
+	if !sse && req.StreamFormat != "" && req.StreamFormat != "audio" {
+		return nil, errors.New("speech stream_format must be audio or sse")
+	}
+	if req.Speed != nil {
+		plan.Speed = *req.Speed
+	}
+	if plan.Speed < 0.25 || plan.Speed > 4 {
+		return nil, errors.New("speech speed must be between 0.25 and 4")
+	}
+	return plan, nil
+}
+
+// nativeBody encodes the GenerateContent request of a plan. Parameters: parts and
+// speechConfig come from buildParts, and speech and provider tell which fields the
+// endpoint takes. Returns: the JSON body.
+func (p *Plan) nativeBody(parts []speechPart, speechConfig map[string]any, speech speechModel, provider Provider) ([]byte, error) {
+	generation := map[string]any{"responseModalities": []string{"AUDIO"}, "speechConfig": speechConfig}
+	if provider != VertexAI {
+		// Vertex AI answers 400 to every value of this field.
+		generation["maxOutputTokens"] = p.OutputLimit
+	}
+	if speech.speechMetadata {
+		// Older models always return headerless 16-bit PCM at 24 kHz.
+		generation["responseFormat"] = map[string]any{"audio": map[string]any{"mimeType": "AUDIO_L16", "sampleRate": sampleRate}}
+	}
+	body, err := json.Marshal(map[string]any{
+		"contents":         []any{map[string]any{"role": "user", "parts": parts}},
+		"generationConfig": generation,
+	})
+	return body, errors.Wrap(err, "encode native speech request")
 }
 
 // speechPart is a piece of the transcript, and speechMetadata who speaks it and how.
