@@ -58,7 +58,7 @@ func usesEstimatedCatalogPrice(input ComputeInput, cfg adaptor.ModelConfig, poli
 	if policy.CacheWritePriceEstimated && (usage.CacheWrite5mTokens > 0 || usage.CacheWrite12hTokens > 0) {
 		return true
 	}
-	prompt := promptTokensForTier(input.ModelName, usage)
+	prompt := usage.PromptTokensWithCache(input.ModelName)
 	return policy.LongContextPriceEstimated && slices.ContainsFunc(cfg.Tiers, func(tier adaptor.ModelRatioTier) bool {
 		return pricing.TierApplies(prompt, usage.CompletionTokens, tier)
 	})

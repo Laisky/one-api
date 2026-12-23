@@ -6,7 +6,6 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/pricing"
 	"github.com/Laisky/one-api/relay/realtime"
 )
@@ -27,32 +26,26 @@ var errLiveModalityUnpriced = errors.Wrap(ErrRealtimePriceUnavailable, "Live usa
 // usage. Text input is the shared token resolver's tier- and window-resolved
 // rate; it is never zero, so missing pricing can never settle as free.
 func resolveGeminiLiveRecordRates(input ComputeInput, record realtime.Record, modelName string) (realtime.Rates, ComputeResult, error) {
-	tariff, cfg, err := resolveLiveSchedule(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
+	tariff, cfg, err := ResolveLiveTariff(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
 	if err != nil {
 		return realtime.Rates{}, ComputeResult{}, errors.Wrapf(err, "model %q", modelName)
 	}
 	if record.Duration {
 		return realtime.Rates{}, ComputeResult{}, errors.Wrapf(ErrRealtimePriceUnavailable, "duration receipt for Live model %q", modelName)
 	}
-	text, completion, textBound := liveTextRates(cfg, tariff.TextOutput, int(record.Tokens.Input), int(record.Tokens.Output))
+	effective := pricing.ResolveEffectivePricingForUsageFromConfig(int(record.Tokens.Input), int(record.Tokens.Output), cfg)
+	text, completion, textBound := liveTextRates(effective, tariff.TextOutput)
 	if !validLivePrice(text) || text <= 0 {
 		return realtime.Rates{}, ComputeResult{}, errors.Wrapf(errLiveModalityUnpriced, "text input for model %q", modelName)
 	}
-	rates := realtime.Rates{Text: text, OutputText: text * completion}
+	rates := realtime.Rates{
+		Text: text, Audio: text * tariff.AudioInput.Multiplier, Image: text * tariff.VisualInput.Multiplier, Video: text * tariff.VisualInput.Multiplier,
+		OutputText: text * completion, OutputAudio: text * tariff.AudioOutput.Multiplier,
+	}
 	resolved := ComputeResult{UsedModelRatio: text, UsedCompletionRatio: completion}
-	if tariff.AudioInput.Priced() {
-		rates.Audio = text * tariff.AudioInput.Multiplier
-	}
-	if tariff.AudioOutput.Priced() {
-		rates.OutputAudio = text * tariff.AudioOutput.Multiplier
-	}
-	if tariff.VisualInput.Priced() {
-		rates.Image = text * tariff.VisualInput.Multiplier
-		rates.Video = rates.Image
-	}
 	// Without a cache price a cached token costs what fresh input of its modality
 	// costs, and the charge is labeled an upper bound.
-	cached, cachePriced := liveCachedShare(cfg, int(record.Tokens.Input), int(record.Tokens.Output))
+	cached, cachePriced := liveCachedShare(effective)
 	rates.CachedText, rates.CachedAudio, rates.CachedImage, rates.CachedVideo = rates.Text*cached, rates.Audio*cached, rates.Image*cached, rates.Video*cached
 	t := record.Tokens
 	var missing, bounded []string
@@ -74,7 +67,9 @@ func resolveGeminiLiveRecordRates(input ComputeInput, record realtime.Record, mo
 	if t.CachedText+t.CachedAudio+t.CachedImage+t.CachedVideo > 0 && !cachePriced {
 		bounded = append(bounded, "cached_input<fresh_input")
 	}
-	resolved.UpperBoundReason = liveUpperBoundReason(bounded)
+	if len(bounded) > 0 {
+		resolved.UpperBoundReason = "gemini_live_modality_upper_bound:" + strings.Join(bounded, ",")
+	}
 	if len(missing) > 0 {
 		return rates, resolved, errors.Wrapf(errLiveModalityUnpriced, "%s for model %q", strings.Join(missing, ", "), modelName)
 	}
@@ -95,12 +90,11 @@ func resolveGeminiLiveRecordRates(input ComputeInput, record realtime.Record, mo
 // liveCachedShare returns what cached input costs relative to fresh input. A tariff states
 // the price of cached text, and Google discounts every modality of a Live model equally:
 // gemini-live-1 charges 5% for cached text, audio, images and video
-// (https://aistudio.google.com/docs/pricing#gemini-live-1, read 2026-12-22). Parameters: cfg
-// is the pinned schedule, and input and output are the receipt's token counts. Returns: the
-// share and whether the tariff states it; without one it is 1. As everywhere else, a
-// negative cache price means that cached input is free.
-func liveCachedShare(cfg adaptor.ModelConfig, input, output int) (float64, bool) {
-	effective := pricing.ResolveEffectivePricingForUsageFromConfig(input, output, cfg)
+// (https://aistudio.google.com/docs/pricing#gemini-live-1, read 2026-12-22). Parameters:
+// effective holds the receipt's token prices. Returns: the share and whether the tariff
+// states it; without one it is 1. As everywhere else, a negative cache price means that
+// cached input is free.
+func liveCachedShare(effective pricing.EffectivePricing) (float64, bool) {
 	if effective.CachedInputRatio == 0 || effective.InputRatio <= 0 || math.IsNaN(effective.CachedInputRatio) || math.IsInf(effective.CachedInputRatio, 0) {
 		return 1, false
 	}

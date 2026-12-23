@@ -37,7 +37,7 @@ func durationAudioCharge(input ComputeInput, text textTokenPrices, prompt audioP
 	}
 	catalog, _ := pricing.ResolveModelMetadata(input.ModelName, input.PricingAdaptor, input.RequestTime)
 	if text.input == 0 && text.output == 0 {
-		if hasModelRatioFlatOverride(input.ModelName, input.ChannelModelRatio, input.ChannelModelConfigs) {
+		if input.flatRatioOverride(input.ModelName) {
 			return 0, "", false // the operator serves the model free
 		}
 	} else if len(catalog.InputModalities) > 0 && !slices.Contains(catalog.InputModalities, textModality) {

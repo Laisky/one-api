@@ -5,7 +5,6 @@ import (
 
 	"github.com/Laisky/one-api/relay/adaptor"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
 const (
@@ -220,11 +219,7 @@ func (input ComputeInput) providerTariffs(name string) []servedTariff {
 // tariffOf resolves the input price of a listed model. Parameters: listed is the exact
 // name of a channel or catalog entry.
 func (input ComputeInput) tariffOf(listed string) servedTariff {
-	cfg, _ := pricing.ResolveModelConfigRatioOnly(listed, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
-	ratio := cfg.Ratio
-	if input.ChannelModelRatio[listed] > 0 || ratio > 0 {
-		ratio = pricing.ResolveModelRatioAt(listed, input.ChannelModelConfigs, input.ChannelModelRatio, input.PricingAdaptor, input.RequestTime)
-	}
+	ratio, _ := input.listedRatio(listed)
 	return servedTariff{name: listed, ratio: ratio}
 }
 

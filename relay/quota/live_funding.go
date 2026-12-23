@@ -30,7 +30,7 @@ type LiveFunding struct {
 // provider and at identify the session's mapped model and pinned tariff.
 // Returns: the quote, or the same refusal as channel pricing readiness.
 func NewLiveFunding(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveFunding, error) {
-	tariff, cfg, err := resolveLiveSchedule(name, configs, provider, at)
+	tariff, cfg, err := ResolveLiveTariff(name, configs, provider, at)
 	if err != nil {
 		return LiveFunding{}, errors.Wrap(err, "prepare Live funding")
 	}

@@ -165,7 +165,7 @@ func hasUnpricedProcessing(input ComputeInput, cfg adaptor.ModelConfig) bool {
 	if input.Usage == nil || !cfg.ServiceTiers[adaptor.CanonicalServiceTier(input.Usage.ServiceTier)].ContextTiersUnpriced {
 		return false
 	}
-	prompt := promptTokensForTier(input.ModelName, input.Usage)
+	prompt := input.Usage.PromptTokensWithCache(input.ModelName)
 	return slices.ContainsFunc(cfg.Tiers, func(tier adaptor.ModelRatioTier) bool {
 		return tier.InputTokenThreshold > 0 && prompt >= tier.InputTokenThreshold
 	})

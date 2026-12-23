@@ -40,23 +40,23 @@ func TestResolveLiveTariffSources(t *testing.T) {
 	}{
 		{name: "vertex_complete", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: audio, Image: &dbmodel.ImagePricingLocal{PromptRatio: 6}},
-			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
+			want: quota.LiveTariff{TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
 				AudioOutput: liveRate(20, quota.LiveRateChannel, ""), VisualInput: liveRate(6, quota.LiveRateChannel, "")}},
 		{name: "vertex_visual_bounded_by_audio_input", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: audio},
-			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
+			want: quota.LiveTariff{TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
 				AudioOutput: liveRate(20, quota.LiveRateChannel, ""), VisualInput: liveRate(4, quota.LiveRateUpperBound, quota.LiveModalityAudioInput)}},
 		{name: "vertex_text_output_bounded_by_audio_output", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, Audio: audio},
-			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(20, quota.LiveRateUpperBound, quota.LiveModalityAudioOutput),
+			want: quota.LiveTariff{TextOutput: liveRate(20, quota.LiveRateUpperBound, quota.LiveModalityAudioOutput),
 				AudioInput: liveRate(4, quota.LiveRateChannel, ""), AudioOutput: liveRate(20, quota.LiveRateChannel, ""),
 				VisualInput: liveRate(4, quota.LiveRateUpperBound, quota.LiveModalityAudioInput)}},
 		{name: "vertex_text_only", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3},
-			want:  quota.LiveTariff{Operator: true, TextOutput: liveRate(3, quota.LiveRateChannel, "")}},
+			want:  quota.LiveTariff{TextOutput: liveRate(3, quota.LiveRateChannel, "")}},
 		{name: "vertex_audio_input_without_output", provider: &vertexai.Adaptor{}, model: "operator-configured-live-id",
 			entry: &dbmodel.ModelConfigLocal{Ratio: 1, CompletionRatio: 3, Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4}},
-			want: quota.LiveTariff{Operator: true, TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
+			want: quota.LiveTariff{TextOutput: liveRate(3, quota.LiveRateChannel, ""), AudioInput: liveRate(4, quota.LiveRateChannel, ""),
 				VisualInput: liveRate(4, quota.LiveRateUpperBound, quota.LiveModalityAudioInput)}},
 		// Vertex's published Live tariffs ($0.75/$4.50 text, $3/$12 audio, $1
 		// visual; 2.5 native audio $0.50/$2, $3/$12, $3 visual; Transcribe
@@ -91,7 +91,7 @@ func TestResolveLiveTariffSources(t *testing.T) {
 			if tc.entry != nil {
 				configs = map[string]dbmodel.ModelConfigLocal{tc.model: *tc.entry}
 			}
-			got, err := quota.ResolveLiveTariff(tc.model, configs, tc.provider, liveTariffAt)
+			got, _, err := quota.ResolveLiveTariff(tc.model, configs, tc.provider, liveTariffAt)
 			require.NoError(t, err)
 			require.InDelta(t, tc.want.TextOutput.Multiplier, got.TextOutput.Multiplier, 1e-9)
 			require.InDelta(t, tc.want.AudioInput.Multiplier, got.AudioInput.Multiplier, 1e-9)
@@ -157,11 +157,11 @@ func TestResolveLiveTariffTimeWindow(t *testing.T) {
 		TimeWindows: []dbmodel.TimeWindowLocal{{Name: "peak", TimeZone: "UTC", Ranges: []dbmodel.ClockRangeLocal{{Start: "09:00", End: "11:00"}},
 			Overlay: dbmodel.ModelConfigLocal{Ratio: 2, Image: &dbmodel.ImagePricingLocal{PromptRatio: 3}}}}}
 	configs := map[string]dbmodel.ModelConfigLocal{"operator-configured-live-id": entry}
-	inside, err := quota.ResolveLiveTariff("operator-configured-live-id", configs, &vertexai.Adaptor{}, liveTariffAt)
+	inside, _, err := quota.ResolveLiveTariff("operator-configured-live-id", configs, &vertexai.Adaptor{}, liveTariffAt)
 	require.NoError(t, err)
 	require.Equal(t, quota.LiveRateChannel, inside.VisualInput.Source)
 	require.InDelta(t, 3, inside.VisualInput.Multiplier, 1e-9)
-	outside, err := quota.ResolveLiveTariff("operator-configured-live-id", configs, &vertexai.Adaptor{}, liveTariffAt.Add(3*time.Hour))
+	outside, _, err := quota.ResolveLiveTariff("operator-configured-live-id", configs, &vertexai.Adaptor{}, liveTariffAt.Add(3*time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, quota.LiveRateUpperBound, outside.VisualInput.Source)
 

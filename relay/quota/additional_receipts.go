@@ -1,8 +1,6 @@
 package quota
 
 import (
-	"math"
-
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -25,7 +23,7 @@ func computeUsageReceipts(input ComputeInput) (ComputeResult, bool) {
 			continue
 		}
 		part, billedModel := computeUsageReceipt(input, receipt)
-		total.TotalQuota = addQuota(total.TotalQuota, part.TotalQuota)
+		total.TotalQuota = saturatingAdd(total.TotalQuota, part.TotalQuota)
 		total.PromptTokens += part.PromptTokens
 		total.CompletionTokens += part.CompletionTokens
 		total.CachedPromptTokens += part.CachedPromptTokens
@@ -54,7 +52,7 @@ func computeUsageReceipts(input ComputeInput) (ComputeResult, bool) {
 	}
 	// Receipts can state the cached tokens apart from a prompt that includes them.
 	total.PromptTokens = max(total.PromptTokens, input.Usage.PromptTokens)
-	total.TotalQuota = addQuota(total.TotalQuota, input.Usage.ToolsCost)
+	total.TotalQuota = saturatingAdd(total.TotalQuota, input.Usage.ToolsCost)
 	if floor, ok := reportedCostFloorQuota(input); ok && floor > total.TotalQuota {
 		total.TotalQuota, total.ReportedCostFloor = floor, true
 	}
@@ -72,7 +70,7 @@ func computeUsageReceipt(input ComputeInput, receipt relaymodel.UsageReceipt) (C
 		return computeReceiptAs(input, receipt, input.ModelName, input.ModelRatio), true
 	}
 	for _, name := range []string{receipt.Model, relaymodel.UndatedModelName(receipt.Model)} {
-		if ratio, known := receiptModelRatio(input, name); known {
+		if ratio, known := input.listedRatio(name); known {
 			return computeReceiptAs(input, receipt, name, ratio), false
 		}
 	}
@@ -82,7 +80,7 @@ func computeUsageReceipt(input ComputeInput, receipt relaymodel.UsageReceipt) (C
 			if meta.IsClaudeModelName(name) != meta.IsClaudeModelName(receipt.Model) {
 				continue
 			}
-			ratio, known := receiptModelRatio(input, name)
+			ratio, known := input.listedRatio(name)
 			if !known {
 				continue
 			}
@@ -95,14 +93,13 @@ func computeUsageReceipt(input ComputeInput, receipt relaymodel.UsageReceipt) (C
 	return highest, false
 }
 
-// receiptModelRatio resolves the channel's input price of another model.
-// Parameters: input supplies the channel tariff and modelName is the model.
-// Returns: the ratio, and false when no layer states a positive token price.
-func receiptModelRatio(input ComputeInput, modelName string) (float64, bool) {
-	cfg, known := pricing.ResolveModelConfigRatioOnly(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
-	override, overridden := input.ChannelModelRatio[modelName]
-	if (!known || cfg.Ratio <= 0) && (!overridden || override <= 0) {
-		return 0, false
+// listedRatio resolves the channel's input price of any model. Parameters:
+// modelName is the exact name of the entry. Returns: the ratio, and false when no
+// layer states a positive token price; the ratio is then only informative.
+func (input ComputeInput) listedRatio(modelName string) (float64, bool) {
+	cfg, _ := pricing.ResolveModelConfigRatioOnly(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
+	if cfg.Ratio <= 0 && input.ChannelModelRatio[modelName] <= 0 {
+		return cfg.Ratio, false
 	}
 	return pricing.ResolveModelRatioAt(modelName, input.ChannelModelConfigs, input.ChannelModelRatio, input.PricingAdaptor, input.RequestTime), true
 }
@@ -141,13 +138,4 @@ func partUsage(whole *relaymodel.Usage, receipt relaymodel.UsageReceipt) *relaym
 		usage.ImageTokensBilledSeparately = usage.CandidateImageTokens
 	}
 	return usage
-}
-
-// addQuota adds two nonnegative charges, saturating instead of wrapping so an
-// impossible receipt never becomes a refund.
-func addQuota(left, right int64) int64 {
-	if right > 0 && left > math.MaxInt64-right {
-		return math.MaxInt64
-	}
-	return left + right
 }

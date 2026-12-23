@@ -26,5 +26,5 @@ func reportedCostFloorQuota(input ComputeInput) (int64, bool) {
 	if math.IsNaN(floor) || math.IsInf(floor, 0) || floor >= float64(math.MaxInt64/2) {
 		return 0, false
 	}
-	return addQuota(int64(floor), max(input.Usage.UnreportedCostQuota, 0)), true
+	return saturatingAdd(int64(floor), max(input.Usage.UnreportedCostQuota, 0)), true
 }

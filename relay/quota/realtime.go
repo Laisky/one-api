@@ -6,6 +6,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/relay/adaptor"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -82,7 +83,7 @@ func computeRealtime(input ComputeInput) ComputeResult {
 			continue
 		}
 		if cost > 0 && input.GroupRatio > 0 && ratios.UpperBoundReason != "" && !strings.Contains(result.UpperBoundReason, ratios.UpperBoundReason) {
-			result.UpperBoundReason = strings.TrimPrefix(result.UpperBoundReason+";"+ratios.UpperBoundReason, ";")
+			result.UpperBoundReason = joinReasons(result.UpperBoundReason, ratios.UpperBoundReason)
 		}
 		// Each record pays its own model's regional surcharge, so the configured
 		// group ratio applies to the sum. Compensated summation avoids per-turn
@@ -138,12 +139,7 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 	// The same resolver as HTTP settlement, so context tier and processing tier
 	// scale cache reads and writes exactly like the ordinary rates.
 	effective := resolveTokenPricing(probe, cfg, true).effective
-	rates.CachedText = rates.Text
-	if effective.CachedInputRatio < 0 {
-		rates.CachedText = 0
-	} else if effective.CachedInputRatio > 0 {
-		rates.CachedText = effective.CachedInputRatio
-	}
+	rates.CachedText = bucketPrice(effective.CachedInputRatio, 1, rates.Text)
 	rates.CacheWrite = max(effective.CacheWrite5mRatio, 0)
 	rates.CacheWriteLong = max(effective.CacheWrite5mRatio, rates.Text) * extendedCacheWriteFactor
 	audio, hasAudio := pricing.ResolveAudioPricing(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
@@ -151,29 +147,8 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 		if !hasAudio || audio.UsdPerSecond <= 0 {
 			return rates, resolved, errors.Wrapf(ErrRealtimePriceUnavailable, "duration for model %q", modelName)
 		}
-		rates.Second = audio.UsdPerSecond * billingratio.QuotaPerUsd
-		rates.PausedSecond = audio.PausedUsdPerSecond * billingratio.QuotaPerUsd
-		// A paused (standby) second has its own price. Zero means the tariff for
-		// paused time is unknown, never that paused time is free: it is billed at
-		// the active rate, a labelled upper bound, so the receipt can neither
-		// settle paused time as free nor below the provider's charge.
-		if record.PausedSeconds > 0 && audio.PausedUsdPerSecond <= 0 {
-			rates.PausedSecond = rates.Second
-			resolved.UpperBoundReason = pausedDurationUpperBoundReason
-		}
-		// Video input adds a surcharge to each active second that carries it.
-		// Without a positive surcharge price those seconds are an unpriced
-		// modality, never free: the known active and paused charge is kept as a
-		// lower bound and settlement retains the funded estimate.
-		if audio.VideoInputUsdPerSecond > 0 {
-			rates.VideoInputSecond = audio.VideoInputUsdPerSecond * billingratio.QuotaPerUsd
-			if record.VideoSeconds > 0 {
-				// The provider reports no video duration: the surcharge covers
-				// every active second of a session whose answer accepted video.
-				resolved.UpperBoundReason = strings.TrimPrefix(resolved.UpperBoundReason+";"+videoInputUpperBoundReason, ";")
-			}
-		} else if record.VideoSeconds > 0 {
-			return rates, resolved, errors.Wrapf(errLiveModalityUnpriced, "video input surcharge for model %q", modelName)
+		if err := addDurationRates(&rates, &resolved, audio, record, modelName); err != nil {
+			return rates, resolved, errors.WithStack(err)
 		}
 		return rates, resolved, nil
 	}
@@ -183,7 +158,7 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 		// free: its token receipt stays unpriced unless the group or an
 		// explicit flat channel ratio makes it authoritatively free.
 		if durationPriced && input.GroupRatio != 0 && (record.Tokens.Input > 0 || record.Tokens.Output > 0) &&
-			!hasModelRatioFlatOverride(modelName, input.ChannelModelRatio, input.ChannelModelConfigs) {
+			!input.flatRatioOverride(modelName) {
 			return realtime.Rates{}, resolved, errors.Wrap(realtime.ErrInvalidUsage, durationTokenReceiptIssue)
 		}
 		// Explicit free token pricing must not gain a synthetic reservation fee.
@@ -217,18 +192,13 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 			missing = append(missing, "video output")
 		}
 	}
-	cachedAudioDiscount, imageMultiplier, hasSupplement := realtimeSupplement(modelName)
-	if hasSupplement {
-		rates.CachedAudio = rates.Audio * cachedAudioDiscount
-		rates.Image = rates.Text * imageMultiplier
-		rates.CachedImage = rates.Image * 0.1
-	}
-	hasImageCache := hasSupplement && imageMultiplier > 0
+	cachedAudioDiscount, imageRatio, hasSupplement := realtimeSupplement(modelName)
+	rates.CachedAudio = rates.Audio * cachedAudioDiscount
 	if image, ok := pricing.ResolveImagePricing(modelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime); ok && image.PromptRatio > 0 {
-		rates.Image = rates.Text * image.PromptRatio
-		rates.CachedImage = rates.Image * 0.1
-		hasImageCache = true
+		imageRatio = image.PromptRatio
 	}
+	rates.Image = rates.Text * imageRatio
+	rates.CachedImage = rates.Image * 0.1
 	needsAudioCache := record.Tokens.CachedAudio > 0 || (record.Tokens.CachedUnallocated > 0 && record.Tokens.Audio > 0)
 	needsImageCache := record.Tokens.CachedImage > 0 || (record.Tokens.CachedUnallocated > 0 && record.Tokens.Image > 0)
 	if needsAudioCache && !hasSupplement {
@@ -239,7 +209,7 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 		rates.Image = max(rates.Text, rates.Audio)
 		bounded = append(bounded, "image")
 	}
-	if needsImageCache && !hasImageCache {
+	if needsImageCache && imageRatio <= 0 {
 		rates.CachedImage = rates.Image
 		bounded = append(bounded, "image cache")
 	}
@@ -255,6 +225,33 @@ func resolveRealtimeRecordRates(input ComputeInput, record realtime.Record) (rea
 		return rates, resolved, errors.Wrapf(ErrRealtimePriceUnavailable, "%s for model %q", strings.Join(missing, ", "), modelName)
 	}
 	return rates, resolved, nil
+}
+
+// addDurationRates adds the prices of session seconds to a receipt's rates.
+// Parameters: rates and resolved are completed in place, audio is the tariff with a
+// positive active price, record the receipt and modelName its model. Returns: an
+// error for video seconds without a price; the known active and paused charge is
+// then kept as a lower bound and settlement retains the funded estimate.
+func addDurationRates(rates *realtime.Rates, resolved *ComputeResult, audio *adaptor.AudioPricingConfig, record realtime.Record, modelName string) error {
+	rates.Second = audio.UsdPerSecond * billingratio.QuotaPerUsd
+	rates.PausedSecond = audio.PausedUsdPerSecond * billingratio.QuotaPerUsd
+	// Zero means the price of a paused (standby) second is unknown, never that
+	// paused time is free: it is billed at the active rate, a labelled upper bound.
+	if record.PausedSeconds > 0 && audio.PausedUsdPerSecond <= 0 {
+		rates.PausedSecond = rates.Second
+		resolved.UpperBoundReason = pausedDurationUpperBoundReason
+	}
+	if record.VideoSeconds > 0 && audio.VideoInputUsdPerSecond <= 0 {
+		return errors.Wrapf(errLiveModalityUnpriced, "video input surcharge for model %q", modelName)
+	}
+	// Video input adds a surcharge to each active second that carries it. The
+	// provider reports no video duration, so it covers every active second of a
+	// session whose answer accepted video.
+	rates.VideoInputSecond = max(audio.VideoInputUsdPerSecond, 0) * billingratio.QuotaPerUsd
+	if record.VideoSeconds > 0 {
+		resolved.UpperBoundReason = joinReasons(resolved.UpperBoundReason, videoInputUpperBoundReason)
+	}
+	return nil
 }
 
 // boundRealtimeRates prices a receipt that has no tariff of its own at rates that its

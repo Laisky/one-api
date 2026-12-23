@@ -2,7 +2,6 @@ package quota
 
 import (
 	"math"
-	"strings"
 	"time"
 
 	modelcfg "github.com/Laisky/one-api/model"
@@ -109,146 +108,112 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 	if usage == nil {
 		return ComputeResult{}, nil
 	}
-
 	if usage.Realtime != nil {
 		return computeRealtime(input), nil
 	}
-
-	promptTokens := usage.PromptTokens
-	completionTokens := usage.CompletionTokens
-
-	pricingAdaptor := input.PricingAdaptor
-	resolvedModelCfg, hasResolvedModelCfg := pricing.ResolveModelConfigRatioOnly(input.ModelName, input.ChannelModelConfigs, pricingAdaptor, input.RequestTime)
-	if result, applies := computeGenerationQuota(input, resolvedModelCfg); applies {
+	cfg, known := pricing.ResolveModelConfigRatioOnly(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
+	if result, applies := computeGenerationQuota(input, cfg); applies {
 		return result, nil
 	}
-	prices := resolveTokenPricing(input, resolvedModelCfg, hasResolvedModelCfg)
+	prices := resolveTokenPricing(input, cfg, known)
 	eff := prices.effective
-	usedModelRatio := prices.input
-	usedCompletionRatio := prices.completion
+	normalInputPrice := prices.input * input.GroupRatio
+	normalOutputPrice := prices.input * prices.completion * input.GroupRatio
+	cachedInputPrice := bucketPrice(eff.CachedInputRatio, input.GroupRatio, normalInputPrice)
+	write5mPrice := bucketPrice(eff.CacheWrite5mRatio, input.GroupRatio, normalInputPrice)
+	write1hPrice := bucketPrice(eff.CacheWrite1hRatio, input.GroupRatio, normalInputPrice)
+	write12hPrice := cacheWrite12hPrice(eff, normalInputPrice, input.GroupRatio)
 
+	promptTokens := max(usage.PromptTokens, 0)
 	cachedPrompt := 0
 	if usage.PromptTokensDetails != nil {
 		cachedPrompt = max(usage.PromptTokensDetails.CachedTokens, 0)
 	}
-	nonCachedPrompt := max(promptTokens, 0)
-	nonCachedCompletion := completionTokens
-	// A separately charged image render replaces only the measured IMAGE
-	// candidate-token portion of the output fee. Keep the raw completion
-	// count unchanged in ComputeResult and public provider usage.
-	if usage.ImageTokensBilledSeparately > 0 && nonCachedCompletion > 0 {
-		nonCachedCompletion -= min(nonCachedCompletion, usage.ImageTokensBilledSeparately)
+	result := ComputeResult{
+		PromptTokens:         usage.PromptTokens,
+		CompletionTokens:     usage.CompletionTokens,
+		CachedPromptTokens:   cachedPrompt,
+		UsedModelRatio:       prices.input,
+		UsedCompletionRatio:  prices.completion,
+		ServiceTier:          prices.serviceTier,
+		ProcessingMultiplier: prices.processing,
 	}
-
-	normalInputPrice := usedModelRatio * input.GroupRatio
-	normalOutputPrice := usedModelRatio * usedCompletionRatio * input.GroupRatio
-
-	cachedInputPrice := normalInputPrice
-	if eff.CachedInputRatio < 0 {
-		cachedInputPrice = 0
-	} else if eff.CachedInputRatio > 0 {
-		cachedInputPrice = eff.CachedInputRatio * input.GroupRatio
-	}
-
-	write5m := max(usage.CacheWrite5mTokens, 0)
-	write1h := max(usage.CacheWrite1hTokens, 0)
-	write12h := max(usage.CacheWrite12hTokens, 0)
-
-	write5mPrice := normalInputPrice
-	if eff.CacheWrite5mRatio < 0 {
-		write5mPrice = 0
-	} else if eff.CacheWrite5mRatio > 0 {
-		write5mPrice = eff.CacheWrite5mRatio * input.GroupRatio
-	}
-
-	write1hPrice := normalInputPrice
-	if eff.CacheWrite1hRatio < 0 {
-		write1hPrice = 0
-	} else if eff.CacheWrite1hRatio > 0 {
-		write1hPrice = eff.CacheWrite1hRatio * input.GroupRatio
-	}
-
-	write12hPrice, write12hUnpriced := cacheWrite12hPrice(eff, normalInputPrice, input.GroupRatio)
+	write5m, write1h, write12h := max(usage.CacheWrite5mTokens, 0), max(usage.CacheWrite1hTokens, 0), max(usage.CacheWrite12hTokens, 0)
 
 	// Anthropic-semantics receipts report prompt tokens as uncached input only,
 	// with cache reads and writes in separate buckets; those buckets must not be
 	// clamped or subtracted from the prompt. The receipt's declared semantics
 	// decide, shared with the Claude usage presentation (PromptIncludesCacheBuckets).
-	upperBoundReason := ""
-	promptExcludesCacheBuckets := !usage.PromptIncludesCacheBuckets(input.ModelName)
-	if !promptExcludesCacheBuckets {
+	uncachedPrompt, pricedPrompt := promptTokens, promptTokens+cachedPrompt
+	if usage.PromptIncludesCacheBuckets(input.ModelName) {
 		var contradictory bool
-		nonCachedPrompt, contradictory = fitCacheBuckets(promptTokens, cacheBucket{&write12h, write12hPrice},
+		uncachedPrompt, contradictory = fitCacheBuckets(promptTokens, cacheBucket{&write12h, write12hPrice},
 			cacheBucket{&write1h, write1hPrice}, cacheBucket{&write5m, write5mPrice}, cacheBucket{&cachedPrompt, cachedInputPrice})
 		if contradictory && normalInputPrice > 0 {
-			upperBoundReason = ContradictoryCacheBucketsReason
+			result.UpperBoundReason = ContradictoryCacheBucketsReason
+		}
+		pricedPrompt, result.CachedPromptTokens = promptTokens, cachedPrompt
+	}
+
+	promptCost := float64(uncachedPrompt) * normalInputPrice
+	// The applicable tier selects the embedding block (pricing.EffectivePricing.Embedding).
+	// The block's own prices are standard ones, unlike the scaled token rates.
+	if embeddingCost, upperBound, ok := computeEmbeddingPromptCost(uncachedPrompt, usage.PromptTokensDetails,
+		eff.Embedding, input.GroupRatio*prices.processing, normalInputPrice, usage.EmbeddingMedia.Modalities()); ok {
+		promptCost = embeddingCost
+		if upperBound {
+			result.UpperBoundReason = EmbeddingUpperBoundReason
 		}
 	}
-
-	promptCost := float64(nonCachedPrompt) * normalInputPrice
-	embeddingPriced := false
-	if hasResolvedModelCfg {
-		// The applicable tier selects the embedding block (pricing.EffectivePricing.Embedding).
-		// The block's own prices are standard ones, unlike the scaled token rates.
-		if multimodalPromptCost, upperBound, ok := computeEmbeddingPromptCost(nonCachedPrompt, usage.PromptTokensDetails,
-			eff.Embedding, input.GroupRatio*prices.processing, normalInputPrice, usage.EmbeddingMedia.Modalities()); ok {
-			promptCost, embeddingPriced = multimodalPromptCost, true
-			if upperBound {
-				upperBoundReason = EmbeddingUpperBoundReason
-			}
-		}
-	}
-
-	if upperBoundReason == "" && normalInputPrice > 0 && serviceTierUnconfirmed(input, resolvedModelCfg) {
-		upperBoundReason = serviceTierUpperBoundReason
-	}
-
-	pricedPrompt := max(promptTokens, 0)
-	if promptExcludesCacheBuckets {
-		pricedPrompt += cachedPrompt
+	if result.UpperBoundReason == "" && normalInputPrice > 0 && serviceTierUnconfirmed(input, cfg) {
+		result.UpperBoundReason = serviceTierUpperBoundReason
 	}
 	audioSurcharge, audioReason := audioTokenSurcharge(input,
 		textTokenPrices{input: normalInputPrice, cached: cachedInputPrice, output: normalOutputPrice, scale: input.GroupRatio * prices.processing},
-		pricedPrompt, cachedPrompt, embeddingPriced || eff.Embedding != nil)
+		pricedPrompt, cachedPrompt, eff.Embedding != nil)
 	if audioReason != "" {
-		upperBoundReason = strings.TrimPrefix(upperBoundReason+";"+audioReason, ";")
+		result.UpperBoundReason = joinReasons(result.UpperBoundReason, audioReason)
+	}
+
+	// A separately charged image render replaces only the measured IMAGE
+	// candidate-token portion of the output fee. The reported completion count
+	// stays unchanged.
+	billedCompletion := usage.CompletionTokens
+	if usage.ImageTokensBilledSeparately > 0 && billedCompletion > 0 {
+		billedCompletion -= min(billedCompletion, usage.ImageTokensBilledSeparately)
 	}
 	cost := promptCost + audioSurcharge + float64(cachedPrompt)*cachedInputPrice +
-		float64(nonCachedCompletion)*normalOutputPrice +
+		float64(billedCompletion)*normalOutputPrice +
 		float64(write5m)*write5mPrice + float64(write1h)*write1hPrice + float64(write12h)*write12hPrice
-
-	totalQuota := int64(math.Ceil(cost)) + usage.ToolsCost
-	if (usedModelRatio*input.GroupRatio) != 0 && totalQuota <= 0 {
-		totalQuota = 1
+	result.TotalQuota = int64(math.Ceil(cost)) + usage.ToolsCost
+	if normalInputPrice != 0 && result.TotalQuota <= 0 {
+		result.TotalQuota = 1
 	}
-	reportedCostFloor := false
-	if floor, ok := reportedCostFloorQuota(input); ok && floor > totalQuota {
-		totalQuota, reportedCostFloor = floor, true
-	}
-	// A duration-priced model has no token tariff; its zero ratio is never free.
-	var billingIssues []string
-	durationOnly := durationPricedTokenReceipt(input, usedModelRatio)
-	if durationOnly {
-		billingIssues = []string{durationTokenReceiptIssue}
+	if floor, ok := reportedCostFloorQuota(input); ok && floor > result.TotalQuota {
+		result.TotalQuota, result.ReportedCostFloor = floor, true
 	}
 
-	return ComputeResult{
-		ReportedCostFloor: reportedCostFloor,
-		// Preserve unsupported provider-priced usage as an auditable estimate.
-		// Admission forbids 12h retention and service tiers without a price, but
-		// an unexpected provider receipt must not be settled as Standard.
-		UnpricedUsage: (write12h > 0 && write12hUnpriced) || durationOnly ||
-			hasUnpricedOpenAIReceipt(input, resolvedModelCfg) || hasUnpricedProcessing(input, resolvedModelCfg),
-		BillingIssues:       billingIssues,
-		UpperBoundReason:    upperBoundReason,
-		TotalQuota:          totalQuota,
-		PromptTokens:        promptTokens,
-		CompletionTokens:    completionTokens,
-		CachedPromptTokens:  cachedPrompt,
-		UsedModelRatio:      usedModelRatio,
-		UsedCompletionRatio: usedCompletionRatio,
-		ServiceTier:         prices.serviceTier, ProcessingMultiplier: prices.processing,
-	}, eff.Embedding
+	// Preserve unsupported provider-priced usage as an auditable estimate.
+	// Admission forbids 12h retention and service tiers without a price, but
+	// an unexpected provider receipt must not be settled as Standard.
+	result.UnpricedUsage = (write12h > 0 && eff.CacheWrite12hRatio == 0) ||
+		hasUnpricedOpenAIReceipt(input, cfg) || hasUnpricedProcessing(input, cfg)
+	if durationPricedTokenReceipt(input, prices.input) {
+		// A duration-priced model has no token tariff; its zero ratio is never free.
+		result.UnpricedUsage, result.BillingIssues = true, []string{durationTokenReceiptIssue}
+	}
+	return result, eff.Embedding
+}
+
+// bucketPrice returns the price of one token of a cache bucket. Parameters: ratio
+// is the bucket's stated ratio, group the group ratio and normal the price of a
+// fresh input token, which applies when no ratio is stated. A negative ratio
+// states that the bucket is free.
+func bucketPrice(ratio, group, normal float64) float64 {
+	if ratio == 0 {
+		return normal
+	}
+	return max(ratio, 0) * group
 }
 
 // unpricedCacheWrite12hInputMultiplier estimates a 12-hour cache write of a model
@@ -257,34 +222,20 @@ func computeWithEmbeddingTariff(input ComputeInput) (ComputeResult, *adaptor.Emb
 const unpricedCacheWrite12hInputMultiplier = 2.5
 
 // cacheWrite12hPrice returns the group-adjusted price per token of a 12-hour
-// cache write. Parameters: eff is the selected tariff, normalInput the
-// group-adjusted input price and group the group ratio. Returns: the price and
-// whether it is only an estimate because the tariff states none.
-func cacheWrite12hPrice(eff pricing.EffectivePricing, normalInput, group float64) (float64, bool) {
-	switch {
-	case eff.CacheWrite12hRatio < 0:
-		return 0, false
-	case eff.CacheWrite12hRatio > 0:
-		return eff.CacheWrite12hRatio * group, false
-	default:
-		return normalInput * unpricedCacheWrite12hInputMultiplier, true
-	}
+// cache write, an estimate when the tariff states none. Parameters: eff is the
+// selected tariff, normalInput the group-adjusted input price and group the
+// group ratio.
+func cacheWrite12hPrice(eff pricing.EffectivePricing, normalInput, group float64) float64 {
+	return bucketPrice(eff.CacheWrite12hRatio, group, normalInput*unpricedCacheWrite12hInputMultiplier)
 }
 
-// hasModelRatioFlatOverride reports whether overrides contains a true legacy flat model-ratio override.
-// Parameters: modelName names the model, overrides contains scalar ratios, and channelConfigs contains modern JSON configs.
-// Returns: true when the scalar override should keep precedence over the config's windowed or tiered prices.
-func hasModelRatioFlatOverride(modelName string, overrides map[string]float64, channelConfigs map[string]modelcfg.ModelConfigLocal) bool {
-	if overrides == nil {
-		return false
-	}
-
-	override, ok := overrides[modelName]
-	if !ok {
-		return false
-	}
-	local, hasConfig := channelConfigs[modelName]
-	return !isConfigDerivedScalar(local, hasConfig, local.Ratio, override)
+// flatRatioOverride reports whether the channel sets a legacy flat input ratio
+// for a model, which keeps precedence over the windowed or tiered prices of its
+// structured config. Parameters: modelName is the billed model.
+func (input ComputeInput) flatRatioOverride(modelName string) bool {
+	override, ok := input.ChannelModelRatio[modelName]
+	local, configured := input.ChannelModelConfigs[modelName]
+	return ok && !isConfigDerivedScalar(local, configured, local.Ratio, override)
 }
 
 // isConfigDerivedScalar reports whether a scalar channel ratio is only the copy
@@ -298,26 +249,19 @@ func isConfigDerivedScalar(local modelcfg.ModelConfigLocal, hasConfig bool, conf
 	return hasConfig && (len(local.TimeWindows) > 0 || len(local.Tiers) > 0) && configValue != 0 && configValue == override
 }
 
-// resolveCompletionRatio returns the effective completion ratio for modelName.
-// Parameters: resolvedModelCfg is the already-loaded model config and hasResolvedModelCfg reports whether it exists.
-// Returns: the completion ratio after applying channel overrides, config values, and fallback pricing lookup.
-func resolveCompletionRatio(
-	modelName string,
-	resolvedModelCfg adaptor.ModelConfig,
-	hasResolvedModelCfg bool,
-	channelOverrides map[string]float64,
-	channelConfigs map[string]modelcfg.ModelConfigLocal,
-	provider adaptor.Adaptor,
-	at time.Time,
-) float64 {
-	if override, ok := channelOverrides[modelName]; ok {
-		local, hasConfig := channelConfigs[modelName]
-		if !isConfigDerivedScalar(local, hasConfig, local.CompletionRatio, override) {
+// resolveCompletionRatio returns the completion ratio of the billed model: a flat
+// channel override, the resolved config's value, or the fallback pricing lookup.
+// Parameters: input is the settlement input and cfg the resolved configuration,
+// zero when no layer lists the model.
+func resolveCompletionRatio(input ComputeInput, cfg adaptor.ModelConfig) float64 {
+	if override, ok := input.ChannelCompletionRatio[input.ModelName]; ok {
+		local, configured := input.ChannelModelConfigs[input.ModelName]
+		if !isConfigDerivedScalar(local, configured, local.CompletionRatio, override) {
 			return override
 		}
 	}
-	if hasResolvedModelCfg && resolvedModelCfg.CompletionRatio != 0 {
-		return resolvedModelCfg.CompletionRatio
+	if cfg.CompletionRatio != 0 {
+		return cfg.CompletionRatio
 	}
-	return pricing.ResolveCompletionRatioAt(modelName, nil, channelOverrides, provider, at)
+	return pricing.ResolveCompletionRatioAt(input.ModelName, nil, input.ChannelCompletionRatio, input.PricingAdaptor, input.RequestTime)
 }

@@ -28,7 +28,7 @@ func durationPricedTokenReceipt(input ComputeInput, usedModelRatio float64) bool
 	}
 	// An explicit legacy flat channel ratio of zero is an operator decision to
 	// serve this model's tokens free; it is not a missing tariff.
-	if hasModelRatioFlatOverride(input.ModelName, input.ChannelModelRatio, input.ChannelModelConfigs) {
+	if input.flatRatioOverride(input.ModelName) {
 		return false
 	}
 	audio, ok := pricing.ResolveAudioPricing(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
