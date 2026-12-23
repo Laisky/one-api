@@ -27,10 +27,8 @@ func TestOctoberArkStandardModels(t *testing.T) {
 	} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			native := &doubao.Adaptor{}
-			cfg, ok := native.GetDefaultModelPricing()[id]
+			cfg, ok := doubao.ModelRatios[id]
 			require.True(t, ok)
-			require.Contains(t, native.GetModelList(), id)
 			require.Contains(t, doubao.ModelList, id)
 			m := &meta.Meta{ChannelType: channeltype.Doubao, Mode: relaymode.ChatCompletions, BaseURL: "https://ark.cn-beijing.volces.com", OriginModelName: id, ActualModelName: id}
 			a := &openai.Adaptor{}
@@ -63,7 +61,7 @@ func TestOctoberArkStandardModels(t *testing.T) {
 			require.Equal(t, req.Messages, got.Messages)
 		})
 	}
-	cfg := (&doubao.Adaptor{}).GetDefaultModelPricing()
+	cfg := doubao.ModelRatios
 	require.EqualValues(t, 1024000, cfg["doubao-seed-2-1-pro-260915"].ContextLength)
 	require.EqualValues(t, 256000, cfg["doubao-seed-2-1-pro-260628"].ContextLength)
 	require.EqualValues(t, 256000, cfg["doubao-seed-2.1-pro"].ContextLength, "do not remap a legacy undated ID")

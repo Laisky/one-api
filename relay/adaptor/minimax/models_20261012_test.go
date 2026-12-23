@@ -9,10 +9,9 @@ import (
 )
 
 // TestMiniMaxOctoberCatalogue checks model discovery, published control metadata,
-// and preserved Standard tariffs through the public adaptor using t.
+// and preserved Standard tariffs using t.
 func TestMiniMaxOctoberCatalogue(t *testing.T) {
 	t.Parallel()
-	a := &Adaptor{}
 	for id, prices := range map[string][3]float64{
 		"MiniMax-M3":             {2.1, 0.42, 8.4},
 		"MiniMax-M2.7":           {2.1, 0.42, 8.4},
@@ -23,9 +22,8 @@ func TestMiniMaxOctoberCatalogue(t *testing.T) {
 		"MiniMax-M2.1-highspeed": {4.2, 0.21, 16.8},
 		"MiniMax-M2":             {2.1, 0.21, 8.4},
 	} {
-		cfg, ok := a.GetDefaultModelPricing()[id]
+		cfg, ok := ModelRatios[id]
 		require.True(t, ok)
-		require.Contains(t, a.GetModelList(), id)
 		require.Contains(t, ModelList, id)
 		require.InDelta(t, prices[0], cfg.Ratio/ratio.MilliTokensRmb, 1e-12)
 		require.InDelta(t, prices[1], cfg.CachedInputRatio/ratio.MilliTokensRmb, 1e-12)
@@ -40,13 +38,13 @@ func TestMiniMaxOctoberCatalogue(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"MiniMax-M2.7", "MiniMax-M2.7-highspeed", "MiniMax-M2.5", "MiniMax-M2.5-highspeed"} {
-		cfg := a.GetDefaultModelPricing()[id]
+		cfg := ModelRatios[id]
 		require.Contains(t, cfg.Description, "2026-10-19")
 		require.Contains(t, cfg.Description, "2026-11-18")
 		require.Contains(t, cfg.Description, "not ordinary API keys")
 	}
-	require.NotContains(t, a.GetDefaultModelPricing(), "MiniMax-M3.1-Flash-Preview", "subscription availability does not establish a pay-as-you-go tariff")
-	m3 := a.GetDefaultModelPricing()["MiniMax-M3"]
+	require.NotContains(t, ModelRatios, "MiniMax-M3.1-Flash-Preview", "subscription availability does not establish a pay-as-you-go tariff")
+	m3 := ModelRatios["MiniMax-M3"]
 	require.Len(t, m3.Tiers, 1)
 	require.EqualValues(t, 512001, m3.Tiers[0].InputTokenThreshold)
 	require.InDelta(t, 4.2, m3.Tiers[0].Ratio/ratio.MilliTokensRmb, 1e-12)

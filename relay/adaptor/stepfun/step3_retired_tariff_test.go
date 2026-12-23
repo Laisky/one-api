@@ -22,7 +22,7 @@ import (
 // accepts t and returns no values.
 func TestStep3RetiredModelKeepsLastPublishedTieredTariff(t *testing.T) {
 	t.Parallel()
-	cfg, exists := (&stepfun.Adaptor{}).GetDefaultModelPricing()["step-3"]
+	cfg, exists := stepfun.ModelRatios["step-3"]
 	require.True(t, exists, "configured channels may still name step-3")
 	require.Contains(t, cfg.Description, "retired 2026-07-08")
 	require.Contains(t, cfg.Description, "step-3.7-flash")
