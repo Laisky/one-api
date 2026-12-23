@@ -58,6 +58,8 @@ type Outcome struct {
 	Usage *relaymodel.Usage
 	// Failure is the returned error, nil on success.
 	Failure *relaymodel.ErrorWithStatusCode
+	// Path and Request are the URL path and the body of the last inference call.
+	Path, Request string
 	// PaidCalls counts the inference calls that reached the endpoint.
 	PaidCalls int
 	// CountCalls counts the CountTokens calls that reached the endpoint.
@@ -90,8 +92,9 @@ func Run(t *testing.T, target Target, reply http.HandlerFunc) Outcome {
 
 	var paid, count atomic.Int32
 	var marked atomic.Bool
+	var path, sent atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+		body, _ := io.ReadAll(r.Body)
 		if strings.HasSuffix(r.URL.Path, "/count-tokens") {
 			count.Add(1)
 			Reject(http.StatusBadRequest, "ValidationException")(w, r)
@@ -100,6 +103,8 @@ func Run(t *testing.T, target Target, reply http.HandlerFunc) Outcome {
 		if paid.Add(1) == 1 {
 			marked.Store(c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded))
 		}
+		path.Store(r.URL.Path)
+		sent.Store(string(body))
 		reply(w, r)
 	}))
 	defer server.Close()
@@ -120,7 +125,9 @@ func Run(t *testing.T, target Target, reply http.HandlerFunc) Outcome {
 	_, err := adapter.ConvertRequest(c, relaymode.ChatCompletions, request)
 	require.NoError(t, err)
 	usage, failure := adapter.DoResponse(c, client, meta)
-	return Outcome{Usage: usage, Failure: failure, PaidCalls: int(paid.Load()), CountCalls: int(count.Load()),
+	lastPath, _ := path.Load().(string)
+	lastRequest, _ := sent.Load().(string)
+	return Outcome{Usage: usage, Failure: failure, Path: lastPath, Request: lastRequest, PaidCalls: int(paid.Load()), CountCalls: int(count.Load()),
 		MarkedAtDispatch: marked.Load(), Forwarded: c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded), Body: recorder.Body.String()}
 }
 
