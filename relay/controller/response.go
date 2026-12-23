@@ -108,6 +108,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		if divert, refusal := resolve(c, meta, responseAPIRequest); refusal != nil {
 			return refusal
 		} else if divert {
+			responseAPIRequest.Model = meta.OriginModelName // the fallback maps it itself
 			return relayResponseAPIThroughChat(c, meta, responseAPIRequest)
 		}
 	}

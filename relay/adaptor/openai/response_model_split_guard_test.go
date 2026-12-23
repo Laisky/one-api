@@ -116,6 +116,7 @@ func TestResponseAPIInputTokensDetails_WebSearchInvocationCount(t *testing.T) {
 		{"array fallback len", `["x","y"]`, 2},
 		{"map request_count", `{"request_count":"4"}`, 4},
 		{"map nested", `{"web":{"count":5}}`, 5},
+		{"map unknown takes the largest", `{"a":1,"b":7,"c":2,"d":3,"e":4}`, 7},
 	}
 
 	for _, tc := range cases {

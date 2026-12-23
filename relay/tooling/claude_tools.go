@@ -2,8 +2,10 @@ package tooling
 
 import (
 	"context"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 
@@ -96,7 +98,7 @@ func BuiltinToolQuotes(ctx context.Context, modelName string, meta *metalib.Meta
 	}
 	effectiveModel := resolveModelName(meta, modelName)
 	policy := hostedToolPolicyFor(meta, channel, provider).resolve(ctx, effectiveModel)
-	for toolName := range requested {
+	for _, toolName := range slices.Sorted(maps.Keys(requested)) {
 		canonical := normalizeName(toolName)
 		if err := policy.admit(canonical, effectiveModel); err != nil {
 			return nil, err

@@ -40,6 +40,8 @@ func TestChatReceiptOfStreamedToolList(t *testing.T) {
 	}{
 		"repeated with its result": {[]string{delta("0", `{"index":0,"name":"browser.search","type":"function"}`), delta("0", `{"index":0,"browser_results":[{}]}`)},
 			map[string]int64{"browser_search": 1}},
+		"kind only in its type": {[]string{delta("0", `{"index":0,"type":"browser.open"}`), delta("0", `{"index":0,"browser_results":[{}]}`)},
+			map[string]int64{groqOpenPage: 1}},
 		"two uses": {[]string{delta("0", `{"index":0,"name":"browser.search"}`), delta("0", `{"index":1,"name":"browser.open"}`)},
 			map[string]int64{"browser_search": 1, groqOpenPage: 1}},
 		"two answers": {[]string{delta("0", `{"index":0,"name":"browser.search"}`), delta("1", `{"index":0,"name":"browser.search"}`)},

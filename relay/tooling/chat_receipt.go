@@ -118,7 +118,7 @@ func (c *chatToolCollector) list(choice int, tool chatMessageTool) {
 	}
 	key := [2]int{choice, position}
 	known := c.message[key]
-	tool.Name = cmp.Or(tool.Name, known.Name)
+	tool.Name, tool.Type = cmp.Or(tool.Name, known.Name), cmp.Or(tool.Type, known.Type)
 	if tool.Function == nil || tool.Function.Name == "" {
 		tool.Function = known.Function
 	}

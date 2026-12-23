@@ -460,6 +460,17 @@ func TestValidateResponseBuiltinTools_Disallowed(t *testing.T) {
 	require.Contains(t, err.Error(), "web_search")
 }
 
+// TestBuiltinToolQuotesNamesTheFirstRefusedTool proves that the refusal of several tools
+// always names the same one.
+func TestBuiltinToolQuotesNamesTheFirstRefusedTool(t *testing.T) {
+	t.Parallel()
+	requested := map[string]struct{}{"web_search": {}, "file_search": {}, "code_interpreter": {}, "image_generation": {}}
+	for range 32 { // map order differs from one range to the next
+		_, err := BuiltinToolQuotes(t.Context(), "gpt-4o", &metalib.Meta{ActualModelName: "gpt-4o"}, &model.Channel{}, nil, requested)
+		require.ErrorContains(t, err, "code_interpreter")
+	}
+}
+
 func TestValidateResponseBuiltinTools_Allowed(t *testing.T) {
 	t.Parallel()
 	req := &openai.ResponseAPIRequest{

@@ -210,13 +210,12 @@ func extractWebSearchInvocationCount(raw any) int {
 				}
 			}
 		}
-		// As a defensive fallback, inspect remaining values and return the first positive count.
+		// As a defensive fallback, inspect the remaining values and return the largest count.
+		most := 0
 		for _, value := range v {
-			if count := extractWebSearchInvocationCount(value); count > 0 {
-				return count
-			}
+			most = max(most, extractWebSearchInvocationCount(value))
 		}
-		return 0
+		return most
 	default:
 		if count := decodedNumber(raw); count > 0 {
 			return int(math.Round(count))
