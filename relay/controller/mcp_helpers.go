@@ -14,12 +14,9 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/mcp"
-	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 )
 
@@ -45,6 +42,13 @@ func buildFunctionToolFromMCP(candidate mcp.ToolCandidate) (relaymodel.Tool, err
 			Parameters:  schema,
 		},
 	}, nil
+}
+
+// buildToolResultMessage returns the Chat message that answers callID with the part of
+// result that the model may read. An error leaves the content empty.
+func buildToolResultMessage(callID string, result *mcp.CallToolResult) (relaymodel.Message, error) {
+	encoded, err := result.ModelVisibleJSON()
+	return relaymodel.Message{Role: "tool", ToolCallId: callID, Content: string(encoded)}, errors.Wrap(err, "project mcp tool result for model history")
 }
 
 // parseToolArguments accepts provider objects or encoded objects. It returns
@@ -77,23 +81,6 @@ func parseToolArguments(raw any) (map[string]any, error) {
 		return nil, errors.New("tool arguments must be a JSON object")
 	}
 	return object, nil
-}
-
-// buildToolResultMessage converts the model-visible portion of result into a
-// chat tool message associated with callID. Nil results retain empty content;
-// projection failures are returned without exposing the raw transport envelope.
-func buildToolResultMessage(callID string, result *mcp.CallToolResult) (relaymodel.Message, error) {
-	message := relaymodel.Message{Role: "tool", ToolCallId: callID}
-	if result == nil {
-		message.Content = ""
-		return message, nil
-	}
-	encoded, err := result.ModelVisibleJSON()
-	if err != nil {
-		return relaymodel.Message{}, errors.Wrap(err, "project mcp tool result for model history")
-	}
-	message.Content = string(encoded)
-	return message, nil
 }
 
 // mergeServiceTier combines the actual service tiers of two tool-round
@@ -247,186 +234,35 @@ func checkedMCPUsageSum(left, right int, name string) (int, error) {
 	return left + right, nil
 }
 
-// fundMCPRound quotes a prepared Chat or native Claude dispatch. The opening
-// token hold funds the first dispatch once. Each later dispatch funds its own
-// prompt and output, including retries after a tool schema change. The returned
-// delta is the only new debit to refund or include in final settlement.
-func fundMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, promptTokens, maxOutput, count int, prepared []byte, accumulated *relaymodel.Usage, baseHold, incremental int64, round int) (int64, *relaymodel.ErrorWithStatusCode) {
-	quote, total, tiered, err := quoteMCPRound(c, meta, modelName, promptTokens, maxOutput, count, prepared, accumulated)
-	if err == nil {
-		// Whichever model answers this round must be covered.
-		quote, err = dearestChoiceQuote(c, meta, quote, func(name string, _, _ float64) (int64, error) {
-			other, otherTotal, _, err := quoteMCPRound(c, meta, name, promptTokens, maxOutput, count, prepared, accumulated)
-			total = max(total, otherTotal)
-			return other, err
-		})
-	}
-	if err != nil {
-		return 0, openai.ErrorWrapper(err, "invalid_mcp_tier_quote", 400)
-	}
-	var credit int64
-	if round == 0 {
-		// A separate provider-tool allowance must remain available for tools.
-		tools := withClaudeToolAllowance(c, c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota))
-		credit = max(baseHold-tools, 0)
-	}
-	delta, apiErr := reserveMCPRoundQuota(c, meta, quote, total, baseHold, incremental, credit)
-	if !tiered && apiErr != nil && apiErr.StatusCode == 403 {
-		apiErr.Code = "pre_consume_mcp_round_failed"
-		if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
-			apiErr.Code = "pre_consume_tool_search_round_failed"
-		}
-	}
-	return delta, apiErr
-}
-
-// quoteMCPRound prices the allowance of one prepared round at a model's price. Parameters:
-// c and meta select the channel's prices, modelName is the priced model, promptTokens,
-// maxOutput and count bound the round, prepared is its request and accumulated the usage
-// of the earlier rounds. Returns: the allowance of the round, the allowance of the whole
-// request that includes it, whether a tariff that depends on the input length set them,
-// and an error when the round cannot be priced.
-func quoteMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, promptTokens, maxOutput, count int, prepared []byte, accumulated *relaymodel.Usage) (int64, int64, bool, error) {
-	configs := getChannelModelConfigs(c)
-	provider := resolvePricingAdaptor(meta)
-	cfg, _ := pricing.ResolveModelConfigRatioOnly(modelName, configs, provider, meta.StartTime)
-	tiered := promptCacheContractFor(meta, modelName).completeAdmission(cfg)
-	var quote, total int64
-	var err error
-	if tiered {
-		quote, total, err = quoteMCPTierRoundQuota(c, meta, modelName, promptTokens, maxOutput, count, prepared, accumulated)
-	} else {
-		inputRatios, completionRatios := getChannelRatios(c)
-		group := c.GetFloat64(ctxkey.ChannelRatio)
-		modelRatio := pricing.ResolveModelRatioAt(modelName, configs, inputRatios, provider, meta.StartTime)
-		rate := modelRatio * group
-		promptRate := quotautil.FlatAdmissionPromptRate(rate, group, cfg)
-		completion := pricing.ResolveCompletionRatioAt(modelName, configs, completionRatios, provider, meta.StartTime)
-		input := quotautil.ComputeInput{
-			Usage:     requestedProcessingUsage(prepared, &relaymodel.Usage{PromptTokens: promptTokens}),
-			ModelName: modelName, ModelRatio: modelRatio, GroupRatio: group,
-			ChannelModelRatio: inputRatios, ChannelCompletionRatio: completionRatios,
-			ChannelModelConfigs: configs, PricingAdaptor: provider, RequestTime: meta.StartTime,
-			ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
-			RequestAudio: meta.RequestAudio,
-		}
-		promptRate = rawCacheWrites(prepared).flatPromptRate(input, promptRate)
-		quote, err = estimateMCPRoundPreConsumeQuota(promptTokens, maxOutput, count, rate, promptRate, completion)
-		if err == nil {
-			quote = scaleProcessingQuote(quote, quotautil.ProcessingAdmissionFactor(input))
-		}
-		if measured := measuredGooglePrompt(c, meta, promptTokens); measured != nil {
-			input.Usage = measured
-		}
-		if err == nil {
-			quote = saturatingQuotaAdd(quote, quotautil.AdmissionAudioQuota(input, saturatingOutputLimit(maxOutput, count)))
-		}
-		total = quote
-	}
-	return quote, total, tiered, err
-}
-
-// estimateMCPRoundPreConsumeQuota prices a flat dispatch without repeating the
-// opening prompt buffer. It keeps an omitted output unbounded at the transport
-// and returns an error for negative or unrepresentable estimates.
-func estimateMCPRoundPreConsumeQuota(promptTokens, maxOutput, count int, rate, promptRate, completion float64) (int64, error) {
-	if count == 0 {
-		count = 1
-	}
-	if count < 1 || maxOutput < 0 || maxOutput > math.MaxInt/count {
-		return 0, errors.New("invalid MCP output allowance")
-	}
-	quote, err := checkedFlatQuotaEstimate(promptTokens, maxOutput*count, rate, promptRate, completion)
-	if err != nil {
-		return 0, errors.Wrap(err, "estimate MCP round")
-	}
-	if rate > 0 && quote == 0 && (promptTokens > 0 || maxOutput > 0) {
-		quote = 1
-	}
-	return quote, nil
-}
-
-// updateMCPRequestCostProvisional stores a provisional cost snapshot for the request.
-// Parameters: c is the Gin context, meta provides request metadata, quota is the provisional quota value to store.
-// Returns: none.
-func updateMCPRequestCostProvisional(c *gin.Context, meta *metalib.Meta, quota int64) {
-	if c == nil || meta == nil {
+// recordMCPRequestCost stores quota as the cost of the request so far.
+func recordMCPRequestCost(c *gin.Context, quota int64) {
+	requestID := c.GetString(ctxkey.RequestId)
+	if requestID == "" {
 		return
 	}
-	requestId := c.GetString(ctxkey.RequestId)
-	if requestId == "" {
-		return
-	}
-	quotaId := c.GetInt(ctxkey.Id)
-	if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, quota); err != nil {
-		gmw.GetLogger(c).Warn("record provisional mcp request cost failed", zap.Error(err), zap.String("request_id", requestId))
+	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), requestID, quota); err != nil {
+		lg := gmw.GetLogger(c)
+		lg.Warn("record mcp request cost failed", zap.Error(err), zap.String("request_id", requestID))
 	}
 }
 
-// mcpComputeInput returns the settlement input of usage at the request's tariff.
-// Parameters: meta provides request metadata, usage is one round's or the accumulated
-// usage, and the others are the tariff the request is billed at.
-func mcpComputeInput(meta *metalib.Meta, usage *relaymodel.Usage, modelName string, modelRatio float64, channelModelRatio map[string]float64, groupRatio float64, channelModelConfigs map[string]model.ModelConfigLocal, channelCompletionRatio map[string]float64, pricingAdaptor adaptor.Adaptor) quotautil.ComputeInput {
-	return quotautil.ComputeInput{
-		Usage:                  usage,
-		ModelName:              modelName,
-		ModelRatio:             modelRatio,
-		ChannelModelRatio:      channelModelRatio,
-		GroupRatio:             groupRatio,
-		ChannelModelConfigs:    channelModelConfigs,
-		ChannelCompletionRatio: channelCompletionRatio,
-		PricingAdaptor:         pricingAdaptor,
-		RequestTime:            meta.StartTime,
-		ServiceTier:            meta.ServiceTier,
-		ResidencyMultiplier:    adaptor.ResidencyMultiplier(pricingAdaptor, meta),
-		RequestAudio:           meta.RequestAudio,
-	}
+// updateMCPRequestCostEstimate stores the price of the rounds so far as the cost of the
+// request. Parameter input is their settlement input.
+func updateMCPRequestCostEstimate(c *gin.Context, input quotautil.ComputeInput) {
+	recordMCPRequestCost(c, max(quotautil.Compute(input).TotalQuota, 0))
 }
 
-// updateMCPRequestCostEstimate updates request cost based on accumulated usage after each round.
-// Parameters: c is the Gin context, meta provides request metadata, usage is the accumulated usage, modelName/modelRatio/groupRatio/channelCompletionRatio/pricingAdaptor drive pricing.
-// Returns: none.
-func updateMCPRequestCostEstimate(c *gin.Context, meta *metalib.Meta, usage *relaymodel.Usage, modelName string, modelRatio float64, channelModelRatio map[string]float64, groupRatio float64, channelModelConfigs map[string]model.ModelConfigLocal, channelCompletionRatio map[string]float64, pricingAdaptor adaptor.Adaptor) {
-	if c == nil || meta == nil || usage == nil {
-		return
-	}
-	requestId := c.GetString(ctxkey.RequestId)
-	if requestId == "" {
-		return
-	}
-	quotaId := c.GetInt(ctxkey.Id)
-	computeResult := quotautil.Compute(mcpComputeInput(meta, usage, modelName, modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, pricingAdaptor))
-	quota := computeResult.TotalQuota
-	if quota < 0 {
-		quota = 0
-	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, quota); err != nil {
-		gmw.GetLogger(c).Warn("record mcp request cost estimate failed", zap.Error(err), zap.String("request_id", requestId))
-	}
-}
-
-// resolveMCPToolCostSnapshot returns the current total MCP tool cost for delta calculations.
-func resolveMCPToolCostSnapshot(summary *model.ToolUsageSummary) int64 {
-	if summary == nil {
-		return 0
-	}
-	return summary.TotalCost
-}
-
-// applyMCPToolCostDelta applies incremental MCP tool costs to usage for billing.
-func applyMCPToolCostDelta(usage *relaymodel.Usage, previousCost int64, summary *model.ToolUsageSummary) *relaymodel.Usage {
-	if summary == nil {
-		return usage
-	}
-	costDelta := summary.TotalCost - previousCost
-	if costDelta <= 0 {
+// applyMCPToolCostDelta adds cost, the price of the tools that ran in a round, to usage.
+// Returns: usage, or a new one when usage is nil and the tools have a price.
+func applyMCPToolCostDelta(usage *relaymodel.Usage, cost int64) *relaymodel.Usage {
+	if cost <= 0 {
 		return usage
 	}
 	if usage == nil {
-		return &relaymodel.Usage{ToolsCost: costDelta, UnreportedCostQuota: costDelta}
+		return &relaymodel.Usage{ToolsCost: cost, UnreportedCostQuota: cost}
 	}
-	usage.ToolsCost += costDelta
-	usage.UnreportedCostQuota += costDelta
+	usage.ToolsCost += cost
+	usage.UnreportedCostQuota += cost
 	if usage.TotalTokens == 0 && (usage.PromptTokens != 0 || usage.CompletionTokens != 0) {
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
@@ -435,9 +271,6 @@ func applyMCPToolCostDelta(usage *relaymodel.Usage, previousCost int64, summary 
 
 // recordMCPToolUsage updates tool usage summary for MCP tool calls.
 func recordMCPToolUsage(summary *model.ToolUsageSummary, selected mcp.ToolCandidate, name string) {
-	if summary == nil {
-		return
-	}
 	qualifiedName := name
 	if selected.ServerLabel != "" {
 		qualifiedName = selected.ServerLabel + "." + name
@@ -466,18 +299,6 @@ func resolveMCPToolCost(pricing model.ToolPricingLocal) int64 {
 		return int64(float64(ratio.QuotaPerUsd) * pricing.UsdPerCall)
 	}
 	return 0
-}
-
-// resolveServerByID loads an MCP server by ID.
-func resolveServerByID(id int) *model.MCPServer {
-	if id <= 0 {
-		return nil
-	}
-	server, err := model.GetMCPServerByID(id)
-	if err != nil {
-		return nil
-	}
-	return server
 }
 
 // getRelayUserFromContext loads the authenticated user for relay controllers.
@@ -542,118 +363,4 @@ func mergeToolUsageSummaries(existing *model.ToolUsageSummary, addition *model.T
 	existing.TotalCost += addition.TotalCost
 	existing.Entries = append(existing.Entries, addition.Entries...)
 	return existing
-}
-
-// quoteMCPTierRoundQuota prices a prepared dispatch and the aggregate settlement
-// allowance. Parameters: c and meta supply effective pricing; promptTokens,
-// maxOutput, and count bound this dispatch; payload is its exact provider body;
-// accumulated is already measured usage. Returns: the independent round quote,
-// the cumulative allowance, and an error for unsafe arithmetic or pricing.
-func quoteMCPTierRoundQuota(c *gin.Context, meta *metalib.Meta, modelName string, promptTokens, maxOutput, count int, payload []byte, accumulated *relaymodel.Usage) (int64, int64, error) {
-	if c == nil || meta == nil {
-		return 0, 0, errors.WithStack(errors.New("MCP tier quote requires request metadata"))
-	}
-	channelModelRatio, channelCompletionRatio := getChannelRatios(c)
-	configs := getChannelModelConfigs(c)
-	provider := resolvePricingAdaptor(meta)
-	cache, err := decideTierAdmissionCacheWrites(meta, modelName, json.RawMessage(payload))
-	if err != nil {
-		return 0, 0, errors.Wrap(err, "inspect prepared MCP cache controls")
-	}
-	modelRatio := pricing.ResolveModelRatioAt(modelName, configs, channelModelRatio, provider, meta.StartTime)
-	input := quotautil.ComputeInput{
-		Usage: requestedProcessingUsage(payload, &relaymodel.Usage{PromptTokens: promptTokens}), ModelName: modelName,
-		ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio, GroupRatio: c.GetFloat64(ctxkey.ChannelRatio),
-		ChannelModelConfigs: configs, ChannelCompletionRatio: channelCompletionRatio,
-		PricingAdaptor: provider, RequestTime: meta.StartTime,
-		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
-		RequestAudio: meta.RequestAudio,
-	}
-	if measured := measuredGooglePrompt(c, meta, promptTokens); measured != nil {
-		input.Usage = measured
-	}
-	options := promptCacheContractFor(meta, modelName).quoteOptions(cache, count)
-	roundQuote, _, err := quotautil.EstimateTierAdmission(input, maxOutput, 0, options)
-	if err != nil || accumulated == nil {
-		return roundQuote, roundQuote, errors.Wrap(err, "quote prepared MCP tier round")
-	}
-	if accumulated.PromptTokens < 0 || accumulated.CompletionTokens < 0 || accumulated.ToolsCost < 0 ||
-		accumulated.CacheWrite5mTokens < 0 || accumulated.CacheWrite1hTokens < 0 || accumulated.CacheWrite12hTokens < 0 ||
-		(accumulated.PromptTokensDetails != nil && accumulated.PromptTokensDetails.CachedTokens < 0) ||
-		promptTokens > math.MaxInt-accumulated.PromptTokens {
-		return 0, 0, errors.WithStack(errors.New("invalid accumulated MCP tier usage"))
-	}
-	if len(accumulated.SettlementReceipts) > 0 {
-		// The finished rounds have their own prices, tool costs included.
-		settled := input
-		settled.Usage = accumulated
-		return roundQuote, saturatingQuotaAdd(quotautil.Compute(settled).TotalQuota, roundQuote), nil
-	}
-	// Validate separate cache-bucket sums before the shared tier selector adds
-	// them. This also bounds settlement's arithmetic for malformed receipts.
-	promptBound := accumulated.PromptTokens + promptTokens
-	cached := 0
-	if accumulated.PromptTokensDetails != nil {
-		cached = accumulated.PromptTokensDetails.CachedTokens
-	}
-	for _, bucket := range []int{cached, accumulated.CacheWrite5mTokens, accumulated.CacheWrite1hTokens, accumulated.CacheWrite12hTokens} {
-		if bucket > math.MaxInt-promptBound {
-			return 0, 0, errors.WithStack(errors.New("accumulated MCP prompt exceeds integer range"))
-		}
-		promptBound += bucket
-	}
-	// The shared quote resolves a missing cap from the same pricing metadata.
-	// Resolve it here only to add actual previous output, never previous caps.
-	if maxOutput == 0 && input.GroupRatio != 0 {
-		full, _ := pricing.ResolveModelConfig(modelName, configs, provider, meta.StartTime)
-		maxOutput = int(full.MaxOutputTokens)
-		if maxOutput <= 0 {
-			maxOutput = int(full.MaxTokens)
-		}
-		if maxOutput <= 0 {
-			full, _ = pricing.ResolveModelMetadata(modelName, provider, meta.StartTime)
-			maxOutput = int(full.MaxOutputTokens)
-		}
-	}
-	if count == 0 {
-		count = 1
-	}
-	if count < 1 || maxOutput < 0 || maxOutput > math.MaxInt/count ||
-		maxOutput*count > math.MaxInt-accumulated.CompletionTokens {
-		return 0, 0, errors.WithStack(errors.New("accumulated MCP output exceeds integer range"))
-	}
-	usage := *accumulated
-	usage.PromptTokens += promptTokens
-	usage.Speed = relaymodel.CostlierProcessing(usage.Speed, &input.Usage.Speed)
-	usage.InferenceGeo = relaymodel.CostlierProcessing(usage.InferenceGeo, &input.Usage.InferenceGeo)
-	usage.NativeGoogleAudio, err = mergeNativeGoogleAudio(usage.NativeGoogleAudio, input.Usage.NativeGoogleAudio)
-	if err != nil {
-		return 0, 0, errors.Wrap(err, "aggregate native audio allowance")
-	}
-	input.Usage = &usage
-	options.OutputCount = 1
-	totalQuote, _, err := quotautil.EstimateTierAdmission(input, accumulated.CompletionTokens+maxOutput*count, 0, options)
-	if err != nil {
-		return 0, 0, errors.Wrap(err, "quote accumulated MCP tier allowance")
-	}
-	if accumulated.ToolsCost > math.MaxInt64-totalQuote {
-		return 0, 0, errors.WithStack(errors.New("accumulated MCP cost exceeds integer range"))
-	}
-	return roundQuote, totalQuote + accumulated.ToolsCost, nil
-}
-
-// reserveMCPRoundQuota holds the larger independent-round delta and
-// cumulative-settlement delta. Parameters: roundQuote and totalQuote are the
-// allowances; baseHold and incremental are outstanding holds; credit is the base
-// hold on the first dispatch only. Returns: newly held quota or an admission error.
-func reserveMCPRoundQuota(c *gin.Context, meta *metalib.Meta, roundQuote, totalQuote, baseHold, incremental, credit int64) (int64, *relaymodel.ErrorWithStatusCode) {
-	if roundQuote < 0 || totalQuote < 0 || baseHold < 0 || incremental < 0 || credit < 0 ||
-		incremental > math.MaxInt64-baseHold {
-		return 0, openai.ErrorWrapper(errors.WithStack(errors.New("invalid MCP tier reservation")), "invalid_mcp_tier_quote", 400)
-	}
-	delta := max(roundQuote-credit, totalQuote-(baseHold+incremental), 0)
-	if delta > math.MaxInt64-baseHold-incremental {
-		return 0, openai.ErrorWrapper(errors.WithStack(errors.New("MCP hold exceeds integer range")), "invalid_mcp_tier_quote", 400)
-	}
-	return reservePaidRequestQuota(c, meta, delta, "mcp_round_preconsume")
 }

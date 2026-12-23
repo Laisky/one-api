@@ -198,8 +198,9 @@ func TestMCPRoundsArePricedLikeSeparateRequests(t *testing.T) {
 	c.MustGet(ctxkey.ChannelModel).(*model.Channel).ModelConfigs = &configs
 	meta := metalib.GetByContext(c)
 	price := func(usage *relaymodel.Usage) quotautil.ComputeResult {
-		ratios, completions := getChannelRatios(c)
-		return quotautil.Compute(mcpComputeInput(meta, usage, name, 1, ratios, 1, getChannelModelConfigs(c), completions, resolvePricingAdaptor(meta)))
+		input := channelTariff(c, meta, name)
+		input.Usage = usage
+		return quotautil.Compute(input)
 	}
 	alone := map[string]quotautil.ComputeResult{}
 	for label, round := range rounds {
@@ -265,8 +266,9 @@ func TestMCPRoundsOfAFlatModelKeepSecondModelPrices(t *testing.T) {
 			merged, err = mergeUsage(merged, usage)
 			require.NoError(t, err)
 		}
-		ratios, completions := getChannelRatios(c)
-		got := quotautil.Compute(mcpComputeInput(meta, merged, name, 1, ratios, 1, getChannelModelConfigs(c), completions, resolvePricingAdaptor(meta)))
+		input := channelTariff(c, meta, name)
+		input.Usage = merged
+		got := quotautil.Compute(input)
 		require.EqualValues(t, 2000+2*(1000+6000), got.TotalQuota, label)
 	}
 }

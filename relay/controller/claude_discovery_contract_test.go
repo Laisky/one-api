@@ -79,7 +79,6 @@ func TestConvertedClaudeDiscoveryContract(t *testing.T) {
 			require.Equal(t, tc.owned, registry.isMCPTool(local))
 			require.Equal(t, tc.owned, registry.isMCPTool(declared))
 			require.Equal(t, tc.other, registry.isMCPTool(next.Function.Name))
-			require.False(t, allMCPToolCalls([]relaymodel.Tool{first, clientTool}, registry))
 			if tc.mode != "" {
 				require.Equal(t, tc.mode, chat.ToolChoice)
 			}
@@ -97,7 +96,7 @@ func TestConvertedClaudeDiscoveryContract(t *testing.T) {
 				}
 			}
 			if tc.owned {
-				require.True(t, registry.setSelectedCandidate(local, 1))
+				registry.selectedIndex[local] = 1
 				require.NoError(t, registry.rebuildRequestTools(chat))
 				require.Equal(t, clientTool, chat.Tools[0])
 				require.Equal(t, "fallback", chat.Tools[1].Function.Description)

@@ -356,8 +356,8 @@ func TestConvertedMCPForcedChoiceAppliesOnce(t *testing.T) {
 	custom := map[string]any{"type": "custom", "custom": map[string]any{"name": "patch"}}
 	require.Equal(t, custom, releaseChatToolChoice(custom, []string{"lookup"}), "the client's tool was not called yet")
 	named := map[string]any{"type": "tool", "name": "Lookup"}
-	require.Equal(t, named, releaseClaudeToolChoice(named, []claudeMCPToolCall{{Name: "search"}}), "the named tool was not called yet")
-	require.Equal(t, map[string]any{"type": "auto"}, releaseClaudeToolChoice(named, []claudeMCPToolCall{{Name: "search"}, {Name: "lookup"}}))
+	require.Equal(t, named, releaseClaudeToolChoice(named, []string{"search"}), "the named tool was not called yet")
+	require.Equal(t, map[string]any{"type": "auto"}, releaseClaudeToolChoice(named, []string{"search", "lookup"}))
 }
 
 // TestClaudeMessagesMCPRepeatsWithoutForeignThinking proves that a history whose

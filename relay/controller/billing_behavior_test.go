@@ -172,7 +172,8 @@ func TestUpdateMCPRequestCostEstimateDoesNotDoubleCountTools(t *testing.T) {
 	}
 	completionOverrides := map[string]float64{"gpt-4o-mini": 2}
 
-	updateMCPRequestCostEstimate(c, &metalib.Meta{UserId: fallbackUserID}, usage, "gpt-4o-mini", 1.5, nil, 1, nil, completionOverrides, nil)
+	input := quotautil.ComputeInput{Usage: usage, ModelName: "gpt-4o-mini", ModelRatio: 1.5, GroupRatio: 1, ChannelCompletionRatio: completionOverrides}
+	updateMCPRequestCostEstimate(c, input)
 
 	recorded, err := model.GetCostByRequestId(requestID)
 	require.NoError(t, err)
@@ -180,13 +181,8 @@ func TestUpdateMCPRequestCostEstimateDoesNotDoubleCountTools(t *testing.T) {
 		require.NoError(t, model.DB.Where("request_id = ?", requestID).Delete(&model.UserRequestCost{}).Error)
 	})
 
-	expected := quotautil.Compute(quotautil.ComputeInput{
-		Usage:                  cloneUsage(usage),
-		ModelName:              "gpt-4o-mini",
-		ModelRatio:             1.5,
-		GroupRatio:             1,
-		ChannelCompletionRatio: completionOverrides,
-	}).TotalQuota
+	input.Usage = cloneUsage(usage)
+	expected := quotautil.Compute(input).TotalQuota
 
 	require.Equal(t, expected, recorded.Quota)
 	baseOnly := int64((float64(usage.PromptTokens) + float64(usage.CompletionTokens)*2) * 1.5)

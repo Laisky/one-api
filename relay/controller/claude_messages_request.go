@@ -173,10 +173,7 @@ func rewriteAndSanitizeClaudeRequestBody(raw []byte, request *ClaudeMessagesRequ
 		}
 
 		if stats.RemovedThinkingBlocks > 0 {
-			encodedMessages, err := encodeClaudeRawJSONArray(keptMessages)
-			if err != nil {
-				return nil, stats, errors.Wrap(err, "marshal sanitized messages")
-			}
+			encodedMessages := encodeClaudeRawJSONArray(keptMessages)
 			obj["messages"] = json.RawMessage(encodedMessages)
 		}
 	}
@@ -234,9 +231,8 @@ type claudeUnsignedThinkingStats struct {
 	RemovedProviderMetadata int
 }
 
-// encodeClaudeRawJSONArray marshals an array of raw JSON values without altering retained elements.
-// encodeClaudeRawJSONArray returns a valid JSON array containing each raw element in order.
-func encodeClaudeRawJSONArray(items []json.RawMessage) ([]byte, error) {
+// encodeClaudeRawJSONArray returns the JSON array of items with their exact bytes.
+func encodeClaudeRawJSONArray(items []json.RawMessage) []byte {
 	var buf bytes.Buffer
 	buf.WriteByte('[')
 	for i, item := range items {
@@ -246,7 +242,7 @@ func encodeClaudeRawJSONArray(items []json.RawMessage) ([]byte, error) {
 		buf.Write(item)
 	}
 	buf.WriteByte(']')
-	return buf.Bytes(), nil
+	return buf.Bytes()
 }
 
 // encodeClaudeRawJSONObject marshals a map of raw JSON fields while preserving nested raw payloads.
@@ -321,10 +317,7 @@ func stripClaudeThinkingFromAssistantMessage(messageRaw json.RawMessage) ([]byte
 		return nil, stats, false, nil
 	}
 
-	encodedBlocks, err := encodeClaudeRawJSONArray(keptBlocks)
-	if err != nil {
-		return nil, stats, false, errors.Wrap(err, "marshal sanitized Claude content blocks")
-	}
+	encodedBlocks := encodeClaudeRawJSONArray(keptBlocks)
 	message["content"] = json.RawMessage(encodedBlocks)
 
 	encodedMessage, err := encodeClaudeRawJSONObject(message)
@@ -375,10 +368,7 @@ func stripClaudeThinkingFromAssistantHistory(raw []byte) ([]byte, claudeSignatur
 		return raw, stats, nil
 	}
 
-	encodedMessages, err := encodeClaudeRawJSONArray(keptMessages)
-	if err != nil {
-		return nil, stats, errors.Wrap(err, "marshal sanitized Claude request messages")
-	}
+	encodedMessages := encodeClaudeRawJSONArray(keptMessages)
 	obj["messages"] = json.RawMessage(encodedMessages)
 
 	encodedRequest, err := encodeClaudeRawJSONObject(obj)
@@ -465,10 +455,7 @@ func stripClaudeUnsignedThinkingFromAssistantMessage(messageRaw json.RawMessage,
 		return nil, stats, false, nil
 	}
 
-	encodedBlocks, err := encodeClaudeRawJSONArray(keptBlocks)
-	if err != nil {
-		return nil, stats, false, errors.Wrap(err, "marshal sanitized Claude content blocks")
-	}
+	encodedBlocks := encodeClaudeRawJSONArray(keptBlocks)
 	message["content"] = json.RawMessage(encodedBlocks)
 
 	encodedMessage, err := encodeClaudeRawJSONObject(message)

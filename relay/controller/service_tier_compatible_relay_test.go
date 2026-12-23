@@ -230,7 +230,7 @@ func TestCompatibleToolRoundsKeepTheirOwnTier(t *testing.T) {
 				if tc.tier != "" {
 					request.ServiceTier = &tc.tier
 				}
-				_, usage, apiErr := doChatRequestOnce(c, info, provider, request)
+				_, usage, apiErr := chatRoundOnce(c, info, provider, request)
 				require.Nil(t, apiErr)
 				require.Equal(t, tc.tier, info.ServiceTier)
 				merged, err := mergeUsage(accumulated, usage)

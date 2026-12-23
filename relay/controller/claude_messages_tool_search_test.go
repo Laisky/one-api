@@ -113,7 +113,7 @@ func TestIsToolSearchType(t *testing.T) {
 	assert.False(t, isToolSearchType(""))
 }
 
-func TestExtractMCPToolCalls(t *testing.T) {
+func TestClaudeGatewayCalls(t *testing.T) {
 	t.Parallel()
 
 	registry := &mcpToolRegistry{
@@ -124,12 +124,6 @@ func TestExtractMCPToolCalls(t *testing.T) {
 		selectedIndex: map[string]int{},
 	}
 
-	t.Run("nil response", func(t *testing.T) {
-		calls, err := extractMCPToolCalls(nil, registry)
-		require.NoError(t, err)
-		assert.Nil(t, calls)
-	})
-
 	t.Run("non-tool_use stop reason", func(t *testing.T) {
 		stopReason := "end_turn"
 		resp := &anthropic.Response{
@@ -138,7 +132,7 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "text", Text: "Hello"},
 			},
 		}
-		calls, err := extractMCPToolCalls(resp, registry)
+		calls, err := claudeGatewayCalls(resp, registry)
 		require.NoError(t, err)
 		assert.Nil(t, calls)
 	})
@@ -153,12 +147,12 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "tool_use", Id: "toolu_456", Name: "search_db", Input: map[string]any{"query": "test"}},
 			},
 		}
-		calls, err := extractMCPToolCalls(resp, registry)
+		calls, err := claudeGatewayCalls(resp, registry)
 		require.NoError(t, err)
 		require.Len(t, calls, 2)
 		assert.Equal(t, "toolu_123", calls[0].ID)
 		assert.Equal(t, "get_weather", calls[0].Name)
-		assert.Equal(t, "SF", calls[0].Input["location"])
+		assert.Equal(t, map[string]any{"location": "SF"}, calls[0].Arguments)
 		assert.Equal(t, "toolu_456", calls[1].ID)
 		assert.Equal(t, "search_db", calls[1].Name)
 	})
@@ -171,7 +165,7 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "tool_use", Id: "toolu_789", Name: "unknown_tool", Input: map[string]any{}},
 			},
 		}
-		calls, err := extractMCPToolCalls(resp, registry)
+		calls, err := claudeGatewayCalls(resp, registry)
 		require.NoError(t, err)
 		assert.Nil(t, calls)
 	})
@@ -185,10 +179,9 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "tool_use", Id: "toolu_2", Name: "unknown_tool", Input: map[string]any{}},
 			},
 		}
-		calls, err := extractMCPToolCalls(resp, registry)
+		calls, err := claudeGatewayCalls(resp, registry)
 		require.NoError(t, err)
-		require.Len(t, calls, 1)
-		assert.Equal(t, "get_weather", calls[0].Name)
+		assert.Nil(t, calls, "a turn with a call of the client runs none of its calls")
 	})
 }
 
@@ -239,9 +232,9 @@ func TestBuildClaudeToolResultMessage(t *testing.T) {
 		},
 	}
 
-	results := map[string]string{
-		"toolu_123": `{"temperature": 72}`,
-		"toolu_456": `{"results": []}`,
+	results := []relaymodel.Message{
+		{Role: "tool", ToolCallId: "toolu_123", Content: `{"temperature": 72}`},
+		{Role: "tool", ToolCallId: "toolu_456", Content: `{"results": []}`},
 	}
 
 	messages := buildClaudeToolResultMessage(resp, results)
@@ -268,7 +261,7 @@ func TestBuildClaudeToolResultMessage_Empty(t *testing.T) {
 	t.Parallel()
 
 	resp := &anthropic.Response{Content: []anthropic.Content{}}
-	messages := buildClaudeToolResultMessage(resp, map[string]string{})
+	messages := buildClaudeToolResultMessage(resp, nil)
 	assert.Nil(t, messages)
 }
 
@@ -286,9 +279,6 @@ func TestClaudeToolSearchMCPRegistry(t *testing.T) {
 		assert.True(t, registry.isMCPTool(" get_weather "))
 		assert.False(t, registry.isMCPTool("unknown"))
 		assert.False(t, registry.isMCPTool(""))
-
-		var nilReg *mcpToolRegistry
-		assert.False(t, nilReg.isMCPTool("get_weather"))
 	})
 
 	t.Run("selectedCandidateIndex", func(t *testing.T) {
@@ -298,9 +288,6 @@ func TestClaudeToolSearchMCPRegistry(t *testing.T) {
 		assert.Equal(t, 2, registry.selectedCandidateIndex("tool_a"))
 		assert.Equal(t, 0, registry.selectedCandidateIndex("tool_b"))
 		assert.Equal(t, 0, registry.selectedCandidateIndex(""))
-
-		var nilReg *mcpToolRegistry
-		assert.Equal(t, 0, nilReg.selectedCandidateIndex("tool_a"))
 	})
 }
 
@@ -336,14 +323,6 @@ func TestDeferLoadingFieldSerialization(t *testing.T) {
 	data2, err := json.Marshal(toolNoDeferr)
 	require.NoError(t, err)
 	assert.NotContains(t, string(data2), "defer_loading")
-}
-
-func TestStringPtrValue(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "", stringPtrValue(nil))
-	s := "test"
-	assert.Equal(t, "test", stringPtrValue(&s))
 }
 
 func TestMarshalStringJSON(t *testing.T) {

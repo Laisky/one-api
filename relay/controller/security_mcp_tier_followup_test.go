@@ -364,17 +364,17 @@ func TestSecurityMCPTierCumulativeQuote(t *testing.T) {
 		PromptTokensDetails: &relaymodel.UsagePromptTokensDetails{CachedTokens: 30000},
 		CacheWrite5mTokens:  30000, CacheWrite1hTokens: 39997,
 	}
-	round, aggregate, err := quoteMCPTierRoundQuota(c, meta, name, 5, 10, 1, []byte("{}"), base)
+	round, aggregate, err := quotePreparedRound(c, meta, name, 5, 10, 1, []byte("{}"), base)
 	require.NoError(t, err)
 	require.EqualValues(t, 3, round)
 	require.EqualValues(t, 50059, aggregate, "full prompt is 100004, output is measured 17 plus current cap 10, known 1h writes remain eligible")
 	require.Equal(t, 2, base.PromptTokens, "pricing must not mutate measured usage")
 	require.Equal(t, 17, base.CompletionTokens)
 
-	round, _, err = quoteMCPTierRoundQuota(c, meta, name, 100001, 10, 1, []byte("{\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}"), nil)
+	round, _, err = quotePreparedRound(c, meta, name, 100001, 10, 1, []byte("{\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}"), nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 50013, round, "only actual prepared payload markers authorize write pricing")
-	_, _, err = quoteMCPTierRoundQuota(c, meta, name, 1, 10, 1, []byte("{\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"bad\"}}"), nil)
+	_, _, err = quotePreparedRound(c, meta, name, 1, 10, 1, []byte("{\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"bad\"}}"), nil)
 	require.Error(t, err)
 
 	cfg := model.ModelConfigLocal{Ratio: 1, CompletionRatio: 2, Tiers: []model.ModelRatioTierLocal{{InputTokenThreshold: 100, Ratio: 5, CompletionRatio: 3}}}
@@ -385,7 +385,7 @@ func TestSecurityMCPTierCumulativeQuote(t *testing.T) {
 	c.Set(ctxkey.ChannelRatio, 1.5)
 	channelRatio, completionRatio := getChannelRatios(c)
 	configs := getChannelModelConfigs(c)
-	round, aggregate, err = quoteMCPTierRoundQuota(c, meta, name, 100, 10, 1, []byte("{}"), &relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
+	round, aggregate, err = quotePreparedRound(c, meta, name, 100, 10, 1, []byte("{}"), &relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
 	require.NoError(t, err)
 	expected := quotautil.Compute(quotautil.ComputeInput{
 		Usage: &relaymodel.Usage{PromptTokens: 125, CompletionTokens: 17, ToolsCost: 11}, ModelName: name,
@@ -396,7 +396,7 @@ func TestSecurityMCPTierCumulativeQuote(t *testing.T) {
 	require.Equal(t, expected, aggregate, "the same request-time window and channel completion tariff settle the cumulative receipt")
 	require.Positive(t, round)
 	c.Set(ctxkey.ChannelRatio, 0.0)
-	round, aggregate, err = quoteMCPTierRoundQuota(c, meta, name, 100, 0, 1, []byte("{}"), &relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
+	round, aggregate, err = quotePreparedRound(c, meta, name, 100, 0, 1, []byte("{}"), &relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
 	require.NoError(t, err)
 	require.Zero(t, round)
 	require.EqualValues(t, 11, aggregate, "token pricing is free while measured tool charges retain settlement semantics")
@@ -412,13 +412,9 @@ func TestSecurityMCPTierCumulativeQuote(t *testing.T) {
 		{CacheWrite5mTokens: -1},
 		{ToolsCost: -1},
 	} {
-		_, _, err = quoteMCPTierRoundQuota(c, meta, name, 100, 10, 1, []byte("{}"), usage)
+		_, _, err = quotePreparedRound(c, meta, name, 100, 10, 1, []byte("{}"), usage)
 		require.Error(t, err)
 	}
-	_, _, err = quoteMCPTierRoundQuota(nil, meta, name, 1, 1, 1, nil, nil)
-	require.Error(t, err)
-	_, _, err = quoteMCPTierRoundQuota(c, nil, name, 1, 1, 1, nil, nil)
-	require.Error(t, err)
 	_, apiErr := reserveMCPRoundQuota(nil, nil, 1, 1, math.MaxInt64, 1, 0)
 	require.NotNil(t, apiErr)
 	require.Equal(t, http.StatusBadRequest, apiErr.StatusCode)

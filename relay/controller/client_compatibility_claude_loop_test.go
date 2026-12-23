@@ -295,10 +295,10 @@ func TestClientCompatibilityClaudeMCPExecutionPrecision(t *testing.T) {
 	var response anthropic.Response
 	require.NoError(t, json.Unmarshal([]byte(turn), &response))
 	response.Content[0].Input = map[string]any{"exact": json.Number("9007199254740995")}
-	calls, err := extractMCPToolCalls(&response, &mcpToolRegistry{candidatesByName: map[string][]mcp.ToolCandidate{"probe_a": {{}}}})
+	calls, err := claudeGatewayCalls(&response, &mcpToolRegistry{candidatesByName: map[string][]mcp.ToolCandidate{"probe_a": {{}}}})
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
-	encoded, err := json.Marshal(calls[0].Input)
+	encoded, err := json.Marshal(calls[0].Arguments)
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), "9007199254740995")
 	require.NotContains(t, string(encoded), "9007199254740993")

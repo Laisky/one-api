@@ -115,14 +115,17 @@ func TestProcessingRatesFundToolRounds(t *testing.T) {
 			BaseURL: host, ServiceTier: tier, StartTime: time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)}
 		metalib.Set2Context(c, info)
 		body := fmt.Appendf(nil, `{"model":%q,"input":"hello","max_output_tokens":10000}`, modelName)
-		held, apiErr := fundMCPRound(c, info, modelName, 1000, 10_000, 1, body, &relaymodel.Usage{}, 0, 0, 1)
+		loop := newMCPToolLoop(c, info, nil, 0)
+		loop.usage = &relaymodel.Usage{}
+		held, apiErr := loop.fund(mcpRound{body: body, model: modelName, promptTokens: 1000, maxOutput: 10_000, count: 1}, false)
 		require.Nil(t, apiErr)
 		require.Positive(t, held)
 
 		// A receipt that names no tier is priced at the requested one.
 		usage := &relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 10_000, TotalTokens: 11_000}
-		provider := resolvePricingAdaptor(info)
-		updateMCPRequestCostEstimate(c, info, usage, modelName, provider.GetModelRatio(modelName), nil, 1, nil, nil, provider)
+		input := channelTariff(c, info, modelName)
+		input.Usage = usage
+		updateMCPRequestCostEstimate(c, input)
 		recorded, err := model.GetCostByRequestId(requestID)
 		require.NoError(t, err)
 		t.Cleanup(func() {

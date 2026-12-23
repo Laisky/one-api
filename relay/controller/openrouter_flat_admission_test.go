@@ -160,12 +160,12 @@ func TestOpenRouterFlatMCPAndWebSocketAdmission(t *testing.T) {
 	c, _, _ := protocolContext(t, channeltype.OpenRouter, name, "/v1/responses", "{}", "", 1_000_000, 1, false, &local)
 	m := metalib.GetByContext(c)
 	m.OriginModelName, m.ActualModelName = name, name
-	round, aggregate, err := quoteMCPTierRoundQuota(c, m, name, 100_000, 1, 1, []byte(`{"messages":[{"role":"user","content":"hello"}]}`),
+	round, aggregate, err := quotePreparedRound(c, m, name, 100_000, 1, 1, []byte(`{"messages":[{"role":"user","content":"hello"}]}`),
 		&relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
 	require.NoError(t, err)
 	require.EqualValues(t, 500_020, round)
 	require.EqualValues(t, 100_025*5+8*20+11, aggregate)
-	_, _, err = quoteMCPTierRoundQuota(c, m, name, 100_000, 1, 1,
+	_, _, err = quotePreparedRound(c, m, name, 100_000, 1, 1,
 		[]byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"hello","prompt_cache_breakpoint":{"ttl":"12h"}}]}]}`), nil)
 	require.True(t, adaptor.IsUnbillableRequestControl(err))
 

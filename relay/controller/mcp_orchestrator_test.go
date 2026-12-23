@@ -205,8 +205,7 @@ func TestBuildToolResultMessage_ProjectsRawPayload(t *testing.T) {
 
 // TestApplyMCPToolCostDelta_NewUsage verifies MCP tool costs initialize usage when nil.
 func TestApplyMCPToolCostDelta_NewUsage(t *testing.T) {
-	summary := &model.ToolUsageSummary{TotalCost: 12}
-	updated := applyMCPToolCostDelta(nil, 0, summary)
+	updated := applyMCPToolCostDelta(nil, 12)
 	require.NotNil(t, updated)
 	require.Equal(t, int64(12), updated.ToolsCost)
 }
@@ -234,19 +233,17 @@ func TestRecordMCPToolUsage_QualifiedName(t *testing.T) {
 
 // TestApplyMCPToolCostDelta_Accumulates verifies MCP tool cost deltas accumulate on existing usage.
 func TestApplyMCPToolCostDelta_Accumulates(t *testing.T) {
-	summary := &model.ToolUsageSummary{TotalCost: 20}
 	usage := &relaymodel.Usage{PromptTokens: 3, CompletionTokens: 4, ToolsCost: 5}
-	updated := applyMCPToolCostDelta(usage, 12, summary)
+	updated := applyMCPToolCostDelta(usage, 8)
 	require.Equal(t, int64(13), updated.ToolsCost)
 	require.Equal(t, 7, updated.TotalTokens)
 }
 
 // TestApplyMCPToolCostDelta_NoChange verifies zero or negative deltas do not mutate usage.
 func TestApplyMCPToolCostDelta_NoChange(t *testing.T) {
-	summary := &model.ToolUsageSummary{TotalCost: 5}
 	usage := &relaymodel.Usage{ToolsCost: 7}
-	updated := applyMCPToolCostDelta(usage, 5, summary)
-	require.Equal(t, int64(7), updated.ToolsCost)
+	require.Equal(t, int64(7), applyMCPToolCostDelta(usage, 0).ToolsCost)
+	require.Equal(t, int64(7), applyMCPToolCostDelta(usage, -1).ToolsCost)
 }
 
 // TestEstimateMCPRoundPreConsumeQuota verifies per-round pre-consume estimation.
@@ -311,7 +308,7 @@ func TestMCPToolRegistry_RebuildRequestTools_UsesSelectedSchema(t *testing.T) {
 	caller := relaymodel.Tool{Type: "function", Function: &relaymodel.Function{Name: "caller"}}
 	registry.originalTools = []relaymodel.Tool{caller, request.Tools[0]}
 	registry.toolNameByIndex = map[int]string{1: "web_fetch"}
-	require.True(t, registry.setSelectedCandidate("web_fetch", 0))
+	registry.selectedIndex["web_fetch"] = 0
 	require.NoError(t, registry.rebuildRequestTools(request))
 	require.Len(t, request.Tools, 2)
 	require.Equal(t, caller, request.Tools[0])

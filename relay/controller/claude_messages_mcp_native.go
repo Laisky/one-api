@@ -96,49 +96,32 @@ func (r *mcpToolRegistry) bindClaudeNames(c *gin.Context, request *ClaudeMessage
 	}
 }
 
-// offerNextClaudeSchema replaces a declared gateway tool by the version of the next
-// server, whose schema the arguments of the last call did not satisfy. Parameters:
-// request is the current turn, failure the execution error, and executed the calls
-// that must not run twice, from which the refused ones are removed. Returns: whether
-// Claude must be asked again, or an error when the schema cannot be read.
-func (r *mcpToolRegistry) offerNextClaudeSchema(request *ClaudeMessagesRequest, failure error, executed map[string]struct{}) (bool, error) {
-	var mismatch *mcpToolSchemaMismatchError
-	if !errors.As(failure, &mismatch) || !r.setSelectedCandidate(mismatch.ToolName, mismatch.CandidateIndex) {
-		return false, nil
-	}
+// offerNextClaudeSchema replaces the called gateway tool in request by the version of the
+// server that mismatch selects. Returns: an error when its schema cannot be read.
+func (r *mcpToolRegistry) offerNextClaudeSchema(request *ClaudeMessagesRequest, mismatch *mcpToolSchemaMismatchError) error {
 	for index, name := range r.toolNameByIndex {
 		if name != mismatch.ToolName {
 			continue
 		}
 		next, err := buildFunctionToolFromMCP(r.candidatesByName[name][mismatch.CandidateIndex])
 		if err != nil {
-			return false, errors.Wrap(err, "build function tool from MCP")
+			return errors.Wrap(err, "build function tool from MCP")
 		}
 		tool := claudeFunctionTool(next.Function)
 		tool.Name, tool.DeferLoading = request.Tools[index].Name, request.Tools[index].DeferLoading
 		request.Tools[index] = tool
 	}
-	for _, id := range mismatch.CallIDs {
-		delete(executed, id)
-	}
-	return true, nil
+	return nil
 }
 
 // releaseClaudeToolChoice lets the model answer once it made a forced call: forcing
 // it again would end every request at the round limit. Parameters: choice is the
-// tool_choice of the finished round and calls are the tools it called. Returns: the
+// tool_choice of the finished round and called lists the tools it called. Returns: the
 // choice of the next round, which keeps the parallel-call setting, and which is choice
 // itself while the tool it names was not called.
-func releaseClaudeToolChoice(choice any, calls []claudeMCPToolCall) any {
+func releaseClaudeToolChoice(choice any, called []string) any {
 	forced, ok := choice.(map[string]any)
-	if !ok || (forced["type"] != "tool" && forced["type"] != "any") {
-		return choice
-	}
-	called := make([]string, 0, len(calls))
-	for _, call := range calls {
-		called = append(called, call.Name)
-	}
-	if !forcedToolCalled(forced, called) {
+	if !ok || (forced["type"] != "tool" && forced["type"] != "any") || !forcedToolCalled(forced, called) {
 		return choice
 	}
 	released := map[string]any{"type": "auto"}
@@ -192,10 +175,10 @@ func receiveClaudeSDKRound(c *gin.Context, meta *metalib.Meta, provider adaptor.
 			(usage == nil && !c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)) {
 			return nil, nil, failure
 		}
-		return nil, retainMCPAcceptedUsage(usage, "incomplete_claude_mcp_usage_after_accepted_upstream"), failure
+		return nil, retainMCPAcceptedUsage(usage, incompleteClaudeRound), failure
 	}
 	if usage == nil {
-		usage = retainMCPAcceptedUsage(nil, "incomplete_claude_mcp_usage_after_accepted_upstream")
+		usage = retainMCPAcceptedUsage(nil, incompleteClaudeRound)
 	}
 	return capture.BodyBytes(), usage, nil
 }

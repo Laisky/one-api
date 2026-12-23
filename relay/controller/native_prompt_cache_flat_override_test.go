@@ -149,7 +149,7 @@ func TestNativePromptCacheFlatOverrideFollowUpQuotes(t *testing.T) {
 	c, _, _ := protocolContext(t, channeltype.OpenAI, name, "/v1/responses", "{}", "", 1_000_000, 1, false, &local)
 	m := metalib.GetByContext(c)
 	m.OriginModelName, m.ActualModelName = name, name
-	round, aggregate, err := quoteMCPTierRoundQuota(c, m, name, 100_000, 1, 1,
+	round, aggregate, err := quotePreparedRound(c, m, name, 100_000, 1, 1,
 		[]byte(`{"model":"gpt-5.6-sol","input":[{"role":"user","content":"hello"}]}`),
 		&relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
 	require.NoError(t, err)
