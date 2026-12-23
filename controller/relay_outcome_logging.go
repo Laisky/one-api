@@ -69,8 +69,8 @@ func (o *relayOutcomeObservation) logFinal(c *gin.Context) {
 }
 
 // relayObservedRetryStop describes existing loop guards without changing their decisions or interpreting billing flags as durable settlement.
-func relayObservedRetryStop(c *gin.Context, allowed bool) string {
-	if !allowed || c.GetInt(ctxkey.SpecificChannelId) != 0 {
+func relayObservedRetryStop(c *gin.Context) string {
+	if c.GetInt(ctxkey.SpecificChannelId) != 0 {
 		return "policy_veto"
 	}
 	if videoReplayUnsafe(c) {
