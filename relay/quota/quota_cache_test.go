@@ -399,7 +399,7 @@ func TestComputeEmbeddingPromptCostUsesModalityTokenRatios(t *testing.T) {
 func TestComputeUnknownModelFallbackUsesQuotaUnits(t *testing.T) {
 	t.Parallel()
 
-	modelRatio := pricing.GetModelRatioWithThreeLayers("unknown-billing-model", nil, nil)
+	modelRatio := pricing.ResolveModelRatioAt("unknown-billing-model", nil, nil, nil, time.Now().UTC())
 	require.Equal(t, 2.5*0.5, modelRatio)
 
 	usage := &relaymodel.Usage{

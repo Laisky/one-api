@@ -55,8 +55,7 @@ func TestOperatorTariffPolicyGatesEveryTariffLayer(t *testing.T) {
 			_, found = ResolveImagePricing(name, nil, tc.provider, at)
 			require.False(t, found)
 			require.Equal(t, VideoTariff{}, ResolveVideoTariff(name, nil, tc.provider, at))
-			require.Equal(t, 2.5*billingratio.MilliTokensUsd, GetModelRatioWithThreeLayers(name, nil, tc.provider))
-			require.Equal(t, 1.0, GetCompletionRatioWithThreeLayers(name, nil, tc.provider))
+			require.Equal(t, 1.0, ResolveCompletionRatioAt(name, nil, nil, tc.provider, at))
 			require.Equal(t, 2.5*billingratio.MilliTokensUsd, ResolveModelRatioAt(name, nil, nil, tc.provider, at))
 
 			// Published limits stay available as conservative admission bounds.

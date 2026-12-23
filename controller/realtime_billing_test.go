@@ -142,7 +142,7 @@ func TestRealtimeSessionPrices(t *testing.T) {
 			}
 			for kind, usage := range map[string]*rmodel.Usage{"plain": tc.tokens.usage(), "ledger": tc.tokens.ledger(t)} {
 				input := quotautil.ComputeInput{Usage: usage, ModelName: tc.model, GroupRatio: group, PricingAdaptor: provider,
-					ModelRatio: pricing.GetModelRatioWithThreeLayers(tc.model, nil, provider)}
+					ModelRatio: pricing.ResolveModelRatioAt(tc.model, nil, nil, provider, time.Now().UTC())}
 				result := computeRealtimeSessionQuota(input, nil)
 				require.Equal(t, tc.want, result.TotalQuota, kind)
 				require.Zero(t, usage.ToolsCost, "%s: a price must not be added to the usage", kind)
@@ -225,7 +225,7 @@ func TestRealtimeReservationPrice(t *testing.T) {
 		{"gpt-4o-transcribe", 1, 1_200*3 + 2_400*6},
 		{"gpt-realtime-1.5", 0, 0},
 	} {
-		ratio := pricing.GetModelRatioWithThreeLayers(tc.model, nil, provider)
+		ratio := pricing.ResolveModelRatioAt(tc.model, nil, nil, provider, time.Now().UTC())
 		require.Equal(t, tc.want, estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: tc.model, ModelRatio: ratio, GroupRatio: tc.group, PricingAdaptor: provider}), "%s for group %g", tc.model, tc.group)
 	}
 }

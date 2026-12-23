@@ -79,8 +79,6 @@ func TestNativeOnlyModelsNeverBorrowGlobalTariff(t *testing.T) {
 				"%s on %s: ResolveModelRatioAt disagrees with the adaptor", name, provider.GetChannelName())
 			require.Equal(t, provider.GetCompletionRatio(name), pricing.ResolveCompletionRatioAt(name, nil, nil, provider, now),
 				"%s on %s: ResolveCompletionRatioAt disagrees with the adaptor", name, provider.GetChannelName())
-			require.Equal(t, provider.GetModelRatio(name), pricing.GetModelRatioWithThreeLayers(name, nil, provider))
-			require.Equal(t, provider.GetCompletionRatio(name), pricing.GetCompletionRatioWithThreeLayers(name, nil, provider))
 
 			// The operator's channel tariff stays the first, authoritative layer.
 			cfg, found := pricing.ResolveModelConfigRatioOnly(name, operator, provider, now)

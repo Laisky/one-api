@@ -45,7 +45,7 @@ func GetModelRatio(actualModelName string, channelType int) float64 {
 
 // GetModelRatioWithChannel - LEGACY FUNCTION
 // This function is deprecated and should only be used for legacy compatibility.
-// New code should use the three-layer approach directly via pricing.GetModelRatioWithThreeLayers()
+// New code should use the three-layer approach directly via pricing.ResolveModelRatioAt()
 //
 // This function now implements the three-layer system for backward compatibility:
 // 1. Channel-specific overrides (highest priority)
@@ -77,12 +77,12 @@ func GetModelRatioWithChannel(actualModelName string, channelType int, channelMo
 	// Layer 2: Try adapter pricing (if available)
 	// Note: We can't import relay package here due to import cycles,
 	// so we skip this layer in the legacy function.
-	// Modern code should use pricing.GetModelRatioWithThreeLayers() instead.
+	// Modern code should use pricing.ResolveModelRatioAt() instead.
 
 	// Layer 3: Try global pricing (if available)
 	// Note: We can't import pricing package here due to import cycles,
 	// so we skip this layer in the legacy function.
-	// Modern code should use pricing.GetModelRatioWithThreeLayers() instead.
+	// Modern code should use pricing.ResolveModelRatioAt() instead.
 
 	// Final fallback: reasonable default
 	logger.Logger.Warn(fmt.Sprintf("Legacy pricing fallback for model %s (channel type: %d), consider migrating to three-layer pricing", actualModelName, channelType))
@@ -96,7 +96,7 @@ func GetCompletionRatio(name string, channelType int) float64 {
 
 // GetCompletionRatioWithChannel - LEGACY FUNCTION
 // This function is deprecated and should only be used for legacy compatibility.
-// New code should use the three-layer approach directly via pricing.GetCompletionRatioWithThreeLayers()
+// New code should use the three-layer approach directly via pricing.ResolveCompletionRatioAt()
 //
 // This function now implements the three-layer system for backward compatibility:
 // 1. Channel-specific overrides (highest priority)
@@ -130,12 +130,12 @@ func GetCompletionRatioWithChannel(name string, channelType int, channelCompleti
 	// Layer 2: Try adapter pricing (if available)
 	// Note: We can't import relay package here due to import cycles,
 	// so we skip this layer in the legacy function.
-	// Modern code should use pricing.GetCompletionRatioWithThreeLayers() instead.
+	// Modern code should use pricing.ResolveCompletionRatioAt() instead.
 
 	// Layer 3: Try global pricing (if available)
 	// Note: We can't import pricing package here due to import cycles,
 	// so we skip this layer in the legacy function.
-	// Modern code should use pricing.GetCompletionRatioWithThreeLayers() instead.
+	// Modern code should use pricing.ResolveCompletionRatioAt() instead.
 
 	// Final fallback: reasonable default
 	logger.Logger.Warn(fmt.Sprintf("completion ratio not found for model: %s (channel type: %d), using default value 1, consider migrating to three-layer pricing", name, channelType))

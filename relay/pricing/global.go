@@ -210,18 +210,6 @@ func globalValue[T any](modelName string, read func(adaptor.ModelConfig) T) (val
 	return value, exists
 }
 
-// GetGlobalModelRatio returns the global model ratio for a given model
-// and a boolean indicating whether the model exists in global pricing.
-func GetGlobalModelRatio(modelName string) (float64, bool) {
-	return globalValue(modelName, inputRatio.config)
-}
-
-// GetGlobalCompletionRatio returns the global completion ratio for a given model
-// and a boolean indicating whether the model exists in global pricing.
-func GetGlobalCompletionRatio(modelName string) (float64, bool) {
-	return globalValue(modelName, completionRatio.config)
-}
-
 // GetGlobalModelPricing returns a copy of the entire global pricing map
 func GetGlobalModelPricing() map[string]adaptor.ModelConfig {
 	globalPricingManager.mu.RLock()
@@ -336,19 +324,6 @@ func (p scalarPrice) at(modelName string, channelConfigs map[string]model.ModelC
 		return p.config(cfg)
 	}
 	return p.fromLayers(modelName, overrides, provider)
-}
-
-// GetModelRatioWithThreeLayers returns the input ratio of modelName from the channel's
-// scalar overrides, the provider's defaults, the global catalog or a default of 2.5 USD
-// per million tokens, in this order.
-func GetModelRatioWithThreeLayers(modelName string, channelOverrides map[string]float64, adaptor adaptor.Adaptor) float64 {
-	return inputRatio.fromLayers(modelName, channelOverrides, adaptor)
-}
-
-// GetCompletionRatioWithThreeLayers returns the completion ratio of modelName from the
-// same layers as GetModelRatioWithThreeLayers, or 1.
-func GetCompletionRatioWithThreeLayers(modelName string, channelOverrides map[string]float64, adaptor adaptor.Adaptor) float64 {
-	return completionRatio.fromLayers(modelName, channelOverrides, adaptor)
 }
 
 // ResolveModelRatioAt resolves a model ratio while honoring time-of-day model configs.
