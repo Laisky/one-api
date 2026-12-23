@@ -9,16 +9,11 @@ import (
 // tariff is a session-duration price.
 const durationTokenReceiptIssue = "token receipt for duration-priced model"
 
-// durationPricedTokenReceipt reports whether a token-path settlement would
-// otherwise treat a duration-priced model's missing token price as free. A
-// model priced only per session second (audio usd_per_second or
-// paused_usd_per_second or video_input_usd_per_second, no token ratio) has no
-// token tariff: its zero ratio
-// is missing pricing, never an authoritative free price. Parameters: input is
-// the settlement input and usedModelRatio the resolved token input ratio.
-// Returns: true when the receipt carries tokens, no token ratio applies, the
-// group is not authoritatively free, no explicit flat channel ratio was set,
-// and the resolved audio tariff is duration-priced.
+// durationPricedTokenReceipt reports whether a receipt has tokens of a model that is
+// priced only per session second. Its zero token ratio is then a missing price, never a
+// free one, unless the group or an explicit flat channel ratio makes it free.
+// Parameters: input is the settlement input and usedModelRatio the resolved token input
+// ratio.
 func durationPricedTokenReceipt(input ComputeInput, usedModelRatio float64) bool {
 	if usedModelRatio != 0 || input.GroupRatio == 0 || input.Usage == nil {
 		return false

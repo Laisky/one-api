@@ -48,8 +48,9 @@ type audioTokenPrices struct {
 
 // resolveAudioTokenPrices returns what audio tokens cost next to text. Parameters:
 // input selects the tariff and text holds the prices of the same receipt's text
-// tokens, so tiers, processing and the group apply to audio alike. Returns: the
-// audio prices. A tariff states audio input as a multiple of text input and audio
+// tokens, so tiers, processing and the group apply to audio alike.
+//
+// A tariff states audio input as a multiple of text input and audio
 // output as a multiple of audio input. Without a stated price, a catalog entry
 // that lists audio input prices it like text, and one whose only output is audio
 // states its output price for it. Any other model pays the default audio ratios, and

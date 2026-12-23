@@ -239,16 +239,11 @@ func channelSupportsResponseWebSocket(channel *model.Channel, relayMode int, isR
 
 // Distribute returns the middleware that selects the upstream channel for a relay
 // request (an admin-pinned channel, a Responses affinity binding, or the shared
-// priority/endpoint selection) and binds its context. Two model-less WebSocket
-// handshakes, pinned or not, continue without a channel. GPT-Live is flagged with
-// ctxkey.LiveDeferredChannelSelection and its handler selects the channel via
-// SelectLiveSessionChannel after reading session.start; Responses is flagged with
-// ctxkey.ResponseWSDeferredChannelSelection, and SelectResponseWebSocketChannel
-// follows the first response.create. GPT-Live WebRTC session creation (POST
-// /v1/live/sessions) and its Instant Connect tickets (POST /v1/live/connections)
-// carry their model in the body and take the normal selection path, limited to
-// channels serving the live endpoint.
-// Returns: the gin handler.
+// priority/endpoint selection) and binds its context. Two WebSocket handshakes name no
+// model and continue without a channel, pinned or not: the GPT-Live handler calls
+// SelectLiveSessionChannel after session.start (ctxkey.LiveDeferredChannelSelection),
+// the Responses handler SelectResponseWebSocketChannel after the first response.create
+// (ctxkey.ResponseWSDeferredChannelSelection).
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		lg := gmw.GetLogger(c)
@@ -371,26 +366,12 @@ func Distribute() func(c *gin.Context) {
 	}
 }
 
-// selectChannelForRequest selects a channel for an unpinned relay request using
-// the shared distribution policy: the highest-priority tier first, then the
-// lower tiers, skipping candidates that do not serve the relay mode's endpoint
-// or the Response API WebSocket transport. Distribute and
-// SelectLiveSessionChannel both use it so the policy has one implementation.
-//
-// Parameters:
-//   - c: current gin context; supplies the request logger, the request context
-//     and the requested model used by endpoint filtering.
-//   - userGroup: caller's resolved group.
-//   - requestModel: requested model; empty only for a model-less Response API
-//     WebSocket handshake, which selects by group and endpoint instead.
-//   - relayMode: resolved relay mode, used for endpoint filtering.
-//   - isResponseWSHandshake: whether the request is a Response API WebSocket handshake.
-//   - tried: channel ids that must not be selected again; nil excludes none.
-//
-// Returns:
-//   - *model.Channel: the selected channel.
-//   - error: an errkind.ConfigErr "No available channels for Model %s under
-//     Group %s" when no tier yields an eligible channel.
+// selectChannelForRequest selects a channel for an unpinned relay request: the
+// highest-priority tier first, then the lower ones, skipping channels that do not serve
+// the endpoint of relayMode or the Responses WebSocket. Parameters: c carries the
+// request, userGroup is the caller's group, requestModel may be empty only when
+// isResponseWSHandshake is set, and tried lists channel IDs that must not be selected
+// again. Returns: the channel, or an errkind.ConfigErr when no channel is eligible.
 func selectChannelForRequest(c *gin.Context, userGroup, requestModel string, relayMode int, isResponseWSHandshake bool, tried map[int]bool) (*model.Channel, error) {
 	lg := gmw.GetLogger(c)
 	selectTier := func(ignoreFirstPriority bool, exclude map[int]bool) (*model.Channel, error) {
@@ -404,7 +385,6 @@ func selectChannelForRequest(c *gin.Context, userGroup, requestModel string, rel
 				return nil, errors.Wrap(err, "select channel from cache")
 			}
 
-			// Check endpoint support
 			if !channelSupportsEndpointWithContext(c, candidate, relayMode) {
 				exclude[candidate.Id] = true
 				lg.Debug("channel skipped - does not support requested endpoint",

@@ -186,14 +186,8 @@ type liveWebRTCSessionModel struct {
 
 // isLiveWebRTCSessionCreate reports whether the request creates a GPT-Live
 // WebRTC session (POST /v1/live/sessions) or a ticket for one
-// (POST /v1/live/connections). The router does not redirect or serve a trailing
-// slash, so the path must match exactly.
-//
-// Parameters:
-//   - c: current gin context.
-//
-// Returns:
-//   - bool: true for a POST on exactly one of the two paths.
+// (POST /v1/live/connections). The path must match exactly, because the router serves no
+// trailing slash. Parameters: c is the request context.
 func isLiveWebRTCSessionCreate(c *gin.Context) bool {
 	if c == nil || c.Request == nil || c.Request.URL == nil {
 		return false
@@ -217,15 +211,9 @@ func isRealtimeCall(c *gin.Context) bool {
 // The model must be named exactly once with its canonical spelling, because
 // encoding/json folds key case and keeps the last duplicate while the provider
 // reads exact keys; otherwise the token allow-list and channel selection could
-// check a different model than the one the provider creates.
-//
-// Parameters:
-//   - c: current gin context of a request matched by isLiveWebRTCSessionCreate.
-//
-// Returns:
-//   - string: the session model, never empty on success.
-//   - error: when the body is not a JSON object, session is not an object,
-//     a key is ambiguous, or session.model is missing, blank or padded.
+// check a different model than the one the provider creates. Parameters: c is a request
+// matched by isLiveWebRTCSessionCreate. Returns: the model, never empty, or an error for
+// a malformed body, an ambiguous key or a missing, blank or padded model.
 func getLiveWebRTCSessionModel(c *gin.Context) (string, error) {
 	requestBody, err := common.GetRequestBody(c)
 	if err != nil {

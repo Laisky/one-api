@@ -302,16 +302,12 @@ func (p toolPolicy) checkPrice(name, tool, modelName string) error {
 }
 
 // PriceHostedToolCalls prices provider-hosted tool work that already ran.
-// Parameters: ctx carries request correlation, source identifies the channel and
-// provider, modelName is the provider's model, counts holds units by name, and
-// groupRatio multiplies the price. Names are BuiltinWebSearch,
-// BuiltinWebSearchPreview, BuiltinFileSearch, BuiltinCodeInterpreter,
-// BuiltinShell (one 20-minute session of a 1 GB container; ContainerToolName
-// names larger ones) and BuiltinImageGeneration (one image of unknown token use,
-// priced as the most expensive one). Returns: the quota, its split by name, and
-// an error naming every tool that has no price. The quota always covers the
-// priced tools, including tools the whitelist excludes, because the provider has
-// charged for them.
+// Parameters: source identifies the channel and provider, modelName is the provider's
+// model, counts holds units by price name (a BuiltinShell unit is one 20-minute session
+// of a 1 GB container, a BuiltinImageGeneration unit the most expensive image), and
+// groupRatio multiplies the price. Returns: the quota, its split by name, and an error
+// naming every tool that has no price. The quota always covers the priced tools,
+// including those that the whitelist excludes, because the provider has charged for them.
 func PriceHostedToolCalls(ctx context.Context, source HostedToolPolicy, modelName string, counts map[string]int64, groupRatio float64) (int64, map[string]int64, error) {
 	if len(counts) == 0 {
 		return 0, map[string]int64{}, nil
