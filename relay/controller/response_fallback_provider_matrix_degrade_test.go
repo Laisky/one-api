@@ -102,9 +102,8 @@ func TestResponseFallbackProviderMatrixWebSearchUnadmitted(t *testing.T) {
 
 // TestResponseFallbackProviderMatrixWebSearchForwarded is the contrast to the
 // Bedrock drop: the Claude platforms that run and meter Claude web search
-// forward the same Codex declaration as exactly one server tool of their
-// documented version (dynamic web_search_20260209 for first-party Claude
-// 4.6+, basic web_search_20250305 on Foundry and Vertex) with max_uses 10,
+// forward the same Codex declaration as exactly one server tool of the basic
+// version, whose answers carry the citations OpenAI promises, with max_uses 10,
 // keep the whole flattened catalog, reserve the search allowance before
 // dispatch and refund it on a receipt reporting zero searches. Anthropic and
 // Vertex price web search by default; Foundry needs the operator price.
@@ -113,7 +112,7 @@ func TestResponseFallbackProviderMatrixWebSearchForwarded(t *testing.T) {
 		name, toolType string
 		priced         bool
 	}{
-		{name: "anthropic", toolType: "web_search_20260209"},
+		{name: "anthropic", toolType: "web_search_20250305"},
 		{name: "azure_foundry_claude", toolType: "web_search_20250305", priced: true},
 		{name: "vertex_claude", toolType: "web_search_20250305"},
 	} {

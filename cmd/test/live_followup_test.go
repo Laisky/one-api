@@ -9,12 +9,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestExpectedLiveTokensDoesNotDoubleCountUnallocatedThinking verifies that the
-// settlement oracle does not count thoughts twice when response details are missing.
+// TestExpectedLiveTokensChargesThinkingOnce verifies that the settlement oracle adds
+// thoughts to the response exactly once, as Google documents totalTokenCount, also when
+// the reported total leaves them out or the response details are incomplete.
 // Parameters: t owns the test. Returns: none.
-func TestExpectedLiveTokensDoesNotDoubleCountUnallocatedThinking(t *testing.T) {
+func TestExpectedLiveTokensChargesThinkingOnce(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{
+		`{"promptTokenCount":100,"responseTokenCount":100,"totalTokenCount":250,"thoughtsTokenCount":50}`,
 		`{"promptTokenCount":100,"responseTokenCount":100,"totalTokenCount":200,"thoughtsTokenCount":50}`,
 		`{"promptTokenCount":100,"responseTokenCount":100,"totalTokenCount":200,"thoughtsTokenCount":50,"responseTokensDetails":[{"modality":"TEXT","tokenCount":20},{"modality":"AUDIO","tokenCount":30}]}`,
 		`{"promptTokenCount":100,"responseTokenCount":100,"totalTokenCount":200,"thoughtsTokenCount":50,"responseTokensDetails":[{"modality":"FUTURE_MODALITY","tokenCount":100}]}`,
@@ -24,7 +26,7 @@ func TestExpectedLiveTokensDoesNotDoubleCountUnallocatedThinking(t *testing.T) {
 		prompt, completion, err := expectedLiveTokens([]map[string]any{usage})
 		require.NoError(t, err)
 		require.EqualValues(t, 100, prompt)
-		require.EqualValues(t, 100, completion)
+		require.EqualValues(t, 150, completion)
 	}
 }
 

@@ -3,7 +3,8 @@ package controller
 import (
 	"context"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,165 +20,99 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
-// mcpToolSchemaMismatchError signals that tool arguments do not satisfy a fallback tool schema.
+// mcpToolSchemaMismatchError reports a call whose arguments do not satisfy the schema of
+// the next server, so the provider has to call the tool again with that schema.
 type mcpToolSchemaMismatchError struct {
-	ToolName       string
-	CandidateIndex int
-	CallIDs        []string
-	Reason         string
+	ToolName       string // registry key of the tool
+	CandidateIndex int    // the next server
+	CallID         string
 }
 
 // Error returns the error message.
 func (e *mcpToolSchemaMismatchError) Error() string {
-	if e == nil {
-		return "mcp tool schema mismatch"
-	}
-	return fmt.Sprintf("mcp tool schema mismatch for %s: %s", e.ToolName, e.Reason)
+	return fmt.Sprintf("mcp tool schema mismatch for %s: arguments do not satisfy schema", e.ToolName)
 }
 
-// selectedCandidateIndex returns the selected candidate index for a tool.
-func (r *mcpToolRegistry) selectedCandidateIndex(name string) int {
-	if r == nil || name == "" {
-		return 0
-	}
-	if idx, ok := r.selectedIndex[name]; ok {
-		return idx
-	}
-	return 0
-}
-
-// setSelectedCandidate updates the selected candidate index and reports if it changed.
-func (r *mcpToolRegistry) setSelectedCandidate(name string, index int) bool {
-	if r == nil || name == "" {
-		return false
-	}
-	if index < 0 {
-		index = 0
-	}
-	current, ok := r.selectedIndex[name]
-	if ok && current == index {
-		return false
-	}
-	r.selectedIndex[name] = index
-	return true
-}
-
-// rebuildRequestTools rebuilds request tool definitions using the selected MCP candidates.
+// rebuildRequestTools declares the gateway tools of request with the schemas of their
+// selected servers. It returns an error when a schema cannot be read.
 func (r *mcpToolRegistry) rebuildRequestTools(request *relaymodel.GeneralOpenAIRequest) error {
-	if r == nil || request == nil {
-		return errors.New("mcp registry or request is nil")
-	}
-	if len(r.originalTools) == 0 {
-		return nil
-	}
-	updated := make([]relaymodel.Tool, 0, len(r.originalTools))
-	// Several discovered tools have type "function". Only replace slots the
-	// planner owns, even if a caller function has a similar name or type.
-	for i, tool := range r.originalTools {
-		name := r.toolNameByIndex[i]
-		if name == "" {
-			updated = append(updated, tool)
-			continue
-		}
-		candidates := r.candidatesByName[name]
-		if len(candidates) == 0 {
-			updated = append(updated, tool)
-			continue
-		}
-		idx := r.selectedCandidateIndex(name)
-		if idx < 0 || idx >= len(candidates) {
-			idx = 0
-		}
-		functionTool, err := buildFunctionToolFromMCP(candidates[idx])
+	tools := slices.Clone(r.originalTools)
+	for index, name := range r.toolNameByIndex {
+		function, err := buildFunctionToolFromMCP(r.candidatesByName[name][r.selectedIndex[name]])
 		if err != nil {
 			return errors.Wrap(err, "build function tool from MCP")
 		}
-		if r.discoveryNames != nil && tool.Function != nil {
+		if declared := tools[index].Function; r.discoveryNames != nil && declared != nil {
 			// A schema retry changes the server, not the declared wire identity.
-			functionTool.Function.Name = tool.Function.Name
+			function.Function.Name = declared.Name
 		}
-		updated = append(updated, functionTool)
+		function.CacheControl = tools[index].CacheControl
+		tools[index] = function
 	}
-	request.Tools = updated
+	request.Tools = tools
 	return nil
 }
 
-// callMCPToolWithFallback executes MCP tool calls with schema-aware fallback handling.
-func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, nameKey string, args map[string]any, candidates []mcp.ToolCandidate, startIndex int, callIDs []string) (mcp.ToolCandidate, *mcp.CallToolResult, error) {
-	if len(candidates) == 0 {
-		return mcp.ToolCandidate{}, nil, errors.New("no mcp tool candidates available")
-	}
-	if startIndex < 0 || startIndex >= len(candidates) {
-		startIndex = 0
-	}
+// callMCPToolWithFallback runs a tool on its selected server, and on the next ones while
+// the servers refuse the call and its arguments satisfy their schemas. Parameters: key is
+// the registry key of the tool, args are the arguments of the call and callID its trimmed
+// ID. Returns: the server that answered with its result, or an error, which is a
+// *mcpToolSchemaMismatchError when the next server needs other arguments and a
+// *mcp.ToolExecutionUncertainError when the returned server may have run the tool.
+func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, key string, args map[string]any, callID string) (mcp.ToolCandidate, *mcp.CallToolResult, error) {
 	lg := gmw.GetLogger(c)
-	var lastErr error
-	for idx := startIndex; idx < len(candidates); idx++ {
-		candidate := candidates[idx]
-		if candidate.Tool == nil {
-			continue
+	candidates, selected := registry.candidatesByName[key], registry.selectedIndex[key]
+	lastErr := errors.New("no candidates executed")
+	for index := selected; index < len(candidates); index++ {
+		candidate := candidates[index]
+		match, err := validateMCPToolArguments(args, candidate)
+		if err != nil {
+			if index > selected {
+				return mcp.ToolCandidate{}, nil, errors.Wrap(err, "validate fallback mcp tool arguments")
+			}
+			return mcp.ToolCandidate{}, nil, errors.Wrap(err, "validate mcp tool arguments")
 		}
-		if idx == startIndex {
-			match, matchErr := validateMCPToolArguments(args, candidate)
-			if matchErr != nil {
-				return mcp.ToolCandidate{}, nil, errors.Wrap(matchErr, "validate mcp tool arguments")
-			}
-			if !match {
-				lg.Debug("mcp tool arguments do not satisfy selected schema",
-					zap.String("tool", nameKey),
-					zap.Int("server_id", candidate.ServerID),
-					zap.String("server_label", candidate.ServerLabel),
-					zap.Strings("argument_keys", argumentKeys(args)),
-					zap.String("schema_signature", candidate.Signature),
-				)
-			}
-		} else {
-			match, matchErr := validateMCPToolArguments(args, candidate)
-			if matchErr != nil {
-				return mcp.ToolCandidate{}, nil, errors.Wrap(matchErr, "validate fallback mcp tool arguments")
-			}
-			if !match {
-				lg.Debug("mcp fallback candidate schema mismatch",
-					zap.String("tool", nameKey),
-					zap.Int("candidate_index", idx),
-					zap.Int("server_id", candidate.ServerID),
-					zap.String("server_label", candidate.ServerLabel),
-					zap.Strings("argument_keys", argumentKeys(args)),
-					zap.String("schema_signature", candidate.Signature),
-				)
-				return mcp.ToolCandidate{}, nil, errors.WithStack(&mcpToolSchemaMismatchError{
-					ToolName:       nameKey,
-					CandidateIndex: idx,
-					CallIDs:        filterCallIDs(callIDs),
-					Reason:         "arguments do not satisfy schema",
-				})
+		if !match {
+			lg.Debug("mcp tool arguments do not satisfy the schema of a server",
+				zap.String("tool", key),
+				zap.Int("candidate_index", index),
+				zap.Int("server_id", candidate.ServerID),
+				zap.String("server_label", candidate.ServerLabel),
+				zap.Strings("argument_keys", argumentKeys(args)),
+				zap.String("schema_signature", candidate.Signature),
+			)
+			// The selected server judges the arguments itself.
+			if index > selected {
+				return mcp.ToolCandidate{}, nil, errors.WithStack(&mcpToolSchemaMismatchError{ToolName: key, CandidateIndex: index, CallID: callID})
 			}
 		}
-
-		selected, result, err := invokeMCPTool(c, registry, nameKey, candidate, args)
+		result, err := invokeMCPTool(c, candidate, args)
 		if err == nil {
-			return selected, result, nil
+			return candidate, result, nil
 		}
 		lastErr = err
+		var uncertain *mcp.ToolExecutionUncertainError
+		if errors.As(err, &uncertain) {
+			return candidate, nil, errors.Wrap(err, "mcp tool call has no reliable answer")
+		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			break
 		}
 	}
-	if lastErr == nil {
-		return mcp.ToolCandidate{}, nil, errors.New("mcp tool call failed: no candidates executed")
-	}
 	return mcp.ToolCandidate{}, nil, errors.Wrap(lastErr, "mcp tool call failed after retries")
 }
 
-// invokeMCPTool sends an MCP tool call to the selected server.
-func invokeMCPTool(c *gin.Context, registry *mcpToolRegistry, nameKey string, candidate mcp.ToolCandidate, args map[string]any) (mcp.ToolCandidate, *mcp.CallToolResult, error) {
-	server := resolveServerByID(candidate.ServerID)
-	if server == nil {
-		return mcp.ToolCandidate{}, nil, errors.New("mcp server not loaded")
-	}
-	headers := registry.requestHeaders[nameKey]
+// invokeMCPTool calls a tool with args on the server of candidate and records the call in
+// the trace of the request. It returns the result or a transport error.
+func invokeMCPTool(c *gin.Context, candidate mcp.ToolCandidate, args map[string]any) (*mcp.CallToolResult, error) {
 	lg := gmw.GetLogger(c)
-	client := mcp.NewStreamableHTTPClientWithLogger(server, headers, time.Duration(config.MCPToolCallTimeoutSec)*time.Second, lg)
+	server, err := model.GetMCPServerByID(candidate.ServerID)
+	if err != nil {
+		// The reason stays in the log: the returned text reaches the client.
+		lg.Warn("load mcp server failed", zap.Int("server_id", candidate.ServerID), zap.Error(err))
+		return nil, errors.New("mcp server not loaded")
+	}
+	client := mcp.NewStreamableHTTPClientWithLogger(server, nil, time.Duration(config.MCPToolCallTimeoutSec)*time.Second, lg)
 	lg.Debug("invoking mcp tool",
 		zap.String("tool", candidate.Tool.Name),
 		zap.Int("server_id", candidate.ServerID),
@@ -196,10 +131,7 @@ func invokeMCPTool(c *gin.Context, registry *mcpToolRegistry, nameKey string, ca
 		DurationMs:  end - start,
 		IsError:     err != nil,
 	})
-	if err != nil {
-		return mcp.ToolCandidate{}, nil, errors.Wrapf(err, "call mcp tool %q on server %d", candidate.Tool.Name, candidate.ServerID)
-	}
-	return candidate, result, nil
+	return result, errors.Wrapf(err, "call mcp tool %q on server %d", candidate.Tool.Name, candidate.ServerID)
 }
 
 // validateMCPToolArguments validates tool arguments against the candidate schema.
@@ -220,25 +152,49 @@ func validateMCPToolArguments(args map[string]any, candidate mcp.ToolCandidate) 
 
 // argumentKeys returns sorted argument keys for logging.
 func argumentKeys(args map[string]any) []string {
-	if len(args) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(args))
-	for key := range args {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(args))
 }
 
-// filterCallIDs removes empty call IDs.
-func filterCallIDs(ids []string) []string {
-	filtered := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if strings.TrimSpace(id) == "" {
-			continue
-		}
-		filtered = append(filtered, id)
+// releaseChatToolChoice lets the model answer once it made a forced call: forcing it
+// again would buy rounds until the limit without an answer. Parameters: choice is the
+// Chat tool_choice of the finished round, which is not modified, and called lists the
+// tools the round called. Returns: the choice of the next round, which is choice itself
+// while the tool it names was not called, and which keeps a list of allowed tools.
+func releaseChatToolChoice(choice any, called []string) any {
+	if choice == "required" {
+		return "auto"
 	}
-	return filtered
+	forced, ok := choice.(map[string]any)
+	if !ok || !forcedToolCalled(forced, called) {
+		return choice
+	}
+	switch forced["type"] {
+	case "auto", "none":
+		return choice
+	case "allowed_tools":
+	default:
+		return "auto"
+	}
+	list, ok := forced["allowed_tools"].(map[string]any)
+	if !ok || list["mode"] != "required" {
+		return choice
+	}
+	released, optional := maps.Clone(forced), maps.Clone(list)
+	optional["mode"] = "auto"
+	released["allowed_tools"] = optional
+	return released
+}
+
+// forcedToolCalled reports whether called has the tool that a tool_choice object names.
+// Any call satisfies an object without a name. Parameters: choice is a Chat, Responses
+// or Claude tool_choice and called lists the tools a round called.
+func forcedToolCalled(choice map[string]any, called []string) bool {
+	name, _ := choice["name"].(string)
+	for _, kind := range []string{"function", "custom"} {
+		if tool, ok := choice[kind].(map[string]any); ok {
+			name, _ = tool["name"].(string)
+		}
+	}
+	name = strings.TrimSpace(name)
+	return name == "" || slices.ContainsFunc(called, func(call string) bool { return strings.EqualFold(strings.TrimSpace(call), name) })
 }

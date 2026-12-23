@@ -64,3 +64,17 @@ func unbillableRequestControlError(err error) (*relaymodel.ErrorWithStatusCode, 
 	apiErr.Error.Message = message
 	return apiErr, true
 }
+
+// wrapDoRequestError answers an adaptor DoRequest failure. A client control
+// the gateway cannot bill (adaptor.UnbillableRequestControl, for example Claude
+// fast mode) is refused at the final body boundary before any provider
+// contact, so it is a client error: HTTP 400 invalid_request_error carrying the
+// refusal's own message, which neither alerts as a server fault nor walks the
+// retry loop. Every other failure keeps the historical 500 do_request_failed.
+// Parameters: err is the DoRequest error. Returns: the API error to answer.
+func wrapDoRequestError(err error) *relaymodel.ErrorWithStatusCode {
+	if apiErr, ok := unbillableRequestControlError(err); ok {
+		return apiErr
+	}
+	return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
+}

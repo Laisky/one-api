@@ -89,6 +89,9 @@ type Channel struct {
 	InferenceProfileArnMap *string         `json:"inference_profile_arn_map" gorm:"type:text"` // JSON string mapping model names to AWS Bedrock Inference Profile ARNs
 	HiddenModelsProvided   bool            `json:"-" gorm:"-"`
 	NullableFieldsProvided map[string]bool `json:"-" gorm:"-"`
+	// LiveWebhookSecretProvided is true when the submitted config names the webhook
+	// secret, even to remove it.
+	LiveWebhookSecretProvided bool `json:"-" gorm:"-"`
 }
 
 var channelSortFields = map[string]string{
@@ -144,6 +147,10 @@ type ChannelConfig struct {
 	// (including the realtime endpoint); SDK-based channels (e.g. AWS Bedrock,
 	// Vertex AI) ignore it.
 	EndpointURLs map[string]string `json:"endpoint_urls,omitempty"`
+	// LiveWebhookSecret is the signing secret of the OpenAI project webhook that
+	// announces GPT-Live Instant Connect sessions. It is write-only: see
+	// NormalizeLiveWebhookSecret.
+	LiveWebhookSecret string `json:"live_webhook_secret,omitempty"`
 }
 
 type ModelConfig struct {
@@ -525,6 +532,9 @@ func (channel *Channel) UpdateWithContext(ctx context.Context) error {
 		if err := tx.Select(abilityUpstreamColumns).First(&upstreamBefore, "id = ?", persisted.Id).Error; err != nil {
 			return errors.Wrapf(err, "read upstream configuration of channel %d before update", persisted.Id)
 		}
+		if err := persisted.resolveLiveWebhookSecret(upstreamBefore.Config); err != nil {
+			return errors.Wrapf(err, "keep webhook secret of channel %d", persisted.Id)
+		}
 		// The reload below gives persisted its whole list back, so the staged column
 		// copy needs no restore.
 		persisted.Group, persisted.GroupTruncated = "", nil
@@ -713,10 +723,6 @@ func UpdateChannelStatusByIdWithContext(ctx context.Context, id int, status int)
 	}
 }
 
-func UpdateChannelUsedQuota(id int, quota int64) {
-	UpdateChannelUsedQuotaWithContext(context.Background(), id, quota)
-}
-
 // UpdateChannelUsedQuotaWithContext updates channel usage while preserving
 // request correlation in ctx. Parameters: ctx carries the request logger, id
 // identifies the channel, and quota is the consumed amount. Returns: none;
@@ -743,23 +749,6 @@ func updateChannelUsedQuota(ctx context.Context, id int, quota int64) {
 				zap.Int64("quota", quota),
 				zap.String("note", "billing completed successfully but channel usage statistics update failed"))...)
 	}
-}
-
-// DeleteChannelByStatus removes every channel whose status equals status, with its
-// abilities and channel_groups rows, and returns how many channels it removed.
-//
-// Parameters:
-//   - status: the channel status to delete.
-//
-// Return values:
-//   - int64: the number of channels removed.
-//   - error: a wrapped failure; nothing is removed when it is non-nil.
-func DeleteChannelByStatus(status int64) (int64, error) {
-	removed, err := deleteChannelsWithStatus(context.Background(), int(status))
-	if err != nil {
-		return 0, errors.Wrapf(err, "delete channels with status %d", status)
-	}
-	return removed, nil
 }
 
 // DeleteDisabledChannel removes every automatically or manually disabled channel, with

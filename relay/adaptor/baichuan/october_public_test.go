@@ -1,8 +1,9 @@
 package baichuan_test
 
 import (
-	"github.com/Laisky/one-api/relay/adaptor/baichuan"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
+	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/stretchr/testify/require"
 	"testing"
 )
@@ -11,7 +12,7 @@ import (
 // token tariffs through public catalogue methods using t. It returns nothing.
 func TestOctoberBaichuanMedicalLimits(t *testing.T) {
 	t.Parallel()
-	a := &baichuan.Adaptor{}
+	a := &openai.Adaptor{ChannelType: channeltype.Baichuan}
 	for id, rates := range map[string][2]float64{"Baichuan-M2": {2, 20}, "Baichuan-M2-Plus": {10, 30}, "Baichuan-M3": {10, 30}, "Baichuan-M3-Plus": {5, 9}} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()

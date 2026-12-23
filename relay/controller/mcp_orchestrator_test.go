@@ -31,18 +31,6 @@ func TestNormalizeChatToolChoiceForMCP(t *testing.T) {
 	require.Equal(t, "web_search_20260209", function["name"])
 }
 
-// TestNormalizeMCPToolChoiceForResponse verifies Response API tool_choice normalization for MCP tools.
-func TestNormalizeMCPToolChoiceForResponse(t *testing.T) {
-	mcpNames := map[string]struct{}{"web_search_20260209": {}}
-	choice := map[string]any{"type": "web_search_20260209"}
-
-	normalized := normalizeMCPToolChoiceForResponse(choice, mcpNames)
-	result, ok := normalized.(map[string]any)
-	require.True(t, ok)
-	require.Equal(t, "function", result["type"])
-	require.Equal(t, "web_search_20260209", result["name"])
-}
-
 // TestMergeToolUsageSummaries merges MCP usage entries into existing summaries.
 func TestMergeToolUsageSummaries(t *testing.T) {
 	base := &model.ToolUsageSummary{
@@ -217,15 +205,14 @@ func TestBuildToolResultMessage_ProjectsRawPayload(t *testing.T) {
 
 // TestApplyMCPToolCostDelta_NewUsage verifies MCP tool costs initialize usage when nil.
 func TestApplyMCPToolCostDelta_NewUsage(t *testing.T) {
-	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{TotalCost: 12}}
-	updated := applyMCPToolCostDelta(nil, 0, summary)
+	updated := applyMCPToolCostDelta(nil, 12)
 	require.NotNil(t, updated)
 	require.Equal(t, int64(12), updated.ToolsCost)
 }
 
 // TestRecordMCPToolUsage_QualifiedName verifies MCP tool usage is recorded with server-qualified names.
 func TestRecordMCPToolUsage_QualifiedName(t *testing.T) {
-	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{Counts: map[string]int{}, CostByTool: map[string]int64{}}}
+	summary := &model.ToolUsageSummary{Counts: map[string]int{}, CostByTool: map[string]int64{}}
 	candidate := mcp.ToolCandidate{ResolvedTool: mcp.ResolvedTool{
 		Tool:        &model.MCPTool{Name: "search"},
 		Policy:      mcp.ToolPolicySnapshot{Pricing: model.ToolPricingLocal{QuotaPerCall: 7}},
@@ -235,30 +222,28 @@ func TestRecordMCPToolUsage_QualifiedName(t *testing.T) {
 
 	recordMCPToolUsage(summary, candidate, "search")
 
-	require.Equal(t, int64(7), summary.summary.TotalCost)
-	require.Equal(t, 1, summary.summary.Counts["mcp.search"])
-	require.Equal(t, int64(7), summary.summary.CostByTool["mcp.search"])
-	require.Len(t, summary.summary.Entries, 1)
-	require.Equal(t, "mcp.search", summary.summary.Entries[0].Tool)
-	require.Equal(t, "oneapi_builtin", summary.summary.Entries[0].Source)
-	require.Equal(t, 9, summary.summary.Entries[0].ServerID)
+	require.Equal(t, int64(7), summary.TotalCost)
+	require.Equal(t, 1, summary.Counts["mcp.search"])
+	require.Equal(t, int64(7), summary.CostByTool["mcp.search"])
+	require.Len(t, summary.Entries, 1)
+	require.Equal(t, "mcp.search", summary.Entries[0].Tool)
+	require.Equal(t, "oneapi_builtin", summary.Entries[0].Source)
+	require.Equal(t, 9, summary.Entries[0].ServerID)
 }
 
 // TestApplyMCPToolCostDelta_Accumulates verifies MCP tool cost deltas accumulate on existing usage.
 func TestApplyMCPToolCostDelta_Accumulates(t *testing.T) {
-	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{TotalCost: 20}}
 	usage := &relaymodel.Usage{PromptTokens: 3, CompletionTokens: 4, ToolsCost: 5}
-	updated := applyMCPToolCostDelta(usage, 12, summary)
+	updated := applyMCPToolCostDelta(usage, 8)
 	require.Equal(t, int64(13), updated.ToolsCost)
 	require.Equal(t, 7, updated.TotalTokens)
 }
 
 // TestApplyMCPToolCostDelta_NoChange verifies zero or negative deltas do not mutate usage.
 func TestApplyMCPToolCostDelta_NoChange(t *testing.T) {
-	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{TotalCost: 5}}
 	usage := &relaymodel.Usage{ToolsCost: 7}
-	updated := applyMCPToolCostDelta(usage, 5, summary)
-	require.Equal(t, int64(7), updated.ToolsCost)
+	require.Equal(t, int64(7), applyMCPToolCostDelta(usage, 0).ToolsCost)
+	require.Equal(t, int64(7), applyMCPToolCostDelta(usage, -1).ToolsCost)
 }
 
 // TestEstimateMCPRoundPreConsumeQuota verifies per-round pre-consume estimation.
@@ -323,7 +308,7 @@ func TestMCPToolRegistry_RebuildRequestTools_UsesSelectedSchema(t *testing.T) {
 	caller := relaymodel.Tool{Type: "function", Function: &relaymodel.Function{Name: "caller"}}
 	registry.originalTools = []relaymodel.Tool{caller, request.Tools[0]}
 	registry.toolNameByIndex = map[int]string{1: "web_fetch"}
-	require.True(t, registry.setSelectedCandidate("web_fetch", 0))
+	registry.selectedIndex["web_fetch"] = 0
 	require.NoError(t, registry.rebuildRequestTools(request))
 	require.Len(t, request.Tools, 2)
 	require.Equal(t, caller, request.Tools[0])

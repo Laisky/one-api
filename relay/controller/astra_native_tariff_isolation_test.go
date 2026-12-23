@@ -19,9 +19,16 @@ import (
 )
 
 // TestAstra63NativeTariffIsolationHTTP uses real channel selection, mocked HTTP
-// and the quota ledger to observe dispatch and settlement rather than just catalog presence.
+// and the quota ledger to observe dispatch and settlement rather than just catalog
+// presence. GPT-6.2 Cyber follows the same launch policy, which also covers the
+// legacy reseller channel types sharing the compatible catalog; the older GPT-6
+// Cyber keeps its historical compatible-channel fallback.
 func TestAstra63NativeTariffIsolationHTTP(t *testing.T) {
-	const astra = "gpt-6.3-astra"
+	const (
+		astra       = "gpt-6.3-astra"
+		cyber       = "gpt-6.2-cyber"
+		legacyCyber = "gpt-6-cyber"
+	)
 	const balance = int64(100_000)
 	operator := model.ModelConfigLocal{Ratio: 2 * billingratio.MilliTokensUsd, CompletionRatio: 4}
 	for _, tc := range []struct {
@@ -39,6 +46,15 @@ func TestAstra63NativeTariffIsolationHTTP(t *testing.T) {
 		{"azure mapped override", "chat", astra, "alias", astra, channeltype.Azure, 28},
 		{"native mapped default", "chat", astra, "alias", "", channeltype.OpenAI, 120},
 		{"legacy compatible default", "chat", "gpt-6.2-astra", "alias", "", channeltype.OpenAICompatible, 120},
+		{"cyber compatible direct default", "chat", cyber, cyber, "", channeltype.OpenAICompatible, 0},
+		{"cyber compatible responses default", "responses", cyber, "alias", "", channeltype.OpenAICompatible, 0},
+		{"cyber custom mapped default", "chat", cyber, "alias", "", channeltype.Custom, 0},
+		{"cyber compatible mapped override", "chat", cyber, "alias", cyber, channeltype.OpenAICompatible, 28},
+		{"cyber native mapped default", "chat", cyber, "alias", "", channeltype.OpenAI, 600},
+		{"cyber legacy reseller default", "chat", cyber, "alias", "", channeltype.API2D, 0},
+		{"cyber legacy reseller override", "chat", cyber, "alias", cyber, channeltype.API2D, 28},
+		{"astra legacy reseller default", "chat", astra, "alias", "", channeltype.CloseAI, 0},
+		{"legacy cyber compatible default", "chat", legacyCyber, "alias", "", channeltype.OpenAICompatible, 300},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			xaiVideoSetup(t, balance, false)

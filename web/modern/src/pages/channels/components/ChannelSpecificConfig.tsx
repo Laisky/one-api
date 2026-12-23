@@ -12,6 +12,7 @@ import {
 } from '../constants';
 import type { ChannelFormMethods } from '../schemas';
 import { ChannelCustomHeaders } from './ChannelCustomHeaders';
+import { ChannelLiveWebhook } from './ChannelLiveWebhook';
 import { LabelWithHelp } from './LabelWithHelp';
 
 interface ChannelSpecificConfigProps {
@@ -19,6 +20,8 @@ interface ChannelSpecificConfigProps {
   normalizedChannelType: number | null;
   defaultBaseURL: string;
   baseURLEditable: boolean;
+  channelUUID?: string;
+  liveWebhookSecretStored?: boolean;
   tr: (key: string, defaultValue: string, options?: Record<string, unknown>) => string;
 }
 
@@ -36,7 +39,8 @@ const SPARK_VERSIONS: readonly string[] = ['v1.1', 'v2.1', 'v3.1', 'v3.5'];
 const sparkVersionOptions = (current: string | undefined): readonly string[] =>
   current && !SPARK_VERSIONS.includes(current) ? [...SPARK_VERSIONS, current] : SPARK_VERSIONS;
 
-export const ChannelSpecificConfig = ({ form, normalizedChannelType, defaultBaseURL, baseURLEditable, tr }: ChannelSpecificConfigProps) => {
+export const ChannelSpecificConfig = (props: ChannelSpecificConfigProps) => {
+  const { form, normalizedChannelType, defaultBaseURL, baseURLEditable, channelUUID, liveWebhookSecretStored = false, tr } = props;
   const watchConfig = form.watch('config');
   const _watchType = form.watch('type');
 
@@ -89,6 +93,9 @@ export const ChannelSpecificConfig = ({ form, normalizedChannelType, defaultBase
   // Render channel-specific configuration
   const renderChannelSpecificConfig = () => {
     switch (normalizedChannelType) {
+      case 1: // OpenAI
+        return <ChannelLiveWebhook form={form} channelUUID={channelUUID} secretStored={liveWebhookSecretStored} tr={tr} />;
+
       case 3: // Azure OpenAI
         return (
           <div className="space-y-4 p-4 border rounded-lg bg-info-muted/50">

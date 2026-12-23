@@ -219,6 +219,7 @@ func (t *claudeResponsesStreamTranslator) renderItemSnapshot(key string, item *r
 	switch item.Type {
 	case "message":
 		for i, part := range item.Content {
+			t.refusal = t.refusal || part.Refusal != ""
 			t.emitPart(claudeBlockText, key, strconv.Itoa(i), responseContentSnapshotText(&part), false)
 		}
 	case "reasoning":
@@ -230,6 +231,8 @@ func (t *claudeResponsesStreamTranslator) renderItemSnapshot(key string, item *r
 				t.emitPart(claudeBlockThinking, key, "content"+strconv.Itoa(i), part.Text, false)
 			}
 		}
+	case "mcp_list_tools", "mcp_call", "mcp_approval_request":
+		t.emitPart(claudeBlockText, key, "mcp", item.mcpText(), false)
 	case "function_call":
 		t.finishTool(key, item)
 		return
@@ -241,8 +244,10 @@ func (t *claudeResponsesStreamTranslator) renderItemSnapshot(key string, item *r
 // content part (output text, refusal text, or structured JSON).
 func responseContentSnapshotText(part *responseAPIContent) string {
 	switch part.Type {
-	case "output_text", "text", "refusal":
+	case "output_text", "text":
 		return part.Text
+	case "refusal":
+		return string(part.Refusal)
 	case "output_json":
 		if len(part.JSON) > 0 {
 			return string(part.JSON)
@@ -279,19 +284,23 @@ func (t *claudeResponsesStreamTranslator) consume(ev *responseAPIStreamEvent) {
 		}
 	case "response.output_text.delta", "response.refusal.delta":
 		t.refusal = t.refusal || ev.Type == "response.refusal.delta"
-		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), extractStringFromRawMessage(ev.Delta, "text", "delta"), true)
-	case "response.output_text.done", "response.refusal.done":
+		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), relaymodel.ResponseEventText(ev.Delta, "text", "delta"), true)
+	case "response.output_text.done":
 		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), ev.Text, false)
+	case "response.refusal.done":
+		t.refusal = true
+		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), string(ev.Refusal), false)
 	case "response.output_json.delta":
-		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), extractStringFromRawMessage(ev.Delta, "partial_json", "json", "text"), true)
+		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), relaymodel.ResponseEventText(ev.Delta, "partial_json", "json", "text"), true)
 	case "response.output_json.done":
 		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), string(extractJSONFromStreamEvent(ev)), false)
 	case "response.content_part.done":
 		if ev.Part != nil {
+			t.refusal = t.refusal || ev.Part.Refusal != ""
 			t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), responseContentSnapshotText(ev.Part), false)
 		}
 	case "response.reasoning_summary_text.delta":
-		t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), extractStringFromRawMessage(ev.Delta, "text", "delta"), true)
+		t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), relaymodel.ResponseEventText(ev.Delta, "text", "delta"), true)
 	case "response.reasoning_summary_text.done":
 		t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), ev.Text, false)
 	case "response.reasoning_summary_part.done":
@@ -299,11 +308,11 @@ func (t *claudeResponsesStreamTranslator) consume(ev *responseAPIStreamEvent) {
 			t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), ev.Part.Text, false)
 		}
 	case "response.reasoning_text.delta":
-		t.emitPart(claudeBlockThinking, key, "content"+partIndex(ev.ContentIndex), extractStringFromRawMessage(ev.Delta, "text", "delta"), true)
+		t.emitPart(claudeBlockThinking, key, "content"+partIndex(ev.ContentIndex), relaymodel.ResponseEventText(ev.Delta, "text", "delta"), true)
 	case "response.reasoning_text.done":
 		t.emitPart(claudeBlockThinking, key, "content"+partIndex(ev.ContentIndex), ev.Text, false)
 	case "response.function_call_arguments.delta":
-		t.toolArguments(t.tool(key), extractStringFromRawMessage(ev.Delta, "partial_json", "text", "arguments", "delta"), true)
+		t.toolArguments(t.tool(key), relaymodel.ResponseEventText(ev.Delta, "partial_json", "text", "arguments", "delta"), true)
 	case "response.function_call_arguments.done":
 		t.toolArguments(t.tool(key), ev.Arguments, false)
 	case "response.completed", "response.incomplete", "response.failed", "response.cancelled":
@@ -342,9 +351,6 @@ func (t *claudeResponsesStreamTranslator) consumeTerminal(resp *responseAPIRespo
 		incompleteReason = resp.IncompleteDetails.Reason
 	}
 	t.stopReason = ClaudeStopReasonFromResponseStatus(status, incompleteReason)
-	if t.refusal && t.stopReason == ClaudeStopEndTurn {
-		t.stopReason = ClaudeStopRefusal
-	}
 	t.terminal = true
 }
 
@@ -376,5 +382,5 @@ func (t *claudeResponsesStreamTranslator) flushPendingTools() {
 
 // finalStopReason returns the Claude stop_reason for the finished message.
 func (t *claudeResponsesStreamTranslator) finalStopReason() string {
-	return FinalizeClaudeStopReason(t.stopReason, t.em.HasToolUse())
+	return ClaudeStopReasonOfRefusal(FinalizeClaudeStopReason(t.stopReason, t.em.HasToolUse()), t.refusal)
 }

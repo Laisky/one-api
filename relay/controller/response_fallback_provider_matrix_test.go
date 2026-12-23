@@ -38,10 +38,11 @@ const providerMatrixClaudeModel = "claude-opus-4-6"
 
 // providerMatrixVertexProject and providerMatrixVertexRegion select the Vertex
 // AI rawPredict route; providerMatrixVertexToken is the synthetic access token
-// seeded into the adaptor's token cache so no Google OAuth exchange runs.
+// seeded into the adaptor's token cache so no Google OAuth exchange runs. The
+// global endpoint keeps the shared settlement free of the regional surcharge.
 const (
 	providerMatrixVertexProject = "matrix-project"
-	providerMatrixVertexRegion  = "us-east5"
+	providerMatrixVertexRegion  = "global"
 	providerMatrixVertexToken   = "vertex-matrix-token"
 )
 

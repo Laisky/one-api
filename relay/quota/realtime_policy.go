@@ -52,14 +52,3 @@ func ValidateRealtimeModelPricing(name string, configs map[string]model.ModelCon
 	}
 	return nil
 }
-
-// AdmitLiveTariff resolves the tariff a native Live session is admitted and
-// funded with. Parameters: as ValidateRealtimeModelPricing. Returns: the tariff
-// or ValidateRealtimeModelPricing's refusal.
-func AdmitLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, error) {
-	funding, err := NewLiveFunding(name, configs, provider, at)
-	if err != nil {
-		return LiveTariff{}, errors.Wrap(err, "admit native Live tariff")
-	}
-	return funding.tariff, nil
-}

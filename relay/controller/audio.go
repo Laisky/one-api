@@ -2,14 +2,13 @@ package controller
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
@@ -18,15 +17,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/azure"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/billing"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -83,427 +79,305 @@ func countAudioTokens(c *gin.Context, tokensPerSecond float64) (float64, error) 
 		tokensPerSecond)
 }
 
-// RelayAudioHelper normalizes one standard audio request, meters its actual input
-// unit and settles accepted work even if writing the result to the caller fails.
-func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatusCode {
-	if relayMode == relaymode.AudioSpeech && isGeminiSpeechChannel(c.GetInt(ctxkey.Channel)) {
-		return relayGeminiSpeech(c)
-	}
-	ctx := gmw.Ctx(c)
-	meta := meta.GetByContext(c)
-	audioModel := "whisper-1"
+// audioJob is one audio request of the OpenAI protocol, prepared for its channel.
+type audioJob struct {
+	mode int
+	meta *meta.Meta
+	// request is the decoded speech request, zero for an upload.
+	request openai.TextToSpeechRequest
+	// pricedModel is the mapped model as the administrator prices it.
+	pricedModel string
 
-	tokenId := c.GetInt(ctxkey.TokenId)
-	channelType := c.GetInt(ctxkey.Channel)
-	channelId := c.GetInt(ctxkey.ChannelId)
-	userId := c.GetInt(ctxkey.Id)
-	// group := c.GetString(ctxkey.Group)
-	tokenName := c.GetString(ctxkey.TokenName)
+	// speech and speechEndpoint are set for a request that Azure Speech serves.
+	speech         *azure.SpeechRequest
+	speechEndpoint string
+	body           []byte
+	contentType    string
 
-	var ttsRequest openai.TextToSpeechRequest
-	if relayMode == relaymode.AudioSpeech {
-		// Read JSON
-		err := common.UnmarshalBodyReusable(c, &ttsRequest)
-		// Check if JSON is valid
-		if err != nil {
+	plan   audioPlan
+	billed billedGroup
+	quote  int64
+}
+
+// resolveModel decodes the client's model and speech text and maps the model for the
+// channel. Parameter c is the request context. Returns: a refusal of a request that the
+// channel cannot serve, or nil.
+func (j *audioJob) resolveModel(c *gin.Context) *relaymodel.ErrorWithStatusCode {
+	name := "whisper-1"
+	if j.mode == relaymode.AudioSpeech {
+		if err := common.UnmarshalBodyReusable(c, &j.request); err != nil {
 			return openai.ErrorWrapper(err, "invalid_json", http.StatusBadRequest)
 		}
-		audioModel = ttsRequest.Model
-		// Check if text is too long 4096
-		if utf8.RuneCountInString(ttsRequest.Input) > 4096 {
+		if utf8.RuneCountInString(j.request.Input) > 4096 {
 			return openai.ErrorWrapper(errors.New("input is too long (over 4096 characters)"), "text_too_long", http.StatusBadRequest)
 		}
-	} else if relayMode == relaymode.AudioTranscription || relayMode == relaymode.AudioTranslation {
-		// Extract `model` from multipart form for transcription/translation
-		if m := extractAudioModelFromMultipart(c); m != "" {
-			audioModel = m
-		}
+		name = j.request.Model
+	} else {
+		name = cmp.Or(extractAudioModelFromMultipart(c), name)
 	}
-
-	if strings.TrimSpace(audioModel) == "" {
+	if strings.TrimSpace(name) == "" {
 		return openai.ErrorWrapper(errors.New("audio model must not be empty"), "invalid_audio_model", http.StatusBadRequest)
 	}
-	originalAudioModel := audioModel
-	meta.OriginModelName = audioModel
-	modelMapping := c.GetStringMapString(ctxkey.ModelMapping)
-	if mapped := modelMapping[audioModel]; mapped != "" {
-		audioModel = mapped
+	j.meta.OriginModelName = name
+	j.pricedModel = cmp.Or(c.GetStringMapString(ctxkey.ModelMapping)[name], name)
+	name = j.pricedModel
+	channel := j.meta.ChannelType
+	if channel == channeltype.Mistral {
+		// Keep historical slugs usable without bypassing their administrator tariff.
+		switch name {
+		case "voxtral-tts-2603":
+			name = "voxtral-mini-tts-2603"
+		case "voxtral-mini-transcribe-2602":
+			name = "voxtral-mini-2602"
+		}
 	}
-	pricingModel := audioModel
-	// Keep historical slugs usable without bypassing their administrator tariff.
-	if channelType == channeltype.Mistral && audioModel == "voxtral-tts-2603" {
-		audioModel = "voxtral-mini-tts-2603"
-	}
-	if channelType == channeltype.Mistral && audioModel == "voxtral-mini-transcribe-2602" {
-		audioModel = "voxtral-mini-2602"
-	}
-	meta.ActualModelName = audioModel
-	if (channelType == channeltype.Mistral || channelType == channeltype.Zhipu || channelType == channeltype.Zai) && relayMode == relaymode.AudioTranslation {
+	j.meta.ActualModelName = name
+
+	switch {
+	case j.mode == relaymode.AudioTranslation && (channel == channeltype.Mistral || channel == channeltype.Zhipu || channel == channeltype.Zai):
 		return openai.ErrorWrapper(errors.New("this channel supports transcription, not a standard translation endpoint"), "unsupported_audio_translation", http.StatusBadRequest)
-	}
-	if channelType == channeltype.Groq && audioModel == "whisper-large-v3-turbo" && relayMode == relaymode.AudioTranslation {
+	case j.mode == relaymode.AudioTranslation && channel == channeltype.Groq && name == "whisper-large-v3-turbo":
 		return openai.ErrorWrapper(errors.New("Whisper Large V3 Turbo supports transcription only"), "unsupported_audio_translation", http.StatusBadRequest)
-	}
-	if relayMode == relaymode.AudioSpeech && strings.TrimSpace(ttsRequest.Input) == "" {
+	case j.mode == relaymode.AudioSpeech && strings.TrimSpace(j.request.Input) == "":
 		return openai.ErrorWrapper(errors.New("speech input must not be empty"), "invalid_audio_input", http.StatusBadRequest)
 	}
-	// The protocol is resolved per request, after mapping: only a Speech target
-	// on a channel with an explicit azure_speech_endpoint uses Azure Speech.
-	// Every other request, including a legacy deployment named like a Speech
-	// target on a channel without that endpoint, keeps the existing path.
-	isAzureSpeech := azure.RoutesToSpeech(channelType, meta.Config.AzureSpeechEndpoint, audioModel)
-	if isAzureSpeech && relayMode != relaymode.AudioSpeech {
-		return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errors.Errorf("model %s uses Azure Speech, which serves only audio/speech", originalAudioModel)), "unsupported_audio_operation", http.StatusBadRequest)
-	}
-	var wireBody []byte
-	var wireContentType, speechEndpoint string
-	var speech *azure.SpeechRequest
-	var err error
-	if isAzureSpeech {
-		var prepErr *relaymodel.ErrorWithStatusCode
-		speech, speechEndpoint, prepErr = prepareAzureSpeech(c, meta.Config.AzureSpeechEndpoint, audioModel)
-		if prepErr != nil {
-			return prepErr
-		}
-		wireBody, wireContentType = speech.SSML, "application/ssml+xml"
-	} else {
-		wireBody, wireContentType, err = normalizeAudioWire(c, relayMode, channelType, audioModel, &ttsRequest)
-		if err != nil {
+	return nil
+}
+
+// buildBody builds the body for the provider and leaves the client's own for a retry on
+// another channel. The protocol follows the mapped model: only a Speech target on a
+// channel with an explicit azure_speech_endpoint uses Azure Speech. Parameter c is the
+// request context. Returns: a refusal, or nil.
+func (j *audioJob) buildBody(c *gin.Context) *relaymodel.ErrorWithStatusCode {
+	m := j.meta
+	if !azure.RoutesToSpeech(m.ChannelType, m.Config.AzureSpeechEndpoint, m.ActualModelName) {
+		var err error
+		if j.body, j.contentType, err = normalizeAudioWire(c, j.mode, m.ChannelType, m.ActualModelName, &j.request); err != nil {
 			return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
 		}
+		return nil
 	}
-
-	// get channel-specific pricing if available
-	var channelModelRatio map[string]float64
-	var channelModelConfigs map[string]model.ModelConfigLocal
-	if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := channelModel.(*model.Channel); ok {
-			// Get from unified ModelConfigs only (after migration)
-			channelModelRatio = channel.GetModelRatioFromConfigsWithContext(ctx)
-			channelModelConfigs = channel.GetModelPriceConfigsWithContext(ctx)
-		}
+	if j.mode != relaymode.AudioSpeech {
+		return openai.ErrorWrapper(adaptor.NewChannelCapabilityRefusal(errors.Errorf("model %s uses Azure Speech, which serves only audio/speech", m.OriginModelName)), "unsupported_audio_operation", http.StatusBadRequest)
 	}
+	speech, endpoint, refusal := prepareAzureSpeech(c, m.Config.AzureSpeechEndpoint, m.ActualModelName)
+	if refusal != nil {
+		return refusal
+	}
+	j.speech, j.speechEndpoint = speech, endpoint
+	j.body, j.contentType = speech.SSML, "application/ssml+xml"
+	return nil
+}
 
-	// Use three-layer pricing system
-	pricingAdaptor := resolvePricingAdaptor(meta)
-	if isAzureSpeech {
+// price resolves the tariff, measures the input and quotes the request. Parameter c is
+// the request context. Returns: a refusal of a request without a usable price, or nil.
+func (j *audioJob) price(c *gin.Context) *relaymodel.ErrorWithStatusCode {
+	prices, billed := priceSources(c, j.meta, j.pricedModel)
+	if j.speech != nil {
 		// Price the resolved protocol, not the channel: a Speech route uses only
 		// its own explicit character tariff, never Azure OpenAI catalog rates.
-		pricingAdaptor = &azure.SpeechAdaptor{}
+		prices.PricingAdaptor = &azure.SpeechAdaptor{}
+		prices.ModelRatio = pricing.ResolveModelRatioAt(j.pricedModel, prices.ChannelModelConfigs, prices.ChannelModelRatio, prices.PricingAdaptor, prices.RequestTime)
 	}
-	modelRatio := pricing.ResolveModelRatioAt(pricingModel, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-
-	audioPricingCfg, hasAudioPricing := pricing.ResolveAudioPricing(pricingModel, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	tokensPerSecond := pricing.DefaultAudioPromptTokensPerSecond
-	if hasAudioPricing && audioPricingCfg != nil && audioPricingCfg.PromptTokensPerSecond > 0 {
-		tokensPerSecond = audioPricingCfg.PromptTokensPerSecond
-	}
-	seconds := float64(0)
-	if relayMode == relaymode.AudioTranscription || relayMode == relaymode.AudioTranslation {
+	j.billed, j.plan = billed, newAudioPlan(j.mode, prices, billed.Ratio)
+	j.plan.azure = j.speech
+	if j.mode != relaymode.AudioSpeech {
 		measured, err := countAudioTokens(c, 1)
 		if err != nil {
 			return openai.ErrorWrapper(err, "invalid_audio_duration", http.StatusBadRequest)
 		}
-		seconds = measured
-	} else if relayMode != relaymode.AudioSpeech {
-		return openai.ErrorWrapper(errors.New("unexpected audio relay mode"), "unexpected_relay_mode", http.StatusBadRequest)
-	}
-	// The same rule pricing.ResolveTariff reports as AudioRatioOverride.
-	ratioOverride := pricing.AudioRatioOverride(pricingModel, channelModelConfigs)
-	var quota int64
-	var unit string
-	if speech != nil {
-		quota, err = quoteAzureSpeech(*speech, audioPricingCfg, groupRatio)
-		unit = "Azure Speech billable characters"
-		if err != nil {
-			// A local tariff refusal: no provider call, no retry slot spent.
-			return openai.ErrorWrapper(adaptor.RequestPricingNotConfigured(err), "azure_speech_tariff_required", http.StatusServiceUnavailable)
-		}
-	} else {
-		quota, unit, err = quoteAudioInput(relayMode, ttsRequest.Input, seconds, tokensPerSecond, modelRatio, groupRatio, audioPricingCfg, ratioOverride)
-		if err != nil {
-			return openai.ErrorWrapper(err, "invalid_audio_pricing", http.StatusBadRequest)
+		j.plan.loadTranscription(c.Request, measured)
+	} else if j.speech == nil {
+		if err := j.plan.loadSpeech(j.body); err != nil {
+			return openai.ErrorWrapper(err, "invalid_audio_request", http.StatusBadRequest)
 		}
 	}
-	preConsumedQuota, reserveErr := reservePaidRequestQuota(c, meta, quota, "audio_preconsume")
-	if reserveErr != nil {
-		return reserveErr
+	quoted, err := j.plan.quote()
+	switch {
+	case err == nil:
+		j.quote = quoted.quota
+		return nil
+	case j.speech != nil:
+		// A local tariff refusal: no provider call, no retry slot spent.
+		return openai.ErrorWrapper(adaptor.RequestPricingNotConfigured(err), "azure_speech_tariff_required", http.StatusServiceUnavailable)
+	case adaptor.IsRequestPricingNotConfigured(err):
+		return openai.ErrorWrapper(err, "audio_pricing_not_configured", http.StatusServiceUnavailable)
+	default:
+		return openai.ErrorWrapper(err, "invalid_audio_pricing", http.StatusBadRequest)
 	}
-	if preConsumedQuota > 0 {
-		// Billing audit safety net
-		markPreConsumed(c, preConsumedQuota)
-		defer billingAuditSafetyNet(c)
+}
 
-		provisionalLogId := recordProvisionalLog(c, meta, originalAudioModel, preConsumedQuota)
-		c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
+// newRequest builds the provider request with the channel's URL and credential. Parameter
+// c is the request context, whose headers hold the credential. Returns: the request, or an
+// error for an invalid URL.
+func (j *audioJob) newRequest(c *gin.Context) (*http.Request, error) {
+	m := j.meta
+	base := cmp.Or(c.GetString(ctxkey.BaseURL), channeltype.ChannelBaseURLs[m.ChannelType])
+	operation := "transcriptions"
+	if j.mode == relaymode.AudioSpeech {
+		operation = "speech"
 	}
-	provLogID := c.GetInt(ctxkey.ProvisionalLogId)
-	lg := gmw.GetLogger(c)
-	succeed := false
+	azureOpenAI := j.speech == nil && m.ChannelType == channeltype.Azure && j.mode != relaymode.AudioTranslation
+	var target string
+	switch {
+	case j.speech != nil:
+		target = j.speechEndpoint
+	case azureOpenAI:
+		// https://learn.microsoft.com/en-us/azure/ai-services/openai/whisper-quickstart?tabs=command-line#rest-api
+		// https://learn.microsoft.com/en-us/azure/ai-services/openai/text-to-speech-quickstart?tabs=command-line#rest-api
+		target = fmt.Sprintf("%s/openai/deployments/%s/audio/%s?api-version=%s", base, m.ActualModelName, operation, m.Config.APIVersion)
+	case m.ChannelType == channeltype.Zhipu || m.ChannelType == channeltype.Zai:
+		// The two brands of one platform serve the same endpoints; Z.AI has no speech model.
+		// https://docs.bigmodel.cn/api-reference/模型-api/文本转语音
+		// https://docs.bigmodel.cn/api-reference/模型-api/语音转文本
+		// https://docs.z.ai/api-reference/audio/audio-transcriptions
+		target = strings.TrimSuffix(strings.TrimRight(base, "/"), "/api/paas/v4") + "/api/paas/v4/audio/" + operation
+	default:
+		target = openai.GetFullRequestURL(base, c.Request.URL.String(), m.ChannelType)
+	}
+	req, err := http.NewRequestWithContext(gmw.Ctx(c), c.Request.Method, target, bytes.NewReader(j.body))
+	if err != nil {
+		return nil, adaptor.SanitizeRequestURLError(err)
+	}
+	authorization := c.Request.Header.Get("Authorization")
+	apiKey := strings.TrimPrefix(authorization, "Bearer ")
+	switch {
+	case j.speech != nil:
+		req.Header.Set("Ocp-Apim-Subscription-Key", apiKey)
+		req.Header.Set("X-Microsoft-OutputFormat", j.speech.OutputFormat)
+		req.Header.Set("User-Agent", "One API")
+	case azureOpenAI:
+		req.Header.Set("api-key", apiKey)
+	default:
+		req.Header.Set("Authorization", authorization)
+	}
+	req.Header.Set("Content-Type", j.contentType)
+	if j.speech == nil {
+		req.Header.Set("Accept", c.Request.Header.Get("Accept"))
+	}
+	return req, nil
+}
+
+// RelayAudioHelper serves one speech, transcription or translation request. It meters the
+// real input unit and charges accepted work even if the answer does not reach the client.
+// Parameters: c is the request context and relayMode the audio operation. Returns: a relay
+// error, or nil.
+func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatusCode {
+	if relayMode == relaymode.AudioSpeech && isGeminiSpeechChannel(c.GetInt(ctxkey.Channel)) {
+		return relayGeminiSpeech(c)
+	}
+	m := meta.GetByContext(c)
+	job := &audioJob{mode: relayMode, meta: m}
+	for _, prepare := range []func(*gin.Context) *relaymodel.ErrorWithStatusCode{job.resolveModel, job.buildBody, job.price} {
+		if refusal := prepare(c); refusal != nil {
+			return refusal
+		}
+	}
+	held, refusal := openReservation(c, m, job.quote, "audio_preconsume", m.OriginModelName)
+	if refusal != nil {
+		return refusal
+	}
+	defer billingAuditSafetyNet(c)
+	// Until the provider answers 200 the attempt failed: owed is what it may have earned
+	// anyway, and failure says why.
+	succeeded, owed, failure := false, int64(0), "audio_request_failed"
 	defer func() {
-		if succeed {
-			return
-		}
-		if provLogID > 0 {
-			if err := model.ReconcileConsumeLog(detachForBilling(c), provLogID, 0, "audio request failed, refunded", 0, 0, 0, nil); err != nil {
-				lg.Warn("reconcile failed audio consume log", zap.Error(err))
-			}
-		}
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userId, c.GetString(ctxkey.RequestId), 0); err != nil {
-			lg.Warn("reconcile failed audio request cost", zap.Error(err))
-		}
-		markBillingReconciled(c)
-		if preConsumedQuota > 0 {
-			// we need to roll back the pre-consumed quota under lifecycle tracking
-			goAudioRollbackPreConsumed(c, tokenId, preConsumedQuota)
+		if !succeeded {
+			failAudioAttempt(c, m.TokenId, held, owed, failure)
 		}
 	}()
 
-	baseURL := channeltype.ChannelBaseURLs[channelType]
-	requestURL := c.Request.URL.String()
-	if c.GetString(ctxkey.BaseURL) != "" {
-		baseURL = c.GetString(ctxkey.BaseURL)
-	}
-
-	fullRequestURL := openai.GetFullRequestURL(baseURL, requestURL, channelType)
-	if speech != nil {
-		fullRequestURL = speechEndpoint
-	}
-	if channelType == channeltype.Azure && !isAzureSpeech {
-		apiVersion := meta.Config.APIVersion
-		switch relayMode {
-		case relaymode.AudioTranscription:
-			// https://learn.microsoft.com/en-us/azure/ai-services/openai/whisper-quickstart?tabs=command-line#rest-api
-			fullRequestURL = fmt.Sprintf("%s/openai/deployments/%s/audio/transcriptions?api-version=%s", baseURL, audioModel, apiVersion)
-		case relaymode.AudioSpeech:
-			// https://learn.microsoft.com/en-us/azure/ai-services/openai/text-to-speech-quickstart?tabs=command-line#rest-api
-			fullRequestURL = fmt.Sprintf("%s/openai/deployments/%s/audio/speech?api-version=%s", baseURL, audioModel, apiVersion)
-		}
-	}
-	if channelType == channeltype.Zhipu || channelType == channeltype.Zai {
-		baseURL = strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/api/paas/v4")
-		// Zhipu and Z.AI are the same platform under two brands and expose the same
-		// OpenAI-compatible audio endpoints under /api/paas/v4. Z.AI serves only
-		// transcription (GLM-ASR-2512); it publishes no text-to-speech model.
-		// Sources: https://docs.bigmodel.cn/api-reference/模型-api/文本转语音
-		// https://docs.bigmodel.cn/api-reference/模型-api/语音转文本
-		// https://docs.z.ai/api-reference/audio/audio-transcriptions
-		switch relayMode {
-		case relaymode.AudioSpeech:
-			fullRequestURL = fmt.Sprintf("%s/api/paas/v4/audio/speech", baseURL)
-		case relaymode.AudioTranscription:
-			fullRequestURL = fmt.Sprintf("%s/api/paas/v4/audio/transcriptions", baseURL)
-		case relaymode.AudioTranslation:
-			return openai.ErrorWrapper(
-				errors.New("this provider does not offer an audio translation endpoint; GLM-ASR-2512 supports multilingual transcription via /v1/audio/transcriptions"),
-				"unsupported_audio_translation", http.StatusBadRequest)
-		}
-	}
-
-	// Dispatch only this attempt's normalized bytes. Keep the client body and
-	// transport headers intact for another channel's mapping and audio metering.
-	req, err := http.NewRequestWithContext(ctx, c.Request.Method, fullRequestURL, bytes.NewReader(wireBody))
+	req, err := job.newRequest(c)
 	if err != nil {
-		return openai.ErrorWrapper(adaptor.SanitizeRequestURLError(err), "new_request_failed", http.StatusInternalServerError)
+		return openai.ErrorWrapper(err, "new_request_failed", http.StatusInternalServerError)
 	}
-
-	if speech != nil {
-		req.Header.Set("Ocp-Apim-Subscription-Key", strings.TrimPrefix(c.Request.Header.Get("Authorization"), "Bearer "))
-		req.Header.Set("X-Microsoft-OutputFormat", speech.OutputFormat)
-		req.Header.Set("User-Agent", "One API")
-	} else if (relayMode == relaymode.AudioTranscription || relayMode == relaymode.AudioSpeech) && channelType == channeltype.Azure {
-		// https://learn.microsoft.com/en-us/azure/ai-services/openai/whisper-quickstart?tabs=command-line#rest-api
-		apiKey := c.Request.Header.Get("Authorization")
-		apiKey = strings.TrimPrefix(apiKey, "Bearer ")
-		req.Header.Set("api-key", apiKey)
-	} else {
-		req.Header.Set("Authorization", c.Request.Header.Get("Authorization"))
-	}
-	req.Header.Set("Content-Type", wireContentType)
-	if speech == nil {
-		req.Header.Set("Accept", c.Request.Header.Get("Accept"))
-	}
-
-	// Record what the caller actually asked for. The multipart body is excluded from
-	// the generic request logger, so without this an upstream parameter rejection
-	// leaves no gateway-side evidence of the request that caused it.
-	logAudioRequestParameters(c, relayMode, audioModel, &ttsRequest)
-	// Log upstream request for billing tracking
+	lg := gmw.GetLogger(c)
+	logAudioRequestParameters(c, relayMode, m.ActualModelName, &job.request)
 	lg.Info("sending audio request to upstream channel",
-		zap.String("url", model.SanitizeLogUpstreamEndpoint(fullRequestURL)),
-		zap.String("model", audioModel),
+		zap.String("url", model.SanitizeLogUpstreamEndpoint(req.URL.String())),
+		zap.String("model", m.ActualModelName),
 		zap.Int("relay_mode", relayMode))
 
-	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
-	httpClient := client.HTTPClient
-	speechWritten := func() bool { return false }
-	if speech != nil {
-		speechClient := *httpClient
-		speechClient.CheckRedirect = rejectAzureSpeechRedirect
-		httpClient = &speechClient
-		req, speechWritten = traceAzureSpeechWrite(req)
+	var redirect func(*http.Request, []*http.Request) error
+	if job.speech != nil {
+		redirect = refuseRedirect
 	}
-	resp, err := httpClient.Do(req)
+	resp, reached, err := sendTracedRequest(c, req, redirect)
 	if err != nil {
-		if speech != nil {
-			return azureSpeechTransportError(c, err, speechWritten())
+		failure = "do_request_failed"
+		if reached {
+			owed = held
 		}
-		// Let ErrorWrapper handle the logging to avoid duplicate logging
-		return openai.ErrorWrapper(errors.Wrapf(adaptor.SanitizeRequestURLError(err), "upstream audio request failed for channel %d", channelId), "do_request_failed", http.StatusInternalServerError)
+		if job.speech != nil {
+			return azureSpeechTransportError(c, err, reached)
+		}
+		return openai.ErrorWrapper(errors.Wrapf(adaptor.SanitizeRequestURLError(err), "upstream audio request failed for channel %d", m.ChannelId),
+			"do_request_failed", http.StatusInternalServerError)
 	}
-
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			lg.Warn("close upstream audio response", zap.Error(err))
 		}
 	}()
-
-	// Immediately record a provisional request cost using the estimated quota, even if we skipped physical pre-consume
-	// (trusted path). This ensures cancellation cases are still tracked and later reconciled.
-	{
-		requestId := c.GetString(ctxkey.RequestId)
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userId, requestId, quota); err != nil {
-			lg.Warn("record provisional user request cost failed", zap.Error(err))
-		}
-	}
+	recordRequestCost(c, job.quote)
 
 	if resp.StatusCode != http.StatusOK {
-		if speech != nil {
-			if resp.StatusCode >= 400 && resp.StatusCode <= 599 {
-				return openai.UpstreamErrorWrapper(errors.New("Azure Speech rejected the synthesis request"), "azure_speech_upstream_error", resp.StatusCode)
-			}
-			return openai.ErrorWrapper(errors.New("unexpected Azure Speech response status"), "azure_speech_upstream_error", http.StatusBadGateway)
+		failure = upstreamHTTPErrorReason
+		recordUpstreamClientRejection(c, resp.StatusCode)
+		// Only a refusal before any work is free. An unfollowed redirect is one too.
+		if !c.GetBool(upstreamClientRejectionKey) && (job.speech == nil || resp.StatusCode >= http.StatusBadRequest) {
+			owed = held
+		}
+		if job.speech != nil {
+			return azureSpeechStatusError(resp.StatusCode)
 		}
 		return RelayErrorHandler(resp)
 	}
-	responseErr := normalizeAudioResponse(resp, relayMode, channelType, ttsRequest.ResponseFormat)
-	if responseErr != nil && speech == nil {
-		return openai.ErrorWrapper(responseErr, "invalid_audio_response", http.StatusBadGateway)
-	}
-	// Azure bills a successfully processed request even if no audio is
-	// produced. Once it acknowledges synthesis, settle before returning a
-	// response validation or client-write error. Never replay that receipt.
+	responseErr := normalizeAudioResponse(resp, relayMode, m.ChannelType, job.request.ResponseFormat)
+	succeeded = true
+	return job.deliver(c, resp, responseErr, held)
+}
 
-	succeed = true
+// deliver relays an answer with status 200 and charges it. That answer is finished
+// provider work, whether or not its body is usable, so it is settled even after an error
+// and never replayed; Azure Speech likewise bills a request that produced no audio.
+// Parameters: c is the attempt's context, resp the answer, responseErr says why its body is
+// unusable, and held is the reservation. Returns: a relay error, or nil.
+func (j *audioJob) deliver(c *gin.Context, resp *http.Response, responseErr error, held int64) *relaymodel.ErrorWithStatusCode {
 	c.Set(adaptor.AudioReceiptAcceptedKey, true)
 	markBillingReconciled(c)
-	quotaDelta := quota - preConsumedQuota
-
-	// Capture trace ID from gin context now; the background context will not carry gin
-	var traceID string
-	if tid, err := gmw.TraceID(c); err == nil {
-		traceID = tid.String()
-	}
-
+	meter := newAudioResponseMeter(j.plan, resp.Header.Get("Content-Type"), j.request.ResponseFormat)
 	defer func() {
-		bgctx, cancel := context.WithTimeout(detachForBilling(c), time.Minute)
-		defer cancel()
-
-		// Build a full log entry with IDs from gin.Context
-		logContent := fmt.Sprintf("audio input unit %s, model rate %.8g, group rate %.8g", unit, modelRatio, groupRatio)
-		entry := &model.Log{
-			UserId:           userId,
-			UserUUID:         model.StringPtrIfNotEmpty(meta.UserUUID),
-			ChannelId:        channelId,
-			ChannelUUID:      model.StringPtrIfNotEmpty(meta.ChannelUUID),
-			PromptTokens:     0, // Input units are not model tokens; the exact tariff is in Content.
-			CompletionTokens: 0,
-			ModelName:        originalAudioModel,
-			TokenName:        tokenName,
-			TokenUUID:        model.StringPtrIfNotEmpty(meta.TokenUUID),
-			Content:          logContent,
-			RequestId:        c.GetString(ctxkey.RequestId),
-			TraceId:          traceID,
-			ElapsedTime:      helper.CalcElapsedTime(meta.StartTime), // capture request latency in ms
-		}
-		graceful.GoCritical(bgctx, "audioPostConsumeWithLog", func(cctx context.Context) {
-			billing.PostConsumeQuotaWithLog(cctx, tokenId, quotaDelta, quota, entry, provLogID)
+		detached := detachForBilling(c)
+		// Token counts are the provider's; other units and estimates are in Content.
+		entry := newConsumeLog(detached, j.meta, j.meta.OriginModelName)
+		entry.Metadata = j.billed.metadata(nil)
+		goDetachedBillingWork(detached, "audioPostConsumeWithLog", func(ctx context.Context) {
+			charge := settleAudioWork(ctx, j.plan, meter, responseErr != nil && j.speech == nil, held, entry)
+			entry.Content = j.billed.audit(fmt.Sprintf("audio input unit %s, model rate %.8g, group rate %.8g", charge.unit, j.plan.tokens.ModelRatio, j.billed.Group))
+			chargeAttempt(ctx, j.meta, held, charge.quota, entry)
+			settleRequestCost(ctx, j.meta.UserId, entry.RequestId, charge.quota)
 		})
-
-		// Reconcile user request cost to final quota (override provisional value)
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userId, c.GetString(ctxkey.RequestId), quota); err != nil {
-			lg.Error("update user request cost failed", zap.Error(err))
-		}
 	}()
 
 	if responseErr != nil {
+		// The body may still state what the provider counted. A read error leaves the
+		// estimate, and the client gets the validation error either way.
+		_, _ = io.Copy(meter, io.LimitReader(resp.Body, audioMeterMaxText))
 		return openai.ErrorWrapper(responseErr, "invalid_audio_response", http.StatusBadGateway)
 	}
-	if speech != nil {
-		if err := validateAzureSpeechResponseType(resp.Header.Get("Content-Type"), speech.MediaType); err != nil {
+	if j.speech != nil {
+		if err := validateAzureSpeechResponseType(resp.Header.Get("Content-Type"), j.speech.MediaType); err != nil {
 			return openai.ErrorWrapper(err, "invalid_audio_response", http.StatusBadGateway)
 		}
-		resp.Header.Set("Content-Type", speech.MediaType)
+		resp.Header.Set("Content-Type", j.speech.MediaType)
 	}
 	for k, v := range resp.Header {
 		c.Writer.Header().Set(k, v[0])
 	}
 	c.Writer.WriteHeader(resp.StatusCode)
-
-	_, err = io.Copy(c.Writer, resp.Body)
-	if err != nil {
+	if err := relayAudioBody(c.Writer, resp.Body, meter); err != nil {
 		return openai.ErrorWrapper(err, "copy_response_body_failed", http.StatusInternalServerError)
 	}
 	return nil
-}
-
-// audioRollbackGateForTest, when non-nil, blocks the rollback goroutine spawned by
-// goAudioRollbackPreConsumed until the channel is closed. audioRollbackObservedCtxErrForTest,
-// when non-nil, records the context error observed by the rollback goroutine before it
-// performs the refund DB write. Both are test seams to verify the rollback goroutine runs
-// on a non-cancelled context after the request context is cancelled; they are always nil in
-// production builds.
-var audioRollbackGateForTest chan struct{}
-var audioRollbackObservedCtxErrForTest func(error)
-
-// goAudioRollbackPreConsumed refunds the pre-consumed quota of a failed audio request.
-// It delegates to the shared goRollbackPreConsumed, which runs on a detached, c-free
-// context (see that function for why). The test seams are snapshotted here on the
-// request goroutine and passed by value.
-func goAudioRollbackPreConsumed(c *gin.Context, tokenId int, preConsumedQuota int64) {
-	goRollbackPreConsumed(c, "audioRollbackPreConsumed", tokenId, preConsumedQuota,
-		audioRollbackGateForTest, audioRollbackObservedCtxErrForTest)
-}
-
-func getTextFromVTT(body []byte) (string, error) {
-	return getTextFromSRT(body)
-}
-
-func getTextFromVerboseJSON(body []byte) (string, error) {
-	var whisperResponse openai.WhisperVerboseJSONResponse
-	if err := json.Unmarshal(body, &whisperResponse); err != nil {
-		return "", errors.Wrap(err, "unmarshal_response_body_failed")
-	}
-
-	return whisperResponse.Text, nil
-}
-
-func getTextFromSRT(body []byte) (string, error) {
-	var builder strings.Builder
-	var textLine bool
-	for _, line := range strings.Split(string(body), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if textLine {
-			builder.WriteString(line)
-			textLine = false
-			continue
-		} else if strings.Contains(line, "-->") {
-			textLine = true
-			continue
-		}
-	}
-	return builder.String(), nil
-}
-
-func getTextFromText(body []byte) (string, error) {
-	return strings.TrimSuffix(string(body), "\n"), nil
-}
-
-func getTextFromJSON(body []byte) (string, error) {
-	var whisperResponse openai.WhisperJSONResponse
-	if err := json.Unmarshal(body, &whisperResponse); err != nil {
-		return "", errors.Wrap(err, "unmarshal_response_body_failed")
-	}
-	return whisperResponse.Text, nil
 }

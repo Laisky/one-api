@@ -1,595 +1,231 @@
 package controller
 
 import (
-	"math"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	rmodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
+	"github.com/Laisky/one-api/relay/realtime"
 )
 
-// ==========================================================================
-// Section 1: Pricing configuration verification
-//
-// These tests verify that the constants.go pricing config matches
-// the official OpenAI pricing page (https://developers.openai.com/api/docs/pricing).
-// ==========================================================================
-
-// usdToQuota converts a USD-per-1M-tokens price to quota per token.
-// Example: $4.00/1M → 4.0 * 500000 / 1000000 = 2.0 quota/token
-func usdToQuota(usdPer1M float64) float64 {
-	return usdPer1M * ratio.QuotaPerUsd / 1_000_000
-}
-
-// expectedRealtimePricing defines the official pricing for a realtime model.
-type expectedRealtimePricing struct {
-	TextInputUSD       float64 // $/1M text input tokens
-	TextOutputUSD      float64 // $/1M text output tokens
-	CachedTextInputUSD float64 // $/1M cached text input tokens
-	AudioInputUSD      float64 // $/1M audio input tokens
-	AudioOutputUSD     float64 // $/1M audio output tokens
-}
-
-// Official pricing from https://developers.openai.com/api/docs/pricing
-var officialRealtimePricing = map[string]expectedRealtimePricing{
-	"gpt-realtime-1.5": {
-		TextInputUSD: 4.00, TextOutputUSD: 16.00, CachedTextInputUSD: 0.40,
-		AudioInputUSD: 32.00, AudioOutputUSD: 64.00,
-	},
-	"gpt-realtime-mini": {
-		TextInputUSD: 0.60, TextOutputUSD: 2.40, CachedTextInputUSD: 0.06,
-		AudioInputUSD: 10.00, AudioOutputUSD: 20.00,
-	},
-	"gpt-realtime": {
-		TextInputUSD: 4.00, TextOutputUSD: 16.00, CachedTextInputUSD: 0.40,
-		AudioInputUSD: 32.00, AudioOutputUSD: 64.00,
-	},
-	"gpt-4o-realtime-preview": {
-		TextInputUSD: 5.00, TextOutputUSD: 20.00, CachedTextInputUSD: 2.50,
-		AudioInputUSD: 40.00, AudioOutputUSD: 80.00,
-	},
-	"gpt-4o-mini-realtime-preview": {
-		TextInputUSD: 0.60, TextOutputUSD: 2.40, CachedTextInputUSD: 0.30,
-		AudioInputUSD: 10.00, AudioOutputUSD: 20.00,
-	},
-}
-
+// TestRealtimePricingMatchesOfficialOpenAI verifies the catalog entry of every realtime
+// model, and that the adaptor and the pricing layers hand out its audio prices. The amounts
+// are USD per 1M tokens from https://developers.openai.com/api/docs/pricing.
 func TestRealtimePricingMatchesOfficialOpenAI(t *testing.T) {
 	t.Parallel()
+	type prices struct{ textIn, textOut, cachedTextIn, audioIn, audioOut float64 }
+	current, mini := prices{4, 16, 0.4, 32, 64}, prices{0.6, 2.4, 0.06, 10, 20}
+	preview, previewMini := prices{5, 20, 2.5, 40, 80}, prices{0.6, 2.4, 0.3, 10, 20}
+	provider := relay.GetAdaptor(0) // OpenAI
+	for name, want := range map[string]prices{
+		"gpt-realtime-1.5": current, "gpt-realtime": current, "gpt-realtime-mini": mini,
+		"gpt-4o-realtime-preview": preview, "gpt-4o-realtime-preview-2025-06-03": preview,
+		"gpt-4o-mini-realtime-preview": previewMini, "gpt-4o-mini-realtime-preview-2024-12-17": previewMini,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, ok := openai.ModelRatios[name]
+			require.True(t, ok)
+			require.InDelta(t, want.textIn*ratio.MilliTokensUsd, cfg.Ratio, 1e-6)
+			require.InDelta(t, want.textOut/want.textIn, cfg.CompletionRatio, 1e-6)
+			require.InDelta(t, want.cachedTextIn*ratio.MilliTokensUsd, cfg.CachedInputRatio, 1e-6)
+			require.NotNil(t, cfg.Audio)
+			require.InDelta(t, want.audioIn/want.textIn, cfg.Audio.PromptRatio, 0.05)
+			require.InDelta(t, want.audioOut/want.audioIn, cfg.Audio.CompletionRatio, 0.05)
 
-	for modelName, expected := range officialRealtimePricing {
-		t.Run(modelName, func(t *testing.T) {
-			cfg, ok := openai.ModelRatios[modelName]
-			require.True(t, ok, "%s not found in ModelRatios", modelName)
-
-			// Text input: Ratio = price_per_1M * MilliTokensUsd
-			expectedTextInputRatio := expected.TextInputUSD * ratio.MilliTokensUsd
-			require.InDelta(t, expectedTextInputRatio, cfg.Ratio, 1e-6,
-				"%s text input: expected $%.2f/1M → ratio %.4f", modelName, expected.TextInputUSD, expectedTextInputRatio)
-
-			// Text output: CompletionRatio = output_price / input_price
-			expectedCompletionRatio := expected.TextOutputUSD / expected.TextInputUSD
-			require.InDelta(t, expectedCompletionRatio, cfg.CompletionRatio, 1e-6,
-				"%s text output: expected $%.2f/$%.2f = %.4f", modelName, expected.TextOutputUSD, expected.TextInputUSD, expectedCompletionRatio)
-
-			// Cached text input
-			expectedCachedRatio := expected.CachedTextInputUSD * ratio.MilliTokensUsd
-			require.InDelta(t, expectedCachedRatio, cfg.CachedInputRatio, 1e-6,
-				"%s cached text input: expected $%.2f/1M → ratio %.4f", modelName, expected.CachedTextInputUSD, expectedCachedRatio)
-
-			// Audio pricing
-			require.NotNil(t, cfg.Audio, "%s: Audio pricing config must be present", modelName)
-
-			// Audio input: PromptRatio = audio_input_price / text_input_price
-			expectedAudioPromptRatio := expected.AudioInputUSD / expected.TextInputUSD
-			require.InDelta(t, expectedAudioPromptRatio, cfg.Audio.PromptRatio, 0.05,
-				"%s audio input: expected $%.2f/$%.2f = %.2f", modelName, expected.AudioInputUSD, expected.TextInputUSD, expectedAudioPromptRatio)
-
-			// Audio output: CompletionRatio = audio_output_price / audio_input_price
-			expectedAudioCompletionRatio := expected.AudioOutputUSD / expected.AudioInputUSD
-			require.InDelta(t, expectedAudioCompletionRatio, cfg.Audio.CompletionRatio, 0.05,
-				"%s audio output: expected $%.2f/$%.2f = %.2f", modelName, expected.AudioOutputUSD, expected.AudioInputUSD, expectedAudioCompletionRatio)
+			require.Equal(t, cfg.Audio, provider.GetDefaultModelPricing()[name].Audio)
+			resolved, ok := pricing.ResolveAudioPricing(name, nil, provider, time.Now())
+			require.True(t, ok)
+			require.InDelta(t, cfg.Audio.PromptRatio, resolved.PromptRatio, 1e-9)
+			require.InDelta(t, cfg.Audio.CompletionRatio, resolved.CompletionRatio, 1e-9)
 		})
 	}
 }
 
-func TestAllRealtimeModelsHaveAudioPricingConfig(t *testing.T) {
-	t.Parallel()
-
-	realtimeModels := []string{
-		"gpt-realtime-1.5",
-		"gpt-realtime-mini",
-		"gpt-realtime",
-		"gpt-4o-realtime-preview",
-		"gpt-4o-realtime-preview-2025-06-03",
-		"gpt-4o-mini-realtime-preview",
-		"gpt-4o-mini-realtime-preview-2024-12-17",
-	}
-
-	for _, modelName := range realtimeModels {
-		t.Run(modelName, func(t *testing.T) {
-			cfg, ok := openai.ModelRatios[modelName]
-			require.True(t, ok, "%s not in ModelRatios", modelName)
-			require.NotNil(t, cfg.Audio, "%s missing Audio pricing config", modelName)
-			require.Greater(t, cfg.Audio.PromptRatio, 1.0,
-				"%s AudioPromptRatio should be > 1 (audio is more expensive than text)", modelName)
-			require.Greater(t, cfg.Audio.CompletionRatio, 0.0,
-				"%s AudioCompletionRatio should be > 0", modelName)
-		})
-	}
-}
-
-// ==========================================================================
-// Section 2: End-to-end billing computation tests
+// The amounts below are computed by hand from the published prices per 1M tokens, at
+// 500,000 quota per USD: $1.00 per 1M is 0.5 quota per token.
 //
-// These tests simulate a complete billing flow: given known token counts,
-// verify the final quota matches the expected USD cost.
-// ==========================================================================
+//	model                    text in  text out  audio in  audio out
+//	gpt-realtime-1.5         $4: 2    $16: 8    $32: 16   $64: 32
+//	gpt-realtime-mini        $0.60    $2.40     $10: 5    $20: 10
+//	gpt-4o-realtime-preview  $5: 2.5  $20: 10   $40: 20   $80: 40
 
-// computeRealtimeQuota simulates the full billing pipeline for a realtime session.
-func computeRealtimeQuota(t *testing.T, modelName string, usage *rmodel.Usage, groupRatio float64) int64 {
+// sessionTokens are the token counts of a finished session.
+type sessionTokens struct {
+	textIn, audioIn, textOut, audioOut int
+	// plainIn and plainOut have no modality.
+	plainIn, plainOut int
+}
+
+// usage returns the counts as the usage of a session without a ledger.
+func (n sessionTokens) usage() *rmodel.Usage {
+	usage := &rmodel.Usage{PromptTokens: n.textIn + n.audioIn + n.plainIn, CompletionTokens: n.textOut + n.audioOut + n.plainOut,
+		RealtimeUnsettled: &realtime.Unsettled{}, Unattributed: &rmodel.UnattributedTokens{Prompt: n.plainIn, Completion: n.plainOut}}
+	if n.textIn+n.audioIn > 0 {
+		usage.PromptTokensDetails = &rmodel.UsagePromptTokensDetails{TextTokens: n.textIn, AudioTokens: n.audioIn}
+	}
+	if n.textOut+n.audioOut > 0 {
+		usage.CompletionTokensDetails = &rmodel.UsageCompletionTokensDetails{TextTokens: n.textOut, AudioTokens: n.audioOut}
+	}
+	return usage
+}
+
+// ledger returns the counts as the usage of a session with a ledger. Parameter t owns
+// assertions.
+func (n sessionTokens) ledger(t *testing.T) *rmodel.Usage {
 	t.Helper()
-
-	pricingAdaptor := relay.GetAdaptor(0) // OpenAI
-	modelRatio := pricing.GetModelRatioWithThreeLayers(modelName, nil, pricingAdaptor)
-
-	// Apply audio surcharge (same as controller does)
-	applyRealtimeAudioSurcharge(usage, modelName, modelRatio, groupRatio,
-		nil, nil, pricingAdaptor, nil)
-
-	result := quotautil.Compute(quotautil.ComputeInput{
-		Usage:          usage,
-		ModelName:      modelName,
-		ModelRatio:     modelRatio,
-		GroupRatio:     groupRatio,
-		PricingAdaptor: pricingAdaptor,
-	})
-
-	return result.TotalQuota
+	ledger := realtime.NewLedger()
+	details := func(text, audio int) string {
+		if text+audio == 0 {
+			return "{}"
+		}
+		return fmt.Sprintf(`{"text_tokens":%d,"audio_tokens":%d}`, text, audio)
+	}
+	require.NoError(t, ledger.Observe(fmt.Appendf(nil,
+		`{"type":"response.done","response":{"id":"r","usage":{"input_tokens":%d,"output_tokens":%d,"input_token_details":%s,"output_token_details":%s}}}`,
+		n.textIn+n.audioIn+n.plainIn, n.textOut+n.audioOut+n.plainOut, details(n.textIn, n.audioIn), details(n.textOut, n.audioOut))))
+	return &rmodel.Usage{Realtime: ledger}
 }
 
-func TestBilling_TextOnlySession_GptRealtime15(t *testing.T) {
+// TestRealtimeSessionPrices verifies that every token of a session is charged once, at
+// the price of its modality, whether or not the provider's session keeps a ledger.
+func TestRealtimeSessionPrices(t *testing.T) {
 	t.Parallel()
-
-	// Scenario: 10K text input, 5K text output, no audio
-	// Expected: 10000 * $4/1M + 5000 * $16/1M = $0.04 + $0.08 = $0.12
-	// Quota: $0.12 * 500000 = 60000
-	usage := &rmodel.Usage{
-		PromptTokens:     10_000,
-		CompletionTokens: 5_000,
-	}
-
-	quota := computeRealtimeQuota(t, "gpt-realtime-1.5", usage, 1.0)
-
-	expectedUSD := 10_000*4.0/1_000_000 + 5_000*16.0/1_000_000
-	expectedQuota := int64(math.Ceil(expectedUSD * ratio.QuotaPerUsd))
-
-	require.InDelta(t, expectedQuota, quota, 2,
-		"text-only session: expected ~$%.4f = %d quota, got %d", expectedUSD, expectedQuota, quota)
-}
-
-func TestBilling_AudioSession_GptRealtime15(t *testing.T) {
-	t.Parallel()
-
-	// Scenario: 1000 audio input, 500 audio output, 200 text input, 100 text output
-	// Expected costs:
-	//   Text input:  200 * $4/1M    = $0.0008
-	//   Text output: 100 * $16/1M   = $0.0016
-	//   Audio input:  1000 * $32/1M = $0.032
-	//   Audio output: 500 * $64/1M  = $0.032
-	//   Total: $0.0664
-	usage := &rmodel.Usage{
-		PromptTokens:     1200, // 1000 audio + 200 text
-		CompletionTokens: 600,  // 500 audio + 100 text
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 1000,
-			TextTokens:  200,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 500,
-			TextTokens:  100,
-		},
-	}
-
-	quota := computeRealtimeQuota(t, "gpt-realtime-1.5", usage, 1.0)
-
-	// Compute expected cost manually
-	textInputCost := 200.0 * 4.0 / 1_000_000
-	textOutputCost := 100.0 * 16.0 / 1_000_000
-	audioInputCost := 1000.0 * 32.0 / 1_000_000
-	audioOutputCost := 500.0 * 64.0 / 1_000_000
-	expectedUSD := textInputCost + textOutputCost + audioInputCost + audioOutputCost
-	expectedQuota := int64(math.Ceil(expectedUSD * ratio.QuotaPerUsd))
-
-	// Allow ±5% tolerance for rounding in the multi-step computation
-	tolerance := float64(expectedQuota) * 0.05
-	if tolerance < 2 {
-		tolerance = 2
-	}
-	require.InDelta(t, expectedQuota, quota, tolerance,
-		"audio session gpt-realtime-1.5: expected ~$%.6f = %d quota, got %d", expectedUSD, expectedQuota, quota)
-}
-
-func TestBilling_AudioSession_GptRealtimeMini(t *testing.T) {
-	t.Parallel()
-
-	// Scenario: 5000 audio input, 2000 audio output
-	// Expected:
-	//   Audio input:  5000 * $10/1M = $0.05
-	//   Audio output: 2000 * $20/1M = $0.04
-	//   Total: $0.09
-	usage := &rmodel.Usage{
-		PromptTokens:     5000,
-		CompletionTokens: 2000,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 5000,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 2000,
-		},
-	}
-
-	quota := computeRealtimeQuota(t, "gpt-realtime-mini", usage, 1.0)
-
-	expectedUSD := 5000.0*10.0/1_000_000 + 2000.0*20.0/1_000_000
-	expectedQuota := int64(math.Ceil(expectedUSD * ratio.QuotaPerUsd))
-
-	tolerance := float64(expectedQuota) * 0.05
-	if tolerance < 2 {
-		tolerance = 2
-	}
-	require.InDelta(t, expectedQuota, quota, tolerance,
-		"audio session gpt-realtime-mini: expected ~$%.6f = %d quota, got %d", expectedUSD, expectedQuota, quota)
-}
-
-func TestBilling_MixedSession_GptRealtimeMini(t *testing.T) {
-	t.Parallel()
-
-	// Scenario: Mixed audio+text in gpt-realtime-mini
-	//   Input: 3000 audio + 1000 text = 4000 total
-	//   Output: 1500 audio + 500 text = 2000 total
-	// Expected:
-	//   Text input:  1000 * $0.60/1M = $0.0006
-	//   Text output: 500 * $2.40/1M  = $0.0012
-	//   Audio input:  3000 * $10/1M  = $0.03
-	//   Audio output: 1500 * $20/1M  = $0.03
-	//   Total: $0.0618
-	usage := &rmodel.Usage{
-		PromptTokens:     4000,
-		CompletionTokens: 2000,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 3000,
-			TextTokens:  1000,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 1500,
-			TextTokens:  500,
-		},
-	}
-
-	quota := computeRealtimeQuota(t, "gpt-realtime-mini", usage, 1.0)
-
-	textInputCost := 1000.0 * 0.6 / 1_000_000
-	textOutputCost := 500.0 * 2.4 / 1_000_000
-	audioInputCost := 3000.0 * 10.0 / 1_000_000
-	audioOutputCost := 1500.0 * 20.0 / 1_000_000
-	expectedUSD := textInputCost + textOutputCost + audioInputCost + audioOutputCost
-	expectedQuota := int64(math.Ceil(expectedUSD * ratio.QuotaPerUsd))
-
-	tolerance := float64(expectedQuota) * 0.05
-	if tolerance < 2 {
-		tolerance = 2
-	}
-	require.InDelta(t, expectedQuota, quota, tolerance,
-		"mixed session gpt-realtime-mini: expected ~$%.6f = %d quota, got %d", expectedUSD, expectedQuota, quota)
-}
-
-func TestBilling_GroupRatioMultiplier(t *testing.T) {
-	t.Parallel()
-
-	// Same session but with group ratio of 2.0 (VIP pricing)
-	usage := &rmodel.Usage{
-		PromptTokens:     1000,
-		CompletionTokens: 500,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 1000,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 500,
-		},
-	}
-
-	quotaGroup1 := computeRealtimeQuota(t, "gpt-realtime-1.5", cloneUsage(usage), 1.0)
-	quotaGroup2 := computeRealtimeQuota(t, "gpt-realtime-1.5", cloneUsage(usage), 2.0)
-
-	// With groupRatio=2.0, quota should be approximately 2x
-	require.InDelta(t, float64(quotaGroup1)*2, float64(quotaGroup2), float64(quotaGroup1)*0.05,
-		"group ratio 2x should double the quota: 1x=%d, 2x=%d", quotaGroup1, quotaGroup2)
-}
-
-// cloneUsage creates a deep copy of Usage for tests that modify it.
-func cloneUsage(u *rmodel.Usage) *rmodel.Usage {
-	c := *u
-	if u.PromptTokensDetails != nil {
-		d := *u.PromptTokensDetails
-		c.PromptTokensDetails = &d
-	}
-	if u.CompletionTokensDetails != nil {
-		d := *u.CompletionTokensDetails
-		c.CompletionTokensDetails = &d
-	}
-	return &c
-}
-
-// ==========================================================================
-// Section 3: Audio surcharge correctness
-// ==========================================================================
-
-func TestAudioSurcharge_ExactValue_GptRealtime15(t *testing.T) {
-	t.Parallel()
-
-	pricingAdaptor := relay.GetAdaptor(0)
-	modelName := "gpt-realtime-1.5"
-	modelRatio := pricing.GetModelRatioWithThreeLayers(modelName, nil, pricingAdaptor)
-	groupRatio := 1.0
-
-	// 1000 audio input tokens, 500 audio output tokens
-	usage := &rmodel.Usage{
-		PromptTokens:     1000,
-		CompletionTokens: 500,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 1000,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 500,
-		},
-	}
-
-	applyRealtimeAudioSurcharge(usage, modelName, modelRatio, groupRatio,
-		nil, nil, pricingAdaptor, nil)
-
-	// Input surcharge: 1000 tokens * modelRatio * groupRatio * (8 - 1)
-	//   = 1000 * 2.0 * 1.0 * 7 = 14000
-	// Output surcharge: 500 tokens * modelRatio * groupRatio * (8*2 - 4)
-	//   = 500 * 2.0 * 1.0 * 12 = 12000
-	// Total surcharge: 26000
-	expectedInputSurcharge := 1000.0 * modelRatio * groupRatio * (8.0 - 1.0)
-	expectedOutputSurcharge := 500.0 * modelRatio * groupRatio * (8.0*2.0 - 4.0) // 4.0 = CompletionRatio
-	expectedSurcharge := int64(math.Ceil(expectedInputSurcharge + expectedOutputSurcharge))
-
-	require.Equal(t, expectedSurcharge, usage.ToolsCost,
-		"audio surcharge mismatch: expected %d, got %d", expectedSurcharge, usage.ToolsCost)
-}
-
-func TestAudioSurcharge_AllAudioVsAllText_CostRatio(t *testing.T) {
-	t.Parallel()
-
-	// For gpt-realtime-1.5:
-	// All-audio: input $32/1M + output $64/1M
-	// All-text:  input $4/1M + output $16/1M
-	// Ratio should be (32+64)/(4+16) = 96/20 = 4.8x for equal in/out tokens
-
-	modelName := "gpt-realtime-1.5"
-
-	audioUsage := &rmodel.Usage{
-		PromptTokens:     10000,
-		CompletionTokens: 10000,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 10000,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 10000,
-		},
-	}
-	textUsage := &rmodel.Usage{
-		PromptTokens:     10000,
-		CompletionTokens: 10000,
-	}
-
-	audioQuota := computeRealtimeQuota(t, modelName, audioUsage, 1.0)
-	textQuota := computeRealtimeQuota(t, modelName, textUsage, 1.0)
-
-	actualRatio := float64(audioQuota) / float64(textQuota)
-	expectedRatio := (32.0 + 64.0) / (4.0 + 16.0) // 4.8
-
-	require.InDelta(t, expectedRatio, actualRatio, 0.3,
-		"all-audio vs all-text cost ratio: expected ~%.1fx, got %.1fx (audio=%d, text=%d)",
-		expectedRatio, actualRatio, audioQuota, textQuota)
-}
-
-// ==========================================================================
-// Section 4: Billing detail construction for logs
-// ==========================================================================
-
-func TestBillingDetail_ContainsCorrectFields(t *testing.T) {
-	t.Parallel()
-
-	pricingAdaptor := relay.GetAdaptor(0)
-	modelName := "gpt-realtime-1.5"
-	modelRatio := pricing.GetModelRatioWithThreeLayers(modelName, nil, pricingAdaptor)
-	groupRatio := 1.0
-
-	usage := &rmodel.Usage{
-		PromptTokens:     1000,
-		CompletionTokens: 500,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 800,
-			TextTokens:  200,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 400,
-			TextTokens:  100,
-		},
-	}
-
-	// Apply audio surcharge
-	applyRealtimeAudioSurcharge(usage, modelName, modelRatio, groupRatio,
-		nil, nil, pricingAdaptor, nil)
-
-	// Compute quota
-	result := quotautil.Compute(quotautil.ComputeInput{
-		Usage:          usage,
-		ModelName:      modelName,
-		ModelRatio:     modelRatio,
-		GroupRatio:     groupRatio,
-		PricingAdaptor: pricingAdaptor,
-	})
-
-	// Verify the billing detail has all expected fields
-	require.Equal(t, 1000, result.PromptTokens, "prompt tokens")
-	require.Equal(t, 500, result.CompletionTokens, "completion tokens")
-	require.Greater(t, result.TotalQuota, int64(0), "total quota")
-	require.Greater(t, result.UsedModelRatio, 0.0, "model ratio")
-	require.Greater(t, result.UsedCompletionRatio, 0.0, "completion ratio")
-
-	// ToolsCost should be included in TotalQuota
-	require.Greater(t, usage.ToolsCost, int64(0), "audio surcharge should be positive")
-
-	// Total should be higher than text-only billing
-	textOnlyUsage := &rmodel.Usage{
-		PromptTokens:     1000,
-		CompletionTokens: 500,
-	}
-	textOnlyResult := quotautil.Compute(quotautil.ComputeInput{
-		Usage:          textOnlyUsage,
-		ModelName:      modelName,
-		ModelRatio:     modelRatio,
-		GroupRatio:     groupRatio,
-		PricingAdaptor: pricingAdaptor,
-	})
-	require.Greater(t, result.TotalQuota, textOnlyResult.TotalQuota,
-		"audio billing (%d) should exceed text-only billing (%d)", result.TotalQuota, textOnlyResult.TotalQuota)
-}
-
-// ==========================================================================
-// Section 5: Edge cases and safety
-// ==========================================================================
-
-func TestBilling_ZeroAudioTokens_NoSurcharge(t *testing.T) {
-	t.Parallel()
-
-	usage := &rmodel.Usage{
-		PromptTokens:     1000,
-		CompletionTokens: 500,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 0,
-			TextTokens:  1000,
-		},
-		CompletionTokensDetails: &rmodel.UsageCompletionTokensDetails{
-			AudioTokens: 0,
-			TextTokens:  500,
-		},
-	}
-
-	pricingAdaptor := relay.GetAdaptor(0)
-	modelRatio := pricing.GetModelRatioWithThreeLayers("gpt-realtime-1.5", nil, pricingAdaptor)
-
-	applyRealtimeAudioSurcharge(usage, "gpt-realtime-1.5", modelRatio, 1.0,
-		nil, nil, pricingAdaptor, nil)
-
-	require.Equal(t, int64(0), usage.ToolsCost,
-		"zero audio tokens should produce zero surcharge")
-}
-
-func TestBilling_NilDetails_NoSurcharge(t *testing.T) {
-	t.Parallel()
-
-	usage := &rmodel.Usage{
-		PromptTokens:     1000,
-		CompletionTokens: 500,
-	}
-
-	pricingAdaptor := relay.GetAdaptor(0)
-	modelRatio := pricing.GetModelRatioWithThreeLayers("gpt-realtime-1.5", nil, pricingAdaptor)
-
-	applyRealtimeAudioSurcharge(usage, "gpt-realtime-1.5", modelRatio, 1.0,
-		nil, nil, pricingAdaptor, nil)
-
-	require.Equal(t, int64(0), usage.ToolsCost)
-}
-
-func TestBilling_NilUsage_NoPanic(t *testing.T) {
-	t.Parallel()
-
-	require.NotPanics(t, func() {
-		applyRealtimeAudioSurcharge(nil, "gpt-realtime-1.5", 1.0, 1.0,
-			nil, nil, nil, nil)
-	})
-}
-
-func TestBilling_ModelWithoutAudioConfig_NoSurcharge(t *testing.T) {
-	t.Parallel()
-
-	// gpt-4o is not a realtime model, has no Audio config
-	usage := &rmodel.Usage{
-		PromptTokens: 1000,
-		PromptTokensDetails: &rmodel.UsagePromptTokensDetails{
-			AudioTokens: 1000,
-		},
-	}
-
-	pricingAdaptor := relay.GetAdaptor(0)
-	applyRealtimeAudioSurcharge(usage, "gpt-4o", 1.0, 1.0,
-		nil, nil, pricingAdaptor, nil)
-
-	require.Equal(t, int64(0), usage.ToolsCost,
-		"model without audio config should not add surcharge")
-}
-
-// ==========================================================================
-// Section 6: Audio pricing resolves via adaptor
-// ==========================================================================
-
-func TestAudioPricingResolvesViaAdaptor(t *testing.T) {
-	t.Parallel()
-
-	pricingAdaptor := relay.GetAdaptor(0) // OpenAI
-
-	for _, modelName := range []string{
-		"gpt-realtime-1.5",
-		"gpt-realtime-mini",
-		"gpt-4o-realtime-preview",
-		"gpt-4o-mini-realtime-preview",
+	const assumed = "unpriced_modality_at_dearest_rate:audio"
+	provider := relay.GetAdaptor(0) // OpenAI
+	for _, tc := range []struct {
+		name, model string
+		tokens      sessionTokens
+		group       float64
+		want        int64
+		// reason labels the charge, and ledgerReason the one of a session with a
+		// ledger, whose log marks unattributed tokens elsewhere.
+		reason, ledgerReason string
+	}{
+		{name: "text", model: "gpt-realtime-1.5", tokens: sessionTokens{textIn: 10_000, textOut: 5_000}, want: 20_000 + 40_000},
+		{name: "short text", model: "gpt-realtime-1.5", tokens: sessionTokens{textIn: 1_000, textOut: 500}, want: 2_000 + 4_000},
+		{name: "text and audio", model: "gpt-realtime-1.5", tokens: sessionTokens{textIn: 200, audioIn: 1_000, textOut: 100, audioOut: 500}, want: 400 + 16_000 + 800 + 16_000},
+		{name: "mostly audio", model: "gpt-realtime-1.5", tokens: sessionTokens{textIn: 200, audioIn: 800, textOut: 100, audioOut: 400}, want: 400 + 12_800 + 800 + 12_800},
+		{name: "audio", model: "gpt-realtime-1.5", tokens: sessionTokens{audioIn: 1_000, audioOut: 500}, want: 16_000 + 16_000},
+		{name: "audio for a group at twice the price", model: "gpt-realtime-1.5", tokens: sessionTokens{audioIn: 1_000, audioOut: 500}, group: 2, want: 64_000},
+		{name: "long audio", model: "gpt-realtime-1.5", tokens: sessionTokens{audioIn: 10_000, audioOut: 10_000}, want: 160_000 + 320_000},
+		{name: "mini audio", model: "gpt-realtime-mini", tokens: sessionTokens{audioIn: 5_000, audioOut: 2_000}, want: 25_000 + 20_000},
+		// 1,000 at $0.60 and 500 at $2.40 are 300 and 600 quota.
+		{name: "mini text and audio", model: "gpt-realtime-mini", tokens: sessionTokens{textIn: 1_000, audioIn: 3_000, textOut: 500, audioOut: 1_500}, want: 300 + 15_000 + 600 + 15_000},
+		{name: "preview text and audio", model: "gpt-4o-realtime-preview", tokens: sessionTokens{textIn: 100, audioIn: 400, textOut: 50, audioOut: 250}, want: 250 + 8_000 + 500 + 10_000},
+		{name: "preview mostly audio", model: "gpt-4o-realtime-preview", tokens: sessionTokens{textIn: 200, audioIn: 800, textOut: 100, audioOut: 400}, want: 500 + 16_000 + 1_000 + 16_000},
+		{name: "preview text", model: "gpt-4o-realtime-preview", tokens: sessionTokens{textIn: 1_000, textOut: 500}, want: 2_500 + 5_000},
+		// Tokens without a modality may be audio.
+		{name: "no breakdown", model: "gpt-realtime-1.5", tokens: sessionTokens{plainIn: 1_000, plainOut: 500}, want: 16_000 + 16_000, reason: "unattributed_tokens_at_audio_price"},
+		{name: "preview without a breakdown", model: "gpt-4o-realtime-preview", tokens: sessionTokens{plainIn: 500, plainOut: 300}, want: 10_000 + 12_000, reason: "unattributed_tokens_at_audio_price"},
+		// The totals and the breakdown alone would leave these to text.
+		{name: "audio and tokens without a modality", model: "gpt-realtime-1.5", tokens: sessionTokens{audioIn: 1_000, plainIn: 200, audioOut: 500, plainOut: 100}, want: 1_200*16 + 600*32, reason: "unattributed_tokens_at_audio_price"},
+		// gpt-4o costs $2.50 for text input and has no audio price: 16 times as much is assumed.
+		{name: "model without an audio price", model: "gpt-4o", tokens: sessionTokens{audioIn: 1_000}, want: 20_000, reason: assumed, ledgerReason: assumed},
+		{name: "short recording without an audio price", model: "gpt-4o", tokens: sessionTokens{audioIn: 100}, want: 2_000, reason: assumed, ledgerReason: assumed},
+		{name: "free group", model: "gpt-realtime-1.5", tokens: sessionTokens{audioIn: 1_000, audioOut: 500}, group: -1, want: 0},
+		{name: "nothing used", model: "gpt-realtime-1.5", want: 0},
 	} {
-		t.Run(modelName, func(t *testing.T) {
-			cfg, ok := pricing.ResolveAudioPricing(modelName, nil, pricingAdaptor, time.Now())
-			require.True(t, ok, "%s: ResolveAudioPricing should succeed", modelName)
-			require.NotNil(t, cfg)
-			require.Greater(t, cfg.PromptRatio, 1.0,
-				"%s: audio prompt ratio should be > 1", modelName)
-			require.Greater(t, cfg.CompletionRatio, 0.0,
-				"%s: audio completion ratio should be > 0", modelName)
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			group := max(tc.group, 0)
+			if tc.group == 0 {
+				group = 1
+			}
+			for kind, usage := range map[string]*rmodel.Usage{"plain": tc.tokens.usage(), "ledger": tc.tokens.ledger(t)} {
+				input := quotautil.ComputeInput{Usage: usage, ModelName: tc.model, GroupRatio: group, PricingAdaptor: provider,
+					ModelRatio: pricing.ResolveModelRatioAt(tc.model, nil, nil, provider, time.Now().UTC())}
+				result := computeRealtimeSessionQuota(input, nil)
+				require.Equal(t, tc.want, result.TotalQuota, kind)
+				require.Zero(t, usage.ToolsCost, "%s: a price must not be added to the usage", kind)
+				require.Equal(t, result, computeRealtimeSessionQuota(input, nil), "%s: pricing is repeatable", kind)
+				reason := tc.reason
+				if kind == "ledger" {
+					reason = tc.ledgerReason
+				}
+				if group == 0 {
+					continue
+				}
+				require.Equal(t, reason, result.UpperBoundReason, kind)
+			}
 		})
 	}
+	require.Zero(t, computeRealtimeSessionQuota(quotautil.ComputeInput{ModelName: "gpt-realtime-1.5", ModelRatio: 2, GroupRatio: 1, PricingAdaptor: provider}, nil).TotalQuota,
+		"a session without usage has no price")
 }
 
-// Verify adaptor.GetDefaultModelPricing returns Audio config for realtime models
-func TestAdaptorDefaultPricingIncludesAudio(t *testing.T) {
+// TestRealtimeUniformAudioPrice verifies what an operator sees for a model that sells
+// text and audio at one price. A private model without an audio price is charged an
+// upper bound that its log names, and the two ratios of a uniform price replace it.
+func TestRealtimeUniformAudioPrice(t *testing.T) {
 	t.Parallel()
-
-	adaptorInstance := relay.GetAdaptor(0)
-	require.NotNil(t, adaptorInstance)
-
-	// Verify it implements the Adaptor interface
-	var _ adaptor.Adaptor = adaptorInstance
-
-	defaults := adaptorInstance.GetDefaultModelPricing()
-	require.NotNil(t, defaults)
-
-	for _, modelName := range []string{
-		"gpt-realtime-1.5",
-		"gpt-realtime-mini",
+	const assumed = "unpriced_modality_at_dearest_rate:audio"
+	provider := relay.GetAdaptor(0)
+	tokens := sessionTokens{textIn: 100, audioIn: 900, textOut: 100, audioOut: 400}
+	text := model.ModelConfigLocal{Ratio: 1, CompletionRatio: 4}
+	uniform := text
+	uniform.Audio = &model.AudioPricingLocal{PromptRatio: 1, CompletionRatio: 4}
+	free := model.ModelConfigLocal{Ratio: 0}
+	for _, tc := range []struct {
+		name   string
+		config model.ModelConfigLocal
+		want   int64
+		reason any
+	}{
+		// 16 times the text input price, and twice that for speech.
+		{"no audio price", text, 100 + 900*16 + 400 + 400*32, assumed},
+		{"uniform price", uniform, 1_000 + 500*4, nil},
+		{"free model", free, 0, nil},
 	} {
-		cfg, ok := defaults[modelName]
-		require.True(t, ok, "%s not in default pricing", modelName)
-		require.NotNil(t, cfg.Audio, "%s: Audio config missing in default pricing", modelName)
+		for kind, usage := range map[string]*rmodel.Usage{"plain": tokens.usage(), "ledger": tokens.ledger(t)} {
+			t.Run(tc.name+"/"+kind, func(t *testing.T) {
+				configs := map[string]model.ModelConfigLocal{"private-voice": tc.config}
+				result, metadata := prepareRealtimeReceiptSettlement(quotautil.ComputeInput{Usage: usage, ModelName: "private-voice",
+					ModelRatio: tc.config.Ratio, GroupRatio: 1, ChannelModelConfigs: configs, PricingAdaptor: provider}, 0, nil)
+				require.Equal(t, tc.want, result.TotalQuota)
+				require.Equal(t, tc.reason, metadata["billing_estimate_reason"])
+				// The hold is the same tariff for 1,200 recorded and 2,400 spoken tokens.
+				hold := estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: "private-voice", ModelRatio: tc.config.Ratio, GroupRatio: 1, ChannelModelConfigs: configs, PricingAdaptor: provider})
+				switch tc.name {
+				case "no audio price":
+					require.EqualValues(t, 1_200*16+2_400*32, hold)
+				case "uniform price":
+					require.EqualValues(t, 1_200+2_400*4, hold)
+				default:
+					require.Zero(t, hold)
+				}
+			})
+		}
+	}
+}
+
+// TestRealtimeReservationPrice verifies the hold of a session: 1,200 recorded and 2,400
+// spoken audio tokens at the prices that its settlement charges.
+func TestRealtimeReservationPrice(t *testing.T) {
+	t.Parallel()
+	provider := relay.GetAdaptor(0)
+	for _, tc := range []struct {
+		model string
+		group float64
+		want  int64
+	}{
+		{"gpt-realtime-1.5", 1, 1_200*16 + 2_400*32},
+		{"gpt-realtime-1.5", 0.5, 600*16 + 1_200*32},
+		{"gpt-realtime-mini", 1, 1_200*5 + 2_400*10},
+		{"gpt-4o-realtime-preview", 1, 1_200*20 + 2_400*40},
+		// $6 for the recording, and twice as much is assumed for speech.
+		{"gpt-4o-transcribe", 1, 1_200*3 + 2_400*6},
+		{"gpt-realtime-1.5", 0, 0},
+	} {
+		ratio := pricing.ResolveModelRatioAt(tc.model, nil, nil, provider, time.Now().UTC())
+		require.Equal(t, tc.want, estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: tc.model, ModelRatio: ratio, GroupRatio: tc.group, PricingAdaptor: provider}), "%s for group %g", tc.model, tc.group)
 	}
 }

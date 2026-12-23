@@ -19,38 +19,45 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// TestConvertedWebSearchToolType pins the platform and model version table.
+// TestConvertedWebSearchToolType pins the platforms that run a search and its version: the
+// basic one, whose answers carry citations, unless the caller names a version of Claude's.
 func TestConvertedWebSearchToolType(t *testing.T) {
 	cases := []struct {
 		name    string
 		channel int
 		model   string
-		want    string
+		runs    bool
 	}{
-		{"anthropic_opus_4_6_dynamic", channeltype.Anthropic, "claude-opus-4-6", WebSearchToolTypeDynamic},
-		{"anthropic_sonnet_4_6_dynamic", channeltype.Anthropic, "claude-sonnet-4-6", WebSearchToolTypeDynamic},
-		{"anthropic_opus_5_5_dynamic", channeltype.Anthropic, "claude-opus-5-5-20260922", WebSearchToolTypeDynamic},
-		{"anthropic_haiku_5_5_dynamic", channeltype.Anthropic, "claude-haiku-5-5", WebSearchToolTypeDynamic},
-		{"anthropic_mythos_preview_dynamic", channeltype.Anthropic, "claude-mythos-preview", WebSearchToolTypeDynamic},
-		{"anthropic_mythos_previewish_basic", channeltype.Anthropic, "claude-mythos-previewish", WebSearchToolTypeBasic},
-		{"anthropic_sonnet_4_5_basic", channeltype.Anthropic, "claude-sonnet-4-5-20250929", WebSearchToolTypeBasic},
-		{"anthropic_haiku_4_5_basic", channeltype.Anthropic, "claude-haiku-4-5", WebSearchToolTypeBasic},
-		{"anthropic_unknown_alias_basic", channeltype.Anthropic, "house-model", WebSearchToolTypeBasic},
-		{"azure_claude_basic", channeltype.Azure, "claude-opus-4-6", WebSearchToolTypeBasic},
-		{"azure_gpt_none", channeltype.Azure, "gpt-5", ""},
-		{"vertex_claude_basic", channeltype.VertextAI, "claude-opus-4-6@20260101", WebSearchToolTypeBasic},
-		{"vertex_gemini_none", channeltype.VertextAI, "gemini-2.5-pro", ""},
-		{"bedrock_none", channeltype.AwsClaude, "claude-opus-4-6", ""},
-		{"claude_compatible_none", channeltype.ClaudeCompatible, "claude-opus-4-6", ""},
-		{"openai_none", channeltype.OpenAI, "claude-opus-4-6", ""},
+		{"anthropic_opus_4_6", channeltype.Anthropic, "claude-opus-4-6", true},
+		{"anthropic_haiku_5_5", channeltype.Anthropic, "claude-haiku-5-5", true},
+		{"anthropic_mythos_preview", channeltype.Anthropic, "claude-mythos-preview", true},
+		{"anthropic_sonnet_4_5", channeltype.Anthropic, "claude-sonnet-4-5-20250929", true},
+		{"anthropic_unknown_alias", channeltype.Anthropic, "house-model", true},
+		{"azure_claude", channeltype.Azure, "claude-opus-4-6", true},
+		{"azure_gpt", channeltype.Azure, "gpt-5", false},
+		{"vertex_claude", channeltype.VertextAI, "claude-opus-4-6@20260101", true},
+		{"vertex_gemini", channeltype.VertextAI, "gemini-2.5-pro", false},
+		{"bedrock", channeltype.AwsClaude, "claude-opus-4-6", false},
+		{"claude_compatible", channeltype.ClaudeCompatible, "claude-opus-4-6", false},
+		{"openai", channeltype.OpenAI, "claude-opus-4-6", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			info := &meta.Meta{ChannelType: tc.channel, ActualModelName: tc.model, OriginModelName: tc.model}
-			require.Equal(t, tc.want, ConvertedWebSearchToolType(info))
+			for declared, want := range map[string]string{
+				"web_search": WebSearchToolTypeBasic, "web_search_preview": WebSearchToolTypeBasic,
+				"web_search_2025_08_26": WebSearchToolTypeBasic, "web_search_options": WebSearchToolTypeBasic, "": WebSearchToolTypeBasic,
+				WebSearchToolTypeBasic: WebSearchToolTypeBasic, WebSearchToolTypeDynamic: WebSearchToolTypeDynamic,
+				" Web_Search_20260318 ": "web_search_20260318",
+			} {
+				if !tc.runs {
+					want = ""
+				}
+				require.Equal(t, want, ConvertedWebSearchToolType(info, declared), declared)
+			}
 		})
 	}
-	require.Empty(t, ConvertedWebSearchToolType(nil))
+	require.Empty(t, ConvertedWebSearchToolType(nil, "web_search"))
 }
 
 // TestConvertedWebSearchToolFromResponsesCodex maps the Codex live declaration.
@@ -76,6 +83,25 @@ func TestConvertedWebSearchToolFromResponsesCodex(t *testing.T) {
 	require.JSONEq(t, `{"type":"web_search_20250305","name":"web_search","max_uses":10}`, string(encoded))
 }
 
+// TestConvertedWebSearchToolFromResponsesBlocksDomains proves both names of the
+// exclusion list reach Claude: blocked_domains, which OpenAI documents, and
+// disallowed_domains. A lost list would search domains the caller excluded.
+func TestConvertedWebSearchToolFromResponsesBlocksDomains(t *testing.T) {
+	for filters, want := range map[string][]string{
+		`{"blocked_domains":["a.com"," b.com "]}`:                                      {"a.com", "b.com"},
+		`{"disallowed_domains":["a.com"]}`:                                             {"a.com"},
+		`{"disallowed_domains":["a.com","b.com"],"blocked_domains":["b.com","c.com"]}`: {"a.com", "b.com", "c.com"},
+		`{"disallowed_domains":[],"blocked_domains":[""]}`:                             nil,
+	} {
+		var tool openai.ResponseAPITool
+		require.NoError(t, json.Unmarshal([]byte(`{"type":"web_search","filters":`+filters+`}`), &tool))
+		converted, err := ConvertedWebSearchToolFromResponses(tool, WebSearchToolTypeBasic)
+		require.NoError(t, err, filters)
+		require.Equal(t, want, converted.BlockedDomains, filters)
+		require.Empty(t, converted.AllowedDomains, filters)
+	}
+}
+
 // TestConvertedWebSearchToolFromResponsesRejects bounds untrusted options.
 func TestConvertedWebSearchToolFromResponsesRejects(t *testing.T) {
 	many := make([]string, maxConvertedWebSearchDomains+1)
@@ -84,20 +110,24 @@ func TestConvertedWebSearchToolFromResponsesRejects(t *testing.T) {
 	}
 	manyJSON, err := json.Marshal(many)
 	require.NoError(t, err)
+	fullJSON, err := json.Marshal(many[1:])
+	require.NoError(t, err)
 	cases := map[string]string{
-		"both_filters":    `{"type":"web_search","filters":{"allowed_domains":["a.com"],"disallowed_domains":["b.com"]}}`,
-		"too_many":        `{"type":"web_search","filters":{"allowed_domains":` + string(manyJSON) + `}}`,
-		"long_domain":     `{"type":"web_search","filters":{"allowed_domains":["` + strings.Repeat("a", maxConvertedWebSearchFieldBytes+1) + `"]}}`,
-		"exact_location":  `{"type":"web_search","user_location":{"type":"exact","city":"Paris"}}`,
-		"long_location":   `{"type":"web_search","user_location":{"type":"approximate","city":"` + strings.Repeat("c", maxConvertedWebSearchFieldBytes+1) + `"}}`,
-		"unknown_version": "",
+		"both_filters":     `{"type":"web_search","filters":{"allowed_domains":["a.com"],"disallowed_domains":["b.com"]}}`,
+		"both_documented":  `{"type":"web_search","filters":{"allowed_domains":["a.com"],"blocked_domains":["b.com"]}}`,
+		"too_many_blocked": `{"type":"web_search","filters":{"disallowed_domains":["a.com"],"blocked_domains":` + string(fullJSON) + `}}`,
+		"too_many":         `{"type":"web_search","filters":{"allowed_domains":` + string(manyJSON) + `}}`,
+		"long_domain":      `{"type":"web_search","filters":{"allowed_domains":["` + strings.Repeat("a", maxConvertedWebSearchFieldBytes+1) + `"]}}`,
+		"exact_location":   `{"type":"web_search","user_location":{"type":"exact","city":"Paris"}}`,
+		"long_location":    `{"type":"web_search","user_location":{"type":"approximate","city":"` + strings.Repeat("c", maxConvertedWebSearchFieldBytes+1) + `"}}`,
+		"no_version":       "",
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
 			var tool openai.ResponseAPITool
 			version := WebSearchToolTypeBasic
 			if raw == "" {
-				raw, version = `{"type":"web_search"}`, "web_search_20990101"
+				raw, version = `{"type":"web_search"}`, "web_search_2025_08_26" // OpenAI's, which Claude does not have
 			}
 			require.NoError(t, json.Unmarshal([]byte(raw), &tool))
 			_, err := ConvertedWebSearchToolFromResponses(tool, version)

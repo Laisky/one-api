@@ -67,7 +67,7 @@ func requireProvenanceJSON(t *testing.T, got, legacy *model.ErrorWithStatusCode)
 	require.Equal(t, string(wantError), string(gotError))
 }
 
-// TestCohereChatErrorProvenance requires the chat handler's "no response_id"
+// TestCohereChatErrorProvenance requires the chat handler's "no id"
 // error, whose type Cohere's message supplies, to be provider-marked: a message
 // of "one_api_error" must not read as one-api's own error. The relay reaches
 // this branch only for a 2xx answer, so the provider status (200) is kept.

@@ -48,6 +48,7 @@ var aliBailianPublishedTariffs = map[string][]publishedBand{
 	"qwen3-coder-next":            {{0, 1, 4, 0}, {32001, 1.5, 6, 0}, {128001, 2.5, 10, 0}},
 	"qwen3-max-preview":           {{0, 6, 24, 1.2}, {32001, 10, 40, 2}, {128001, 15, 60, 3}},
 	"qwen3-omni-flash":            {{0, 1.8, 6.9, 0}},
+	"qwen3.5-omni-plus":           {{0, 7, 40, 0}},
 	"qwen3-vl-235b-a22b-instruct": {{0, 2, 8, 0}},
 	"qwen3-vl-235b-a22b-thinking": {{0, 2, 20, 0}},
 	"qwen3-vl-30b-a3b-instruct":   {{0, 0.75, 3, 0}},

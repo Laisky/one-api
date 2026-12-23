@@ -70,7 +70,7 @@ func imageAttributionLogs(t *testing.T, requestID string) []model.Log {
 // description). Settlement follows the image helper's documented policy
 // (reconcileImageFailureBilling, TestImageUpstreamFailure_ForwardedChargeRemainsVisible):
 // a provider 4xx is a rejection before inference and is refunded in full; a
-// forwarded 5xx keeps the reservation as a visible "charge retained" ledger
+// forwarded 5xx keeps the reservation as a visible, labelled ledger
 // entry; a 2xx Ali answer with an error and no task is a rejected receipt and
 // is refunded. No case reports a success to the client.
 func TestImageUpstreamFailureAttributionAndSettlement(t *testing.T) {
@@ -126,6 +126,7 @@ func TestImageUpstreamFailureAttributionAndSettlement(t *testing.T) {
 
 			c, w, requestID := protocolContext(t, tc.channel, tc.actual, "/v1/images/generations", tc.body, server.URL, balance, 1, false, nil)
 			apiErr := RelayImageHelper(c, relaymode.ImagesGenerations)
+			SettleTerminalRetainedReservation(c) // as the relay does after the last attempt
 			drainCriticalTasks(t)
 
 			require.EqualValues(t, 1, calls.Load(), "exactly one provider attempt")
@@ -155,7 +156,8 @@ func TestImageUpstreamFailureAttributionAndSettlement(t *testing.T) {
 				require.Positive(t, charged, "a forwarded 5xx keeps its reservation by policy")
 				require.Equal(t, charged, cost, "request cost must match the retained debit")
 				require.EqualValues(t, charged, last.Quota)
-				require.Contains(t, last.Content, "charge retained")
+				require.Equal(t, model.LogTypeConsume, last.Type)
+				require.Equal(t, "retained_reservation_upstream_http_error", last.Metadata["billing_estimate_reason"])
 				return
 			}
 			require.Equal(t, balance, quotaAfter, "a rejected generation must be refunded in full")

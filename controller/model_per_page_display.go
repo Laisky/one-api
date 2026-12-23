@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"github.com/Laisky/one-api/model"
 	adaptorpkg "github.com/Laisky/one-api/relay/adaptor"
 )
 
@@ -26,17 +25,6 @@ func buildPerPageDisplayPricing(cfg *adaptorpkg.PerPagePricingConfig) *PerPageDi
 		UsdPerThousandPages: cfg.UsdPerThousandPages,
 		UsdPerPage:          cfg.UsdPerThousandPages / 1000.0,
 	}
-}
-
-// convertLocalPerPageDisplayConfig converts a persisted channel-local per-page
-// tariff into its adaptor-shaped form for display rendering.
-// Parameters: local is the channel-local per-page tariff, which may be nil.
-// Returns: an adaptor-shaped tariff, or nil when local is nil.
-func convertLocalPerPageDisplayConfig(local *model.PerPagePricingLocal) *adaptorpkg.PerPagePricingConfig {
-	if local == nil {
-		return nil
-	}
-	return &adaptorpkg.PerPagePricingConfig{UsdPerThousandPages: local.UsdPerThousandPages}
 }
 
 // applyUnitTariffDisplayOverride reconciles the flat per-call and per-page

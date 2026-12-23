@@ -25,7 +25,7 @@ func TestGeminiOctober28NanoBananaGenerateContent(t *testing.T) {
 	require.Equal(t, geminiOpenaiCompatible.ModelRatios[modelName], ModelRatios[modelName])
 	require.True(t, IsModelSupportSystemInstruction(modelName))
 
-	converted := ConvertRequest(model.GeneralOpenAIRequest{
+	converted := convertNative(t, model.GeneralOpenAIRequest{
 		Model:       modelName,
 		Temperature: &temp,
 		TopP:        &topP,
@@ -49,7 +49,7 @@ func TestGeminiOctober28NanoBananaGenerateContent(t *testing.T) {
 	require.NotContains(t, string(encoded), `"temperature"`)
 	require.NotContains(t, string(encoded), `"topP"`)
 
-	legacy := ConvertRequest(model.GeneralOpenAIRequest{
+	legacy := convertNative(t, model.GeneralOpenAIRequest{
 		Model:    "gemini-3.1-flash-image",
 		Messages: []model.Message{{Role: "user", Content: "Create an image."}},
 	})
@@ -102,7 +102,7 @@ func TestGeminiOctober28NanoBananaImageResponse(t *testing.T) {
 	require.Len(t, parts, 2)
 	require.NotNil(t, parts[1].ImageURL)
 	require.Equal(t, "data:image/png;base64,aW1hZ2U=", parts[1].ImageURL.Url)
-	require.Equal(t, 1, countGeminiOutputImages(received).Total)
+	require.Equal(t, 1, countGeminiImages(received, false).total())
 }
 
 // TestNanoBananaNativeDiscoveryMatchesTransport verifies native discovery only advertises supported inputs.

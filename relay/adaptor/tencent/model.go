@@ -1,8 +1,59 @@
 package tencent
 
+// Message is one history message. Content and Contents exclude each other.
 type Message struct {
+	Role    string  `json:"Role"`
+	Content *string `json:"Content,omitempty"`
+	// Contents holds text and images for the vision models.
+	Contents []Content `json:"Contents,omitempty"`
+	// ToolCallId is the call that a message of the role tool answers.
+	ToolCallId string     `json:"ToolCallId,omitempty"`
+	ToolCalls  []ToolCall `json:"ToolCalls,omitempty"`
+}
+
+// Content is a text or image part of a message.
+type Content struct {
+	Type     string    `json:"Type"`
+	Text     string    `json:"Text,omitempty"`
+	ImageUrl *ImageUrl `json:"ImageUrl,omitempty"`
+}
+
+// ImageUrl is an http(s) address or a base64 data URL.
+type ImageUrl struct {
+	Url string `json:"Url"`
+}
+
+// Tool declares a function. Its parameter schema is JSON text.
+type Tool struct {
+	Type     string       `json:"Type"`
+	Function ToolFunction `json:"Function"`
+}
+
+// ToolFunction is the declaration in a Tool.
+type ToolFunction struct {
+	Name        string `json:"Name"`
+	Description string `json:"Description,omitempty"`
+	Parameters  string `json:"Parameters"`
+}
+
+// ToolCall is a call of the model, or a piece of one in a stream. Pieces repeat the Id.
+type ToolCall struct {
+	Id       string `json:"Id,omitempty"`
+	Type     string `json:"Type,omitempty"`
+	Index    *int   `json:"Index,omitempty"`
+	Function struct {
+		Name      string `json:"Name,omitempty"`
+		Arguments string `json:"Arguments"`
+	} `json:"Function"`
+}
+
+// Answer is the message of a buffered answer or the delta of a stream event.
+type Answer struct {
 	Role    string `json:"Role"`
 	Content string `json:"Content"`
+	// ReasoningContent is the reasoning of the model. Hunyuan refuses it in a request.
+	ReasoningContent string     `json:"ReasoningContent"`
+	ToolCalls        []ToolCall `json:"ToolCalls"`
 }
 
 type ChatRequest struct {
@@ -47,6 +98,16 @@ type ChatRequest struct {
 	// 2. The value range is [0.0, 2.0]. If not provided, the recommended value for each model is used.
 	// 3. It is not recommended to use this unless necessary, as unreasonable values can affect the results.
 	Temperature *float64 `json:"Temperature,omitempty"`
+	// Tools are the functions that the model may call.
+	Tools []Tool `json:"Tools,omitempty"`
+	// ToolChoice is none, auto or custom, which forces the tool in CustomTool.
+	ToolChoice string `json:"ToolChoice,omitempty"`
+	CustomTool *Tool  `json:"CustomTool,omitempty"`
+	// Stop holds the sequences that end the answer.
+	Stop []string `json:"Stop,omitempty"`
+	Seed int64    `json:"Seed,omitempty"`
+	// EnableThinking switches the reasoning of the models that can answer without it.
+	EnableThinking *bool `json:"EnableThinking,omitempty"`
 }
 
 type Error struct {
@@ -61,9 +122,9 @@ type Usage struct {
 }
 
 type ResponseChoices struct {
-	FinishReason string  `json:"FinishReason,omitempty"` // Stream end flag, "stop" indicates the end packet
-	Messages     Message `json:"Message"`                // Content, returned in synchronous mode, null in stream mode. The total content supports up to 1024 tokens.
-	Delta        Message `json:"Delta"`                  // Content, returned in stream mode, null in synchronous mode. The total content supports up to 1024 tokens.
+	FinishReason string `json:"FinishReason,omitempty"` // Stream end flag, "stop" indicates the end packet
+	Message      Answer `json:"Message"`                // Content, returned in synchronous mode, null in stream mode.
+	Delta        Answer `json:"Delta"`                  // Content, returned in stream mode, null in synchronous mode.
 }
 
 type ChatResponse struct {

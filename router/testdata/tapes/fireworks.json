@@ -1,0 +1,1982 @@
+{
+ "chat": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"chatcmpl-b6f336d3\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"Hi\",\"role\":\"assistant\",\"reasoning_content\":\"The user wants me to reply with exactly \\\"Hi\\\". Simple instruction, just comply.\"},\"finish_reason\":\"stop\",\"logprobs\":null,\"raw_output\":null}],\"created\":1797985968,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion\",\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":20,\"total_tokens\":37,\"prompt_tokens_details\":{\"cached_tokens\":16},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"reasoning_tokens\":17,\"rejected_prediction_tokens\":null}}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"reasoning\":\"The user wants me to reply with exactly \\\"Hi\\\". Simple instruction, just comply.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":20,\"total_tokens\":37,\"prompt_tokens_details\":{\"cached_tokens\":16,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":17,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"id1\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"system_fingerprint\":null,\"service_tier\":null}"
+    ]
+   }
+  ]
+ },
+ "chat_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_tokens": 800
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"error\":{\"message\":\"Model not found, inaccessible, and/or not deployed\",\"param\":\"model\",\"code\":\"NOT_FOUND\",\"type\":\"error\"},\"request_id\":\"chatcmpl-60919103f037463d954fcf052f6ce35b\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"error\":{\"message\":\"Model not found, inaccessible, and/or not deployed (id1)\",\"type\":\"error\",\"param\":\"model\",\"code\":\"NOT_FOUND\"}}"
+    ]
+   }
+  ]
+ },
+ "chat_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_tokens": 800,
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" user has explicitly\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" asked\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" me to reply with\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" exactly \\\"Hi\\\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" - nothing more\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", nothing less\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\". This is a\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" very\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" simple, clear instruction\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\". I should follow\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" it precisely\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\".\\n\\n\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The instruction is un\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"ambiguous: reply\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" with exactly \\\"Hi\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\\\". So my\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" response should be just\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" the word \\\"Hi\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\\\" with no additional\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" text\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", punctuation beyond\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" what\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"'s specified\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", or formatting\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\".\\n\\nWait\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" -\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" should it\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" be \\\"Hi\\\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" with or without quotes\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"? The user said\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" \\\"Reply with exactly\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\": Hi\\\" -\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" the colon indicates\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" that\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" what follows is\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" the content to\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" reply with.\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" The\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" quotes in\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" my thinking\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" are just me\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" delimiting it\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\". The actual reply\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" should be:\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" Hi\\n\\n\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"That's it\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\".\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" No markdown\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", no additional text\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", no explanation.\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" Just \\\"Hi\\\".\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\",\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-5774faa7\",\"choices\":[],\"created\":1797985969,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion.chunk\",\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":151,\"total_tokens\":168,\"prompt_tokens_details\":{\"audio_tokens\":null,\"cached_tokens\":16},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"audio_tokens\":null,\"reasoning_tokens\":148,\"rejected_prediction_tokens\":null}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" user has explicitly\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" asked\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" me to reply with\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" exactly \\\"Hi\\\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" - nothing more\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", nothing less\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\". This is a\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" very\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" simple, clear instruction\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\". I should follow\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" it precisely\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\".\\n\\n\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The instruction is un\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"ambiguous: reply\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" with exactly \\\"Hi\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\\\". So my\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" response should be just\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" the word \\\"Hi\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\\\" with no additional\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" text\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", punctuation beyond\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" what\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"'s specified\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", or formatting\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\".\\n\\nWait\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" -\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" should it\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" be \\\"Hi\\\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" with or without quotes\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"? The user said\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" \\\"Reply with exactly\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\": Hi\\\" -\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" the colon indicates\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" that\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" what follows is\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" the content to\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" reply with.\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" The\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" quotes in\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" my thinking\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" are just me\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" delimiting it\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\". The actual reply\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" should be:\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" Hi\\n\\n\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"That's it\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\".\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" No markdown\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", no additional text\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", no explanation.\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" Just \\\"Hi\\\".\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":151,\"total_tokens\":168,\"prompt_tokens_details\":{\"cached_tokens\":16,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":148,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The user wants the\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" weather in Paris.\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" I'll call the\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" get_weather tool\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" with city \\\"Paris\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\\\".\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"chatcmpl-tool-b08779864d2f0079\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"object\":\"chat.completion.chunk\",\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\",\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-9562f8c6\",\"choices\":[],\"created\":1797985971,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion.chunk\",\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":32,\"total_tokens\":204,\"prompt_tokens_details\":{\"audio_tokens\":null,\"cached_tokens\":168},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"audio_tokens\":null,\"reasoning_tokens\":20,\"rejected_prediction_tokens\":null}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "chatcmpl-tool-b08779864d2f0079",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         },
+         "index": 0
+        }
+       ],
+       "reasoning_content": "The user wants the weather in Paris. I'll call the get_weather tool with city \"Paris\"."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "chatcmpl-tool-b08779864d2f0079"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"chatcmpl-367b3526\",\"object\":\"chat.completion.chunk\",\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-367b3526\",\"object\":\"chat.completion.chunk\",\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"It's \"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-367b3526\",\"object\":\"chat.completion.chunk\",\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21°C and\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-367b3526\",\"object\":\"chat.completion.chunk\",\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear in Paris.\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-367b3526\",\"object\":\"chat.completion.chunk\",\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-367b3526\",\"object\":\"chat.completion.chunk\",\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\",\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-367b3526\",\"choices\":[],\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion.chunk\",\"usage\":{\"prompt_tokens\":218,\"completion_tokens\":12,\"total_tokens\":230,\"prompt_tokens_details\":{\"audio_tokens\":null,\"cached_tokens\":128},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"audio_tokens\":null,\"reasoning_tokens\":0,\"rejected_prediction_tokens\":null}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The user wants the\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" weather in Paris.\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" I'll call the\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" get_weather tool\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" with city \\\"Paris\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\\\".\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[],\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":32,\"total_tokens\":204,\"prompt_tokens_details\":{\"cached_tokens\":168,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":20,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"It's \"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21°C and\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear in Paris.\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[],\"usage\":{\"prompt_tokens\":218,\"completion_tokens\":12,\"total_tokens\":230,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"chatcmpl-7e4c43f3\",\"choices\":[{\"index\":0,\"message\":{\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"chatcmpl-tool-a47f172709671cee\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}],\"role\":\"assistant\",\"reasoning_content\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function.\"},\"finish_reason\":\"tool_calls\",\"logprobs\":null,\"raw_output\":null}],\"created\":1797985972,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion\",\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":41,\"total_tokens\":213,\"prompt_tokens_details\":{\"cached_tokens\":168},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"reasoning_tokens\":29,\"rejected_prediction_tokens\":null}}}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "chatcmpl-tool-a47f172709671cee",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         },
+         "index": 0
+        }
+       ],
+       "reasoning_content": "The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "chatcmpl-tool-a47f172709671cee"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"chatcmpl-8d5169df\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"It's 21°C and clear in Paris.\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"logprobs\":null,\"raw_output\":null}],\"created\":1797985973,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion\",\"usage\":{\"prompt_tokens\":227,\"completion_tokens\":12,\"total_tokens\":239,\"prompt_tokens_details\":{\"cached_tokens\":168},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"reasoning_tokens\":0,\"rejected_prediction_tokens\":null}}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"id1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"},\"index\":0}],\"reasoning\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function.\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":41,\"total_tokens\":213,\"prompt_tokens_details\":{\"cached_tokens\":168,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":29,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"id2\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"system_fingerprint\":null,\"service_tier\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's 21°C and clear in Paris.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":227,\"completion_tokens\":12,\"total_tokens\":239,\"prompt_tokens_details\":{\"cached_tokens\":168,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"id1\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"system_fingerprint\":null,\"service_tier\":null}"
+    ]
+   }
+  ]
+ },
+ "messages": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash"
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less.\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"Hi\"}],\"id\":\"msg_356b60b966f138c5ce781e6b\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":21,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":16,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less.\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"Hi\"}],\"id\":\"id1\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":21,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":16,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}"
+    ]
+   }
+  ]
+ },
+ "messages_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing"
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"Model not found, inaccessible, and/or not deployed\"},\"request_id\":\"35776460-1da9-4d72-86de-819d4a29f21b\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"Model not found, inaccessible, and/or not deployed\"},\"request_id\":\"35776460-1da9-4d72-86de-819d4a29f21b\"}"
+    ]
+   }
+  ]
+ },
+ "messages_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"content\":[],\"id\":\"msg_05652ac135f1e6da2ae87565\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":16,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" user asked me to\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" reply with exactly \\\"\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"Hi\\\". This is\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" a simple, clear\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" instruction. I should\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" just respond\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" with \\\"Hi\\\"\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" and nothing else -\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" no punctuation beyond\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" what\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" was\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" specified, no additional\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" text.\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"signature\":\"\",\"type\":\"signature_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\"Hi\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":1}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":1,\"output_tokens\":45,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":16}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":16,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" user asked me to\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" reply with exactly \\\"\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"Hi\\\". This is\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" a simple, clear\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" instruction. I should\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" just respond\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" with \\\"Hi\\\"\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" and nothing else -\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" no punctuation beyond\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" what\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" was\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" specified, no additional\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" text.\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"signature\":\"\",\"type\":\"signature_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\"Hi\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":1}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":1,\"output_tokens\":45,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":16}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "stream": true,
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"content\":[],\"id\":\"msg_1e4d4ab36159516e2aab55d2\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":172,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" user wants to\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" know the weather in\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" Paris. I should\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" call the get_weather\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" tool with the city\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" parameter set\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" to \\\"Paris\\\",\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" then answer in one\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" short sentence.\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"signature\":\"\",\"type\":\"signature_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"chatcmpl-tool-8b97273ee794acdd\",\"name\":\"get_weather\",\"input\":{}}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"partial_json\":\"{\\\"city\\\": \\\"Paris\",\"type\":\"input_json_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"partial_json\":\"\\\"}\",\"type\":\"input_json_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":1}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":1,\"output_tokens\":45,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":172}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "id": "chatcmpl-tool-8b97273ee794acdd",
+         "input": {
+          "city": "Paris"
+         },
+         "name": "get_weather",
+         "type": "tool_use"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "chatcmpl-tool-8b97273ee794acdd",
+         "type": "tool_result"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "stream": true,
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"content\":[],\"id\":\"msg_87077bf9519e2d2d8108622e\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":70,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" tool returned \",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"21°C and\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" clear skies\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\". Answer\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" in one short sentence\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\".\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"signature\":\"\",\"type\":\"signature_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\"It's\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\" 21°C and\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\" clear in Paris.\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":1}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":70,\"output_tokens\":28,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":172,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" user wants to\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" know the weather in\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" Paris. I should\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" call the get_weather\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" tool with the city\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" parameter set\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" to \\\"Paris\\\",\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" then answer in one\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" short sentence.\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"signature\":\"\",\"type\":\"signature_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"id2\",\"name\":\"get_weather\",\"input\":{}}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"partial_json\":\"{\\\"city\\\": \\\"Paris\",\"type\":\"input_json_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"partial_json\":\"\\\"}\",\"type\":\"input_json_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":1}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":1,\"output_tokens\":45,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":172}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"type\":\"message_start\",\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":70,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}}\n",
+     "\n",
+     "event: ping\n",
+     "data: {\"type\":\"ping\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" tool returned \",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\"21°C and\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" clear skies\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\". Answer\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\" in one short sentence\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"thinking\":\".\",\"type\":\"thinking_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"signature\":\"\",\"type\":\"signature_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":0}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\"It's\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\" 21°C and\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"text\":\" clear in Paris.\",\"type\":\"text_delta\"}}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"type\":\"content_block_stop\",\"index\":1}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":70,\"output_tokens\":28,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_tools": {
+  "recorded": "2026-12-23T00:34:02Z",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "tools": [
+      {
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"content\":[{\"type\":\"tool_use\",\"id\":\"chatcmpl-tool-afa1d9c6227ac34d\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"}}],\"id\":\"msg_af4320f550076be37f89395a\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":172,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/messages",
+    "request": {
+     "max_tokens": 800,
+     "messages": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "id": "chatcmpl-tool-afa1d9c6227ac34d",
+         "input": {
+          "city": "Paris"
+         },
+         "name": "get_weather",
+         "type": "tool_use"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+         "tool_use_id": "chatcmpl-tool-afa1d9c6227ac34d",
+         "type": "tool_result"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"The tool returned 21°C and clear sky. Answer in one short sentence.\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"It's 21°C and clear in Paris.\"}],\"id\":\"msg_f47739fbdc0fc3738548dd91\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":6,\"output_tokens\":28,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":192,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"content\":[{\"type\":\"tool_use\",\"id\":\"id1\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"}}],\"id\":\"id2\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":1,\"output_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":172,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"The tool returned 21°C and clear sky. Answer in one short sentence.\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"It's 21°C and clear in Paris.\"}],\"id\":\"id1\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":6,\"output_tokens\":28,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":192,\"cache_creation\":null,\"service_tier\":null,\"inference_geo\":null}}"
+    ]
+   }
+  ]
+ },
+ "responses": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_completion_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"chatcmpl-cef12bf3\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"Hi\",\"role\":\"assistant\",\"reasoning_content\":\"The user has asked me to reply with exactly \\\"Hi\\\". This is a simple, clear instruction. I should respond with just \\\"Hi\\\" and nothing else.\"},\"finish_reason\":\"stop\",\"logprobs\":null,\"raw_output\":null}],\"created\":1797985978,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion\",\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":35,\"total_tokens\":52,\"prompt_tokens_details\":{\"cached_tokens\":16},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"reasoning_tokens\":32,\"rejected_prediction_tokens\":null}}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user has asked me to reply with exactly \\\"Hi\\\". This is a simple, clear instruction. I should respond with just \\\"Hi\\\" and nothing else.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user has asked me to reply with exactly \\\"Hi\\\". This is a simple, clear instruction. I should respond with just \\\"Hi\\\" and nothing else.\"}]},{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":17,\"output_tokens\":35,\"total_tokens\":52,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":16},\"output_tokens_details\":{\"reasoning_tokens\":32}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ },
+ "responses_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_completion_tokens": 800
+    },
+    "status": 404,
+    "type": "application/json",
+    "lines": [
+     "{\"error\":{\"message\":\"Model not found, inaccessible, and/or not deployed\",\"param\":\"model\",\"code\":\"NOT_FOUND\",\"type\":\"error\"},\"request_id\":\"chatcmpl-a80b6030d7624e76a971356bb7b09e42\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 404,
+    "lines": [
+     "{\"error\":{\"message\":\"Model not found, inaccessible, and/or not deployed (id1)\",\"type\":\"error\",\"param\":\"model\",\"code\":\"NOT_FOUND\"}}"
+    ]
+   }
+  ]
+ },
+ "responses_stream": {
+  "recorded": "2026-12-23T00:34:03Z",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_completion_tokens": 800,
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" user wants\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" me to reply with\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" exactly \\\"Hi\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\\\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" - nothing more\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\", nothing less\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\". This\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" is a simple,\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" clear\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" instruction. I should\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" just respond\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" with \\\"Hi\\\".\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"object\":\"chat.completion.chunk\",\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\",\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-4abb0282\",\"choices\":[],\"created\":1797986043,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion.chunk\",\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":37,\"total_tokens\":54,\"prompt_tokens_details\":{\"audio_tokens\":null,\"cached_tokens\":16},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"audio_tokens\":null,\"reasoning_tokens\":34,\"rejected_prediction_tokens\":null}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"in_progress\",\"summary\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.added\n",
+     "data: {\"type\":\"response.reasoning_summary_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"The\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":4,\"item_id\":\"id2\",\"delta\":\" user wants\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\" me to reply with\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":6,\"item_id\":\"id2\",\"delta\":\" exactly \\\"Hi\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":7,\"item_id\":\"id2\",\"delta\":\"\\\"\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":8,\"item_id\":\"id2\",\"delta\":\" - nothing more\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":9,\"item_id\":\"id2\",\"delta\":\", nothing less\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":10,\"item_id\":\"id2\",\"delta\":\". This\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":11,\"item_id\":\"id2\",\"delta\":\" is a simple,\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":12,\"item_id\":\"id2\",\"delta\":\" clear\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":13,\"item_id\":\"id2\",\"delta\":\" instruction. I should\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":14,\"item_id\":\"id2\",\"delta\":\" just respond\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":15,\"item_id\":\"id2\",\"delta\":\" with \\\"Hi\\\".\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.done\n",
+     "data: {\"type\":\"response.reasoning_summary_text.done\",\"sequence_number\":16,\"item_id\":\"id2\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less. This is a simple, clear instruction. I should just respond with \\\"Hi\\\".\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.done\n",
+     "data: {\"type\":\"response.reasoning_summary_part.done\",\"sequence_number\":17,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less. This is a simple, clear instruction. I should just respond with \\\"Hi\\\".\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":18,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less. This is a simple, clear instruction. I should just respond with \\\"Hi\\\".\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less. This is a simple, clear instruction. I should just respond with \\\"Hi\\\".\"}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":19,\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"id3\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":20,\"output_index\":1,\"item_id\":\"id3\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":21,\"output_index\":1,\"item_id\":\"id3\",\"delta\":\"Hi\",\"id\":\"id1\",\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":22,\"output_index\":1,\"item_id\":\"id3\",\"text\":\"Hi\",\"id\":\"id1\",\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":23,\"output_index\":1,\"item_id\":\"id3\",\"part\":{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"content_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":24,\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":25,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less. This is a simple, clear instruction. I should just respond with \\\"Hi\\\".\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less. This is a simple, clear instruction. I should just respond with \\\"Hi\\\".\"}]},{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":17,\"output_tokens\":37,\"total_tokens\":54,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":16},\"output_tokens_details\":{\"reasoning_tokens\":34}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_stream_tools": {
+  "recorded": "2026-12-23T00:34:04Z",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The user wants me\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" to check\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" the weather in Paris\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" using the tool,\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" then\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" answer in one short\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" sentence.\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"chatcmpl-tool-bd58b9db488156b4\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\": \\\"Paris\"}}]},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"object\":\"chat.completion.chunk\",\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\",\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-97c146ed\",\"choices\":[],\"created\":1797986044,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion.chunk\",\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":33,\"total_tokens\":205,\"prompt_tokens_details\":{\"audio_tokens\":null,\"cached_tokens\":168},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"audio_tokens\":null,\"reasoning_tokens\":21,\"rejected_prediction_tokens\":null}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "chatcmpl-tool-bd58b9db488156b4",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ],
+       "reasoning_content": "The user wants me to check the weather in Paris using the tool, then answer in one short sentence."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "chatcmpl-tool-bd58b9db488156b4"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"object\":\"chat.completion.chunk\",\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"object\":\"chat.completion.chunk\",\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"The\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"object\":\"chat.completion.chunk\",\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" weather in Paris is\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"object\":\"chat.completion.chunk\",\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear with\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"object\":\"chat.completion.chunk\",\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" a temperature of \"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"object\":\"chat.completion.chunk\",\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21°C.\"},\"finish_reason\":null,\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"object\":\"chat.completion.chunk\",\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\",\"raw_output\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"chatcmpl-f1d8aa00\",\"choices\":[],\"created\":1797986045,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion.chunk\",\"usage\":{\"prompt_tokens\":219,\"completion_tokens\":16,\"total_tokens\":235,\"prompt_tokens_details\":{\"audio_tokens\":null,\"cached_tokens\":128},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"audio_tokens\":null,\"reasoning_tokens\":0,\"rejected_prediction_tokens\":null}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"in_progress\",\"summary\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.added\n",
+     "data: {\"type\":\"response.reasoning_summary_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"The user wants me\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":4,\"item_id\":\"id2\",\"delta\":\" to check\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\" the weather in Paris\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":6,\"item_id\":\"id2\",\"delta\":\" using the tool,\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":7,\"item_id\":\"id2\",\"delta\":\" then\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":8,\"item_id\":\"id2\",\"delta\":\" answer in one short\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":9,\"item_id\":\"id2\",\"delta\":\" sentence.\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.done\n",
+     "data: {\"type\":\"response.reasoning_summary_text.done\",\"sequence_number\":10,\"item_id\":\"id2\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence.\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.done\n",
+     "data: {\"type\":\"response.reasoning_summary_part.done\",\"sequence_number\":11,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence.\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":12,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence.\"}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":13,\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"in_progress\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"\"},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.added\n",
+     "data: {\"type\":\"response.required_action.added\",\"sequence_number\":14,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":15,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":16,\"output_index\":1,\"item_id\":\"id3\",\"delta\":\"{\\\"city\\\": \\\"Paris\",\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":17,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":18,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":19,\"output_index\":1,\"item_id\":\"id3\",\"delta\":\"\\\"}\",\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":20,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"type\":\"response.function_call_arguments.done\",\"sequence_number\":21,\"output_index\":1,\"item_id\":\"id3\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":22,\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"completed\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":23,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.done\n",
+     "data: {\"type\":\"response.required_action.done\",\"sequence_number\":24,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":25,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence.\"}]},{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"completed\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}],\"usage\":{\"input_tokens\":172,\"output_tokens\":33,\"total_tokens\":205,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":168},\"output_tokens_details\":{\"reasoning_tokens\":21}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"The\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"id2\",\"delta\":\" weather in Paris is\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\" clear with\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":6,\"item_id\":\"id2\",\"delta\":\" a temperature of \",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":7,\"item_id\":\"id2\",\"delta\":\"21°C.\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":8,\"item_id\":\"id2\",\"text\":\"The weather in Paris is clear with a temperature of 21°C.\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":9,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"The weather in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":10,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"The weather in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":11,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"The weather in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":219,\"output_tokens\":16,\"total_tokens\":235,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":128},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_tools": {
+  "recorded": "2026-12-23T00:34:05Z",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_completion_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"chatcmpl-b2aa5f30\",\"choices\":[{\"index\":0,\"message\":{\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"chatcmpl-tool-873fabfeec990414\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}],\"role\":\"assistant\",\"reasoning_content\":\"The user wants me to check the weather in Paris using the tool, then answer briefly.\"},\"finish_reason\":\"tool_calls\",\"logprobs\":null,\"raw_output\":null}],\"created\":1797986046,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion\",\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":30,\"total_tokens\":202,\"prompt_tokens_details\":{\"cached_tokens\":168},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"reasoning_tokens\":18,\"rejected_prediction_tokens\":null}}}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "chatcmpl-tool-873fabfeec990414",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ],
+       "reasoning_content": "The user wants me to check the weather in Paris using the tool, then answer briefly."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "chatcmpl-tool-873fabfeec990414"
+      }
+     ],
+     "model": "accounts/fireworks/models/glm-5p3-flash",
+     "max_completion_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"chatcmpl-fa17945b\",\"choices\":[{\"index\":0,\"message\":{\"content\":\"It's a clear 21°C in Paris.\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"logprobs\":null,\"raw_output\":null}],\"created\":1797986047,\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"service_tier\":null,\"system_fingerprint\":null,\"object\":\"chat.completion\",\"usage\":{\"prompt_tokens\":216,\"completion_tokens\":12,\"total_tokens\":228,\"prompt_tokens_details\":{\"cached_tokens\":168},\"completion_tokens_details\":{\"accepted_prediction_tokens\":null,\"reasoning_tokens\":0,\"rejected_prediction_tokens\":null}}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer briefly.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer briefly.\"}]},{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"completed\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}],\"usage\":{\"input_tokens\":172,\"output_tokens\":30,\"total_tokens\":202,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":168},\"output_tokens_details\":{\"reasoning_tokens\":18}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"accounts/fireworks/models/glm-5p3-flash\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"It's a clear 21°C in Paris.\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":216,\"output_tokens\":12,\"total_tokens\":228,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":168},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ }
+}

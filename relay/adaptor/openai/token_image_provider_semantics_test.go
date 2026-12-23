@@ -10,7 +10,7 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// stubImageSize makes countImageTokens measure every image as width x height.
+// stubImageSize makes CountImageTokens measure every image as width x height.
 func stubImageSize(t *testing.T, width, height int) {
 	t.Helper()
 	previous := getImageSizeFn
@@ -29,7 +29,7 @@ func TestSecurityOpenAIPatchImageDocExamples(t *testing.T) {
 		{4096, 512, 2458},
 	} {
 		stubImageSize(t, tc.width, tc.height)
-		got, err := countImageTokens("fixture", "high", "gpt-6-astra")
+		got, err := CountImageTokens("fixture", "high", "gpt-6-astra")
 		require.NoError(t, err)
 		require.Equal(t, tc.want, got, "%dx%d", tc.width, tc.height)
 	}
@@ -62,16 +62,16 @@ func TestSecurityOpenAIPatchDetailCannotUnderQuote(t *testing.T) {
 		{"gpt-5.2", "low", 4916},
 		{"gpt-4.1-mini", "low", 6636},
 	} {
-		got, err := countImageTokens("fixture", tc.detail, tc.model)
+		got, err := CountImageTokens("fixture", tc.detail, tc.model)
 		require.NoError(t, err, tc.model)
 		require.Equal(t, tc.want, got, "%s detail=%q", tc.model, tc.detail)
 	}
 
 	stubImageSize(t, 8000, 6000)
-	got, err := countImageTokens("fixture", "original", "gpt-5.6-sol")
+	got, err := CountImageTokens("fixture", "original", "gpt-5.6-sol")
 	require.NoError(t, err)
 	require.Equal(t, 36000, got, "native-size originals are bounded only by the 30,000-patch rejection limit")
-	got, err = countImageTokens("fixture", "original", "gpt-5.5")
+	got, err = CountImageTokens("fixture", "original", "gpt-5.5")
 	require.NoError(t, err)
 	// 6000x4500 after the edge limit, then scaled to 3669x2752 = 115x86 patches.
 	require.Equal(t, 11868, got)
@@ -112,14 +112,14 @@ func TestSecurityOpenAIUnknownDetailReservesDocumentedMaximum(t *testing.T) {
 func TestSecurityGenericProviderLowDetailIsNotDiscounted(t *testing.T) {
 	stubImageSize(t, 1024, 1024)
 	for _, name := range []string{"qwen3-vl-plus", "glm-4.6v", "grok-4", "llama-4-maverick"} {
-		high, err := countImageTokens("fixture", "high", name)
+		high, err := CountImageTokens("fixture", "high", name)
 		require.NoError(t, err)
-		low, err := countImageTokens("fixture", "low", name)
+		low, err := CountImageTokens("fixture", "low", name)
 		require.NoError(t, err)
 		require.Equal(t, high, low, name)
 	}
 	for name, want := range map[string]int{"gpt-4o": 85, "gpt-4.1": 85, "gpt-5.1": 70, "gpt-5-chat-latest": 70, "o3": 75, "gpt-4o-mini": gpt4oMiniLowDetailCost} {
-		low, err := countImageTokens("fixture", "low", name)
+		low, err := CountImageTokens("fixture", "low", name)
 		require.NoError(t, err)
 		require.Equal(t, want, low, name)
 	}
@@ -130,12 +130,12 @@ func TestSecurityGenericProviderLowDetailIsNotDiscounted(t *testing.T) {
 func TestSecurityClaudeHighResolutionImages(t *testing.T) {
 	stubImageSize(t, 2576, 1449)
 	for _, name := range []string{"claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-5", "claude-opus-5-5", "claude-fable-5-1"} {
-		got, err := countImageTokens("fixture", "low", name)
+		got, err := CountImageTokens("fixture", "low", name)
 		require.NoError(t, err)
 		require.Equal(t, 4784, got, name)
 	}
 	for _, name := range []string{"claude-sonnet-4-5", "claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-haiku-4-5@20251001", "claude-3-5-sonnet-20241022", "claude-sonnet-4-6"} {
-		got, err := countImageTokens("fixture", "low", name)
+		got, err := CountImageTokens("fixture", "low", name)
 		require.NoError(t, err)
 		require.Equal(t, 1844, got, name) // ceil(1568 x 882 / 750)
 	}

@@ -161,7 +161,7 @@ func imageDetailForProvider(ctx context.Context, detail string) string {
 // being admitted for free. It returns the estimated prompt tokens for the image.
 func EstimateImageTokens(ctx context.Context, url, detail, model string) int {
 	detail = imageDetailForProvider(ctx, detail)
-	tokens, err := countImageTokens(url, detail, model)
+	tokens, err := CountImageTokens(url, detail, model)
 	if err == nil {
 		return tokens
 	}

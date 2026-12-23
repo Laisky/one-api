@@ -162,8 +162,9 @@ func TestRelayClaudeMessages_ConcurrentCrossChannelRetry_ExactlyOnceCharge(t *te
 	// MySQL/Postgres which handle the concurrency natively).
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err, "failed to access underlying sql.DB")
+	previousMaxOpen := sqlDB.Stats().MaxOpenConnections
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { sqlDB.SetMaxOpenConns(config.SQLMaxOpenConns) })
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(previousMaxOpen) })
 	require.NoError(t, model.DB.Exec("PRAGMA busy_timeout = 30000").Error,
 		"failed to set sqlite busy_timeout")
 

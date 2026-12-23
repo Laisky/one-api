@@ -108,7 +108,7 @@ func TestJinaBillingInterruptedOCRLedger(t *testing.T) {
 				require.True(t, c.GetBool(ctxkey.BillingReconciled), "final settlement must own the reservation before handler return")
 				if tc.estimated {
 					require.NotNil(t, apiErr)
-					require.True(t, JinaAttemptMayHaveCost(c))
+					require.False(t, BillingAllowsRetry(c), "the answer is already charged")
 				} else {
 					require.Nil(t, apiErr)
 				}

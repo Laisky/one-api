@@ -108,15 +108,3 @@ func strictGPTImageDefaultReservationAllowed(name string, configs map[string]mod
 	}
 	return pricing.ValidateExplicitTokenTariffConfigs(name, configs, at) == nil
 }
-
-// labelStrictImageFallback renames the configured-fallback estimate reason
-// when the fallback is the derived default rather than an operator price.
-// Parameters: reason is the settlement's estimate reason and derived reports
-// whether the reservation came from strictGPTImageDefaultReservationUSD.
-// Returns: the reason to record.
-func labelStrictImageFallback(reason string, derived bool) string {
-	if derived && reason == strictImageConfiguredFallbackReason {
-		return strictImageDefaultFallbackReason
-	}
-	return reason
-}

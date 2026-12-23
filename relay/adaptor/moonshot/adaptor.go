@@ -49,8 +49,8 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	return a.DefaultPricingMethods.GetCompletionRatio(modelName)
 }
 
-// DefaultToolingConfig returns no server-metered tool defaults; Formula tools are
-// executed by the client and are not settled as built-in relay calls.
+// DefaultToolingConfig returns Moonshot's published prices of built-in tools. Formula
+// tools are executed by the client and are not settled as built-in relay calls.
 func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 	return MoonshotToolingDefaults
 }
@@ -86,6 +86,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	// accepts reasoning_effort, while current K2 and K3 models fix sampling.
 	normalizeReasoningEffort(request)
 	stripPinnedSamplingParams(request)
+	openai_compatible.RequestHiddenStreamUsage(c, request)
 
 	return request, nil
 }
@@ -96,7 +97,7 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, request *model.ImageReques
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
 	// Use the shared OpenAI-compatible Claude Messages conversion
-	converted, err := openai_compatible.ConvertClaudeRequest(c, request)
+	converted, err := openai_compatible.ConvertClaudeRequestWithUsage(c, request)
 	if err != nil {
 		return nil, err
 	}

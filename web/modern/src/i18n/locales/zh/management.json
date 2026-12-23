@@ -207,6 +207,10 @@
           "label": "文本补全"
         },
         "custom_url_badge": "自定义 URL",
+        "decisions": {
+          "description": "Decisions API 针对同一份输入回答最多 400 个问题，并为各选项给出评分。请求会原样透传给 OpenAI，不支持流式输出，仅对输入 token 计费。",
+          "label": "Decisions"
+        },
         "default_badge": "默认",
         "edit_endpoint": "查看文档并编辑 endpoint URL",
         "embeddings": {
@@ -223,6 +227,10 @@
           "label": "图像生成"
         },
         "label": "支持的端点",
+        "live": {
+          "description": "GPT-Live API 在 /v1/live/sessions 提供低延迟语音会话：WebSocket（GET，模型在首条 session.start 消息中指定）或 WebRTC 会话创建（POST，携带 SDP offer）。WebRTC 会话通过服务端 sideband 计费和控制；SIP 与会话控制端点会被拒绝。",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "说明",
           "example": "cURL 示例",
@@ -241,8 +249,12 @@
           "label": "OCR / 版面解析"
         },
         "realtime": {
-          "description": "实时 API 通过 WebSocket 提供低延迟、双向通信，非常适合语音助手和实时交互应用。",
+          "description": "实时 API 通过 WebSocket 提供低延迟、双向通信；OpenAI 和 Azure 渠道还支持 WebRTC 与 SIP 通话。非常适合语音助手和实时交互应用。",
           "label": "实时 API"
+        },
+        "realtime_translation": {
+          "description": "实时翻译 API 通过 WebSocket 将实时语音翻译为目标语言的语音和文本，按音频时长计费。WebRTC 通话和 client secret 会被拒绝，因为其音频无法计量。",
+          "label": "实时翻译"
         },
         "rerank": {
           "description": "重排序 API 会根据文档与查询的相关性重新排序文档列表，适用于改进搜索结果和检索增强生成（RAG）系统。",
@@ -328,6 +340,20 @@
         "label": "API 密钥",
         "placeholder": "请输入您的 API 密钥"
       },
+      "live_webhook": {
+        "copy_url": "复制 Webhook URL",
+        "description": "在带有签名的 OpenAI webhook 到达本网关之前，Instant Connect 票据（POST /v1/live/connections）会被拒绝，因为只有该 webhook 会报告由票据启动的会话。其他 GPT-Live 会话不需要它。",
+        "heading": "GPT-Live Instant Connect（可选）",
+        "keep_secret": "保留密钥",
+        "remove_secret": "移除密钥",
+        "removing_note": "保存后将移除已存储的密钥。此后，由仍然有效的票据启动的会话将无法计费，因此请等到这些票据过期后再移除。",
+        "secret_help": "创建 webhook 时 OpenAI 仅显示一次的密钥（whsec_...）。它以只写方式存储。更换密钥后必须用新的测试事件重新确认。",
+        "secret_label": "Webhook 签名密钥",
+        "secret_stored_placeholder": "已存储密钥；留空则保持不变",
+        "url_after_create": "请先创建渠道，然后重新打开它以获取 webhook URL。",
+        "url_help": "在此 API 密钥所属的 OpenAI 项目中，使用该 URL 为 live.transport.connected 事件创建 webhook。在此保存其签名密钥，然后从 OpenAI 控制台发送一个测试事件。",
+        "url_label": "Webhook URL"
+      },
       "loading": "正在加载渠道...",
       "mcp": {
         "blacklist_add": "添加",
@@ -337,7 +363,7 @@
       },
       "model_configs": {
         "format_error": "无法格式化 model_configs: {{error}}",
-        "help": "统一的每个模型设置。字段: ratio (输入定价乘数), completion_ratio (输出乘数), max_tokens (限制)。支持注释（// 和 /* */）及尾逗号。",
+        "help": "统一的每个模型设置。字段: ratio (输入定价乘数), completion_ratio (输出乘数), max_tokens (限制), cache_write_5m_ratio、cache_write_1h_ratio 和 cache_write_12h_ratio (缓存写入价格), service_tiers (priority、flex、ultrafast、speed:fast 等处理档位的倍率)。支持注释（// 和 /* */）及尾逗号。",
         "invalid": "无效的模型配置格式",
         "invalid_short": "✗ 无效配置",
         "label": "模型配置 (JSON)",
@@ -549,6 +575,11 @@
         "invalid_json_title": "无效 JSON",
         "mapping_keys_not_supported": "这些模型映射键不在“支持的模型”列表中，对这些别名的请求将被拒绝：{{models}}",
         "mapping_targets_not_recognized": "以下模型映射目标不在该渠道已知的模型列表中：{{entries}}",
+        "model_configs_field_boolean": "模型“{{model}}”：{{field}} 必须为 true 或 false",
+        "model_configs_field_non_negative": "模型“{{model}}”：{{field}} 必须为非负数",
+        "model_configs_field_object": "模型“{{model}}”：{{field}} 必须为对象",
+        "model_configs_field_positive": "模型“{{model}}”：{{field}} 必须为正数",
+        "model_configs_field_time": "模型“{{model}}”：{{field}} 必须为时间，例如 2027-03-01T08:00:00Z",
         "model_configs_message": "模型配置无效。",
         "model_configs_title": "无效配置",
         "model_configs_unrecognized_keys": "模型“{{model}}”没有可识别的配置键（未知键：{{keys}}）",

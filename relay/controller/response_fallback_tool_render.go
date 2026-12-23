@@ -41,8 +41,22 @@ func responseFallbackCatalogForRender(c *gin.Context, request *openai.ResponseAP
 	return catalog
 }
 
+// fallbackToolCallItem renders a Chat tool call as a Responses output item. Parameters:
+// catalog holds the declared tools, callID is the normalized call ID, name the called
+// tool, toolset the client toolset it is a member of, if any, and arguments the complete
+// JSON arguments. Returns: the item, in which the toolset is the namespace of the call.
+func fallbackToolCallItem(catalog *openai.ResponseFallbackToolCatalog, callID, name, toolset, arguments string) openai.OutputItem {
+	if toolset != "" {
+		return openai.OutputItem{Type: "function_call", Status: "completed", Id: callID, CallId: callID, Name: name, Namespace: toolset, Arguments: arguments}
+	}
+	return catalog.ResponseFallbackToolCallItem(callID, name, arguments)
+}
+
 // toolKind reports how the bridge must render the tool call held in state.
 func (h *chatToResponseStreamBridge) toolKind(state *streamToolCallState) openai.ResponseFallbackToolKind {
+	if state.toolset != "" {
+		return openai.ResponseFallbackToolFunction
+	}
 	if binding, ok := h.toolCatalog.Binding(state.name); ok {
 		return binding.Kind
 	}
@@ -56,7 +70,7 @@ func (h *chatToResponseStreamBridge) toolItem(state *streamToolCallState, status
 	if final {
 		arguments = state.arguments.String()
 	}
-	item := h.toolCatalog.ResponseFallbackToolCallItem(state.id, state.name, arguments)
+	item := fallbackToolCallItem(h.toolCatalog, state.id, state.name, state.toolset, arguments)
 	item.ExtraContent = state.extraContent
 	item.Status = status
 	if !final {
@@ -71,38 +85,23 @@ func (h *chatToResponseStreamBridge) toolItem(state *streamToolCallState, status
 	return item
 }
 
-// emitToolArgumentsDone emits the kind-specific completion events for one
-// tool call before its output_item.done: function_call_arguments.done for
-// functions, and the buffered custom_tool_call_input delta plus done for
-// custom tools. Client tool_search calls have no argument events.
-// It returns false when the client stream is gone.
-func (h *chatToResponseStreamBridge) emitToolArgumentsDone(c *gin.Context, state *streamToolCallState, item openai.OutputItem) bool {
+// emitToolArgumentsDone emits the kind-specific events that precede the
+// output_item.done of one tool call, whose item carries the same arguments. Client
+// tool_search calls have none.
+func (h *chatToResponseStreamBridge) emitToolArgumentsDone(c *gin.Context, state *streamToolCallState, item openai.OutputItem) {
+	event := openai.ResponseAPIStreamEvent{ItemId: state.id, OutputIndex: state.index}
 	switch h.toolKind(state) {
 	case openai.ResponseFallbackToolCustom:
 		// Custom input is wrapped in JSON upstream, so it is released in one
 		// delta once the envelope is complete; Codex uses it for progress.
-		if !h.emitEvent(c, "response.custom_tool_call_input.delta", openai.ResponseAPIStreamEvent{
-			Type:        "response.custom_tool_call_input.delta",
-			ItemId:      state.id,
-			OutputIndex: state.index,
-			Delta:       rawMessageFromString(item.Input),
-		}) {
-			return false
-		}
-		return h.emitEvent(c, "response.custom_tool_call_input.done", openai.ResponseAPIStreamEvent{
-			Type:        "response.custom_tool_call_input.done",
-			ItemId:      state.id,
-			OutputIndex: state.index,
-			Input:       item.Input,
-		})
+		delta := event
+		delta.Delta = rawMessageFromString(item.Input)
+		h.emitEvent(c, "response.custom_tool_call_input.delta", delta)
+		event.Input = item.Input
+		h.emitEvent(c, "response.custom_tool_call_input.done", event)
 	case openai.ResponseFallbackToolSearch:
-		return true
 	default:
-		return h.emitEvent(c, "response.function_call_arguments.done", openai.ResponseAPIStreamEvent{
-			Type:        "response.function_call_arguments.done",
-			ItemId:      state.id,
-			OutputIndex: state.index,
-			Arguments:   item.Arguments,
-		})
+		event.Arguments = item.Arguments
+		h.emitEvent(c, "response.function_call_arguments.done", event)
 	}
 }

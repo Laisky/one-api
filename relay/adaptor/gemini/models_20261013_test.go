@@ -34,7 +34,7 @@ func TestGeminiOctober13ArgonSystemInstructions(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Run("chat-completions", func(t *testing.T) {
-				converted := ConvertRequest(model.GeneralOpenAIRequest{
+				converted := convertNative(t, model.GeneralOpenAIRequest{
 					Model:     modelName,
 					MaxTokens: tt.maxTokens,
 					Stream:    tt.stream,

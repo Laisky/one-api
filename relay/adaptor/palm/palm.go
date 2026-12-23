@@ -1,7 +1,6 @@
 package palm
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -29,7 +29,9 @@ func ConvertRequest(textRequest model.GeneralOpenAIRequest) *ChatRequest {
 		},
 		Temperature: textRequest.Temperature,
 		TopP:        textRequest.TopP,
-		TopK:        textRequest.MaxTokens,
+	}
+	if textRequest.TopK != nil {
+		palmRequest.TopK = *textRequest.TopK
 	}
 
 	if textRequest.N != nil {
@@ -106,9 +108,8 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 	}
 
 	var palmResponse ChatResponse
-	err = json.Unmarshal(responseBody, &palmResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), ""
+	if failed := nativeapi.Decode(responseBody, &palmResponse); failed != nil {
+		return failed, ""
 	}
 
 	fullTextResponse := streamResponsePaLM2OpenAI(&palmResponse)
@@ -122,28 +123,20 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 		openai_compatible.MarkStreamInterrupted(c)
 	}
 
-	if err := openai_compatible.RenderStreamChunkWithBridge(c, fullTextResponse); err != nil {
-		lg.Error("error rendering response", zap.Error(err))
-	}
-
+	nativeapi.RenderChunk(c, fullTextResponse)
 	openai_compatible.FinalizeStreamWithBridge(c, nil)
 
 	return nil, responseText
 }
 
+// Handler converts a buffered PaLM answer to a chat completion. PaLM reports no usage, so
+// the text is counted and labeled as an estimate. Parameters: c is the request context,
+// resp the provider answer, promptTokens the admitted prompt and modelName the tokenizer's
+// model. Returns: any error and the estimated usage.
 func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
 	var palmResponse ChatResponse
-	err = json.Unmarshal(responseBody, &palmResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeapi.ReadJSON(resp, &palmResponse); failed != nil {
+		return failed, nil
 	}
 	if palmResponse.Error.Code != 0 || len(palmResponse.Candidates) == 0 {
 		// The error envelope (or the missing candidates) is PaLM's answer, so
@@ -153,21 +146,6 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	}
 	fullTextResponse := responsePaLM2OpenAI(&palmResponse)
 	fullTextResponse.Model = modelName
-	completionTokens := openai.CountTokenText(palmResponse.Candidates[0].Content, modelName)
-	usage := model.Usage{
-		PromptTokens:     promptTokens,
-		CompletionTokens: completionTokens,
-		TotalTokens:      promptTokens + completionTokens,
-	}
-	fullTextResponse.Usage = usage
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	if _, err = c.Writer.Write(jsonResponse); err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &usage
-	}
-	return nil, &usage
+	fullTextResponse.Usage = *openai.ResponseText2Usage(palmResponse.Candidates[0].Content, modelName, promptTokens)
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }

@@ -9,6 +9,7 @@ import (
 	_ "image/png"  // Registers PNG dimensions for visual input bounds.
 	"math"
 	"mime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,7 +42,7 @@ const (
 )
 
 // estimateLiveClientFrame bounds the input tokens of one validated native client
-// operation. Parameters: data is a frame accepted by validateLiveClientFrame.
+// operation. Parameters: data is a frame from prepareLiveClientFrame.
 // Returns: modality-specific input tokens, or an error wrapping
 // realtime.ErrUnpriceableInput when the work cannot be bounded locally.
 func estimateLiveClientFrame(data []byte) (realtime.Estimate, error) {
@@ -195,26 +196,24 @@ func estimateLiveContent(data []byte) (realtime.Estimate, error) {
 	if err := json.Unmarshal(data, &root); err != nil {
 		return realtime.Estimate{}, errors.Wrap(ErrLiveProtocol, "invalid Live content")
 	}
+	setup, _ := root["setup"].(map[string]any)
+	update, _ := root["contextUpdate"].(map[string]any)
+	client, _ := root["clientContent"].(map[string]any)
+	turns, _ := client["turns"].([]any)
+	tool, _ := root["toolResponse"].(map[string]any)
+	responses, _ := tool["functionResponses"].([]any)
 	walk := &liveMediaWalk{}
-	if setup, ok := root["setup"].(map[string]any); ok {
-		if err := walk.content(liveField(setup, "systemInstruction", "system_instruction")); err != nil {
+	for _, content := range slices.Concat([]any{setup["systemInstruction"], update["systemInstruction"]}, turns) {
+		if err := walk.parts(content, true); err != nil {
 			return realtime.Estimate{}, err
 		}
 	}
-	if client, ok := root["clientContent"].(map[string]any); ok {
-		turns, _ := client["turns"].([]any)
-		for _, turn := range turns {
-			if err := walk.content(turn); err != nil {
-				return realtime.Estimate{}, err
-			}
-		}
+	if err := walk.avatar(setup["avatarConfig"]); err != nil {
+		return realtime.Estimate{}, err
 	}
-	if tool, ok := root["toolResponse"].(map[string]any); ok {
-		responses, _ := liveField(tool, "functionResponses", "function_responses").([]any)
-		for _, response := range responses {
-			if err := walk.functionResponse(response); err != nil {
-				return realtime.Estimate{}, err
-			}
+	for _, response := range responses {
+		if err := walk.parts(response, false); err != nil {
+			return realtime.Estimate{}, err
 		}
 	}
 	walk.media.Text += max(int64(len(data))-walk.mediaBytes, 0)
@@ -241,36 +240,35 @@ func liveField(object map[string]any, names ...string) any {
 	return nil
 }
 
-// content visits one Content message. Parameters: value is its decoded JSON.
-// Returns: an error for unpriceable or malformed media in its parts.
-func (w *liveMediaWalk) content(value any) error {
-	object, ok := value.(map[string]any)
-	if !ok {
-		return nil
-	}
+// parts visits the parts of a Content message (content=true) or of a FunctionResponse, whose
+// response Struct is text. Parameters: value is the decoded message. Returns: an error for
+// unpriceable or malformed media in it.
+func (w *liveMediaWalk) parts(value any, content bool) error {
+	object, _ := value.(map[string]any)
 	parts, _ := object["parts"].([]any)
 	for _, part := range parts {
-		if err := w.part(part, true); err != nil {
+		if err := w.part(part, content); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// functionResponse visits one FunctionResponse. Its response Struct is text;
-// only its parts carry media. Parameters: value is decoded JSON. Returns: an
-// error for unpriceable or malformed media.
-func (w *liveMediaWalk) functionResponse(value any) error {
-	object, ok := value.(map[string]any)
-	if !ok {
+// avatar visits the portrait that a customized avatar is made from. Parameters: value is
+// the decoded avatarConfig. Returns: an error for an image without readable dimensions.
+func (w *liveMediaWalk) avatar(value any) error {
+	config, _ := value.(map[string]any)
+	custom, _ := config["customizedAvatar"].(map[string]any)
+	data, _ := custom["imageData"].(string)
+	if data == "" {
 		return nil
 	}
-	parts, _ := object["parts"].([]any)
-	for _, part := range parts {
-		if err := w.part(part, false); err != nil {
-			return err
-		}
+	tokens, err := imageTokens(data)
+	if err != nil {
+		return err
 	}
+	w.media = w.media.Add(realtime.Estimate{Image: tokens})
+	w.mediaBytes += int64(len(data))
 	return nil
 }
 
@@ -302,57 +300,51 @@ func (w *liveMediaWalk) part(value any, content bool) error {
 		w.mediaBytes += int64(len(blob.Data))
 	}
 	if content {
-		if response := liveField(object, "functionResponse", "function_response"); response != nil {
-			return w.functionResponse(response)
-		}
+		return w.parts(liveField(object, "functionResponse", "function_response"), false)
 	}
 	return nil
 }
 
-// estimateLiveServerOutput bounds the output streamed by one trusted server
-// frame. Parameters: data is validated provider JSON. Returns: output tokens of
-// model text, thoughts, audio, transcription and function calls in the frame.
-// Hidden thinking is not on the wire; per-turn allowances and receipts cover it.
-func estimateLiveServerOutput(data []byte) realtime.Estimate {
+// liveServerOutput bounds the output streamed by one trusted server frame. Parameters:
+// data is validated provider JSON and measured leaves out video, which liveAvatarStream
+// then accounts for. Returns: output tokens of model text, thoughts, audio, transcription
+// and function calls. Hidden thinking is not on the wire; allowances and receipts cover it.
+func liveServerOutput(data []byte, measured bool) realtime.Estimate {
 	var event struct {
-		Content *struct {
-			Model *struct {
+		Content struct {
+			Model struct {
 				Parts []struct {
-					Text   string    `json:"text"`
-					Inline *liveBlob `json:"inlineData"`
+					Text   string          `json:"text"`
+					Inline *liveBlob       `json:"inlineData"`
+					Code   json.RawMessage `json:"executableCode"`
+					Result json.RawMessage `json:"codeExecutionResult"`
 				} `json:"parts"`
 			} `json:"modelTurn"`
-			Output *struct {
-				Text string `json:"text"`
-			} `json:"outputTranscription"`
+			Output liveTranscript `json:"outputTranscription"`
 		} `json:"serverContent"`
 		Tool json.RawMessage `json:"toolCall"`
 	}
 	if json.Unmarshal(data, &event) != nil {
 		return realtime.Estimate{}
 	}
-	var total realtime.Estimate
-	total.OutputText = int64(len(event.Tool))
-	if event.Content == nil {
-		return total
-	}
-	if event.Content.Output != nil {
-		total.OutputText += int64(len(event.Content.Output.Text))
-	}
-	if event.Content.Model != nil {
-		for _, part := range event.Content.Model.Parts {
-			total.OutputText += int64(len(part.Text))
-			if part.Inline != nil {
-				rate := int64(liveOutputSampleRate)
-				if _, params, err := mime.ParseMediaType(part.Inline.mime()); err == nil {
-					if value, err := strconv.ParseInt(params["rate"], 10, 64); err == nil && value > 0 {
-						rate = value
-					}
-				}
-				// Provider output media is always billed; price unknown kinds as audio.
-				total.OutputAudio += pcmTokens(base64DecodedBound(part.Inline.Data), rate)
+	total := realtime.Estimate{OutputText: int64(len(event.Tool) + len(event.Content.Output.Text))}
+	for _, part := range event.Content.Model.Parts {
+		// The program is output, and its result is read again as input.
+		total.OutputText += int64(len(part.Text) + len(part.Code) + len(part.Result))
+		if part.Inline == nil {
+			continue
+		}
+		rate := int64(liveOutputSampleRate)
+		if kind, params, err := mime.ParseMediaType(part.Inline.mime()); err == nil {
+			if measured && strings.HasPrefix(kind, "video/") {
+				continue
+			}
+			if value, err := strconv.ParseInt(params["rate"], 10, 64); err == nil && value > 0 {
+				rate = value
 			}
 		}
+		// Provider output media is always billed; price unknown kinds as audio.
+		total.OutputAudio += pcmTokens(base64DecodedBound(part.Inline.Data), rate)
 	}
 	return total
 }
@@ -361,22 +353,21 @@ func estimateLiveServerOutput(data []byte) realtime.Estimate {
 // is the validated setup frame. Returns: generationConfig.maxOutputTokens when
 // the client set a positive provider-enforced cap, otherwise the default reserve.
 func liveTurnOutputAllowance(setup []byte) int64 {
-	var frame struct {
-		Setup struct {
-			Generation struct {
-				MaxOutputTokens json.Number `json:"maxOutputTokens"`
-			} `json:"generationConfig"`
-		} `json:"setup"`
-	}
-	if json.Unmarshal(setup, &frame) != nil {
+	settings, ok := readLiveSetup[struct {
+		Generation struct {
+			MaxOutputTokens json.Number `json:"maxOutputTokens"`
+		} `json:"generationConfig"`
+	}](setup)
+	if !ok {
 		return liveDefaultTurnOutputTokens
 	}
-	if value, err := frame.Setup.Generation.MaxOutputTokens.Int64(); err == nil && value > 0 {
+	limit := settings.Generation.MaxOutputTokens
+	if value, err := limit.Int64(); err == nil && value > 0 {
 		return value
 	}
 	// A fractional or exponent form still caps the provider; round it up so the
 	// allowance never understates that cap.
-	if value, err := frame.Setup.Generation.MaxOutputTokens.Float64(); err == nil && value > 0 && !math.IsInf(value, 0) {
+	if value, err := limit.Float64(); err == nil && value > 0 && !math.IsInf(value, 0) {
 		return int64(min(math.Ceil(value), float64(math.MaxInt32)))
 	}
 	return liveDefaultTurnOutputTokens

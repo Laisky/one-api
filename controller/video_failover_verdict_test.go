@@ -14,47 +14,52 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	relaycontroller "github.com/Laisky/one-api/relay/controller"
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// TestProviderRejectedVideoCreation pins the admission-refusal allowlist: only
-// provider-attributed 400/401/402/403/404/413/422/429 answers prove that no paid
-// job was created; 408, 409, every 5xx, local errors, cancellations and
-// generated-output shapes stay ambiguous.
+// TestProviderRejectedVideoCreation pins the admission-refusal allowlist, which is the
+// one of refunds: only provider-attributed answers with one of its statuses prove that
+// no paid job was created; 408, 409, 424, 499, undocumented client errors, every 5xx,
+// local errors, cancellations and generated-output shapes stay ambiguous.
 func TestProviderRejectedVideoCreation(t *testing.T) {
 	definitive := map[int]bool{
 		http.StatusBadRequest: true, http.StatusUnauthorized: true, http.StatusPaymentRequired: true,
 		http.StatusForbidden: true, http.StatusNotFound: true, http.StatusRequestEntityTooLarge: true,
 		http.StatusUnprocessableEntity: true, http.StatusTooManyRequests: true,
+		http.StatusMethodNotAllowed: true, http.StatusNotAcceptable: true, http.StatusGone: true,
+		http.StatusLengthRequired: true, http.StatusRequestURITooLong: true, http.StatusUnsupportedMediaType: true,
+		http.StatusMisdirectedRequest: true, http.StatusUpgradeRequired: true,
+		http.StatusRequestHeaderFieldsTooLarge: true, http.StatusUnavailableForLegalReasons: true,
 	}
 	for status := 100; status < 600; status++ {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			upstream := providerStatus(status, "provider_code")(1)
-			require.Equal(t, definitive[status], providerRejectedVideoCreation(upstream),
+			require.Equal(t, definitive[status], relaycontroller.ProviderRejectedVideoCreation(upstream),
 				"provider-attributed status %d", status)
 
 			local := *upstream
 			local.FromUpstream = false
-			require.False(t, providerRejectedVideoCreation(&local), "a local error proves nothing about the provider")
+			require.False(t, relaycontroller.ProviderRejectedVideoCreation(&local), "a local error proves nothing about the provider")
 		})
 	}
 
-	require.False(t, providerRejectedVideoCreation(nil))
-	require.True(t, providerRejectedVideoCreation(issue625QuotaRejection(1)), "issue #625 envelope is a refusal")
+	require.False(t, relaycontroller.ProviderRejectedVideoCreation(nil))
+	require.True(t, relaycontroller.ProviderRejectedVideoCreation(issue625QuotaRejection(1)), "issue #625 envelope is a refusal")
 
 	cancelled := issue625QuotaRejection(1)
 	cancelled.RawError = errors.Wrap(context.Canceled, "client went away")
-	require.False(t, providerRejectedVideoCreation(cancelled), "a cancelled attempt stays ambiguous")
+	require.False(t, relaycontroller.ProviderRejectedVideoCreation(cancelled), "a cancelled attempt stays ambiguous")
 	expired := issue625QuotaRejection(1)
 	expired.RawError = errors.Wrap(context.DeadlineExceeded, "attempt deadline")
-	require.False(t, providerRejectedVideoCreation(expired), "a timed-out attempt stays ambiguous")
+	require.False(t, relaycontroller.ProviderRejectedVideoCreation(expired), "a timed-out attempt stays ambiguous")
 
 	generated := &model.ErrorWithStatusCode{StatusCode: http.StatusBadRequest, Error: model.Error{
 		Code: "output_parse_failed", Message: "generated output that could not be parsed", FromUpstream: true}}
-	require.False(t, providerRejectedVideoCreation(generated), "generated output implies provider work")
+	require.False(t, relaycontroller.ProviderRejectedVideoCreation(generated), "generated output implies provider work")
 
 	wrapped := openai.UpstreamErrorWrapper(errors.New("provider quota exhausted"), "AccountQuotaExceeded", http.StatusTooManyRequests)
-	require.True(t, providerRejectedVideoCreation(wrapped), "the adaptor's provider-status wrapper carries provenance")
+	require.True(t, relaycontroller.ProviderRejectedVideoCreation(wrapped), "the adaptor's provider-status wrapper carries provenance")
 }
 
 // newForwardedVideoContext builds a POST context for path bound to channelID

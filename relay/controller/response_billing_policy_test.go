@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -37,4 +38,24 @@ func TestNativeResponseWireRequiresTypedPolicy(t *testing.T) {
 	wire, _, _, err := normalizeResponseAPIRawBody([]byte(`{"tools":[{"type":"code_interpreter"}]}`), nil, channeltype.OpenAI)
 	require.Error(t, err)
 	require.Empty(t, wire)
+}
+
+// TestNativeResponseMaxTurnsReachesOnlyXAI checks that xAI's limit on the rounds of its own
+// paid tools is forwarded to xAI and to nobody else.
+func TestNativeResponseMaxTurnsReachesOnlyXAI(t *testing.T) {
+	t.Parallel()
+	for channelType, want := range map[int]bool{channeltype.XAI: true, channeltype.OpenAI: false, channeltype.Azure: false, channeltype.OpenRouter: false} {
+		raw := []byte(`{"model":"m","input":"hi","max_turns":2}`)
+		var request openai.ResponseAPIRequest
+		require.NoError(t, json.Unmarshal(raw, &request))
+		wire, _, _, err := normalizeResponseAPIRawBody(raw, &request, channelType)
+		require.NoError(t, err)
+		var root map[string]any
+		require.NoError(t, json.Unmarshal(wire, &root))
+		if want {
+			require.EqualValues(t, 2, root["max_turns"])
+		} else {
+			require.NotContains(t, root, "max_turns", channelType)
+		}
+	}
 }

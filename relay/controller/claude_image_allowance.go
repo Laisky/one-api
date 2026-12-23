@@ -23,5 +23,5 @@ func countClaudeNativeImageAllowance(request *ClaudeMessagesRequest) int {
 	for _, message := range request.Messages {
 		count += claudevision.CountNativeImages(message.Content)
 	}
-	return count * claudevision.Sonnet55MaxImageTokens
+	return count * claudevision.HighResolutionMaxImageTokens
 }

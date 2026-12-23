@@ -1,24 +1,21 @@
 package aiproxy
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/logger"
-	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/common/tracing"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -92,125 +89,52 @@ func streamResponseAIProxyLibrary2OpenAI(c *gin.Context, response *LibraryStream
 	}
 }
 
-func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	var usage model.Usage
+// StreamHandler relays a library stream as chat chunks. The library reports no usage,
+// so the answer's text is counted and labeled as an estimate. Parameters: c is the
+// request context, resp the library's stream, promptTokens the admitted prompt and
+// modelName the tokenizer's model. Returns: any error and the estimated usage.
+func StreamHandler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
+	var answer strings.Builder
 	var documents []LibraryDocument
-	providerFinished := false
-	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
-
-	common.SetEventStreamHeaders(c)
-
-	lg := gmw.GetLogger(c)
-	var streamErr error
-	for {
-		line, err := lineReader.Next()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-
-			streamErr = err
-			break
+	finished := false
+	readErr := nativeapi.RelayEvents(c, resp.Body, func(event *LibraryStreamResponse) *openai.ChatCompletionsStreamResponse {
+		if len(event.Documents) != 0 {
+			documents = event.Documents
 		}
+		finished = finished || event.Finish
+		answer.WriteString(event.Content)
+		return streamResponseAIProxyLibrary2OpenAI(c, event)
+	})
 
-		if line.Oversized {
-			var aiProxyLibraryResponse LibraryStreamResponse
-			if err := json.NewDecoder(line.Large).Decode(&aiProxyLibraryResponse); err != nil {
-				lg.Error("error unmarshalling oversized stream response", zap.Error(err))
-				continue
-			}
-			if len(aiProxyLibraryResponse.Documents) != 0 {
-				documents = aiProxyLibraryResponse.Documents
-			}
-			providerFinished = providerFinished || aiProxyLibraryResponse.Finish
-			response := streamResponseAIProxyLibrary2OpenAI(c, &aiProxyLibraryResponse)
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("render object data error", zap.Error(err))
-			}
-			continue
-		}
-
-		data := line.Text()
-		if len(data) < 5 || data[:5] != "data:" {
-			continue
-		}
-		data = data[5:]
-
-		var AIProxyLibraryResponse LibraryStreamResponse
-		err = json.Unmarshal([]byte(data), &AIProxyLibraryResponse)
-		if err != nil {
-			lg.Error("error unmarshalling stream response", zap.Error(err))
-			continue
-		}
-		if len(AIProxyLibraryResponse.Documents) != 0 {
-			documents = AIProxyLibraryResponse.Documents
-		}
-		providerFinished = providerFinished || AIProxyLibraryResponse.Finish
-		response := streamResponseAIProxyLibrary2OpenAI(c, &AIProxyLibraryResponse)
-		err = openai_compatible.RenderStreamChunkWithBridge(c, response)
-		if err != nil {
-			lg.Error("render object data error", zap.Error(err))
-		}
-	}
-
-	if streamErr != nil {
-		err := resp.Body.Close()
-		if err != nil {
-			lg.Warn("error reading stream response", zap.String("error", logger.Redact(streamErr)))
+	usage := openai.ResponseText2Usage(answer.String(), modelName, promptTokens)
+	if readErr != nil {
+		if err := resp.Body.Close(); err != nil {
+			gmw.GetLogger(c).Warn("error reading stream response", zap.String("error", logger.Redact(readErr)))
 			return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
 		}
-		return openai.ErrorWrapper(streamErr, "read_stream_failed", http.StatusInternalServerError), &usage
+		return openai.ErrorWrapper(readErr, "read_stream_failed", http.StatusInternalServerError), usage
 	}
-
-	if !providerFinished {
-		// EOF before the library's finish event is an interruption; report it
-		// so a Claude client never sees the stream as complete.
-		openai_compatible.MarkStreamInterrupted(c)
+	nativeapi.RenderChunk(c, documentsAIProxyLibrary(c, documents))
+	if failed := nativeapi.EndStream(c, resp, nil, finished, usage); failed != nil {
+		return failed, nil
 	}
-	response := documentsAIProxyLibrary(c, documents)
-	err := openai_compatible.RenderStreamChunkWithBridge(c, response)
-	if err != nil {
-		lg.Error("render object data error", zap.Error(err))
-	}
-	openai_compatible.FinalizeStreamWithBridge(c, &usage)
-
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-
-	return nil, &usage
+	return nil, usage
 }
 
-func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	var AIProxyLibraryResponse LibraryResponse
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "read_response_body_failed", http.StatusInternalServerError), nil
+// Handler relays a complete library answer as a chat completion. The library reports
+// no usage, so the answer's text is counted and labeled as an estimate. Parameters: c
+// is the request context, resp the library's answer, promptTokens the admitted prompt
+// and modelName the tokenizer's model. Returns: any error and the estimated usage.
+func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName string) (*model.ErrorWithStatusCode, *model.Usage) {
+	var answer LibraryResponse
+	if failed := nativeapi.ReadJSON(resp, &answer); failed != nil {
+		return failed, nil
 	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = json.Unmarshal(responseBody, &AIProxyLibraryResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "unmarshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	if AIProxyLibraryResponse.ErrCode != 0 {
+	if answer.ErrCode != 0 {
 		// The errCode envelope is AIProxy's answer, so the error is provider-marked.
-		return model.NewUpstreamError(resp.StatusCode, AIProxyLibraryResponse.Message,
-			model.ErrorType(strconv.Itoa(AIProxyLibraryResponse.ErrCode)), AIProxyLibraryResponse.ErrCode), nil
+		return model.NewUpstreamError(resp.StatusCode, answer.Message, model.ErrorType(strconv.Itoa(answer.ErrCode)), answer.ErrCode), nil
 	}
-	fullTextResponse := responseAIProxyLibrary2OpenAI(c, &AIProxyLibraryResponse)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	fullTextResponse := responseAIProxyLibrary2OpenAI(c, &answer)
+	fullTextResponse.Usage = *openai.ResponseText2Usage(answer.Answer, modelName, promptTokens)
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }

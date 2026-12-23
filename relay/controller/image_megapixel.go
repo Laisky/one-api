@@ -51,22 +51,13 @@ type imageMegapixelCharge struct {
 	EstimateReason string
 }
 
-// quoteImageMegapixelCharge prices a request whose image tariff opts into
-// megapixel billing. Parameters: c is the request context, rawBody is the
-// cached client body, req is the normalized request whose Size already carries
-// the configured default, and cfg is the resolved image tariff. Returns: nil
-// and nil when the tariff does not opt in; otherwise the per-image charge, or a
-// client-facing error (503 for an unbillable tariff, 400 for a request that
-// cannot be measured).
-func quoteImageMegapixelCharge(c *gin.Context, rawBody []byte, req *relaymodel.ImageRequest, cfg *relayadaptor.ImagePricingConfig) (*imageMegapixelCharge, *relaymodel.ErrorWithStatusCode) {
-	return quoteImageMegapixelChargeWithOptions(c, rawBody, req, cfg, pricing.ImageMegapixelQuoteOptions{})
-}
-
-// quoteImageMegapixelChargeWithOptions is quoteImageMegapixelCharge with the
-// upstream host's billing rules. Parameters: c, rawBody, req and cfg are as for
-// quoteImageMegapixelCharge, and opts carries the host rules. Returns: as
-// quoteImageMegapixelCharge.
-func quoteImageMegapixelChargeWithOptions(c *gin.Context, rawBody []byte, req *relaymodel.ImageRequest, cfg *relayadaptor.ImagePricingConfig, opts pricing.ImageMegapixelQuoteOptions) (*imageMegapixelCharge, *relaymodel.ErrorWithStatusCode) {
+// quoteImageMegapixelCharge prices a request whose image tariff opts into megapixel
+// billing. Parameters: c is the request context, rawBody the cached client body, req the
+// normalized request whose Size already carries the configured default, cfg the resolved
+// image tariff and opts the host's billing rules. Returns: nil and nil when the tariff does
+// not opt in; otherwise the price of one image, or a client-facing error (503 for an
+// unbillable tariff, 400 for a request that cannot be measured).
+func quoteImageMegapixelCharge(c *gin.Context, rawBody []byte, req *relaymodel.ImageRequest, cfg *relayadaptor.ImagePricingConfig, opts pricing.ImageMegapixelQuoteOptions) (*imageMegapixelCharge, *relaymodel.ErrorWithStatusCode) {
 	if cfg == nil || cfg.Megapixel == nil {
 		return nil, nil
 	}

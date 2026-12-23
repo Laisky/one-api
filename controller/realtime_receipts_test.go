@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -49,8 +51,53 @@ func TestRealtimeReceiptZeroTokenSettlement(t *testing.T) {
 	require.False(t, retainRealtimeEstimate(usage))
 }
 
+// TestRealtimeSettlementCoversEveryUnsettledResponse checks the charge for responses
+// without final usage: the receipts or one estimate for each started response, whichever is
+// more, and one estimate on top for each response the provider never acknowledged. The
+// receipts are worth 2,000 quota, and a huge estimate saturates instead of overflowing.
+func TestRealtimeSettlementCoversEveryUnsettledResponse(t *testing.T) {
+	t.Parallel()
+	const receipt = `{"type":"response.done","response":{"id":"paid","usage":{"input_tokens":1000,"output_tokens":0,"input_token_details":{"text_tokens":1000}}}}`
+	for _, tc := range []struct {
+		name                  string
+		started, unanswered   int
+		group                 float64
+		estimate, want, count int64
+	}{
+		{"settled", 0, 0, 1, 1234, 2000, 0},
+		{"one_started", 1, 0, 1, 1234, 2000, 0},
+		{"two_started", 2, 0, 1, 1234, 2468, 0},
+		{"one_unanswered", 0, 1, 1, 1234, 3234, 1},
+		{"three_unanswered", 0, 3, 1, 1234, 5702, 3},
+		{"started_and_unanswered", 2, 2, 1, 1234, 4936, 2},
+		{"free_group", 2, 2, 0, 1234, 0, 0},
+		{"no_estimate", 1, 1, 1, 0, 2000, 1},
+		{"saturated", 2, 1024, 1, math.MaxInt64 / 2, math.MaxInt64, 1024},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ledger := realtime.NewLedger()
+			require.NoError(t, ledger.Observe([]byte(receipt)))
+			for i := range tc.started {
+				require.NoError(t, ledger.Observe(fmt.Appendf(nil, `{"type":"response.created","response":{"id":"open%d"}}`, i)))
+			}
+			ledger.Unacknowledged = tc.unanswered
+			ledger.Finish()
+			got, metadata := prepareRealtimeReceiptSettlement(quota.ComputeInput{ModelName: "gpt-realtime", ModelRatio: 2, GroupRatio: tc.group,
+				PricingAdaptor: &openai.Adaptor{}, Usage: &rmodel.Usage{Realtime: ledger}}, tc.estimate, nil)
+			require.Equal(t, tc.want, got.TotalQuota)
+			if tc.count == 0 {
+				require.NotContains(t, metadata, "realtime_unacknowledged_responses")
+				return
+			}
+			require.EqualValues(t, tc.count, metadata["realtime_unacknowledged_responses"])
+			require.EqualValues(t, 2000, metadata["realtime_observed_quota"])
+		})
+	}
+}
+
 // TestRealtimeReceiptMetadataMarksUnattributedPricing verifies that a complete
-// receipt with unknown input or output modality has a minimum-price estimate.
+// receipt with unknown input or output modality is labeled as priced at the dearest one.
 // Parameters: t is the test handle. Returns: none.
 func TestRealtimeReceiptMetadataMarksUnattributedPricing(t *testing.T) {
 	t.Parallel()
@@ -61,27 +108,27 @@ func TestRealtimeReceiptMetadataMarksUnattributedPricing(t *testing.T) {
 		ledger := realtime.NewLedger()
 		ledger.Records = []realtime.Record{{Tokens: tokens}}
 		metadata := realtimeReceiptMetadata(&rmodel.Usage{Realtime: ledger}, quota.ComputeResult{})
-		require.True(t, metadata["realtime_pricing_lower_bound"].(bool))
-		require.True(t, metadata["realtime_billing_complete"].(bool))
+		require.Equal(t, true, metadata["realtime_pricing_upper_bound"])
+		require.NotContains(t, metadata, "realtime_pricing_lower_bound")
+		require.Equal(t, true, metadata["realtime_billing_complete"])
 	}
 }
 
-// TestRealtimeReceiptPricedVideoOutputIsNotLowerBound proves explicitly
-// labelled VIDEO output priced by video.output_token_ratio does not mark the
-// receipt as a lower-bound estimate, while unlabelled output still does.
-// Defect: every Live receipt with avatar video output was flagged
-// realtime_pricing_lower_bound because OutputVideo is counted inside
-// OutputUnallocated.
-func TestRealtimeReceiptPricedVideoOutputIsNotLowerBound(t *testing.T) {
+// TestRealtimeReceiptVideoOutputBounds proves that explicitly labelled VIDEO output
+// priced by video.output_token_ratio marks no bound, that unlabelled output is an upper
+// bound, and that an unpriced video output is a lower bound. Parameters: t is the test
+// handle. Returns: none.
+func TestRealtimeReceiptVideoOutputBounds(t *testing.T) {
 	t.Parallel()
 	ledger := realtime.NewLedger()
 	ledger.Records = []realtime.Record{{Tokens: realtime.Tokens{Input: 100, Text: 100, Output: 1000, OutputUnallocated: 1000, OutputVideo: 1000}}}
 	metadata := realtimeReceiptMetadata(&rmodel.Usage{Realtime: ledger}, quota.ComputeResult{})
-	require.NotContains(t, metadata, "realtime_pricing_lower_bound", "priced video output is not an unlabelled lower bound")
+	require.NotContains(t, metadata, "realtime_pricing_lower_bound")
+	require.NotContains(t, metadata, "realtime_pricing_upper_bound", "priced video output is exact")
 
 	ledger.Records = []realtime.Record{{Tokens: realtime.Tokens{Input: 100, Text: 100, Output: 1000, OutputUnallocated: 1000, OutputVideo: 400}}}
 	metadata = realtimeReceiptMetadata(&rmodel.Usage{Realtime: ledger}, quota.ComputeResult{})
-	require.Equal(t, true, metadata["realtime_pricing_lower_bound"], "the unlabelled remainder is still a lower bound")
+	require.Equal(t, true, metadata["realtime_pricing_upper_bound"], "the unlabelled remainder costs the dearest rate")
 
 	ledger.Records = []realtime.Record{{Tokens: realtime.Tokens{Input: 100, Text: 100, Output: 1000, OutputUnallocated: 1000, OutputVideo: 1000}}}
 	metadata = realtimeReceiptMetadata(&rmodel.Usage{Realtime: ledger}, quota.ComputeResult{UnpricedUsage: true})

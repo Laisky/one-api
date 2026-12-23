@@ -1,119 +1,88 @@
 package aws
 
 import (
-	"fmt"
 	"regexp"
+	"slices"
 
-	"github.com/Laisky/one-api/common/logger"
 	claude "github.com/Laisky/one-api/relay/adaptor/aws/claude"
-	cohere "github.com/Laisky/one-api/relay/adaptor/aws/cohere"
-	deepseek "github.com/Laisky/one-api/relay/adaptor/aws/deepseek"
-	llama3 "github.com/Laisky/one-api/relay/adaptor/aws/llama3"
-	mistral "github.com/Laisky/one-api/relay/adaptor/aws/mistral"
-	openai "github.com/Laisky/one-api/relay/adaptor/aws/openai"
-	qwen "github.com/Laisky/one-api/relay/adaptor/aws/qwen"
-
+	"github.com/Laisky/one-api/relay/adaptor/aws/converse"
 	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
-	writer "github.com/Laisky/one-api/relay/adaptor/aws/writer"
 )
 
-type AwsModelType int
+// provider is a group of Bedrock models served by one adapter.
+type provider struct {
+	adapter utils.AwsAdapter
+	// parameters are the names in optionalParameters that the group accepts.
+	parameters []string
+}
 
-const (
-	AwsClaude AwsModelType = iota + 1
-	AwsCohere
-	AwsDeepSeek
-	AwsLlama3
-	AwsMistral
-	AwsOpenAI
-	AwsQwen
-	AwsWriter
-)
+// claudeProvider serves the Claude models. Two of its parameters have exceptions, see accepts.
+var claudeProvider = &provider{&claude.Adaptor{}, []string{"tools", "tool_choice", "parallel_tool_calls", "response_format", "thinking"}}
 
+// providers maps every served model name to its provider.
+var providers = registeredProviders()
+
+// Inference profile ARNs that name a provider are served without a registered name.
 var (
-	adaptors = map[string]AwsModelType{}
+	claudeARN = regexp.MustCompile("arn:aws:bedrock.+claude")
+	cohereARN = regexp.MustCompile("arn:aws:bedrock.+cohere")
 )
-var awsArnMatch *regexp.Regexp
-var awsCohereArnMatch *regexp.Regexp
 
-func init() {
-	for model := range claude.AwsModelIDMap {
-		adaptors[model] = AwsClaude
+// registeredProviders collects the models of all providers. Returns: the providers by
+// model name.
+func registeredProviders() map[string]*provider {
+	registered := map[string]*provider{}
+	for name := range claude.AwsModelIDMap {
+		registered[name] = claudeProvider
 	}
-	for model := range deepseek.AwsModelIDMap {
-		adaptors[model] = AwsDeepSeek
+	for family, parameters := range map[*converse.Family][]string{
+		converse.Cohere:   {"tools", "tool_choice", "stop"},
+		converse.DeepSeek: {"reasoning_effort", "stop"},
+		converse.Llama3:   {"stop"},
+		// Mistral tool calls need InvokeModel, which reports no token usage.
+		converse.Mistral: {"stop"},
+		converse.OpenAI:  nil,
+		converse.Qwen:    {"tools", "tool_choice", "reasoning_effort", "stop"},
+		converse.Writer:  {"stop"},
+	} {
+		for name := range family.ModelIDs {
+			registered[name] = &provider{family, parameters}
+		}
 	}
-	for model := range llama3.AwsModelIDMap {
-		adaptors[model] = AwsLlama3
-	}
-	for model := range mistral.AwsModelIDMap {
-		adaptors[model] = AwsMistral
-	}
-	for model := range cohere.AwsModelIDMap {
-		adaptors[model] = AwsCohere
-	}
-	for model := range openai.AwsModelIDMap {
-		adaptors[model] = AwsOpenAI
-	}
-	for model := range qwen.AwsModelIDMap {
-		adaptors[model] = AwsQwen
-	}
-	for model := range writer.AwsModelIDMap {
-		adaptors[model] = AwsWriter
-	}
-
-	match, err := regexp.Compile("arn:aws:bedrock.+claude")
-	if err != nil {
-		logger.Logger.Warn(fmt.Sprintf("compile %v", err))
-		return
-	}
-
-	awsArnMatch = match
-
-	matchCohere, err := regexp.Compile("arn:aws:bedrock.+cohere")
-	if err != nil {
-		logger.Logger.Warn(fmt.Sprintf("compile %v", err))
-		return
-	}
-	awsCohereArnMatch = matchCohere
+	return registered
 }
 
+// providerOf finds the provider of a model. Parameters: model is a public name or a
+// Claude inference profile ARN. Returns: the provider, or nil for an unknown model.
+func providerOf(model string) *provider {
+	if claudeARN.MatchString(model) {
+		return claudeProvider
+	}
+	return providers[model]
+}
+
+// accepts reports whether a model takes an optional parameter. Parameters: model is the
+// requested model and parameter a name in optionalParameters. Returns: the answer, false
+// for an unknown model.
+func (p *provider) accepts(model, parameter string) bool {
+	if p == claudeProvider && parameter == "reasoning_effort" {
+		return len(awsFable52ModelPricing[model].SupportedReasoningEfforts) > 0
+	}
+	return p != nil && slices.Contains(p.parameters, parameter)
+}
+
+// GetAdaptor returns the adapter that serves a model. Parameters: model is a public name
+// or an inference profile ARN. Returns: the adapter, or nil for an unknown model.
 func GetAdaptor(model string) utils.AwsAdapter {
-	adaptorType := adaptors[model]
-	if awsArnMatch.MatchString(model) {
-		adaptorType = AwsClaude
-	} else if awsCohereArnMatch != nil && awsCohereArnMatch.MatchString(model) {
-		adaptorType = AwsCohere
+	if p := providerOf(model); p != nil {
+		return p.adapter
 	}
-
-	switch adaptorType {
-	case AwsClaude:
-		return &claude.Adaptor{}
-	case AwsCohere:
-		return &cohere.Adaptor{}
-	case AwsDeepSeek:
-		return &deepseek.Adaptor{}
-	case AwsLlama3:
-		return &llama3.Adaptor{}
-	case AwsMistral:
-		return &mistral.Adaptor{}
-	case AwsOpenAI:
-		return &openai.Adaptor{}
-	case AwsQwen:
-		return &qwen.Adaptor{}
-	case AwsWriter:
-		return &writer.Adaptor{}
-	default:
-		return nil
+	if cohereARN.MatchString(model) {
+		return converse.Cohere
 	}
+	return nil
 }
 
-// IsClaudeModel checks if the given model is a Claude model that supports v1/messages endpoint
-func IsClaudeModel(model string) bool {
-	adaptorType := adaptors[model]
-	// Suggested by CodeRabbitAI
-	if awsArnMatch != nil && awsArnMatch.MatchString(model) {
-		adaptorType = AwsClaude
-	}
-	return adaptorType == AwsClaude
-}
+// IsClaudeModel reports whether a model is served by the Messages API of Claude.
+// Parameters: model is a public name or an inference profile ARN. Returns: the answer.
+func IsClaudeModel(model string) bool { return providerOf(model) == claudeProvider }

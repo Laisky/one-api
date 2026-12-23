@@ -5,127 +5,65 @@ import (
 	"encoding/json"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Laisky/errors/v2"
-	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/state"
 )
 
-// responseWSTierFunding prices each accepted create using the complete inherited
-// context. The client-reader owns quoted/reserved; the upstream-reader only
-// publishes confirmed parent receipts under mu. No gin.Context crosses workers.
-type responseWSTierFunding struct {
-	mu      sync.RWMutex
-	parents map[string]int // -1 means the confirmed receipt lacks priceable usage
-
-	meta             metalib.Meta
-	modelRatios      map[string]float64
-	completionRatios map[string]float64
-	configs          map[string]model.ModelConfigLocal
-	modelRatio       float64
-	groupRatio       float64
-	provider         adaptor.Adaptor
-	enabled          bool
-
-	quoted   int64 // total per-create tier allowance admitted on this socket
-	reserved int64 // handshake tier allowance plus incremental tier holds
-}
-
-// newResponseWSTierFunding captures immutable pricing and identity before the
-// WebSocket proxy starts its concurrent copy loops.
-func newResponseWSTierFunding(c *gin.Context, meta *metalib.Meta, handshakeHold int64) *responseWSTierFunding {
-	ratios, completions := getChannelRatios(c)
-	configs := getChannelModelConfigs(c)
-	provider := resolvePricingAdaptor(meta)
-	group := c.GetFloat64(ctxkey.ChannelRatio)
-	cfg, known := pricing.ResolveModelConfigRatioOnly(meta.ActualModelName, configs, provider, meta.StartTime)
-	return &responseWSTierFunding{
-		meta:             *meta,
-		modelRatios:      ratios,
-		completionRatios: completions,
-		configs:          configs,
-		modelRatio:       pricing.ResolveModelRatioAt(meta.ActualModelName, configs, ratios, provider, meta.StartTime),
-		groupRatio:       group,
-		provider:         provider,
-		enabled:          known && promptCacheContractFor(meta, meta.ActualModelName).completeAdmission(cfg) && group != 0,
-		reserved:         handshakeHold,
+// observeParent keeps the usage of a finished response for the turns that continue it.
+// The store cannot resolve every earlier turn: a store=false one is never persisted, and
+// one that a failing store refused only later. Parameter event is one provider event.
+func (s *responseWSTurns) observeParent(event []byte) {
+	if !s.tiered {
+		return // settle keeps the receipts of the other models
 	}
-}
-
-// observe accepts provider-confirmed, terminal response usage for continuations
-// within this socket. The gateway persists stored receipts only when the socket
-// finishes, so state.Store cannot resolve an earlier store=false/local turn.
-func (s *responseWSTierFunding) observe(frame []byte) {
-	if s == nil || !s.enabled {
-		return
-	}
-	var event struct {
+	var terminal struct {
 		Type     string `json:"type"`
 		Response struct {
 			ID     string          `json:"id"`
-			Model  string          `json:"model"`
 			Status string          `json:"status"`
 			Usage  json.RawMessage `json:"usage"`
 		} `json:"response"`
 	}
-	if err := json.Unmarshal(frame, &event); err != nil || event.Response.ID == "" ||
-		(event.Type != "response.completed" && event.Type != "response.incomplete") {
+	if json.Unmarshal(event, &terminal) != nil || terminal.Response.ID == "" {
 		return
 	}
-	// The native WS collector accepts terminal receipts without a status for
-	// compatibility. Reject conflicting status/event pairs, but allow capped
-	// incomplete turns as valid continuations just like the HTTP path.
-	status := strings.ToLower(strings.TrimSpace(event.Response.Status))
-	if (event.Type == "response.completed" && status != "" && status != "completed") ||
-		(event.Type == "response.incomplete" && status != "" && status != "incomplete") {
+	// Terminal events may omit the status. One that contradicts the event is no receipt.
+	kind, ok := strings.CutPrefix(terminal.Type, "response.")
+	status := strings.ToLower(strings.TrimSpace(terminal.Response.Status))
+	if !ok || (kind != "completed" && kind != "incomplete") || (status != "" && status != kind) {
 		return
 	}
-	// The already-authenticated WebSocket pins provider/model selection. The
-	// echoed model can be a canonical dated snapshot for the requested alias,
-	// so it is not an independent authorization or pricing source.
-	// Raw provider receipts preserve explicit zero output, unlike typed stored
-	// historical records whose omitted counters cannot establish that zero.
-	tokens, err := responseTierObservedInheritedTokens(event.Response.Usage)
+	// The socket pins the model; the echoed one may be a dated snapshot of it.
+	tokens, err := responseTierInheritedTokens(terminal.Response.Usage, true)
 	if err != nil {
 		tokens = -1
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.parents == nil {
-		s.parents = make(map[string]int)
-	}
-	if _, exists := s.parents[event.Response.ID]; exists {
-		return
-	}
-	if len(s.parents) < 1024 {
-		s.parents[event.Response.ID] = tokens
+	if _, exists := s.contexts[terminal.Response.ID]; !exists && len(s.contexts) < maxTrackedWSContexts {
+		s.contexts[terminal.Response.ID] = tokens
 	}
 }
 
-// inherited returns the full preceding input+output token count for a parent.
-// Owner/channel/model affinity is rechecked for persisted parents, after the
-// proxy has authorized and rewritten the upstream response ID.
-func (s *responseWSTierFunding) inherited(ctx context.Context, parentID string) (int, error) {
-	s.mu.RLock()
-	value, exists := s.parents[parentID]
-	s.mu.RUnlock()
-	if exists {
-		if value <= 0 {
+// inheritedTokens returns the input and output tokens of the response a turn continues.
+// A stored parent must belong to the owner, channel and model of the socket. Parameters:
+// ctx carries the request and parentID is the previous response.
+func (s *responseWSTurns) inheritedTokens(ctx context.Context, parentID string) (int, error) {
+	s.mu.Lock()
+	tokens, known := s.contexts[parentID]
+	s.mu.Unlock()
+	if known {
+		if tokens <= 0 {
 			return 0, errors.Wrap(errResponseContinuationUnpriceable, "WebSocket parent receipt has no reliable usage")
 		}
-		return value, nil
+		return tokens, nil
 	}
 	if !state.Enabled() || state.Store() == nil {
 		return 0, errors.Wrap(errResponseContinuationUnpriceable, "WebSocket parent storage is unavailable")
@@ -156,113 +94,72 @@ func (s *responseWSTierFunding) inherited(ctx context.Context, parentID string) 
 		binding.ActualModel != s.meta.ActualModelName || binding.UpstreamResponseID == "" {
 		return 0, errors.Wrap(errResponseContinuationUnpriceable, "WebSocket parent pricing identity does not match")
 	}
-	return responseTierInheritedTokens(parent.Usage)
+	return responseTierInheritedTokens(parent.Usage, false)
 }
 
-// additionalQuote returns the extra atomic hold and a per-turn quote without
-// mutating reservations. The caller commits both only after ALL policies accept
-// the frame and the durable debit succeeds.
-func (s *responseWSTierFunding) additionalQuote(ctx context.Context, frame []byte) (int64, int64, error) {
-	if s == nil || !s.enabled {
-		return 0, 0, nil
-	}
-	var event struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(frame, &event); err != nil {
-		return 0, 0, errors.Wrap(err, "decode WebSocket event type for tier admission")
-	}
-	if event.Type != "response.create" {
-		// Other WebSocket control/event frames are not inference requests and
-		// must not be charged or blocked by the per-create funding policy.
-		return 0, 0, nil
-	}
+// tieredAllowance quotes a turn with the whole context it continues, which decides its
+// rates. Parameters: ctx carries the request, frame is the client's frame and tier the
+// processing tier it uses. Returns: the allowance, or a refusal of a frame whose cost has
+// no reliable bound.
+func (s *responseWSTurns) tieredAllowance(ctx context.Context, frame []byte, tier string) (allowance responseWSAllowance, err error) {
 	var request openai.ResponseAPIRequest
-	// Reject conflicting decoded/priced fields while passing unknown provider
-	// extensions through untouched. The same typed-root guard protects HTTP.
 	if err := common.ValidateUnambiguousJSONRootKeys(frame, request); err != nil {
-		return 0, 0, errors.Wrap(err, "validate WebSocket tiered response.create pricing keys")
+		return allowance, errors.Wrap(err, "validate WebSocket tiered response.create pricing keys")
 	}
 	if err := json.Unmarshal(frame, &request); err != nil {
-		return 0, 0, errors.Wrap(err, "decode WebSocket tiered response.create frame")
+		return allowance, errors.Wrap(err, "decode WebSocket tiered response.create frame")
 	}
-	// The proxy already pinned and validated the mapped model before admission.
-	// Price the actual provider model without editing the original wire bytes.
-	request.Model = s.meta.ActualModelName
-	prompt := getResponseAPIPromptTokens(ctx, &request)
-	if prompt < 0 {
-		return 0, 0, errors.New("invalid WebSocket prompt estimate")
-	}
-	// Apply the same provider-resolved input budget as native HTTP Responses.
-	// This prevents small file IDs or prompt template IDs from funding an
-	// arbitrarily larger upstream input than the admitted token estimate.
-	budgetedPrompt, err := responseTierAdmissionPromptBudget(&request, prompt, s.configs, s.provider, s.meta.StartTime)
+	name := s.meta.ActualModelName
+	request.Model = name
+	prompt, err := responseTierAdmissionPromptBudget(&request, getResponseAPIPromptTokens(ctx, &request), s.prices.configs, s.provider, s.meta.StartTime)
 	if err != nil {
-		return 0, 0, err
+		return allowance, err
 	}
-	prompt = budgetedPrompt
 	if request.PreviousResponseId != nil && strings.TrimSpace(*request.PreviousResponseId) != "" {
-		inherited, err := s.inherited(ctx, strings.TrimSpace(*request.PreviousResponseId))
+		inherited, err := s.inheritedTokens(ctx, strings.TrimSpace(*request.PreviousResponseId))
 		if err != nil {
-			return 0, 0, err
+			return allowance, err
 		}
 		if inherited > math.MaxInt-prompt {
-			return 0, 0, errors.New("WebSocket inherited token budget overflows")
+			return allowance, errors.New("WebSocket inherited token budget overflows")
 		}
 		prompt += inherited
 	}
-	var maxOutput int
+	maxOutput := 0
 	if request.MaxOutputTokens != nil {
 		maxOutput = *request.MaxOutputTokens
 	}
-	// WebSocket frames are forwarded unchanged, so a required explicit-mode pin
-	// cannot be applied and the frame is refused instead (nil request context).
-	write5m, write1h, err := tierAdmissionCacheWritesForDispatch(nil, &s.meta, request.Model, json.RawMessage(frame), prompt, s.configs, s.provider)
+	cache, err := decideTierAdmissionCacheWrites(&s.meta, name, json.RawMessage(frame))
 	if err != nil {
-		return 0, 0, errors.Wrap(err, "inspect WebSocket tiered cache controls")
+		return allowance, errors.Wrap(err, "inspect WebSocket tiered cache controls")
 	}
-	quote, _, err := quotautil.EstimateTierAdmission(quotautil.ComputeInput{
-		Usage: &relaymodel.Usage{PromptTokens: prompt}, ModelName: request.Model,
-		ModelRatio: s.modelRatio, ChannelModelRatio: s.modelRatios, GroupRatio: s.groupRatio,
-		ChannelModelConfigs: s.configs, ChannelCompletionRatio: s.completionRatios,
-		PricingAdaptor: s.provider, RequestTime: s.meta.StartTime,
-	}, maxOutput, 0, promptCacheContractFor(&s.meta, request.Model).admissionOptions(write5m, write1h, 0))
+	input := s.computeInput(&relaymodel.Usage{PromptTokens: prompt}, tier)
+	options := promptCacheContractFor(&s.meta, name).quoteOptions(cache, 0)
+	quota, _, err := quotautil.EstimateTierAdmission(input, maxOutput, 0, options)
 	if err != nil {
-		return 0, 0, errors.Wrap(err, "quote WebSocket inherited tier allowance")
+		return allowance, errors.Wrap(err, "quote WebSocket inherited tier allowance")
 	}
-	if quote < 0 || quote > math.MaxInt64-s.quoted {
-		return 0, 0, errors.New("WebSocket tiered allowance overflows")
+	if quota < 0 || quota > math.MaxInt64-s.quoted {
+		return allowance, errors.New("WebSocket tiered allowance overflows")
 	}
-	want := s.quoted + quote
-	if want > s.reserved {
-		return want - s.reserved, quote, nil
+	allowance.quota = quota
+	if maxOutput == 0 {
+		allowance.uncapped = func(output int) int64 {
+			plausible, _, err := quotautil.EstimateTierAdmission(input, output, 0, options)
+			if err != nil {
+				return quota
+			}
+			return min(plausible, quota)
+		}
 	}
-	return 0, quote, nil
+	return allowance, nil
 }
 
-func (s *responseWSTierFunding) accepted(quote, added int64) {
-	if s == nil || !s.enabled {
-		return
-	}
-	s.quoted += quote
-	s.reserved += added
-}
-
-// responseTierInheritedTokens validates persisted parent usage. Historical
-// typed state serialization omits zero counters, so an absent field or stored
-// zero cannot authorize previously unbudgeted provider context.
-func responseTierInheritedTokens(raw json.RawMessage) (int, error) {
-	return responseTierInheritedTokensValidated(raw, false)
-}
-
-// responseTierObservedInheritedTokens accepts explicit zero output only on an
-// original provider terminal receipt, where JSON field presence is preserved.
-// This permits WebSocket warmup (generate=false) to be used as a local parent.
-func responseTierObservedInheritedTokens(raw json.RawMessage) (int, error) {
-	return responseTierInheritedTokensValidated(raw, true)
-}
-
-func responseTierInheritedTokensValidated(raw json.RawMessage, allowExplicitZeroOutput bool) (int, error) {
+// responseTierInheritedTokens returns the input and output tokens of a parent's usage.
+// Parameters: raw is the usage and original reports the provider's own receipt. Only there
+// a zero output is a count: stored usage omits zeros, so a missing or zero counter must
+// not stand for context that nobody budgeted.
+func responseTierInheritedTokens(raw json.RawMessage, original bool) (int, error) {
 	var usage struct {
 		InputTokens  *int `json:"input_tokens"`
 		OutputTokens *int `json:"output_tokens"`
@@ -275,7 +172,7 @@ func responseTierInheritedTokensValidated(raw json.RawMessage, allowExplicitZero
 	}
 	if usage.InputTokens == nil || usage.OutputTokens == nil ||
 		*usage.InputTokens <= 0 || *usage.OutputTokens < 0 ||
-		(!allowExplicitZeroOutput && *usage.OutputTokens == 0) {
+		(!original && *usage.OutputTokens == 0) {
 		return 0, errors.Wrap(errResponseContinuationUnpriceable, "parent counters are absent, invalid, or ambiguous zeros")
 	}
 	if *usage.InputTokens > math.MaxInt-*usage.OutputTokens {

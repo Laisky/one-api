@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/meta"
@@ -49,7 +47,11 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		ollamaEmbeddingRequest := ConvertEmbeddingRequest(*request)
 		return ollamaEmbeddingRequest, nil
 	default:
-		return ConvertRequest(*request), nil
+		converted, err := ConvertRequest(*request)
+		if err != nil {
+			return nil, errors.Wrap(err, "convert ollama chat request")
+		}
+		return converted, nil
 	}
 }
 
@@ -60,105 +62,35 @@ func (a *Adaptor) ConvertImageRequest(_ *gin.Context, request *model.ImageReques
 	return request, nil
 }
 
+// ConvertClaudeRequest converts a Claude Messages request through the shared Chat
+// conversion and ConvertRequest. Parameters: c is the request context and request the
+// Claude request. Returns: the provider request or a wrapped conversion error.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	if request == nil {
-		return nil, errors.New("request is nil")
-	}
-
-	// Convert Claude Messages API request to OpenAI format first
-	openaiRequest := &model.GeneralOpenAIRequest{
-		Model:       request.Model,
-		MaxTokens:   request.MaxTokens,
-		Temperature: request.Temperature,
-		TopP:        request.TopP,
-		Stream:      request.Stream != nil && *request.Stream,
-		Stop:        request.StopSequences,
-	}
-
-	// Add system message if present
-	// An absent system prompt adds no turn; block prompts become their text.
-	if system := openai_compatible.ClaudeSystemText(request.System); system != "" {
-		systemMessage := model.Message{
-			Role:    "system",
-			Content: system,
-		}
-		openaiRequest.Messages = append(openaiRequest.Messages, systemMessage)
-	}
-
-	// Convert messages
-	for _, msg := range request.Messages {
-		openaiMessage := model.Message{
-			Role: msg.Role,
-		}
-
-		// Convert content based on type
-		switch content := msg.Content.(type) {
-		case string:
-			openaiMessage.Content = content
-		case []any:
-			// Extract text from structured content (Ollama mainly supports text)
-			var textParts []string
-			for _, block := range content {
-				if blockMap, ok := block.(map[string]any); ok {
-					if blockType, exists := blockMap["type"]; exists && blockType == "text" {
-						if text, exists := blockMap["text"]; exists {
-							if textStr, ok := text.(string); ok {
-								textParts = append(textParts, textStr)
-							}
-						}
-					}
-				}
-			}
-			if len(textParts) > 0 {
-				openaiMessage.Content = strings.Join(textParts, "\n")
-			}
-		default:
-			openaiMessage.Content = fmt.Sprintf("%v", content)
-		}
-
-		openaiRequest.Messages = append(openaiRequest.Messages, openaiMessage)
-	}
-
-	// Mark this as a Claude Messages conversion for response handling
-	c.Set(ctxkey.ClaudeMessagesConversion, true)
-	c.Set(ctxkey.OriginalClaudeRequest, request)
-
-	// Now convert using Ollama's existing logic
-	return a.ConvertRequest(c, relaymode.ChatCompletions, openaiRequest)
+	return openai_compatible.ConvertClaudeRequestThroughChat(c, request, func(chatRequest *model.GeneralOpenAIRequest) (any, error) {
+		chatRequest.Thinking, chatRequest.TopK = request.Thinking, request.TopK
+		return a.ConvertRequest(c, relaymode.ChatCompletions, chatRequest)
+	})
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Reader) (*http.Response, error) {
 	return adaptor.DoRequestHelper(a, c, meta, requestBody)
 }
 
-// DoResponse renders the provider answer for the client and returns the
-// billing usage. When the client called the Claude Messages API, the chat
-// output of doChatResponse is rendered as Claude Messages through the shared
-// bridge, keeping the usage unchanged. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
+// DoResponse renders the provider answer for the client, as Claude Messages when the client
+// called that API. Parameters: c is the request context, resp the provider answer and meta
+// the attempt. Returns: the usage to charge and any error.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
-	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (*model.Usage, *model.ErrorWithStatusCode) {
-		return a.doChatResponse(c, resp, meta)
-	})
-}
-
-// doChatResponse renders the provider answer as OpenAI chat output (or the
-// mode-specific output) on c.Writer. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
-func (a *Adaptor) doChatResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
-	if meta.IsStream {
-		err, usage = StreamHandler(c, resp)
-	} else {
-		switch meta.Mode {
-		case relaymode.Embeddings:
+	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (usage *model.Usage, err *model.ErrorWithStatusCode) {
+		switch {
+		case meta.IsStream:
+			err, usage = StreamHandler(c, resp)
+		case meta.Mode == relaymode.Embeddings:
 			err, usage = EmbeddingHandler(c, resp)
 		default:
 			err, usage = Handler(c, resp)
 		}
-	}
-	return
+		return usage, err
+	})
 }
 
 func (a *Adaptor) GetModelList() []string {

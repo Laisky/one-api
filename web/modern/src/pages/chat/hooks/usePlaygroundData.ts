@@ -1,5 +1,6 @@
 import { useNotifications } from '@/components/ui/notifications';
 import { api } from '@/lib/api';
+import { isPlaygroundModel } from '@/lib/model-capabilities';
 import { STORAGE_KEYS } from '@/lib/storage';
 import { loadFromStorage, saveToStorage } from '@/lib/utils';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -206,6 +207,7 @@ export const usePlaygroundData = () => {
 
   const handleModelSelect = useCallback(
     (modelId: string) => {
+      if (!isPlaygroundModel(modelId)) return;
       const match = models.find((model) => model.id === modelId);
       const label = match?.label ?? modelId;
       setSelectedModel(modelId);
@@ -270,7 +272,8 @@ export const usePlaygroundData = () => {
   }, [selectedToken]);
 
   useEffect(() => {
-    const savedModel = loadFromStorage(STORAGE_KEYS.MODEL, '');
+    const saved = loadFromStorage(STORAGE_KEYS.MODEL, '');
+    const savedModel = isPlaygroundModel(saved) ? saved : '';
     const savedToken = loadFromStorage(STORAGE_KEYS.TOKEN, '');
     setSelectedModel(savedModel);
     setModelInputValue(savedModel);
@@ -341,7 +344,7 @@ export const usePlaygroundData = () => {
           ownedBy = 'user-entitlement';
         }
 
-        const baseModels = new Set(modelNames.filter((name) => name.length > 0));
+        const baseModels = new Set(modelNames.filter((name) => name.length > 0 && isPlaygroundModel(name)));
         if (baseModels.size === 0) {
           setModels([]);
           setSelectedModel('');

@@ -39,6 +39,7 @@ import (
 	"github.com/Laisky/one-api/common/idresolve"
 	"github.com/Laisky/one-api/common/network"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // authHelper is a shared authentication helper function that validates user sessions or access tokens.
@@ -336,7 +337,8 @@ func resolveSpecificChannelRef(ref string) (int, error) {
 // shouldCheckModel determines whether the current endpoint requires model validation.
 // This helper function checks if the request path corresponds to AI/ML API endpoints
 // that need to validate which AI model the user is trying to access.
-// Returns true for endpoints like completions, chat, images, and audio processing.
+// Returns true for endpoints like completions, chat, images, audio processing,
+// Decisions and GPT-Live WebRTC session creation (POST /v1/live/sessions).
 func shouldCheckModel(c *gin.Context) bool {
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/completions") {
 		return true
@@ -347,6 +349,17 @@ func shouldCheckModel(c *gin.Context) bool {
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/realtime") {
 		return true
 	}
+	// GPT-Live WebRTC session creation names its model in session.model of the
+	// JSON body, so the token allow-list is enforced here like any REST request.
+	if isLiveWebRTCSessionCreate(c) {
+		return true
+	}
+	if relaymode.GetByPath(c.Request.URL.Path) == relaymode.Decisions {
+		return true
+	}
+	// The GPT-Live WebSocket handshake (GET /v1/live/sessions) is deliberately
+	// absent: it names its model only in the first session.start frame, where the
+	// handler enforces it.
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/images") {
 		return true
 	}

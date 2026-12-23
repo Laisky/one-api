@@ -2,9 +2,8 @@ package openai
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
-	"io"
-	"strconv"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -25,8 +24,10 @@ type ResponseAPIStreamEvent struct {
 	RequiredAction *ResponseAPIRequiredAction `json:"required_action,omitempty"`
 
 	// Output item events (type contains "output_item")
-	OutputIndex int         `json:"output_index,omitempty"` // Index of the output item
-	Item        *OutputItem `json:"item,omitempty"`         // Output item for item-level events
+	OutputIndex int `json:"output_index,omitempty"` // Index of the output item
+	// hasOutputIndex tells an absent output_index from the first position.
+	hasOutputIndex bool
+	Item           *OutputItem `json:"item,omitempty"` // Output item for item-level events
 
 	// Content events (type contains "content" or "output_text")
 	ItemId       string          `json:"item_id,omitempty"`       // ID of the item containing the content
@@ -35,6 +36,11 @@ type ResponseAPIStreamEvent struct {
 	Part         *OutputContent  `json:"part,omitempty"`          // Content part for part-level events
 	Delta        json.RawMessage `json:"delta,omitempty"`         // Delta payload (string or object)
 	Text         string          `json:"text,omitempty"`          // Full text content (for done events)
+	Refusal      string          `json:"refusal,omitempty"`       // Full refusal text (for response.refusal.done)
+
+	// Annotation events (response.output_text.annotation.added)
+	AnnotationIndex int `json:"annotation_index,omitempty"` // Index of the annotation within the part
+	Annotation      any `json:"annotation,omitempty"`       // The annotation itself
 
 	// Function call events (type contains "function_call")
 	Arguments string          `json:"arguments,omitempty"` // Complete function arguments (for done events)
@@ -83,53 +89,49 @@ type responseAPIStreamEnvelope struct {
 	ContentIndex   int                  `json:"content_index,omitempty"`
 	Part           *OutputContent       `json:"part,omitempty"`
 	Delta          json.RawMessage      `json:"delta,omitempty"`
+	Refusal        model.RefusalText    `json:"refusal,omitempty"`
 	Arguments      string               `json:"arguments,omitempty"`
+	Input          json.RawMessage      `json:"input,omitempty"`
 	JSONRaw        json.RawMessage      `json:"json,omitempty"`
 }
 
-// ParseResponseAPIStreamEvent attempts to parse a streaming event as either a full response
-// or a streaming event, returning the appropriate data structure
+// ParseResponseAPIStreamEvent decodes one payload of a Responses stream. Parameter data is
+// the payload. Returns: either a bare response object, which has an ID and no type, or a
+// typed event, or an error.
 func ParseResponseAPIStreamEvent(data []byte) (*ResponseAPIResponse, *ResponseAPIStreamEvent, error) {
-	return ParseResponseAPIStreamEventFromReader(bytes.NewReader(data))
-}
-
-// ParseResponseAPIStreamEventFromReader decodes a Response API stream payload from an io.Reader.
-// It accepts either a full response object or a streaming event payload and returns the decoded form.
-func ParseResponseAPIStreamEventFromReader(reader io.Reader) (*ResponseAPIResponse, *ResponseAPIStreamEvent, error) {
 	var envelope responseAPIStreamEnvelope
-	if err := json.NewDecoder(reader).Decode(&envelope); err != nil {
-		return nil, nil, errors.Wrap(err, "ParseResponseAPIStreamEventFromReader: decode payload")
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&envelope); err != nil {
+		return nil, nil, errors.Wrap(err, "decode Responses stream payload")
 	}
-
-	if envelope.Id != "" && envelope.Type == "" {
-		fullResponse, err := buildResponseAPIResponseFromEnvelope(&envelope)
-		if err != nil {
-			return nil, nil, errors.Wrap(err, "build response API response from envelope")
+	var usage *ResponseAPIUsage
+	if len(envelope.UsageRaw) > 0 {
+		usage = &ResponseAPIUsage{}
+		if err := json.Unmarshal(envelope.UsageRaw, usage); err != nil {
+			return nil, nil, errors.Wrap(err, "decode usage of Responses stream payload")
 		}
-
-		return fullResponse, nil, nil
 	}
-
-	streamEvent, err := buildResponseAPIStreamEventFromEnvelope(&envelope)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "build response API stream event from envelope")
+	if envelope.Id == "" || envelope.Type != "" {
+		return nil, envelope.event(usage), nil
 	}
-
-	return nil, streamEvent, nil
+	response := envelope.response(usage)
+	if len(envelope.OutputRaw) > 0 {
+		if err := json.Unmarshal(envelope.OutputRaw, &response.Output); err != nil {
+			return nil, nil, errors.Wrap(err, "decode output of Responses stream payload")
+		}
+	}
+	return response, nil, nil
 }
 
-// buildResponseAPIResponseFromEnvelope converts the decoded envelope into a full ResponseAPIResponse.
-func buildResponseAPIResponseFromEnvelope(envelope *responseAPIStreamEnvelope) (*ResponseAPIResponse, error) {
-	if envelope == nil {
-		return nil, errors.New("buildResponseAPIResponseFromEnvelope: nil envelope")
-	}
-
-	fullResponse := &ResponseAPIResponse{
+// response returns the envelope as a response object without its output. Parameter usage is
+// the decoded usage or nil.
+func (envelope *responseAPIStreamEnvelope) response(usage *ResponseAPIUsage) *ResponseAPIResponse {
+	response := &ResponseAPIResponse{
 		Id:                 envelope.Id,
 		Object:             envelope.Object,
 		CreatedAt:          envelope.CreatedAt,
 		Status:             envelope.Status,
 		Model:              envelope.Model,
+		Usage:              usage,
 		Instructions:       envelope.Instructions,
 		MaxOutputTokens:    envelope.MaxOutputTokens,
 		Metadata:           envelope.Metadata,
@@ -147,40 +149,16 @@ func buildResponseAPIResponseFromEnvelope(envelope *responseAPIStreamEnvelope) (
 		Error:              envelope.Error,
 		IncompleteDetails:  envelope.IncompleteDetails,
 	}
-
-	if len(envelope.UsageRaw) > 0 {
-		var usage ResponseAPIUsage
-		if err := json.Unmarshal(envelope.UsageRaw, &usage); err != nil {
-			return nil, errors.Wrap(err, "buildResponseAPIResponseFromEnvelope: decode usage")
-		}
-		fullResponse.Usage = &usage
+	var text ResponseTextConfig
+	if len(envelope.TextRaw) > 0 && json.Unmarshal(envelope.TextRaw, &text) == nil {
+		response.Text = &text
 	}
-
-	if len(envelope.OutputRaw) > 0 {
-		var output []OutputItem
-		if err := json.Unmarshal(envelope.OutputRaw, &output); err != nil {
-			return nil, errors.Wrap(err, "buildResponseAPIResponseFromEnvelope: decode output")
-		}
-		fullResponse.Output = output
-	}
-
-	if len(envelope.TextRaw) > 0 {
-		var textConfig ResponseTextConfig
-		if err := json.Unmarshal(envelope.TextRaw, &textConfig); err == nil {
-			fullResponse.Text = &textConfig
-		}
-	}
-
-	return fullResponse, nil
+	return response
 }
 
-// buildResponseAPIStreamEventFromEnvelope converts the decoded envelope into a ResponseAPIStreamEvent.
-func buildResponseAPIStreamEventFromEnvelope(envelope *responseAPIStreamEnvelope) (*ResponseAPIStreamEvent, error) {
-	if envelope == nil {
-		return nil, errors.New("buildResponseAPIStreamEventFromEnvelope: nil envelope")
-	}
-
-	streamEvent := &ResponseAPIStreamEvent{
+// event returns the envelope as a typed event. Parameter usage is the decoded usage or nil.
+func (envelope *responseAPIStreamEnvelope) event(usage *ResponseAPIUsage) *ResponseAPIStreamEvent {
+	event := &ResponseAPIStreamEvent{
 		Type:           envelope.Type,
 		SequenceNumber: envelope.SequenceNumber,
 		Response:       envelope.Response,
@@ -189,396 +167,122 @@ func buildResponseAPIStreamEventFromEnvelope(envelope *responseAPIStreamEnvelope
 		ItemId:         envelope.ItemId,
 		ContentIndex:   envelope.ContentIndex,
 		Part:           envelope.Part,
-		Delta:          cloneResponseAPIStreamRawMessage(envelope.Delta),
+		Delta:          envelope.Delta,
+		Text:           jsonText(envelope.TextRaw),
+		Refusal:        string(envelope.Refusal),
 		Arguments:      envelope.Arguments,
-		Output:         cloneResponseAPIStreamRawMessage(envelope.OutputRaw),
-		JSON:           cloneResponseAPIStreamRawMessage(envelope.JSONRaw),
+		Input:          jsonText(envelope.Input), // only the events of custom tools have a string here
+		Output:         envelope.OutputRaw,
+		JSON:           envelope.JSONRaw,
 		Id:             envelope.Id,
 		Status:         envelope.Status,
+		Usage:          usage.ToModelUsage(),
 	}
-
 	if envelope.OutputIndex != nil {
-		streamEvent.OutputIndex = *envelope.OutputIndex
+		event.OutputIndex, event.hasOutputIndex = *envelope.OutputIndex, true
 	}
-
-	if len(envelope.UsageRaw) > 0 {
-		var responseUsage ResponseAPIUsage
-		if err := json.Unmarshal(envelope.UsageRaw, &responseUsage); err != nil {
-			return nil, errors.Wrap(err, "buildResponseAPIStreamEventFromEnvelope: decode usage")
-		}
-		streamEvent.Usage = responseUsage.ToModelUsage()
-	}
-
-	if len(envelope.TextRaw) > 0 {
-		var text string
-		if err := json.Unmarshal(envelope.TextRaw, &text); err == nil {
-			streamEvent.Text = text
-		}
-	}
-
-	return streamEvent, nil
+	return event
 }
 
-// cloneResponseAPIStreamRawMessage copies a json.RawMessage so callers can retain it safely.
-func cloneResponseAPIStreamRawMessage(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return nil
+// jsonText returns the value of raw when it is a JSON string, otherwise an empty text.
+func jsonText(raw json.RawMessage) string {
+	var text string
+	if len(raw) == 0 || json.Unmarshal(raw, &text) != nil {
+		return ""
 	}
-
-	dup := make([]byte, len(raw))
-	copy(dup, raw)
-	return json.RawMessage(dup)
+	return text
 }
 
-// ConvertStreamEventToResponse converts a streaming event to a ResponseAPIResponse structure
-// This allows us to use the existing conversion logic for different event types
+// responseDeltaKeys lists, per kind of event, the members that hold the text of a delta that
+// is an object instead of a string.
+var responseDeltaKeys = map[string][]string{
+	"response.output_text":             {"text", "delta"},
+	"response.output_json":             {"partial_json", "json", "text"},
+	"response.refusal":                 {"refusal", "text", "delta"},
+	"response.reasoning_text":          {"text", "delta"},
+	"response.reasoning_summary_text":  {"text", "delta"},
+	"response.function_call_arguments": {"partial_json", "text", "arguments", "delta"},
+}
+
+// ConvertStreamEventToResponse returns the response object that a typed event stands for, so
+// that events share the conversion of buffered answers. Parameter event is the event.
+// Returns: the response it carries, or one whose output holds what the event adds.
 func ConvertStreamEventToResponse(event *ResponseAPIStreamEvent) ResponseAPIResponse {
-	// Convert model.Usage to ResponseAPIUsage if present
-	var responseUsage *ResponseAPIUsage
-	if event.Usage != nil {
-		responseUsage = (&ResponseAPIUsage{}).FromModelUsage(event.Usage)
-	}
-
-	response := ResponseAPIResponse{
-		Id:        event.Id,
-		Object:    "response",
-		Status:    "in_progress", // Default status for streaming events
-		Usage:     responseUsage,
-		CreatedAt: 0, // Will be filled by the conversion logic if needed
-	}
-
-	// If the event already has a specific status, use it
-	if event.Status != "" {
-		response.Status = event.Status
-	}
-
-	// Handle different event types
-	switch {
-	case event.Response != nil:
-		// Handle events that contain a full response object (response.created, response.completed, etc.)
+	if event.Response != nil {
 		return *event.Response
-
-	case strings.HasPrefix(event.Type, "response.reasoning_summary_text.delta"):
-		// Handle reasoning summary text delta events
-		if delta := extractStringFromRaw(event.Delta, "text", "delta"); delta != "" {
-			outputItem := OutputItem{
-				Type: "reasoning",
-				Summary: []OutputContent{
-					{
-						Type: "summary_text",
-						Text: delta,
-					},
-				},
-			}
-			response.Output = []OutputItem{outputItem}
-		}
-
-	case strings.HasPrefix(event.Type, "response.reasoning_summary_text.done"):
-		// Handle reasoning summary text completion events
-		if event.Text != "" {
-			outputItem := OutputItem{
-				Type: "reasoning",
-				Summary: []OutputContent{
-					{
-						Type: "summary_text",
-						Text: event.Text,
-					},
-				},
-			}
-			response.Output = []OutputItem{outputItem}
-		}
-
-	case strings.HasPrefix(event.Type, "response.output_text.delta"):
-		// Handle text delta events
-		if delta := extractStringFromRaw(event.Delta, "text", "delta"); delta != "" {
-			outputItem := OutputItem{
-				Type: "message",
-				Role: "assistant",
-				Content: []OutputContent{
-					{
-						Type: "output_text",
-						Text: delta,
-					},
-				},
-			}
-			response.Output = []OutputItem{outputItem}
-		}
-
-	case strings.HasPrefix(event.Type, "response.output_json.delta"):
-		// Handle structured JSON delta events
-		if partial := extractStringFromRaw(event.Delta, "partial_json", "json", "text"); partial != "" {
-			outputItem := OutputItem{
-				Type: "message",
-				Role: "assistant",
-				Content: []OutputContent{
-					{
-						Type: "output_json",
-						Text: partial,
-					},
-				},
-			}
-			response.Output = []OutputItem{outputItem}
-		}
-
-	case strings.HasPrefix(event.Type, "response.output_text.done"):
-		// Handle text completion events
-		if event.Text != "" {
-			outputItem := OutputItem{
-				Type: "message",
-				Role: "assistant",
-				Content: []OutputContent{
-					{
-						Type: "output_text",
-						Text: event.Text,
-					},
-				},
-			}
-			response.Output = []OutputItem{outputItem}
-		}
-
-	case strings.HasPrefix(event.Type, "response.output_json.done"):
-		// Handle structured JSON completion events
-		if jsonPayload := extractJSONPayloadFromEvent(event); len(jsonPayload) > 0 {
-			outputItem := OutputItem{
-				Type: "message",
-				Role: "assistant",
-				Content: []OutputContent{
-					{
-						Type: "output_json",
-						JSON: jsonPayload,
-					},
-				},
-			}
-			response.Output = []OutputItem{outputItem}
-			if response.Status == "in_progress" {
-				response.Status = "completed"
-			}
-		}
-
-	case strings.HasPrefix(event.Type, "response.output_item"):
-		// Handle output item events (added, done)
+	}
+	response := ResponseAPIResponse{Id: event.Id, Object: "response", Status: cmp.Or(event.Status, "in_progress")}
+	if event.Usage != nil {
+		response.Usage = (&ResponseAPIUsage{}).FromModelUsage(event.Usage)
+	}
+	kind, phase := event.Type, ""
+	if dot := strings.LastIndexByte(kind, '.'); dot > 0 {
+		kind, phase = kind[:dot], kind[dot+1:]
+	}
+	text := ""
+	switch phase {
+	case "delta":
+		text = model.ResponseEventText(event.Delta, responseDeltaKeys[kind]...)
+	case "done":
+		text = event.Text
+	}
+	message := func(part OutputContent) {
+		response.Output = []OutputItem{{Type: "message", Role: "assistant", Content: []OutputContent{part}}}
+	}
+	switch kind {
+	case "response.output_item":
 		if event.Item != nil {
 			response.Output = []OutputItem{*event.Item}
 		}
-
-	case strings.HasPrefix(event.Type, "response.function_call_arguments.delta"):
-		// Handle function call arguments delta events
-		if delta := extractStringFromRaw(event.Delta, "partial_json", "text", "arguments", "delta"); delta != "" {
-			outputItem := OutputItem{
-				Type:      "function_call",
-				Arguments: delta, // This is a delta, not complete arguments
-			}
-			response.Output = []OutputItem{outputItem}
-		}
-
-	case strings.HasPrefix(event.Type, "response.function_call_arguments.done"):
-		// Handle function call arguments completion events
-		if event.Arguments != "" {
-			outputItem := OutputItem{
-				Type:      "function_call",
-				Arguments: event.Arguments, // Complete arguments
-			}
-			response.Output = []OutputItem{outputItem}
-		}
-
-	case strings.HasPrefix(event.Type, "response.content_part"):
-		// Handle content part events (added, done)
+	case "response.content_part":
 		if event.Part != nil {
-			outputItem := OutputItem{
-				Type:    "message",
-				Role:    "assistant",
-				Content: []OutputContent{*event.Part},
-			}
-			response.Output = []OutputItem{outputItem}
+			message(*event.Part)
 		}
-
-	case strings.HasPrefix(event.Type, "response.reasoning_summary_part"):
-		// Handle reasoning summary part events (added, done)
+	case "response.reasoning_summary_part":
 		if event.Part != nil {
-			outputItem := OutputItem{
-				Type:    "reasoning",
-				Summary: []OutputContent{*event.Part},
-			}
-			response.Output = []OutputItem{outputItem}
+			response.Output = []OutputItem{{Type: "reasoning", Summary: []OutputContent{*event.Part}}}
 		}
-
-	case strings.HasPrefix(event.Type, "response."):
-		// Handle other response-level events (in_progress, etc.)
-		// These typically don't have content but may have metadata
-		// The response structure is already set up above with basic fields
-
-	default:
-		// Unknown event type - log but don't fail
-		// The response structure is already set up above with basic fields
-	}
-
-	return response
-}
-
-// extractStringFromRaw reads text from a raw delta: a JSON string is returned
-// decoded; for a JSON object the value of the first present key is returned
-// (non-string values JSON-encoded); otherwise the trimmed raw text, unquoted
-// when possible. It returns "" for empty input.
-func extractStringFromRaw(raw json.RawMessage, keys ...string) string {
-	if len(raw) == 0 {
-		return ""
-	}
-
-	var str string
-	if err := json.Unmarshal(raw, &str); err == nil {
-		return str
-	}
-
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err == nil {
-		for _, key := range keys {
-			if key == "" {
-				continue
+	case "response.output_text":
+		if text != "" {
+			message(OutputContent{Type: "output_text", Text: text})
+		}
+	case "response.refusal":
+		if phase == "done" {
+			text = event.Refusal
+		}
+		if text != "" {
+			message(OutputContent{Type: "refusal", Refusal: text})
+		}
+	case "response.output_json":
+		if phase == "done" {
+			fields := model.ResponseOutputJSONDoneFields{JSON: event.JSON, Output: event.Output, Text: event.Text, Delta: event.Delta}
+			if event.Part != nil {
+				fields.PartJSON, fields.PartText = event.Part.JSON, event.Part.Text
 			}
-			if val, ok := obj[key]; ok {
-				switch v := val.(type) {
-				case string:
-					return v
-				case []byte:
-					return string(v)
-				default:
-					if b, err := json.Marshal(v); err == nil {
-						return string(b)
-					}
+			if payload := model.ExtractResponseOutputJSONDone(fields); len(payload) > 0 {
+				message(OutputContent{Type: "output_json", JSON: payload})
+				if response.Status == "in_progress" {
+					response.Status = "completed"
 				}
 			}
+		} else if text != "" {
+			message(OutputContent{Type: "output_json", Text: text})
+		}
+	case "response.reasoning_text":
+		if text != "" {
+			response.Output = []OutputItem{{Type: "reasoning", Content: []OutputContent{{Type: "reasoning_text", Text: text}}}}
+		}
+	case "response.reasoning_summary_text":
+		if text != "" {
+			response.Output = []OutputItem{{Type: "reasoning", Summary: []OutputContent{{Type: "summary_text", Text: text}}}}
+		}
+	case "response.function_call_arguments":
+		if phase == "done" {
+			text = event.Arguments
+		}
+		if text != "" {
+			response.Output = []OutputItem{{Type: "function_call", Arguments: text}}
 		}
 	}
-
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return ""
-	}
-	if unquoted, err := strconv.Unquote(trimmed); err == nil {
-		trimmed = unquoted
-	}
-	return trimmed
-}
-
-// extractJSONPayloadFromEvent returns the structured payload of an event,
-// checking in order its json field, its part's json and text, its output, its
-// text and its delta (json, partial_json or text members). It returns nil when
-// none is present.
-func extractJSONPayloadFromEvent(event *ResponseAPIStreamEvent) json.RawMessage {
-	if event == nil {
-		return nil
-	}
-	if len(event.JSON) > 0 {
-		return cloneRawMessage(event.JSON)
-	}
-	if event.Part != nil {
-		if len(event.Part.JSON) > 0 {
-			return cloneRawMessage(event.Part.JSON)
-		}
-		if event.Part.Text != "" {
-			return normalizeJSONRaw(event.Part.Text)
-		}
-	}
-	if len(event.Output) > 0 {
-		if payload := decodeJSONBlob(event.Output); len(payload) > 0 {
-			return payload
-		}
-	}
-	if event.Text != "" {
-		return normalizeJSONRaw(event.Text)
-	}
-	if len(event.Delta) > 0 {
-		if partial := extractStringFromRaw(event.Delta, "json", "partial_json", "text"); partial != "" {
-			return normalizeJSONRaw(partial)
-		}
-	}
-	return nil
-}
-
-// decodeJSONBlob returns the payload nested in raw (its first json, text or
-// content member, recursively) or a copy of raw itself when it holds no such
-// member or is not valid JSON. It returns nil for empty input.
-func decodeJSONBlob(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return nil
-	}
-	var node any
-	if err := json.Unmarshal(raw, &node); err != nil {
-		return cloneRawMessage(raw)
-	}
-	if payload := extractJSONValue(node); len(payload) > 0 {
-		return payload
-	}
-	return cloneRawMessage(raw)
-}
-
-// extractJSONValue returns the payload of a decoded node: for objects the
-// first json, text or content member found recursively, else the re-encoded
-// node; for arrays the first child payload, else the re-encoded array; for
-// strings their normalized text. It returns nil for other values.
-func extractJSONValue(node any) json.RawMessage {
-	switch v := node.(type) {
-	case map[string]any:
-		if val, ok := v["json"]; ok {
-			if payload := extractJSONValue(val); len(payload) > 0 {
-				return payload
-			}
-		}
-		if val, ok := v["text"]; ok {
-			if payload := extractJSONValue(val); len(payload) > 0 {
-				return payload
-			}
-		}
-		if val, ok := v["content"]; ok {
-			if payload := extractJSONValue(val); len(payload) > 0 {
-				return payload
-			}
-		}
-		if b, err := json.Marshal(v); err == nil {
-			return b
-		}
-	case []any:
-		for _, child := range v {
-			if payload := extractJSONValue(child); len(payload) > 0 {
-				return payload
-			}
-		}
-		if b, err := json.Marshal(v); err == nil {
-			return b
-		}
-	case string:
-		return normalizeJSONRaw(v)
-	case json.RawMessage:
-		return cloneRawMessage(v)
-	}
-	return nil
-}
-
-// normalizeJSONRaw returns a copy of text, trimmed and unquoted when it is a
-// quoted string literal, as raw JSON bytes; it does not validate the result.
-// It returns nil for blank text.
-func normalizeJSONRaw(text string) json.RawMessage {
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		return nil
-	}
-	if len(trimmed) >= 2 && ((trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"') || (trimmed[0] == '\'' && trimmed[len(trimmed)-1] == '\'')) {
-		if unquoted, err := strconv.Unquote(trimmed); err == nil {
-			trimmed = unquoted
-		}
-	}
-	bytes := []byte(trimmed)
-	cloned := make([]byte, len(bytes))
-	copy(cloned, bytes)
-	return json.RawMessage(cloned)
-}
-
-// cloneRawMessage returns an independent copy of raw, or nil for empty input.
-func cloneRawMessage(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return nil
-	}
-	cloned := make([]byte, len(raw))
-	copy(cloned, raw)
-	return json.RawMessage(cloned)
+	return response
 }

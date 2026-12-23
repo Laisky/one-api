@@ -12,7 +12,6 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	quotautil "github.com/Laisky/one-api/relay/quota"
@@ -98,51 +97,11 @@ func TestPostConsumeQuotaParityAcrossAPIs(t *testing.T) {
 
 			meta := &metalib.Meta{StartTime: time.Now(), APIType: -1, ChannelType: -1}
 
-			chatQuota := postConsumeQuota(
-				context.Background(),
-				cloneUsage(tc.usage),
-				meta,
-				&relaymodel.GeneralOpenAIRequest{Model: tc.modelName},
-				0,
-				0,
-				0,
-				tc.modelRatio,
-				nil,
-				tc.groupRatio,
-				false,
-				nil,
-				completionOverrides,
-			)
+			chatQuota := postConsumeQuota(context.Background(), cloneUsage(tc.usage), meta, &relaymodel.GeneralOpenAIRequest{Model: tc.modelName}, 0, 0, false, attemptPrices{modelRatio: tc.modelRatio, groupRatio: tc.groupRatio, channelCompletionRatio: completionOverrides})
 
-			responseQuota := postConsumeResponseAPIQuota(
-				context.Background(),
-				cloneUsage(tc.usage),
-				meta,
-				&openai.ResponseAPIRequest{Model: tc.modelName},
-				0,
-				tc.modelRatio,
-				nil,
-				tc.groupRatio,
-				nil,
-				completionOverrides,
-			)
+			responseQuota := postConsumeResponseAPIQuota(context.Background(), cloneUsage(tc.usage), meta, tc.modelName, 0, attemptPrices{modelRatio: tc.modelRatio, groupRatio: tc.groupRatio, channelCompletionRatio: completionOverrides})
 
-			claudeQuota := postConsumeClaudeMessagesQuotaWithTraceID(
-				context.Background(),
-				"",
-				"",
-				cloneUsage(tc.usage),
-				meta,
-				&ClaudeMessagesRequest{Model: tc.modelName},
-				0,
-				0,
-				0,
-				tc.modelRatio,
-				nil,
-				tc.groupRatio,
-				nil,
-				completionOverrides,
-			)
+			claudeQuota := postConsumeClaudeMessagesQuota(context.Background(), cloneUsage(tc.usage), meta, &ClaudeMessagesRequest{Model: tc.modelName}, 0, 0, attemptPrices{modelRatio: tc.modelRatio, groupRatio: tc.groupRatio, channelCompletionRatio: completionOverrides})
 
 			require.Equal(t, expected, chatQuota)
 			require.Equal(t, expected, responseQuota)
@@ -172,7 +131,8 @@ func TestUpdateMCPRequestCostEstimateDoesNotDoubleCountTools(t *testing.T) {
 	}
 	completionOverrides := map[string]float64{"gpt-4o-mini": 2}
 
-	updateMCPRequestCostEstimate(c, &metalib.Meta{UserId: fallbackUserID}, usage, "gpt-4o-mini", 1.5, nil, 1, nil, completionOverrides, nil)
+	input := quotautil.ComputeInput{Usage: usage, ModelName: "gpt-4o-mini", ModelRatio: 1.5, GroupRatio: 1, ChannelCompletionRatio: completionOverrides}
+	updateMCPRequestCostEstimate(c, input)
 
 	recorded, err := model.GetCostByRequestId(requestID)
 	require.NoError(t, err)
@@ -180,13 +140,8 @@ func TestUpdateMCPRequestCostEstimateDoesNotDoubleCountTools(t *testing.T) {
 		require.NoError(t, model.DB.Where("request_id = ?", requestID).Delete(&model.UserRequestCost{}).Error)
 	})
 
-	expected := quotautil.Compute(quotautil.ComputeInput{
-		Usage:                  cloneUsage(usage),
-		ModelName:              "gpt-4o-mini",
-		ModelRatio:             1.5,
-		GroupRatio:             1,
-		ChannelCompletionRatio: completionOverrides,
-	}).TotalQuota
+	input.Usage = cloneUsage(usage)
+	expected := quotautil.Compute(input).TotalQuota
 
 	require.Equal(t, expected, recorded.Quota)
 	baseOnly := int64((float64(usage.PromptTokens) + float64(usage.CompletionTokens)*2) * 1.5)

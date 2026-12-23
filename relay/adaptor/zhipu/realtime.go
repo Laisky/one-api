@@ -17,16 +17,27 @@ import (
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
+// heartbeatSilence is how long GLM-Realtime may send nothing before its connection counts
+// as lost. Nothing shows that its server answers pings: its documentation does not mention
+// them and none of its official SDKs sends any
+// (https://github.com/MetaGLM/glm-realtime-sdk, checked on 2026-12-22). It documents an own
+// sign of life instead, a heartbeat event every 30 seconds
+// (GLM-Realtime-doc-for-llm.md there, RealtimeServerEventHeartbeat), of which three may be
+// missing. The shorter rule for pongs applies as soon as the server has answered a ping.
+const heartbeatSilence = 100 * time.Second
+
+// realtimeEndpoint is the GLM-Realtime WebSocket endpoint. Only tests replace it.
+var realtimeEndpoint = "wss://open.bigmodel.cn/api/paas/v4/realtime"
+
 // realtimeUpstreamURL returns the GLM-Realtime WebSocket endpoint. Verified
 // against the live API (2026-08-17): the model is selected via the `model`
 // query parameter at connect time; sending `session.model` inside a
 // session.update event makes the upstream close the connection.
 func realtimeUpstreamURL(modelName string) string {
-	u := "wss://open.bigmodel.cn/api/paas/v4/realtime"
 	if modelName == "" {
-		return u
+		return realtimeEndpoint
 	}
-	return u + "?model=" + url.QueryEscape(modelName)
+	return realtimeEndpoint + "?model=" + url.QueryEscape(modelName)
 }
 
 // RealtimeHandler proxies a WebSocket session to the Zhipu GLM-Realtime
@@ -117,6 +128,7 @@ func realtimeHandlerAt(c *gin.Context, meta *meta.Meta, endpoint string) (*model
 
 	// GLM-Realtime selects the model via session.update, so the OpenAI
 	// session-model guard is disabled.
-	usage := openai.RealtimeBidirectionalPump(clientConn, upstreamConn, false, lg, meta.ActualModelName, meta.OriginModelName)
-	return nil, usage
+	control := openai.GetRealtimeSessionControl(c)
+	control.Link = control.Link.For(endpoint, heartbeatSilence)
+	return nil, openai.RealtimeBidirectionalPump(clientConn, upstreamConn, false, lg, meta.ActualModelName, meta.OriginModelName, control)
 }

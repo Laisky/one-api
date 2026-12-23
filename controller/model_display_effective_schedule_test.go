@@ -64,19 +64,21 @@ func requireSolDisplayTariff(t *testing.T, info ModelDisplayInfo, want solDispla
 func TestGetModelsDisplayQuotesGPT56SolEffectiveTariffAcrossCutoff(t *testing.T) {
 	setupModelsDisplayTestEnv(t)
 	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
-	const models = "gpt-5.6-sol,gpt-5.6"
-	native := createDisplayChannel(t, "sol-native", channeltype.OpenAI, models, "default", nil)
-	operator := createDisplayChannel(t, "sol-operator", channeltype.OpenAI, models, "default", map[string]model.ModelConfigLocal{
+	// The group is this test's own: the model package caches a group's models for ten
+	// seconds, so a shared one could be answered from an earlier test's database.
+	const models, group = "gpt-5.6-sol,gpt-5.6", "sol-display"
+	native := createDisplayChannel(t, "sol-native", channeltype.OpenAI, models, group, nil)
+	operator := createDisplayChannel(t, "sol-operator", channeltype.OpenAI, models, group, map[string]model.ModelConfigLocal{
 		"gpt-5.6-sol": {
 			Ratio: 7 * ratio.MilliTokensUsd, CompletionRatio: 3,
 			CachedInputRatio: 0.7 * ratio.MilliTokensUsd, CacheWrite5mRatio: 8 * ratio.MilliTokensUsd,
 		},
 	})
-	user := &model.User{Username: "sol-display", Password: "fixture", Group: "default", Status: model.UserStatusEnabled}
+	user := &model.User{Username: "sol-display", Password: "fixture", Group: group, Status: model.UserStatusEnabled}
 	require.NoError(t, model.DB.Create(user).Error)
 	for _, ch := range []*model.Channel{native, operator} {
 		for _, name := range []string{"gpt-5.6-sol", "gpt-5.6"} {
-			require.NoError(t, model.DB.Create(&model.Ability{Group: "default", Model: name, ChannelId: ch.Id, Enabled: true}).Error)
+			require.NoError(t, model.DB.Create(&model.Ability{Group: group, Model: name, ChannelId: ch.Id, Enabled: true}).Error)
 		}
 	}
 	nativeKey := channeltype.IdToName(native.Type) + ":" + native.Name

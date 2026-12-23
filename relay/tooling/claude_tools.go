@@ -2,9 +2,10 @@ package tooling
 
 import (
 	"context"
+	"maps"
 	"math"
 	"regexp"
-	"strings"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 
@@ -37,7 +38,7 @@ var zeroCostBuiltins = []string{BuiltinToolSearch}
 
 // anthropicClientTool matches Anthropic tool types that are executed by the
 // caller's own client. The provider only emits tool_use blocks for them.
-var anthropicClientTool = regexp.MustCompile(`^(bash|text_editor|computer|computer_toolset|browser_toolset|memory)_\d{8}$`)
+var anthropicClientTool = regexp.MustCompile(`^(bash|text_editor|computer|computer_toolset|browser_toolset|memory|wait)_\d{8}$`)
 
 // ClaudeToolKind classifies one Claude Messages tool declaration.
 type ClaudeToolKind int
@@ -62,7 +63,7 @@ const (
 // provider tool may carry a charge or remote side effects the gateway cannot
 // meter, so it is rejected unless an operator explicitly prices that exact type.
 func ClassifyClaudeTool(toolType string) (ClaudeToolKind, string) {
-	normalized := strings.ToLower(strings.TrimSpace(toolType))
+	normalized := normalizeName(toolType)
 	switch normalized {
 	case "", "custom", "function":
 		return ClaudeToolCustom, ""
@@ -96,32 +97,26 @@ func BuiltinToolQuotes(ctx context.Context, modelName string, meta *metalib.Meta
 		return quotes, nil
 	}
 	effectiveModel := resolveModelName(meta, modelName)
-	policy := buildToolPolicyWithContext(ctx, channel, effectiveToolProvider(meta, channel, provider), effectiveModel)
-	for toolName := range requested {
-		canonical := strings.ToLower(strings.TrimSpace(toolName))
-		if !policy.isAllowed(canonical) {
-			return nil, errors.Errorf("tool %s is not allowed on this channel (model=%s); update the tooling whitelist or pricing", canonical, effectiveModel)
+	policy := hostedToolPolicyFor(meta, channel, provider).resolve(ctx, effectiveModel)
+	for _, toolName := range slices.Sorted(maps.Keys(requested)) {
+		canonical := normalizeName(toolName)
+		if err := policy.admit(canonical, effectiveModel); err != nil {
+			return nil, err
 		}
-		if policy.pricing[canonical] < 0 {
-			return nil, errors.Errorf("tool %s has an invalid negative quota price (model=%s)", canonical, effectiveModel)
-		}
-		quotes[canonical] = policy.pricing[canonical]
+		quotes[canonical] = policy.prices[canonical].quota
 	}
 	return quotes, nil
 }
 
 // effectiveToolProvider drops provider defaults for Azure channels, whose
 // built-in tools are governed only by explicit channel configuration.
-// Parameters: meta/channel identify the channel type and provider is the
+// Parameters: channelType is used when channel is nil and provider is the
 // adaptor. Returns: the provider whose defaults participate in policy.
-func effectiveToolProvider(meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor) adaptor.Adaptor {
+func effectiveToolProvider(channelType int, channel *model.Channel, provider adaptor.Adaptor) adaptor.Adaptor {
 	if channel != nil {
-		if channel.Type == channeltype.Azure {
-			return nil
-		}
-		return provider
+		channelType = channel.Type
 	}
-	if meta != nil && meta.ChannelType == channeltype.Azure {
+	if channelType == channeltype.Azure {
 		return nil
 	}
 	return provider

@@ -1,9 +1,11 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,8 +16,6 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/helper"
-	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -24,564 +24,382 @@ import (
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
+	quotautil "github.com/Laisky/one-api/relay/quota"
 )
 
-// RelayImageHelper relays one image request and reconciles its billing state.
-// Parameters: c carries request, routing, and quota metadata; relayMode selects
-// the image operation. Returns: a client-facing relay error or nil on success.
-func RelayImageHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatusCode {
-	lg := gmw.GetLogger(c)
-	ctx := gmw.Ctx(c)
-	meta := metalib.GetByContext(c)
-	imageRequest, err := getImageRequest(c, meta.Mode)
+// imageJob is one attempt of an image request: what the provider is asked to render, what
+// that costs, and the charge derived from the receipt.
+type imageJob struct {
+	c       *gin.Context
+	meta    *metalib.Meta
+	request *relaymodel.ImageRequest
+	client  imageClientValues
+	// model is the priced model and visible the one that logs show.
+	model, visible string
+	prices         quotautil.ComputeInput
+	billed         billedGroup
+	tariff         *relayadaptor.ImagePricingConfig
+	together       *togetherImageRequest
+	rawBody        []byte
+	wire           imageWireRequest
+
+	requested int // the client's image count
+	rendered  imageRendered
+	// unitUsd is the price of one image, scaled by tier. For GPT Image 2.5/2.6 it is only
+	// the reservation and fallback, and derived reports that it is OpenAI's calculator
+	// estimate instead of an operator price (see docs/usage/openai-image25-billing.md).
+	unitUsd, tier float64
+	derived       bool
+	megapixel     *imageMegapixelCharge
+	// usageTariff holds the token prices of a GPT Image 2.5/2.6 receipt at request start.
+	usageTariff relayadaptor.ModelConfig
+
+	charge                         imageQuotaSummary
+	promptTokens, completionTokens int
+}
+
+// RelayImageHelper relays one image request and settles its charge exactly once.
+// Parameter c carries request, routing and quota metadata; the mode is read from its
+// metadata. Returns: a client-facing relay error or nil on success.
+func RelayImageHelper(c *gin.Context, _ int) *relaymodel.ErrorWithStatusCode {
+	j, refusal := prepareImage(c)
+	if refusal != nil {
+		return refusal
+	}
+	if refusal := j.price(); refusal != nil {
+		return refusal
+	}
+	held, refusal := openReservation(c, j.meta, j.charge.BaseQuota, "image", j.visible)
+	if refusal != nil {
+		return refusal
+	}
+	defer billingAuditSafetyNet(c)
+	if held > 0 {
+		recordRequestCost(c, held)
+	}
+
+	resp, err := j.prices.PricingAdaptor.DoRequest(c, j.meta, j.wire.body)
 	if err != nil {
-		// Let ErrorWrapper handle the logging to avoid duplicate logging
-		return openai.ErrorWrapper(err, "invalid_image_request", http.StatusBadRequest)
+		reconcileImageFailureBilling(c, j.meta.TokenId, held, "do_request_failed")
+		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
+	recordUpstreamErrorAnswer(c, resp) // before the adaptor consumes the body
+	defer j.settle(resp, held)         // also after a panic of the adaptor
 
-	// map model name
-	var isModelMapped bool
-	meta.OriginModelName = imageRequest.Model
-	imageRequest.Model = meta.ActualModelName
-	isModelMapped = meta.OriginModelName != meta.ActualModelName
-	meta.ActualModelName = imageRequest.Model
-	metalib.Set2Context(c, meta)
+	usage, respErr := j.prices.PricingAdaptor.DoResponse(c, resp, j.meta)
+	// Settle whatever usage arrived, even when the delivery to the client then failed.
+	j.measure(annotateImageStreamUsage(c, usage, j.rendered.Count, j.rendered.PartialImages))
+	return respErr
+}
 
-	if meta.ChannelType == channeltype.SiliconFlow {
-		if err := openai.PrepareSiliconFlowImage(c, imageRequest); err != nil {
-			return openai.ErrorWrapper(err, "invalid_image_request", http.StatusBadRequest)
+// prepareImage reads an image request, applies the defaults and limits of the model, and
+// builds the provider's body. Parameter c is the request context. Returns: the job, or a
+// refusal.
+func prepareImage(c *gin.Context) (*imageJob, *relaymodel.ErrorWithStatusCode) {
+	invalid := func(err error) (*imageJob, *relaymodel.ErrorWithStatusCode) {
+		return nil, openai.ErrorWrapper(err, "invalid_image_request", http.StatusBadRequest)
+	}
+	m := metalib.GetByContext(c)
+	request, err := getImageRequest(c, m.Mode)
+	if err != nil {
+		return invalid(err)
+	}
+	m.OriginModelName = request.Model
+	request.Model = m.ActualModelName
+	metalib.Set2Context(c, m)
+	if m.ChannelType == channeltype.SiliconFlow {
+		if err := openai.PrepareSiliconFlowImage(c, request); err != nil {
+			return invalid(err)
 		}
 	}
 
-	var channelModelRatio map[string]float64
-	var channelModelConfigs map[string]model.ModelConfigLocal
-	if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := channelModel.(*model.Channel); ok {
-			channelModelRatio = channel.GetModelRatioFromConfigsWithContext(ctx)
-			channelModelConfigs = channel.GetModelPriceConfigsWithContext(ctx)
-		}
+	j := &imageJob{c: c, meta: m, request: request, model: request.Model,
+		client: imageClientValues{Size: request.Size, Quality: request.Quality, N: request.N}}
+	j.prices, j.billed = priceSources(c, m, j.model)
+	provider := j.prices.PricingAdaptor
+	if provider == nil {
+		return nil, openai.ErrorWrapper(errors.Errorf("invalid api type: %d", m.APIType), "invalid_api_type", http.StatusBadRequest)
 	}
-
-	// Bind channel-aware catalogs before resolving image defaults or prices.
-	adaptor := resolvePricingAdaptor(meta)
-	if adaptor == nil {
-		return openai.ErrorWrapper(errors.Errorf("invalid api type: %d", meta.APIType), "invalid_api_type", http.StatusBadRequest)
-	}
-
 	// Explicit provider output metadata is an endpoint contract, not a tariff.
 	// Unknown custom image catalogs remain compatible with operator pricing.
-	if catalog, known := adaptor.GetDefaultModelPricing()[imageRequest.Model]; known && len(catalog.OutputModalities) > 0 {
-		imageOutput := false
-		for _, output := range catalog.OutputModalities {
-			imageOutput = imageOutput || strings.EqualFold(output, "image")
-		}
-		if !imageOutput {
-			return openai.ErrorWrapper(errors.New("model does not support the image endpoint"), "model_endpoint_mismatch", http.StatusBadRequest)
-		}
+	outputs := provider.GetDefaultModelPricing()[j.model].OutputModalities
+	if len(outputs) > 0 && !slices.ContainsFunc(outputs, func(output string) bool { return strings.EqualFold(output, "image") }) {
+		return nil, openai.ErrorWrapper(errors.New("model does not support the image endpoint"), "model_endpoint_mismatch", http.StatusBadRequest)
 	}
 
-	imagePricingCfg, _ := pricing.ResolveImagePricing(imageRequest.Model, channelModelConfigs, adaptor, meta.StartTime)
-	imagePricingCfg = completeStrictGPTImageDefaults(imageRequest.Model, imagePricingCfg)
-	clientImageSize := imageRequest.Size
-	clientImageQuality := imageRequest.Quality
-	clientImageN := imageRequest.N
-	if err := prepareImageRequest(imageRequest, imagePricingCfg, meta); err != nil {
-		return openai.ErrorWrapper(err, "invalid_image_request", http.StatusBadRequest)
+	tariff, _ := pricing.ResolveImagePricing(j.model, j.prices.ChannelModelConfigs, provider, m.StartTime)
+	j.tariff = completeStrictGPTImageDefaults(j.model, tariff)
+	if err := prepareImageRequest(request, j.tariff, m); err != nil {
+		return invalid(err)
 	}
 	// Together renders the width/height it receives and ignores size, so its
 	// billed size comes from those controls and is forwarded as them.
-	togetherImage, togetherErr := prepareTogetherImageRequest(c, meta, imageRequest, clientImageSize, imagePricingCfg)
-	if togetherErr != nil {
-		return togetherErr
+	var refusal *relaymodel.ErrorWithStatusCode
+	if j.together, refusal = prepareTogetherImageRequest(c, m, request, j.client.Size, j.tariff); refusal != nil {
+		return nil, refusal
+	}
+	if refusal := validateImageRequest(request, m, j.tariff); refusal != nil {
+		return nil, refusal
+	}
+	if j.tier, err = getImageCostRatio(request, j.tariff); err != nil {
+		return nil, openai.ErrorWrapper(err, "get_image_cost_ratio_failed", http.StatusInternalServerError)
 	}
 
-	bizErr := validateImageRequest(imageRequest, meta, imagePricingCfg)
-	if bizErr != nil {
-		return bizErr
+	request.Model = metalib.GetMappedModelName(j.model, billingratio.ImageOriginModelName)
+	j.visible = userVisibleModelName(m, request.Model)
+	c.Set(ctxkey.ResponseFormat, request.ResponseFormat)
+	if j.rawBody, err = common.GetRequestBody(c); err != nil {
+		return nil, openai.ErrorWrapper(err, "get_request_body_failed", http.StatusInternalServerError)
 	}
+	provider.Init(m)
+	j.wire, refusal = buildImageWireRequest(c, m, provider, request, j.rawBody, m.OriginModelName != m.ActualModelName, j.together)
+	return j, refusal
+}
 
-	imageCostRatio, err := getImageCostRatio(imageRequest, imagePricingCfg)
-	if err != nil {
-		return openai.ErrorWrapper(err, "get_image_cost_ratio_failed", http.StatusInternalServerError)
-	}
-
-	imageModel := imageRequest.Model
-	// Convert the original image model
-	imageRequest.Model = metalib.GetMappedModelName(imageRequest.Model, billingratio.ImageOriginModelName)
-	visibleModelName := userVisibleModelName(meta, imageRequest.Model)
-	c.Set(ctxkey.ResponseFormat, imageRequest.ResponseFormat)
-
-	rawBody, err := common.GetRequestBody(c)
-	if err != nil {
-		return openai.ErrorWrapper(err, "get_request_body_failed", http.StatusInternalServerError)
-	}
-
-	adaptor.Init(meta)
-	wire, wireErr := buildImageWireRequest(c, meta, adaptor, imageRequest, rawBody, isModelMapped, togetherImage)
-	if wireErr != nil {
-		return wireErr
-	}
-
-	// Resolve model ratio using unified three-layer pricing (channel overrides → adapter defaults → global fallback)
-	// IMPORTANT: Use APIType here (adaptor family), not ChannelType. ChannelType IDs do not map to adaptor switch.
-	pricingAdaptor := adaptor
-	modelRatio := pricing.ResolveModelRatioAt(imageModel, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	// groupRatio := billingratio.GetGroupRatio(meta.Group)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-
-	// Channel override for size/quality tier multiplier (optional)
-	if override, ok := getChannelImageTierOverride(channelModelRatio, imageModel, imageRequest.Size, imageRequest.Quality); ok {
-		imageCostRatio = override
+// price sets the price of the images that the provider is asked to render, whichever source
+// prices each one, and the charge without a usable receipt, which is also the reservation.
+// It takes no parameters. Returns: a refusal when there is no safe price.
+func (j *imageJob) price() *relaymodel.ErrorWithStatusCode {
+	request, group := j.request, j.billed.Ratio
+	if override, ok := getChannelImageTierOverride(j.prices.ChannelModelRatio, j.model, request.Size, request.Quality); ok {
+		j.tier = override
 	}
 	// Together bills steps above a model's published default proportionally.
-	imageCostRatio *= togetherImage.stepMultiplier()
-
-	// PricePerImageUsd is a render price for legacy models, but an optional
-	// reservation/fallback override for GPT Image 2.5/2.6, whose default is
-	// derived below (see docs/usage/openai-image25-billing.md).
-	imagePriceUsd := 0.0
-	if imagePricingCfg != nil {
-		imagePriceUsd = imagePricingCfg.PricePerImageUsd
+	j.tier *= j.together.stepMultiplier()
+	if j.tariff != nil {
+		j.unitUsd = j.tariff.PricePerImageUsd
 	}
 	// An opt-in megapixel tariff replaces the flat render price with the price
-	// of the requested output size plus every uploaded reference image, so the
-	// reservation below and the settlement share one unit price.
-	megapixelCharge, megapixelErr := quoteImageMegapixelChargeWithOptions(c, rawBody, imageRequest, imagePricingCfg, togetherImage.quoteOptions())
-	if megapixelErr != nil {
-		return megapixelErr
+	// of the requested output size plus every uploaded reference image.
+	var refusal *relaymodel.ErrorWithStatusCode
+	if j.megapixel, refusal = quoteImageMegapixelCharge(j.c, j.rawBody, request, j.tariff, j.together.quoteOptions()); refusal != nil {
+		return refusal
 	}
-	if megapixelCharge != nil {
-		imagePriceUsd = megapixelCharge.Quote.UnitUsd
+	if j.megapixel != nil {
+		j.unitUsd = j.megapixel.Quote.UnitUsd
 	}
 
-	ratio := modelRatio * groupRatio
-	requestedCount := imageRequest.N
-	if requestedCount <= 0 {
-		requestedCount = 1
+	j.requested = max(request.N, 1)
+	count, strict := j.requested, usesStrictGPTImageTokenBilling(j.model)
+	if j.meta.ChannelType == channeltype.Replicate {
+		count = 1
 	}
-	normalizedCount := requestedCount
-	if meta.ChannelType == channeltype.Replicate && normalizedCount > 1 {
-		normalizedCount = 1
+	j.rendered = renderedImageRequest(request, j.client, count, j.wire.reencoded, strict)
+	if strict {
+		j.usageTariff = resolveStrictGPTImageUsageConfig(j.model, j.prices.ChannelModelConfigs, j.prices.ChannelModelRatio, j.prices.PricingAdaptor, j.meta.StartTime)
+		if j.megapixel == nil {
+			if err := j.deriveStrictReservation(); err != nil {
+				return openai.ErrorWrapper(err, "image_billing_not_configured", http.StatusServiceUnavailable)
+			}
+		}
 	}
-	// Hold, and charge without a usable receipt, the images the provider is
-	// asked to render, whichever source prices each one.
-	rendered := renderedImageRequest(imageRequest, imageClientValues{
-		Size: clientImageSize, Quality: clientImageQuality, N: clientImageN,
-	}, normalizedCount, wire.reencoded, usesStrictGPTImageTokenBilling(imageModel))
-	billedCount := rendered.Count
-	// Strict GPT Image settlement prices the receipt with the request-start
-	// token tariff; the default reservation below is priced from the same one.
-	imageUsageConfig := resolveStrictGPTImageUsageConfig(imageModel, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	defaultImageFallback := false
-	if megapixelCharge == nil && usesStrictGPTImageTokenBilling(imageModel) {
-		// The derived default prices output and prompt text only. An edit's
-		// reference images are billed as image input tokens that no published
-		// rule bounds, so an edit needs an explicit fallback.
-		if imagePriceUsd <= 0 && imageRequest.IsEdit {
-			return openai.ErrorWrapper(strictGPTImageEditFallbackError(), "image_billing_not_configured", http.StatusServiceUnavailable)
-		}
-		// Without an operator per-image fallback, reserve OpenAI's calculator
-		// estimate for this request instead of refusing it.
-		if imagePriceUsd <= 0 && strictGPTImageDefaultReservationAllowed(imageModel, channelModelConfigs, pricingAdaptor, meta.StartTime) {
-			imagePriceUsd = strictGPTImageDefaultReservationUSD(imageModel, rendered.Size, rendered.Quality,
-				len(imageRequest.Prompt), rendered.PartialImages, billedCount, imageUsageConfig)
-			defaultImageFallback = imagePriceUsd > 0
-		}
-		if defaultImageFallback {
-			// Size/quality tier multipliers scale a configured per-image price;
-			// the derived default already prices size and quality.
-			imageCostRatio = 1
-		}
-		lg.Debug("strict GPT Image reservation basis",
-			zap.String("model", imageModel), zap.String("size", rendered.Size),
-			zap.String("quality", rendered.Quality), zap.Int("billed_n", billedCount),
-			zap.Int("partial_images", rendered.PartialImages), zap.Bool("body_reencoded", wire.reencoded),
-			zap.Bool("derived_default", defaultImageFallback), zap.Float64("per_image_usd", imagePriceUsd))
-	}
-	if err := validateStrictGPTImageBilling(imageModel, imagePriceUsd, imageCostRatio, groupRatio, billedCount); err != nil {
+	if err := validateStrictGPTImageBilling(j.model, j.unitUsd, j.tier, group, j.rendered.Count); err != nil {
 		return openai.ErrorWrapper(err, "image_billing_not_configured", http.StatusServiceUnavailable)
 	}
-	perImageBilling := imagePriceUsd > 0
-	baseQuota, err := calculateImageBaseQuota(imagePriceUsd, ratio, imageCostRatio, groupRatio, billedCount)
+	base, err := calculateImageBaseQuota(j.unitUsd, j.prices.ModelRatio*group, j.tier, group, j.rendered.Count)
 	if err != nil {
-		// billedCount is the count the provider is asked to render, the
-		// client's own n for a verbatim body, so this is the client's error.
+		// The count is what the provider is asked to render, the client's own
+		// n for a verbatim body, so this is the client's error.
 		return openai.ErrorWrapper(err, "image_quota_out_of_range", http.StatusBadRequest)
 	}
-	if meta.ChannelType == channeltype.SiliconFlow {
+	if j.meta.ChannelType == channeltype.SiliconFlow {
 		// This native profile has a fixed per-image tariff. An unknown model
 		// without an explicit tariff is not safe to bill at a token fallback.
-		if imagePricingCfg == nil {
+		if j.tariff == nil {
 			return openai.ErrorWrapper(errors.New("configure an image tariff for this model"), "image_pricing_missing", http.StatusBadRequest)
 		}
-		baseQuota, err = decimalQuotaProduct(imagePriceUsd, billingratio.QuotaPerUsd, groupRatio, imageCostRatio, float64(billedCount))
+		base, err = decimalQuotaProduct(j.unitUsd, billingratio.QuotaPerUsd, group, j.tier, float64(j.rendered.Count))
 		if err != nil {
 			return openai.ErrorWrapper(err, "invalid_image_pricing", http.StatusBadRequest)
 		}
 	}
-	usedQuota := baseQuota
-	tokenQuota := int64(0)
-	tokenQuotaFloat := 0.0
-	// A strict GPT Image settlement without a usable receipt is the operator
-	// fallback, an estimate; finalizeImageQuota refines it from the receipt.
-	estimateReason := ""
-	if usesStrictGPTImageTokenBilling(imageModel) {
-		estimateReason = labelStrictImageFallback(strictImageConfiguredFallbackReason, defaultImageFallback)
-	}
-
-	// Every paid image contract shares the same atomic owner/token admission.
-	// Cached affordability alone must not authorize concurrent paid dispatch.
-	preConsumedQuota, admissionErr := reservePaidRequestQuota(c, meta, usedQuota, "image")
-	if admissionErr != nil {
-		return admissionErr
-	}
-	if preConsumedQuota > 0 {
-		// Billing audit safety net: track pre-consumed quota for audit reconciliation
-		markPreConsumed(c, preConsumedQuota)
-		defer billingAuditSafetyNet(c)
-
-		// Record provisional consume log immediately so that every pre-consume
-		// has an audit trail in the logs table.
-		provisionalLogId := recordProvisionalLog(c, meta, visibleModelName, preConsumedQuota)
-		c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
-
-		// Record provisional request cost
-		quotaId := c.GetInt(ctxkey.Id)
-		requestId := c.GetString(ctxkey.RequestId)
-		if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, preConsumedQuota); err != nil {
-			lg.Warn("record provisional user request cost failed", zap.Error(err))
-		}
-	}
-
-	// do request
-	resp, err := adaptor.DoRequest(c, meta, wire.body)
-	if err != nil {
-		// ErrorWrapper will log the error, so we don't need to log it here
-		bgCtx, cancel := context.WithTimeout(gmw.BackgroundCtx(c), time.Minute)
-		reconcileImageFailureBilling(c, bgCtx, meta.TokenId, preConsumedQuota,
-			c.GetInt(ctxkey.ProvisionalLogId), "do_request_failed")
-		cancel()
-		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
-	}
-
-	var promptTokens, completionTokens int
-	// Capture IDs from gin context before switching to a background context in defer
-	requestId := c.GetString(ctxkey.RequestId)
-	traceId := tracing.GetTraceID(c)
-	provLogID := c.GetInt(ctxkey.ProvisionalLogId)
-	// NOTE: This image post-billing/refund runs in a SYNCHRONOUS defer — it executes on the
-	// request goroutine, inside the handler call stack, BEFORE ServeHTTP returns and gin
-	// recycles c via sync.Pool. It is therefore NOT the async-goroutine race class the
-	// proposal addresses (docs/proposals/archive/20260608_relay-billing-async-sync-race-fixes.md):
-	// reading c here is safe. gmw.BackgroundCtx(c) is used only to DETACH the DB writes from
-	// request-context cancellation (a client disconnect must not abort the refund), not to
-	// hand c to a goroutine. Do NOT copy this pattern into a `go func`/GoCritical — there it
-	// would be a use-after-return; use detachForBilling(c)/goDetachedBillingWork instead.
-	defer func() {
-		bgCtx, cancel := context.WithTimeout(gmw.BackgroundCtx(c), time.Minute)
-		defer cancel()
-
-		if imageResponseRequiresFailureReconciliation(resp) || c.GetBool(relayadaptor.ImageReceiptRejectedKey) {
-			if resp != nil {
-				recordUpstreamClientRejection(c, resp.StatusCode)
-			}
-			reconcileImageFailureBilling(c, bgCtx, meta.TokenId, preConsumedQuota, provLogID, "upstream_http_error")
-			return
-		}
-
-		// A 2xx receipt is settled as accepted, paid provider work even when the
-		// adaptor then fails to decode or deliver it. Mark the settlement before it
-		// runs so the relay retry loop never replays this attempt on another
-		// channel, which would also refund this settled charge as an abandoned
-		// hold. The marker is only consulted after a failed attempt.
-		c.Set(responseSettlementKey, true)
-
-		// Post-billing: reconcile pre-consumed quota with actual usage
-		// A token-only quote is refundable prepayment, not an earned render fee.
-		quotaDelta := usedQuota - preConsumedQuota
-		if perImageBilling {
-			quotaDelta = imagePostConsumeDelta(imageModel, usedQuota, preConsumedQuota)
-		}
-		err := model.SettleConsumedTokenQuota(bgCtx, meta.TokenId, meta.UserId, quotaDelta)
-		if err != nil {
-			// Keep the provisional audit rather than claim an unpaid receipt settled.
-			// The existing safety net retains possibly accepted work for recovery.
-			lg.Error("CRITICAL BILLING AUDIT: image receipt settlement failed",
-				zap.String("request_id", requestId), zap.Int("user_id", meta.UserId),
-				zap.Int("token_id", meta.TokenId), zap.Int64("observed_quota", usedQuota),
-				zap.Int64("held_quota", preConsumedQuota), zap.Error(err))
-			return
-		}
-		markBillingReconciled(c)
-		err = model.CacheUpdateUserQuota(bgCtx, meta.UserId)
-		if err != nil {
-			lg.Error("error update user quota cache", zap.Error(err))
-		}
-		if usedQuota >= 0 {
-			if estimateReason == "" && megapixelCharge != nil {
-				estimateReason = megapixelCharge.EstimateReason
-			}
-			tokenName := c.GetString(ctxkey.TokenName)
-			logContent := formatImageBillingLog(imageBillingLogParams{
-				OriginModel:     visibleModelName,
-				Model:           visibleModelName,
-				PricedModel:     imageModel,
-				Size:            imageRequest.Size,
-				Quality:         imageRequest.Quality,
-				RequestCount:    requestedCount,
-				BilledCount:     billedCount,
-				ImagePriceUsd:   imagePriceUsd,
-				ImageTier:       imageCostRatio,
-				DefaultFallback: defaultImageFallback,
-				BaseQuota:       baseQuota,
-				TokenQuota:      tokenQuota,
-				TokenQuotaFloat: tokenQuotaFloat,
-				TotalQuota:      usedQuota,
-				GroupRatio:      groupRatio,
-				ModelRatio:      modelRatio,
-				EstimateReason:  estimateReason,
-				MegapixelDetail: formatImageMegapixelDetail(megapixelCharge) + togetherImage.logDetail(),
-			})
-			logMetadata := billingEstimateMetadata(nil, estimateReason)
-			// Reconcile provisional log if one exists, otherwise create a new log entry.
-			elapsedTime := helper.CalcElapsedTime(meta.StartTime)
-			if provLogID > 0 {
-				if err := model.ReconcileConsumeLog(bgCtx, provLogID, usedQuota,
-					logContent, promptTokens, completionTokens,
-					elapsedTime, logMetadata); err != nil {
-					lg.Error("failed to reconcile provisional log, falling back to new log entry",
-						zap.Error(err), zap.Int("provisional_log_id", provLogID))
-					model.RecordConsumeLog(bgCtx, &model.Log{
-						UserId:           meta.UserId,
-						UserUUID:         model.StringPtrIfNotEmpty(meta.UserUUID),
-						ChannelId:        meta.ChannelId,
-						ChannelUUID:      model.StringPtrIfNotEmpty(meta.ChannelUUID),
-						PromptTokens:     promptTokens,
-						CompletionTokens: completionTokens,
-						ModelName:        visibleModelName,
-						TokenName:        tokenName,
-						TokenUUID:        model.StringPtrIfNotEmpty(meta.TokenUUID),
-						Quota:            int(usedQuota),
-						Content:          logContent,
-						ElapsedTime:      elapsedTime,
-						RequestId:        requestId,
-						TraceId:          traceId,
-						Metadata:         logMetadata,
-					})
-				}
-			} else {
-				model.RecordConsumeLog(bgCtx, &model.Log{
-					UserId:           meta.UserId,
-					UserUUID:         model.StringPtrIfNotEmpty(meta.UserUUID),
-					ChannelId:        meta.ChannelId,
-					ChannelUUID:      model.StringPtrIfNotEmpty(meta.ChannelUUID),
-					PromptTokens:     promptTokens,
-					CompletionTokens: completionTokens,
-					ModelName:        visibleModelName,
-					TokenName:        tokenName,
-					TokenUUID:        model.StringPtrIfNotEmpty(meta.TokenUUID),
-					Quota:            int(usedQuota),
-					Content:          logContent,
-					ElapsedTime:      elapsedTime,
-					RequestId:        requestId,
-					TraceId:          traceId,
-					Metadata:         logMetadata,
-				})
-			}
-			model.UpdateUserUsedQuotaAndRequestCountWithContext(bgCtx, meta.UserId, usedQuota)
-			channelId := c.GetInt(ctxkey.ChannelId)
-			model.UpdateChannelUsedQuotaWithContext(bgCtx, channelId, usedQuota)
-
-			// Reconcile request cost with final usedQuota (override provisional value if any)
-			if err := model.UpdateUserRequestCostQuotaByRequestID(
-				c.GetInt(ctxkey.Id),
-				c.GetString(ctxkey.RequestId),
-				usedQuota,
-			); err != nil {
-				lg.Error("update user request cost failed", zap.Error(err))
-			}
-		}
-	}()
-
-	// do response
-	usage, respErr := adaptor.DoResponse(c, resp, meta)
-	usage = annotateImageStreamUsage(c, usage, billedCount, rendered.PartialImages)
-	// Settle whatever usage arrived, even when delivery to the client then
-	// failed, so the deferred settlement records the request and its cost.
-	if usage != nil {
-		promptTokens = usage.PromptTokens
-		completionTokens = usage.CompletionTokens
-
-		// Reconcile provider usage using the model-specific render/reservation policy.
-		summary := finalizeImageQuota(baseQuota, perImageBilling, imageModel, meta.ActualModelName, usage, groupRatio, imageUsageConfig)
-		tokenQuota = summary.TokenQuota
-		tokenQuotaFloat = summary.TokenQuotaFloat
-		usedQuota = summary.TotalQuota
-		estimateReason = labelStrictImageFallback(summary.EstimateReason, defaultImageFallback)
-	}
-
-	return respErr
+	j.charge.BaseQuota = base
+	j.measure(nil)
+	return nil
 }
 
-// reconcileImageFailureBilling settles image billing after an upstream or
-// transport failure. Parameters: c is the live request context, bgCtx is a
-// detached database context, tokenID identifies the charged token,
-// preConsumedQuota is the provisional debit, provisionalLogID identifies its
-// audit row, and reason labels the failure. Returns: none; persistence errors are
-// logged for manual reconciliation.
-func reconcileImageFailureBilling(
-	c *gin.Context,
-	bgCtx context.Context,
-	tokenID int,
-	preConsumedQuota int64,
-	provisionalLogID int,
-	reason string,
-) {
+// deriveStrictReservation prices a GPT Image 2.5/2.6 request without an operator price per
+// image at OpenAI's calculator estimate, instead of refusing it. It takes no parameters.
+// Returns: an error for an edit, whose reference images are billed as image input tokens
+// that no published rule bounds.
+func (j *imageJob) deriveStrictReservation() error {
+	if j.unitUsd <= 0 {
+		if j.request.IsEdit {
+			return strictGPTImageEditFallbackError()
+		}
+		if strictGPTImageDefaultReservationAllowed(j.model, j.prices.ChannelModelConfigs, j.prices.PricingAdaptor, j.meta.StartTime) {
+			j.unitUsd = strictGPTImageDefaultReservationUSD(j.model, j.rendered.Size, j.rendered.Quality,
+				len(j.request.Prompt), j.rendered.PartialImages, j.rendered.Count, j.usageTariff)
+			j.derived = j.unitUsd > 0
+		}
+	}
+	if j.derived {
+		// Size/quality tier multipliers scale a configured per-image price;
+		// the derived default already prices size and quality.
+		j.tier = 1
+	}
+	lg := gmw.GetLogger(j.c)
+	lg.Debug("strict GPT Image reservation basis",
+		zap.String("model", j.model), zap.String("size", j.rendered.Size),
+		zap.String("quality", j.rendered.Quality), zap.Int("billed_n", j.rendered.Count),
+		zap.Int("partial_images", j.rendered.PartialImages), zap.Bool("body_reencoded", j.wire.reencoded),
+		zap.Bool("derived_default", j.derived), zap.Float64("per_image_usd", j.unitUsd))
+	return nil
+}
+
+// measure sets the charge from the provider's receipt. Parameter usage is the receipt, nil
+// when there is none. It returns nothing.
+func (j *imageJob) measure(usage *relaymodel.Usage) {
+	j.charge = finalizeImageQuota(j.charge.BaseQuota, j.unitUsd > 0, j.model, usage, j.billed.Ratio, j.usageTariff)
+	if j.derived && j.charge.EstimateReason == strictImageConfiguredFallbackReason {
+		j.charge.EstimateReason = strictImageDefaultFallbackReason
+	}
+	if usage != nil {
+		j.promptTokens, j.completionTokens = usage.PromptTokens, usage.CompletionTokens
+	}
+}
+
+// settle moves the ledger from the reservation to the charge, before the handler returns
+// and on a context that a disconnected client cannot cancel. A 2xx answer is accepted, paid
+// work even when the adaptor then fails to decode or deliver it, so the settlement is marked
+// before it runs: the retry loop then never replays this attempt on another channel, which
+// would also refund the settled charge as an abandoned hold. Parameters: resp is the
+// provider's answer and held the reservation. It returns nothing; failures are logged.
+func (j *imageJob) settle(resp *http.Response, held int64) {
+	c, m, used := j.c, j.meta, j.charge.TotalQuota
+	if imageResponseRequiresFailureReconciliation(resp) || c.GetBool(relayadaptor.ImageReceiptRejectedKey) {
+		reconcileImageFailureBilling(c, m.TokenId, held, upstreamHTTPErrorReason)
+		return
+	}
+	c.Set(responseSettlementKey, true)
+
+	ctx, cancel := context.WithTimeout(detachForBilling(c), time.Minute)
+	defer cancel()
+	reason := j.charge.EstimateReason
+	if j.megapixel != nil {
+		reason = cmp.Or(reason, j.megapixel.EstimateReason)
+	}
+	entry := newConsumeLog(ctx, m, j.visible)
+	entry.Quota, entry.PromptTokens, entry.CompletionTokens = int(used), j.promptTokens, j.completionTokens
+	entry.Content = j.logContent()
+	entry.Metadata = j.billed.metadata(billingEstimateMetadata(nil, reason))
+
+	lg, provisionalLogID := gmw.GetLogger(c), c.GetInt(ctxkey.ProvisionalLogId)
+	// Every image request counts as one request, also when it cost nothing.
+	deferred, err := model.SettleQuotaWithRecovery(ctx, model.QuotaDebit{
+		UserID: m.UserId, TokenID: m.TokenId, ChannelID: m.ChannelId,
+		Amount: used - held, TotalQuota: used, RequestID: entry.RequestId,
+		ProvisionalLogID: provisionalLogID, CountUsage: true,
+	}, entry, nil)
+	if err != nil {
+		// Keep the provisional audit rather than claim an unpaid receipt settled.
+		// The existing safety net retains possibly accepted work for recovery.
+		lg.Error("CRITICAL BILLING AUDIT: image receipt settlement failed",
+			zap.String("request_id", entry.RequestId), zap.Int("user_id", m.UserId),
+			zap.Int("token_id", m.TokenId), zap.Int64("observed_quota", used),
+			zap.Int64("held_quota", held), zap.Error(err))
+		return
+	}
+	markBillingReconciled(c)
+	if deferred {
+		// Recovery owns the charge, the consume log, the usage and the cost.
+		return
+	}
+	ctx, cancelBookkeeping := model.QuotaBookkeepingContext(ctx)
+	defer cancelBookkeeping()
+	if err := model.CacheUpdateUserQuota(ctx, m.UserId); err != nil {
+		lg.Error("error update user quota cache", zap.Error(err))
+	}
+	if provisionalLogID == 0 {
+		model.RecordConsumeLog(ctx, entry)
+	} else if err := model.ReconcileConsumeLog(ctx, provisionalLogID, used, entry.Content, entry.PromptTokens, entry.CompletionTokens,
+		entry.ElapsedTime, entry.Metadata); err != nil {
+		lg.Error("failed to reconcile provisional log, falling back to new log entry",
+			zap.Error(err), zap.Int("provisional_log_id", provisionalLogID))
+		model.RecordConsumeLog(ctx, entry)
+	}
+	model.UpdateUserUsedQuotaAndRequestCountWithContext(ctx, m.UserId, used)
+	model.UpdateChannelUsedQuotaWithContext(ctx, m.ChannelId, used)
+	settleRequestCost(ctx, m.UserId, entry.RequestId, used)
+}
+
+// reconcileImageFailureBilling settles the reservation of an image request that failed.
+// A possibly paid attempt keeps its hold, which SettleTerminalRetainedReservation or the
+// retry loop publishes; any other is refunded at once. Parameters: c is the request
+// context, tokenID the debited token, held the reservation and reason labels the failure.
+// It returns nothing; failures are logged for manual reconciliation.
+func reconcileImageFailureBilling(c *gin.Context, tokenID int, held int64, reason string) {
 	lg := gmw.GetLogger(c)
 	markBillingReconciled(c)
-
-	finalQuota := int64(0)
-	requestCost := int64(0)
-	logContent := "request failed, refunded"
-	if reason == "upstream_http_error" {
-		logContent = "upstream error, refunded"
+	if held > 0 && shouldSkipPreConsumedRefund(c) && !c.GetBool(relayadaptor.ImageReceiptRejectedKey) {
+		lg.Warn("skip pre-consumed refund to prevent underbilling",
+			zap.Int64("pre_consumed_quota", held), zap.String("reason", reason))
+		markRetainedReservationPending(c, reason)
+		return
 	}
-	if preConsumedQuota > 0 {
-		if shouldSkipPreConsumedRefund(c) && !c.GetBool(relayadaptor.ImageReceiptRejectedKey) {
-			finalQuota = preConsumedQuota
-			requestCost = preConsumedQuota
-			logContent = "request failed, charge retained after forwarding"
-			if reason == "upstream_http_error" {
-				logContent = "upstream error, charge retained after forwarding"
-			}
-			lg.Warn("skip pre-consumed refund to prevent underbilling",
-				zap.Int64("pre_consumed_quota", preConsumedQuota),
-				zap.String("reason", reason),
-			)
-		} else if err := model.PostConsumeTokenQuota(bgCtx, tokenID, -preConsumedQuota); err != nil {
-			finalQuota = preConsumedQuota
-			requestCost = preConsumedQuota
-			logContent = "request failed, refund failed; charge retained"
-			if reason == "upstream_http_error" {
-				logContent = "upstream error, refund failed; charge retained"
-			}
+
+	ctx, cancel := context.WithTimeout(gmw.BackgroundCtx(c), time.Minute)
+	defer cancel()
+	charged, outcome := int64(0), "refunded"
+	if held > 0 {
+		if err := model.PostConsumeTokenQuota(ctx, tokenID, -held); err != nil {
+			charged, outcome = held, "refund failed; charge retained"
 			lg.Error("CRITICAL BILLING AUDIT: image upstream error refund failed",
-				zap.Error(err),
-				zap.Int64("pre_consumed_quota", preConsumedQuota),
-			)
+				zap.Error(err), zap.Int64("pre_consumed_quota", held))
 		}
 	}
-
-	if provisionalLogID > 0 {
-		if err := model.ReconcileConsumeLog(bgCtx, provisionalLogID, finalQuota,
-			logContent, 0, 0, 0, nil); err != nil {
+	failure := "request failed"
+	if reason == upstreamHTTPErrorReason {
+		failure = "upstream error"
+	}
+	if logID := c.GetInt(ctxkey.ProvisionalLogId); logID > 0 {
+		if err := model.ReconcileConsumeLog(ctx, logID, charged, failure+", "+outcome, 0, 0, 0, nil); err != nil {
 			lg.Warn("failed to reconcile provisional image log on upstream error",
-				zap.Error(err), zap.Int("provisional_log_id", provisionalLogID))
+				zap.Error(err), zap.Int("provisional_log_id", logID))
 		}
 	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(
-		c.GetInt(ctxkey.Id),
-		c.GetString(ctxkey.RequestId),
-		requestCost,
-	); err != nil {
-		lg.Warn("failed to reconcile image request cost on upstream error", zap.Error(err))
-	}
+	recordRequestCost(c, charged)
 }
 
-// imageBillingLogParams captures the attributes required to build a user-facing billing log entry for image requests.
-type imageBillingLogParams struct {
-	OriginModel string
-	Model       string
-	// PricedModel is the mapped provider model billing priced; it selects the
-	// strict GPT Image log format when Model is a client-visible alias. Empty
-	// means Model.
-	PricedModel     string
-	Size            string
-	Quality         string
-	RequestCount    int
-	BilledCount     int
-	ImagePriceUsd   float64
-	ImageTier       float64
-	BaseQuota       int64
-	TokenQuota      int64
-	TokenQuotaFloat float64
-	TotalQuota      int64
-	GroupRatio      float64
-	ModelRatio      float64
-	// EstimateReason labels a charge that is not an exact provider price.
-	EstimateReason string
-	// DefaultFallback reports that a strict GPT Image reservation/fallback was
-	// derived from OpenAI's token calculator rather than configured.
-	DefaultFallback bool
-	// MegapixelDetail lists the billed megapixels of an opt-in megapixel tariff.
-	MegapixelDetail string
-}
+// logContent renders the text of the consume log: size, quality, counts, prices and token
+// costs. It takes no parameters. Returns: the text.
+func (j *imageJob) logContent() string {
+	usd := func(quota int64) float64 { return float64(quota) / billingratio.QuotaPerUsd }
+	var text strings.Builder
+	fmt.Fprintf(&text, "image model=%s", cmp.Or(j.visible, "unknown"))
+	if j.request.Size != "" {
+		text.WriteString(" size=" + j.request.Size)
+	}
+	if j.request.Quality != "" {
+		text.WriteString(" quality=" + j.request.Quality)
+	}
+	fmt.Fprintf(&text, " requested_n=%d billed_n=%d total_usd=%.4f group_rate=%.2f",
+		j.requested, j.rendered.Count, usd(j.charge.TotalQuota), j.billed.Group)
+	if j.billed.Residency > 0 && j.billed.Residency != 1 {
+		fmt.Fprintf(&text, " regional_rate=%.2f", j.billed.Residency)
+	}
 
-// formatImageBillingLog renders a concise billing summary including size, quality, pricing tiers, and token costs.
-func formatImageBillingLog(params imageBillingLogParams) string {
-	var builder strings.Builder
-	builder.Grow(256)
-	builder.WriteString("image")
-
-	modelName := params.Model
-	if modelName == "" {
-		modelName = "unknown"
-	}
-	builder.WriteString(" model=")
-	builder.WriteString(modelName)
-	if params.OriginModel != "" && params.OriginModel != modelName {
-		builder.WriteString(" origin_model=")
-		builder.WriteString(params.OriginModel)
-	}
-	if params.Size != "" {
-		builder.WriteString(" size=")
-		builder.WriteString(params.Size)
-	}
-	if params.Quality != "" {
-		builder.WriteString(" quality=")
-		builder.WriteString(params.Quality)
-	}
-	fmt.Fprintf(&builder, " requested_n=%d billed_n=%d", params.RequestCount, params.BilledCount)
-
-	totalUsd := float64(params.TotalQuota) / billingratio.QuotaPerUsd
-	fmt.Fprintf(&builder, " total_usd=%.4f", totalUsd)
-	fmt.Fprintf(&builder, " group_rate=%.2f", params.GroupRatio)
-
-	pricedModel := params.PricedModel
-	if pricedModel == "" {
-		pricedModel = params.Model
-	}
-	if usesStrictGPTImageTokenBilling(pricedModel) {
+	unitUsd := j.unitUsd * j.tier
+	switch {
+	case usesStrictGPTImageTokenBilling(j.model):
 		source := "provider_tokens"
 		switch {
-		case params.TokenQuota == 0:
+		case j.charge.TokenQuota == 0 && j.derived:
+			source = "default_fallback"
+		case j.charge.TokenQuota == 0:
 			source = "configured_fallback"
-			if params.DefaultFallback {
-				source = "default_fallback"
-			}
-		case params.EstimateReason == strictImageModalityUpperBoundReason,
-			params.EstimateReason == strictImageIncompleteReceiptReason,
-			params.EstimateReason == imageStreamReceiptsSummedReason:
+		case j.charge.EstimateReason != "":
 			source = "provider_tokens_upper_bound"
 		}
-		fmt.Fprintf(&builder, " billing_source=%s reserved_usd=%.4f fallback_unit_usd=%.4f",
-			source, float64(params.BaseQuota)/billingratio.QuotaPerUsd, params.ImagePriceUsd*params.ImageTier)
-	} else if params.ImagePriceUsd > 0 {
-		unitUsd := params.ImagePriceUsd * params.ImageTier
-		baseUsd := float64(params.BaseQuota) / billingratio.QuotaPerUsd
-		fmt.Fprintf(&builder, " unit_usd=%.4f tier=%.2f base_usd=%.4f", unitUsd, params.ImageTier, baseUsd)
-		builder.WriteString(params.MegapixelDetail)
-	} else if params.ModelRatio > 0 {
-		fmt.Fprintf(&builder, " model_ratio=%.4f", params.ModelRatio)
+		fmt.Fprintf(&text, " billing_source=%s reserved_usd=%.4f fallback_unit_usd=%.4f", source, usd(j.charge.BaseQuota), unitUsd)
+	case j.unitUsd > 0:
+		fmt.Fprintf(&text, " unit_usd=%.4f tier=%.2f base_usd=%.4f", unitUsd, j.tier, usd(j.charge.BaseQuota))
+		text.WriteString(formatImageMegapixelDetail(j.megapixel) + j.together.logDetail())
+	case j.prices.ModelRatio > 0:
+		fmt.Fprintf(&text, " model_ratio=%.4f", j.prices.ModelRatio)
 	}
-
-	if params.TokenQuota > 0 {
-		tokenUsd := float64(params.TokenQuota) / billingratio.QuotaPerUsd
-		fmt.Fprintf(&builder, " token_usd=%.4f", tokenUsd)
-	} else if params.TokenQuotaFloat > 0 {
-		tokenUsd := params.TokenQuotaFloat / billingratio.QuotaPerUsd
-		fmt.Fprintf(&builder, " token_usd=%.4f", tokenUsd)
+	if j.charge.TokenQuota > 0 {
+		fmt.Fprintf(&text, " token_usd=%.4f", usd(j.charge.TokenQuota))
 	}
-
-	return builder.String()
+	return text.String()
 }

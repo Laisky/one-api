@@ -106,9 +106,9 @@ func UnreadableUpstreamErrorMessage(statusCode int) string {
 
 // UpstreamErrorBodyText extracts a provider's human-readable error message from
 // a JSON error body without echoing anything else. It recognizes the common
-// shapes {"error":"..."}, {"error":{"message":"..."}}, {"message":"..."} and the
-// FastAPI {"detail":"..."}, in that order. Only JSON string values count; any
-// other kind is absent. Keys match exactly. Adaptors whose provider documents a
+// shapes {"error":"..."}, {"error":{"message":"..."}}, {"message":"..."}, the
+// FastAPI {"detail":"..."} and Cloudflare's {"errors":[{"message":"..."}]}, in
+// that order. Only JSON string values count; any other kind is absent. Keys match exactly. Adaptors whose provider documents a
 // richer envelope should parse that first and use this as the fallback.
 //
 // Parameters:
@@ -139,6 +139,21 @@ func UpstreamErrorBodyText(body []byte) string {
 	}
 	for _, key := range []string{"message", "detail"} {
 		if text := upstreamJSONString(root[key]); text != "" {
+			return text
+		}
+	}
+	var listed []json.RawMessage
+	if err := json.Unmarshal(root["errors"], &listed); err != nil {
+		// Absent, or not a list: there is no entry to read a message from.
+		return ""
+	}
+	for _, entry := range listed {
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(entry, &object); err != nil {
+			// Only an object can carry a message.
+			continue
+		}
+		if text := upstreamJSONString(object["message"]); text != "" {
 			return text
 		}
 	}

@@ -41,17 +41,17 @@ func runE2ETerminalError(t *testing.T, host e2ePaidHost, status int, protocol st
 }
 
 // TestE2ETerminalProviderClientErrorRefundsHold pins the refund contract for
-// an explicit provider 4xx answer without a usage receipt. A 4xx status means
-// the provider rejected the request before inference (invalid body, auth,
-// permission, unknown model, conflict, payload too large, unprocessable, rate
-// limit, request timeout), so it did no billable work: the admission hold is
+// a provider refusal without a usage receipt. These statuses mean that the
+// provider rejected the request before inference (invalid body, auth,
+// permission, unknown model, payload too large, unprocessable, rate limit), so
+// it did no billable work: the admission hold is
 // refunded and every ledger is left unchanged, whether or not the relay
 // retries. Previously a terminal 4xx kept the whole hold, which can include the
 // model's maximum output (about $12.80 for a GPT-6 Cyber request), and with
 // the default RETRY_TIMES=0 every rate-limited request paid it.
 func TestE2ETerminalProviderClientErrorRefundsHold(t *testing.T) {
 	statuses := []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
-		http.StatusRequestTimeout, http.StatusConflict, http.StatusRequestEntityTooLarge,
+		http.StatusRequestEntityTooLarge,
 		http.StatusUnprocessableEntity, http.StatusTooManyRequests}
 	for _, host := range []e2ePaidHost{e2ePaidHosts[0], e2ePaidHosts[2], e2ePaidHosts[3]} {
 		for _, status := range statuses {
@@ -71,22 +71,26 @@ func TestE2ETerminalProviderClientErrorRefundsHold(t *testing.T) {
 }
 
 // TestE2ETerminalProviderServerErrorKeepsVisibleHold pins the retained-hold
-// contract for a terminal provider 5xx answer without a receipt: the provider
-// may have done work before failing, so the hold is kept, and it is visible and
+// contract for a terminal provider 5xx, 408 or 409 answer without a receipt: the
+// provider may have done work before failing, so the hold is kept, and it is visible and
 // consistent across the wallet, used quota, a consume log flagged as a
 // retained-reservation estimate, and user_request_costs.
 func TestE2ETerminalProviderServerErrorKeepsVisibleHold(t *testing.T) {
-	statuses := []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable}
+	statuses := []int{http.StatusRequestTimeout, http.StatusConflict, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable}
 	for _, host := range []e2ePaidHost{e2ePaidHosts[0], e2ePaidHosts[3]} {
 		for _, status := range statuses {
 			for _, protocol := range e2eProtocols {
 				t.Run(fmt.Sprintf("%s/%d/%s", host.name, status, protocol), func(t *testing.T) {
 					run := runE2ETerminalError(t, host, status, protocol, false)
-					require.GreaterOrEqual(t, run.res.Code, 500, "body=%s", run.res.Body)
+					if status < 500 {
+						require.Equal(t, status, run.res.Code, "body=%s", run.res.Body)
+					} else {
+						require.GreaterOrEqual(t, run.res.Code, 500, "body=%s", run.res.Body)
+					}
 					hold := run.before.UserQuota - run.calls[0].UserQuota
 					require.Positive(t, hold)
 					after := run.env.ledger(t)
-					require.Equal(t, hold, run.before.UserQuota-after.UserQuota, "a terminal 5xx keeps exactly the hold")
+					require.Equal(t, hold, run.before.UserQuota-after.UserQuota, "the failure keeps exactly the hold")
 					require.Equal(t, hold, after.UserUsed-run.before.UserUsed, "used_quota accounts for the kept hold")
 					var visible int64
 					var reasons []string

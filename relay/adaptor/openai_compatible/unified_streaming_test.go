@@ -269,19 +269,16 @@ func TestStreamingContext_ProcessStreamChunk(t *testing.T) {
 		name           string
 		enableThinking bool
 		response       *ChatCompletionsStreamResponse
-		expectModified bool
 	}{
 		{
 			name:           "Basic content chunk",
 			enableThinking: false,
 			response:       createTestStreamResponse("test-1", "Hello world", nil),
-			expectModified: true,
 		},
 		{
 			name:           "Content with thinking block",
 			enableThinking: true,
 			response:       createTestStreamResponse("test-2", "Hello <think>reasoning</think> world", nil),
-			expectModified: true,
 		},
 		{
 			name:           "Chunk with usage",
@@ -291,19 +288,16 @@ func TestStreamingContext_ProcessStreamChunk(t *testing.T) {
 				CompletionTokens: 25,
 				TotalTokens:      75,
 			}),
-			expectModified: true,
 		},
 		{
 			name:           "String tool call arguments",
 			enableThinking: false,
 			response:       createTestStreamResponseWithToolCalls("test-4", `{"arg": "value"}`),
-			expectModified: true,
 		},
 		{
 			name:           "Object tool call arguments",
 			enableThinking: false,
 			response:       createTestStreamResponseWithToolCalls("test-5", map[string]any{"arg": "value"}),
-			expectModified: true,
 		},
 	}
 
@@ -316,9 +310,7 @@ func TestStreamingContext_ProcessStreamChunk(t *testing.T) {
 				originalContent = tt.response.Choices[0].Delta.StringContent()
 			}
 
-			modified := ctx.ProcessStreamChunk(tt.response)
-
-			require.Equal(t, tt.expectModified, modified, "modified mismatch")
+			ctx.ProcessStreamChunk(tt.response)
 
 			// Verify content accumulation
 			responseText := ctx.responseTextBuilder.String()
@@ -369,42 +361,6 @@ func TestUnifiedStreamProcessing_OversizedChunk(t *testing.T) {
 	require.Contains(t, body, largeContent[:1024])
 	require.Contains(t, body, largeContent[len(largeContent)-1024:])
 	require.Contains(t, body, "[DONE]")
-}
-
-// TestStreamingContext_ManageBufferCapacity tests buffer management
-func TestStreamingContext_ManageBufferCapacity(t *testing.T) {
-	t.Parallel()
-	logger := createTestLogger()
-	ctx := NewStreamingContext(logger, false)
-
-	// Test functional behavior rather than exact capacity values
-	// Force buffer to significantly exceed max capacity
-	largeContent := strings.Repeat("x", MaxBuilderCapacity+100000) // Much larger to ensure management kicks in
-	ctx.responseTextBuilder.WriteString(largeContent)
-	ctx.toolArgsTextBuilder.WriteString(largeContent)
-
-	// Check capacity before management
-	responseCapBefore := ctx.responseTextBuilder.Cap()
-
-	if responseCapBefore <= MaxBuilderCapacity {
-		t.Skip("Buffer didn't exceed MaxBuilderCapacity, skipping capacity management test")
-	}
-
-	// Trigger capacity management
-	ctx.ManageBufferCapacity()
-
-	// Verify content was preserved (this is the most important functional test)
-	require.Equal(t, largeContent, ctx.responseTextBuilder.String(), "response content not preserved during capacity management")
-	require.Equal(t, largeContent, ctx.toolArgsTextBuilder.String(), "tool args content not preserved during capacity management")
-
-	// Check that ManageBufferCapacity method runs without panicking
-	// Additional management calls should be safe
-	ctx.ManageBufferCapacity()
-	ctx.ManageBufferCapacity()
-
-	// Verify content is still preserved after multiple management calls
-	require.Equal(t, largeContent, ctx.responseTextBuilder.String(), "response content not preserved after multiple capacity management calls")
-	require.Equal(t, largeContent, ctx.toolArgsTextBuilder.String(), "tool args content not preserved after multiple capacity management calls")
 }
 
 // TestStreamingContext_CalculateUsage tests usage calculation
@@ -582,8 +538,7 @@ func TestStreamingContext_Integration(t *testing.T) {
 
 	// Process all chunks
 	for _, response := range responses {
-		modified := ctx.ProcessStreamChunk(response)
-		require.True(t, modified, "expected all chunks to be modified")
+		ctx.ProcessStreamChunk(response)
 	}
 
 	// Verify final state
@@ -605,18 +560,6 @@ func TestStreamingContext_Integration(t *testing.T) {
 	require.Contains(t, finalContent, "world!", "expected content to be preserved")
 	// The thinking tags remain in responseTextBuilder as it stores original content
 	// The actual thinking processing modifies the response.Choices[].Delta.Content fields
-}
-
-// TestBufferCapacityConstants tests the capacity constants
-func TestBufferCapacityConstants(t *testing.T) {
-	t.Parallel()
-	require.Equal(t, 4096, DefaultBuilderCapacity, "DefaultBuilderCapacity mismatch")
-	require.Equal(t, 65536, LargeBuilderCapacity, "LargeBuilderCapacity mismatch")
-	require.Equal(t, 1048576, MaxBuilderCapacity, "MaxBuilderCapacity mismatch")
-
-	// Verify logical ordering
-	require.Less(t, DefaultBuilderCapacity, LargeBuilderCapacity, "DefaultBuilderCapacity should be less than LargeBuilderCapacity")
-	require.Less(t, LargeBuilderCapacity, MaxBuilderCapacity, "LargeBuilderCapacity should be less than MaxBuilderCapacity")
 }
 
 // Helper function to create string pointer

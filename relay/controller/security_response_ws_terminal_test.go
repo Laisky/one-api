@@ -71,6 +71,7 @@ func terminalWSEvent(t *testing.T, eventType, status, id string, output int) []b
 func startTerminalWSFixture(t *testing.T, firstEvents [][]byte, closeAfterEvents, continueSession bool, secondEvents ...[][]byte) *terminalWSFixture {
 	t.Helper()
 	xaiVideoSetup(t, terminalWSBalance, false)
+	limitWSDrain(t, 200*time.Millisecond)
 	canonicalAdmissionConfiguration(t)
 	require.Equal(t, "sqlite", model.DB.Dialector.Name())
 	oldEstimate := config.PreconsumeTokenForBackgroundRequest
@@ -339,7 +340,8 @@ func TestSecurityResponseWSTerminalOwnershipHTTP(t *testing.T) {
 				require.ErrorIs(t, bindingErr, state.ErrNotFound)
 				require.Nil(t, binding)
 				require.EqualValues(t, 1, fixture.creates.Load(), "unfinished provider ID must not authorize a second same-socket dispatch")
-				require.True(t, websocket.IsCloseError(readErr, websocket.ClosePolicyViolation), "unfinished continuation must be denied on this socket")
+				require.NoError(t, readErr, "only the turn is refused")
+				require.Contains(t, string(reply), `"code":"previous_response_not_found"`, "unfinished continuation must be denied on this socket")
 				assertTerminalWSLedger(t, fixture, terminalWSHold, true, -1)
 			}
 		})

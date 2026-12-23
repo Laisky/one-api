@@ -87,6 +87,8 @@ BILLING_SMOKE = {
         "TestGetModelsDisplayVertexLiveTierPrices",
         "TestGeminiLiveModalityTransitionsFundBeforeDispatch",
     ),
+    # Recorded traffic of real providers, replayed through the shipped router.
+    "router": ("TestE2ETape", "TestE2ETapeSocket"),
 }
 
 

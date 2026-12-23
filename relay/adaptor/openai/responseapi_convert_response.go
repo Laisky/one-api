@@ -51,80 +51,18 @@ func countNewWebSearchSearchActions(outputs []OutputItem, seen map[string]struct
 // ConvertResponseAPIToChatCompletion converts a Response API response back to ChatCompletion format
 // This function follows the same pattern as ResponseClaude2OpenAI in the anthropic adaptor
 func ConvertResponseAPIToChatCompletion(responseAPIResp *ResponseAPIResponse) *TextResponse {
-	var responseText string
-	var reasoningText string
+	text := responseOutputText(responseAPIResp.Output)
 	tools := make([]model.Tool, 0)
 	toolCallSeen := make(map[string]bool)
+	cutOff := false
 
-	// Extract content from output array
-	for _, outputItem := range responseAPIResp.Output {
-		switch outputItem.Type {
-		case "message":
-			if outputItem.Role == "assistant" {
-				for _, content := range outputItem.Content {
-					switch content.Type {
-					case "output_text":
-						responseText += content.Text
-					case "output_json":
-						if len(content.JSON) > 0 {
-							responseText += string(content.JSON)
-						} else if content.Text != "" {
-							responseText += content.Text
-						}
-					case "reasoning":
-						reasoningText += content.Text
-					default:
-						// Handle other content types if needed
-					}
-				}
-			}
-		case "reasoning":
-			// Handle reasoning items separately
-			for _, summaryContent := range outputItem.Summary {
-				if summaryContent.Type == "summary_text" {
-					reasoningText += summaryContent.Text
-				}
-			}
-		case "function_call":
-			// Handle function call items
-			if outputItem.CallId != "" && outputItem.Name != "" {
-				tool := model.Tool{
-					ExtraContent: outputItem.ExtraContent,
-					Id:           outputItem.CallId,
-					Type:         "function",
-					Function: &model.Function{
-						Name:      outputItem.Name,
-						Arguments: outputItem.Arguments,
-					},
-				}
-				tools = append(tools, tool)
-				toolCallSeen[outputItem.CallId] = true
-			}
-		case "mcp_list_tools":
-			// Handle MCP list tools output - add server tools information to response text
-			if outputItem.ServerLabel != "" && len(outputItem.Tools) > 0 {
-				responseText += fmt.Sprintf("\nMCP Server '%s' tools imported: %d tools available",
-					outputItem.ServerLabel, len(outputItem.Tools))
-			}
-		case "mcp_call":
-			// Handle MCP tool call output - add call result to response text
-			if outputItem.Name != "" && outputItem.Output != "" {
-				responseText += fmt.Sprintf("\nMCP Tool '%s' result: %s", outputItem.Name, outputItem.Output)
-			} else if outputItem.Error != nil && *outputItem.Error != "" {
-				responseText += fmt.Sprintf("\nMCP Tool '%s' error: %s", outputItem.Name, *outputItem.Error)
-			}
-		case "mcp_approval_request":
-			// Handle MCP approval request - add approval request info to response text
-			if outputItem.ServerLabel != "" && outputItem.Name != "" {
-				responseText += fmt.Sprintf("\nMCP Approval Required: Server '%s' requests approval to call '%s'",
-					outputItem.ServerLabel, outputItem.Name)
-			}
+	for position := range responseAPIResp.Output {
+		outputItem := &responseAPIResp.Output[position]
+		if tool, ok := chatToolCall(outputItem); ok {
+			tools = append(tools, tool)
+			toolCallSeen[tool.Id] = true
+			cutOff = cutOff || isCutOffCall(outputItem)
 		}
-	}
-
-	// Handle reasoning content from reasoning field if present
-	if responseAPIResp.Reasoning != nil {
-		// Reasoning content would be handled here if needed
 	}
 
 	// Include pending tool calls that require client action
@@ -161,39 +99,17 @@ func ConvertResponseAPIToChatCompletion(responseAPIResp *ResponseAPIResponse) *T
 		}
 	}
 
-	// Convert status to finish reason
-	finishReason := "stop"
-	switch responseAPIResp.Status {
-	case "completed":
-		finishReason = "stop"
-	case "failed":
-		finishReason = "stop"
-	case "incomplete":
-		finishReason = "length"
-	case "cancelled":
-		finishReason = "stop"
-	default:
-		finishReason = "stop"
-	}
-
-	if len(tools) > 0 {
-		finishReason = "tool_calls"
-	}
-
 	choice := TextResponseChoice{
 		Index: 0,
 		Message: model.Message{
 			Role:      "assistant",
-			Content:   responseText,
-			Name:      nil,
 			ToolCalls: tools,
 		},
-		FinishReason: finishReason,
+		FinishReason: chatFinishReason(responseAPIResp.Status, responseAPIResp.IncompleteDetails, len(tools) > 0, cutOff),
 	}
 
-	if reasoningText != "" {
-		choice.Message.Reasoning = &reasoningText
-	}
+	text.fill(&choice.Message)
+	choice.Message.Annotations = chatAnnotations(responseAPIResp.Output)
 
 	// Create the chat completion response
 	fullTextResponse := TextResponse{

@@ -49,6 +49,8 @@ export const useChannelForm = () => {
   const [allEndpoints, setAllEndpoints] = useState<EndpointInfo[]>([]);
   const [formInitialized, setFormInitialized] = useState(!isEdit);
   const [loadedChannelType, setLoadedChannelType] = useState<number | null>(null);
+  // Whether the server stores a GPT-Live webhook secret; the secret itself is never returned.
+  const [liveWebhookSecretStored, setLiveWebhookSecretStored] = useState(false);
   // The channel exactly as loaded for editing; save warnings report only what the edit introduces relative to it.
   const loadedChannelRef = useRef<ChannelForm | null>(null);
   // The stored `other` value and typed override as loaded; the form field shows their effective value.
@@ -310,6 +312,7 @@ export const useChannelForm = () => {
         }
 
         setLoadedChannelType(channelType);
+        setLiveWebhookSecretStored(data.live_webhook_secret_set === true);
         storedOtherRef.current = snapshotStoredOther(channelType, storedOther, config);
         loadedChannelRef.current = formData;
         reset(formData);
@@ -633,10 +636,12 @@ export const useChannelForm = () => {
       const config = removeOtherOverrides(getValues('config'));
       // The Azure Speech endpoint belongs to the Azure type only.
       delete config.azure_speech_endpoint;
+      // The webhook secret belongs to the OpenAI account of the former type.
+      config.live_webhook_secret = liveWebhookSecretStored ? null : '';
       setValue('config', config as ChannelFormInput['config']);
       setPendingTypeChange(null);
     }
-  }, [pendingTypeChange, setValue, getValues]);
+  }, [pendingTypeChange, setValue, getValues, liveWebhookSecretStored]);
 
   /**
    * Cancels a pending type change and reverts the selection.
@@ -725,6 +730,7 @@ export const useChannelForm = () => {
     allEndpoints,
     formInitialized,
     loadedChannelType,
+    liveWebhookSecretStored,
     normalizedChannelType,
     watchType,
     watchConfig,

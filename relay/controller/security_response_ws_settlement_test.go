@@ -122,8 +122,8 @@ func wsSettlementGateway(t *testing.T, upstream *wsScriptedUpstream) (*httptest.
 	return gateway, requestID, done
 }
 
-// wsSettlementSetup resets the durable ledger, enables consume logs, and
-// captures every Responses settlement. It returns the captured settlements.
+// wsSettlementSetup resets the durable ledger, enables consume logs, shortens the
+// wait for turns whose caller has left, and captures every Responses settlement. It returns the captured settlements.
 func wsSettlementSetup(t *testing.T) func() []billing.QuotaConsumeDetail {
 	t.Helper()
 	billingAccountingSetup(t, wsSettlementBalance)
@@ -132,6 +132,7 @@ func wsSettlementSetup(t *testing.T) func() []billing.QuotaConsumeDetail {
 	t.Cleanup(func() { config.BatchUpdateEnabled = oldBatch })
 	config.SetLogConsumeEnabled(true)
 	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	limitWSDrain(t, 200*time.Millisecond)
 	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", fallbackUserID).Update("quota", wsSettlementBalance).Error)
 	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", fallbackTokenID).Updates(map[string]any{"remain_quota": wsSettlementBalance, "used_quota": 0, "unlimited_quota": false}).Error)
 	var mu sync.Mutex
@@ -283,7 +284,15 @@ func TestSecurityResponseWSNonTerminalOwnership(t *testing.T) {
 			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"gpt-4o-mini","input":"hello"}`)))
 			wsReadN(t, conn, 1)
 			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"gpt-4o-mini","previous_response_id":"`+parentID+`","input":"continue"}`)))
-			tail := wsReadUntilClosed(t, conn)
+			var tail []string
+			if tc.continuable {
+				tail = wsReadUntilClosed(t, conn)
+			} else {
+				_, refusal, readErr := conn.ReadMessage()
+				require.NoError(t, readErr, "only the turn is refused")
+				require.Contains(t, string(refusal), `"code":"previous_response_not_found"`)
+				require.NoError(t, conn.Close())
+			}
 			wsAwaitHandler(t, done)
 
 			frames := upstream.received()
@@ -297,7 +306,6 @@ func TestSecurityResponseWSNonTerminalOwnership(t *testing.T) {
 				return
 			}
 			require.Len(t, frames, 1, "unfinished work must not be continued on the same socket")
-			require.Empty(t, tail, "the continuation must be refused before any provider reply")
 			require.Error(t, getErr, "unfinished work must not receive a durable binding")
 		})
 	}

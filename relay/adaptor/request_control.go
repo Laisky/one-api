@@ -56,3 +56,11 @@ func UnbillableRequestControlMessage(err error) (string, bool) {
 	}
 	return marked.err.Error(), true
 }
+
+// UnsupportedTool returns the refusal of a tool the upstream API has no equivalent
+// for. Parameters: toolType is the type as the caller spelled it. Returns: the
+// marked HTTP 400 error naming the tool.
+func UnsupportedTool(toolType string) error {
+	return UnbillableRequestControl(errors.Errorf(
+		"tool %q is not supported by the upstream API of this channel; remove it or use a model whose provider offers it", toolType))
+}

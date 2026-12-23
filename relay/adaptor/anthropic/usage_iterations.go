@@ -1,213 +1,204 @@
 package anthropic
 
 import (
+	"cmp"
 	"encoding/json"
-	"math"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/one-api/relay/model"
+)
+
+// Iteration kinds with their own accounting rules. Every other kind is part of
+// the root counters.
+const (
+	// iterationCompaction summarizes a closed context outside the root counters.
+	iterationCompaction = "compaction"
+	// iterationAdvisor is a sub-inference on the advisor tool's own model,
+	// never part of the root counters.
+	iterationAdvisor = "advisor_message"
+	// iterationFallback is the attempt of a fallback model that produced the
+	// returned message; the root counters then describe that model only.
+	iterationFallback = "fallback_message"
 )
 
 // httpUsageIteration keeps one chronological cumulative iteration receipt.
-// Parameters: kind identifies the provider iteration and receipt retains counters.
+// Parameters: kind identifies the provider iteration, model the model that ran
+// it when reported, and receipt retains counters.
 // This private value has no public serialization or caller-controlled authority.
 type httpUsageIteration struct {
 	kind    string
+	model   string
 	receipt httpUsageReceipt
-	// updated records presence in this snapshot rather than inherited counters.
-	updated httpUsageUpdate
+	// updated holds the counters of this snapshot without the inherited ones.
+	updated usageCounters
 }
 
-// sumHTTPUsageIterations validates and sums one canonical cumulative snapshot.
+// decodeHTTPUsageIterations validates one canonical cumulative snapshot.
 // Parameters: raw is usage.iterations and previous retains partial indexed fields.
-// Returns: canonical totals, independent iteration states, or an atomic error.
-// Anthropic's compaction-threshold usage contract includes both compaction and
-// message iterations; adding root totals would bill message work a second time.
+// Returns: independent iteration states, or an error without partial results.
 // https://platform.claude.com/docs/en/build-with-claude/compaction-threshold#understanding-usage
-func sumHTTPUsageIterations(raw json.RawMessage, previous []httpUsageIteration) (httpUsageReceipt, []httpUsageIteration, error) {
+func decodeHTTPUsageIterations(raw json.RawMessage, previous []httpUsageIteration) ([]httpUsageIteration, error) {
 	var entries []json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil {
-		return httpUsageReceipt{}, nil, errors.Wrap(err, "decode Claude usage iterations")
-	}
-	if len(entries) == 0 {
-		return httpUsageReceipt{}, nil, errors.New("Claude usage iterations has no counters")
+		return nil, errors.Wrap(err, "decode Claude usage iterations")
 	}
 	states := make([]httpUsageIteration, len(entries))
+	receipts := make([]usageCounters, len(entries))
 	for index, rawEntry := range entries {
 		var entry struct {
-			Type string `json:"type"`
+			Type  string `json:"type"`
+			Model string `json:"model"`
 			httpUsageUpdate
 		}
 		if err := json.Unmarshal(rawEntry, &entry); err != nil {
-			return httpUsageReceipt{}, nil, errors.Wrapf(err, "decode Claude usage iteration %d", index)
+			return nil, errors.Wrapf(err, "decode Claude usage iteration %d", index)
 		}
 		if entry.Type == "" {
-			return httpUsageReceipt{}, nil, errors.Errorf("Claude usage iteration %d has no type", index)
+			return nil, errors.Errorf("Claude usage iteration %d has no type", index)
 		}
-		state := httpUsageIteration{kind: entry.Type, updated: entry.httpUsageUpdate}
-		if index < len(previous) && previous[index].kind == entry.Type {
+		state := httpUsageIteration{kind: entry.Type, model: entry.Model, updated: entry.counters()}
+		if index < len(previous) && previous[index].kind == entry.Type &&
+			(entry.Model == "" || previous[index].model == "" || previous[index].model == entry.Model) {
 			state.receipt = previous[index].receipt
+			state.model = cmp.Or(state.model, previous[index].model)
 		}
-		if err := state.receipt.applyCounters(entry.httpUsageUpdate); err != nil {
-			return httpUsageReceipt{}, nil, errors.Wrapf(err, "Claude usage iteration %d", index)
+		if err := state.receipt.applyUpdate(entry.httpUsageUpdate); err != nil {
+			return nil, errors.Wrapf(err, "Claude usage iteration %d", index)
 		}
-		if state.receipt.input == nil || state.receipt.output == nil {
-			return httpUsageReceipt{}, nil, errors.Errorf("Claude usage iteration %d has incomplete token counters", index)
+		if !state.receipt.complete() {
+			return nil, errors.Errorf("Claude usage iteration %d has incomplete token counters", index)
 		}
-		states[index] = state
+		states[index], receipts[index] = state, state.receipt.usageCounters
 	}
-	receipts := make([]httpUsageReceipt, len(states))
-	for index, state := range states {
-		receipts[index] = state.receipt
+	// The billed total of a response is the sum of all its iterations.
+	if _, err := sumUsageCounters(receipts); err != nil {
+		return nil, err
 	}
-	total, err := sumHTTPUsageReceipts(receipts)
-	if err != nil {
-		return httpUsageReceipt{}, nil, err
-	}
-	return total, states, nil
+	return states, nil
 }
 
-// addHTTPUsageIterationCounter sums a present nonnegative count with overflow checks.
-// Parameters: target owns the running total and value is a verified counter.
-// Returns: an error without changing target when the canonical sum would overflow.
-func addHTTPUsageIterationCounter(target **int, value *int) error {
-	if value == nil {
-		return nil
-	}
-	previous := 0
-	if *target != nil {
-		previous = **target
-	}
-	if *value < 0 || *value > math.MaxInt-previous {
-		return errors.New("Claude usage iteration total overflows")
-	}
-	sum := previous + *value
-	*target = &sum
-	return nil
-}
-
-// sumHTTPUsageIterationComponent selects compaction or non-compaction receipts.
-// Parameters: states are verified indexed receipts and compaction selects the
-// component. Returns: exact summed counters or an error without modifying states.
-func sumHTTPUsageIterationComponent(states []httpUsageIteration, compaction bool) (httpUsageReceipt, error) {
-	var receipts []httpUsageReceipt
-	for _, state := range states {
-		if (state.kind == "compaction") == compaction {
-			receipts = append(receipts, state.receipt)
+// fallbackAnswerModel returns the model whose fallback attempt produced the
+// returned message. Parameters: states are the reported iterations. Returns: the
+// model, or an empty string when no fallback answered.
+func fallbackAnswerModel(states []httpUsageIteration) string {
+	for _, state := range slices.Backward(states) {
+		if state.kind == iterationFallback {
+			return state.model
 		}
 	}
-	return sumHTTPUsageReceipts(receipts)
+	return ""
 }
 
-// sumHTTPUsageReceipts adds independent token and cache receipts exactly once.
-// Parameters: receipts contain already validated counters and TTL splits.
-// Returns: canonical totals, normalizing aggregate-only writes to the existing
-// five-minute default, or an error before exposing an overflowing sum.
-func sumHTTPUsageReceipts(receipts []httpUsageReceipt) (httpUsageReceipt, error) {
-	input, output := 0, 0
-	total := httpUsageReceipt{input: &input, output: &output}
+// inRootCounters reports whether the provider sums iteration into the root usage
+// counters. Compaction and advisor work never is, and once a fallback model
+// answered the root describes only that model's attempt.
+// Parameters: answer is the fallbackAnswerModel of the response.
+func (i httpUsageIteration) inRootCounters(answer string) bool {
+	switch i.kind {
+	case iterationCompaction, iterationAdvisor:
+		return false
+	default:
+		return answer == "" || i.model == "" || model.SameProviderModel(i.model, answer)
+	}
+}
+
+// sumUsageCounters adds independent receipts exactly once. Parameters: receipts hold
+// verified counters. Returns: the totals with the cache writes by lifetime only, or an
+// error for an overflowing sum.
+func sumUsageCounters(receipts []usageCounters) (usageCounters, error) {
+	total := usageCounters{input: new(0), output: new(0)}
 	for _, receipt := range receipts {
-		for _, pair := range [][2]**int{
-			{&total.input, &receipt.input},
-			{&total.output, &receipt.output},
-			{&total.cached, &receipt.cached},
-		} {
-			if err := addHTTPUsageIterationCounter(pair[0], *pair[1]); err != nil {
-				return httpUsageReceipt{}, err
+		if receipt.write5m == nil && receipt.write1h == nil {
+			receipt.write5m = receipt.creation
+		}
+		receipt.creation = nil
+		target := total.all()
+		for index, value := range receipt.all() {
+			if *value == nil {
+				continue
 			}
-		}
-		write5m, write1h := receipt.write5m, receipt.write1h
-		if write5m == nil && write1h == nil {
-			write5m = receipt.creation
-		}
-		if err := addHTTPUsageIterationCounter(&total.write5m, write5m); err != nil {
-			return httpUsageReceipt{}, err
-		}
-		if err := addHTTPUsageIterationCounter(&total.write1h, write1h); err != nil {
-			return httpUsageReceipt{}, err
+			sum := deref(*target[index]) + **value
+			if sum < 0 {
+				return usageCounters{}, errors.New("Claude usage iteration total overflows")
+			}
+			*target[index] = &sum
 		}
 	}
-	if err := total.applyCounters(httpUsageUpdate{}); err != nil {
-		return httpUsageReceipt{}, err
-	}
-	return total, nil
+	return total.updated(usageCounters{})
 }
 
 // latestHTTPUsageIterationBaseline seeds a single message iteration from root evidence.
 // Parameters: previous holds indexed receipts and ordinary is the latest verified
-// non-compaction aggregate. Returns: an independent slice, mapping root counters
-// only when exactly one message component exists; multiple components stay separate.
+// root aggregate. Returns: an independent slice, mapping root counters only when
+// exactly one iteration is part of them; multiple components stay separate.
 func latestHTTPUsageIterationBaseline(previous []httpUsageIteration, ordinary httpUsageReceipt) []httpUsageIteration {
-	states := append([]httpUsageIteration(nil), previous...)
-	messageIndex := -1
+	states := slices.Clone(previous)
+	answer := fallbackAnswerModel(states)
+	rootIndex := -1
 	for index, state := range states {
-		if state.kind == "compaction" {
+		if !state.inRootCounters(answer) {
 			continue
 		}
-		if messageIndex >= 0 {
+		if rootIndex >= 0 {
 			return states
 		}
-		messageIndex = index
+		rootIndex = index
 	}
-	if messageIndex >= 0 {
-		states[messageIndex].receipt = ordinary
+	if rootIndex >= 0 {
+		states[rootIndex].receipt = ordinary
 	}
 	return states
 }
 
-// applyHTTPUsageIterationComponent overlays explicitly reported message counters.
-// Parameters: ordinary retains cumulative root evidence, states carry current
-// indexed field presence and total contains verified indexed sums. Returns: an
-// atomic error for contradictions without treating inherited fields as new data.
-func applyHTTPUsageIterationComponent(ordinary *httpUsageReceipt, states []httpUsageIteration, total httpUsageReceipt) error {
-	update := httpUsageUpdate{}
+// applyIterations overlays the root counters with the sum of the iterations that they
+// describe. Parameters: states are the iterations of a snapshot and root the root counters
+// of the same snapshot, which win where they are larger than the sum. Returns: an error for
+// a contradiction, which leaves the receipt as it was. Counters that the iterations
+// inherited are not new data.
+func (r *httpUsageReceipt) applyIterations(states []httpUsageIteration, root usageCounters) error {
+	answer := fallbackAnswerModel(states)
+	var included []usageCounters
+	var update usageCounters
 	for _, state := range states {
-		if state.kind == "compaction" {
-			continue
-		}
-		present := state.updated
-		if present.Input != nil {
-			update.Input = total.input
-		}
-		if present.Output != nil {
-			update.Output = total.output
-		}
-		if present.Cached != nil {
-			update.Cached = total.cached
-		}
-		if present.Creation != nil {
-			creation := 0
-			if total.write5m != nil {
-				creation += *total.write5m
-			}
-			if total.write1h != nil {
-				creation += *total.write1h
-			}
-			update.Creation = &creation
-		}
-		if present.CacheCreation != nil {
-			if update.CacheCreation == nil {
-				update.CacheCreation = &struct {
-					Write5m *int `json:"ephemeral_5m_input_tokens"`
-					Write1h *int `json:"ephemeral_1h_input_tokens"`
-				}{}
-			}
-			if present.CacheCreation.Write5m != nil {
-				update.CacheCreation.Write5m = total.write5m
-			}
-			if present.CacheCreation.Write1h != nil {
-				update.CacheCreation.Write1h = total.write1h
-			}
+		if state.inRootCounters(answer) {
+			included = append(included, state.receipt.usageCounters)
+			update.merge(state.updated)
 		}
 	}
-	next := *ordinary
-	// A new explicit TTL split replaces the older aggregate baseline. Omitted
-	// splits and repeated aggregate-only updates still retain verified TTLs.
-	if update.CacheCreation != nil && update.Creation == nil {
-		next.creation = nil
-	}
-	if err := next.applyCounters(update); err != nil {
+	total, err := sumUsageCounters(included)
+	if err != nil {
 		return err
 	}
-	*ordinary = next
+	total.creation = new(deref(total.write5m) + deref(total.write1h))
+	if deref(root.input) > deref(total.input) {
+		update.input = nil
+	}
+	if deref(root.output) > deref(total.output) {
+		update.output = nil
+	}
+	if deref(root.cached) > deref(total.cached) {
+		update.cached = nil
+	}
+	if deref(root.creation) > *total.creation {
+		update.creation, update.write5m, update.write1h = nil, nil, nil
+	}
+	sums := total.all()
+	for index, value := range update.all() {
+		if *value != nil {
+			*value = *sums[index]
+		}
+	}
+	counters := r.usageCounters
+	// A new explicit TTL split replaces the older aggregate baseline. Omitted
+	// splits and repeated aggregate-only updates still retain verified TTLs.
+	if update.creation == nil && (update.write5m != nil || update.write1h != nil) {
+		counters.creation = nil
+	}
+	if counters, err = counters.updated(update); err != nil {
+		return err
+	}
+	r.usageCounters = counters
 	return nil
 }

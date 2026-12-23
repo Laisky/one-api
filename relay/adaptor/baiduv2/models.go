@@ -15,8 +15,14 @@ var ModelRatios = adaptor.JoinModelCatalogs(deepseekModels(), ernieModels(), glm
 // ModelList retains the existing channel discovery interface.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
-// BaiduV2ToolingDefaults retains this provider's separately metered tool defaults.
-var BaiduV2ToolingDefaults = adaptor.ChannelToolConfig{}
+// BaiduV2ToolingDefaults holds Qianfan's price of one web search. Its two price pages
+// say CNY 0.005 and 0.004; the higher one applies.
+// Source checked 2026-12-21: https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya
+var BaiduV2ToolingDefaults = adaptor.ChannelToolConfig{
+	Pricing: map[string]adaptor.ToolPricingConfig{
+		"web_search": {UsdPerCall: 0.005 / float64(ratio.ExchangeRateRmb)},
+	},
+}
 
 // nativeRate converts a CNY per-million input-unit price into billing ratios.
 // It accepts the published amount and returns the existing float64 calculation,

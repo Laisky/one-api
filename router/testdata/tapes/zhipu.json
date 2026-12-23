@@ -1,0 +1,2311 @@
+{
+ "chat": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"Hi\",\"reasoning_content\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple, clear instruction. I should just say \\\"Hi\\\" with nothing else added.\",\"role\":\"assistant\"}}],\"created\":1797985969,\"id\":\"202612230832488bec80e0bcf54f2a\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"202612230832488bec80e0bcf54f2a\",\"usage\":{\"completion_tokens\":34,\"completion_tokens_details\":{\"reasoning_tokens\":32},\"prompt_tokens\":17,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":51}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"reasoning\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple, clear instruction. I should just say \\\"Hi\\\" with nothing else added.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":34,\"total_tokens\":51,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":32,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"202612230832488bec80e0bcf54f2a\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"glm-5.3-flash\"}"
+    ]
+   }
+  ]
+ },
+ "chat_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_tokens": 800
+    },
+    "status": 400,
+    "type": "",
+    "lines": [
+     "{\"error\":{\"code\":\"1211\",\"message\":\"模型不存在，请检查模型代码。\"}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 400,
+    "lines": [
+     "{\"error\":{\"message\":\"模型不存在，请检查模型代码。 (id1)\",\"type\":\"\",\"param\":\"\",\"code\":\"1211\"}}"
+    ]
+   }
+  ]
+ },
+ "chat_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" user\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" has\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" asked\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" me\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" to\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" reply\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" exactly\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" This\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" is\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" a\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" simple\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\",\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" harmless\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" request\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" I\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" should\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" just\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" reply\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" exactly\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" what\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" they\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" asked\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" for\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" —\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" the\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" word\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" nothing\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" else\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":1797985971,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":43,\"total_tokens\":60,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":41}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" user\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" has\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" asked\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" me\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" to\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" reply\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" exactly\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" This\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" is\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" a\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" simple\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\",\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" harmless\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" request\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" I\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" should\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" just\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" reply\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" exactly\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" what\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" they\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" asked\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" for\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" —\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" the\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" word\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" nothing\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" else\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083251c4fbd2137d804718\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":43,\"total_tokens\":60,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":41}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"202612230832527d4c115085a1439d\",\"created\":1797985973,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"call_5fcb99a82b784cb38ad2ddfa\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230832527d4c115085a1439d\",\"created\":1797985973,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":12,\"total_tokens\":184,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":1}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_5fcb99a82b784cb38ad2ddfa",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         },
+         "index": 0
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_5fcb99a82b784cb38ad2ddfa"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" tool\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" returned\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"21\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" sky\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" One\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" short\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" sentence\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"It\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"'s\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" \"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"21\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" in\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" Paris.\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":1797985974,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":198,\"completion_tokens\":26,\"total_tokens\":224,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":15}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"202612230832527d4c115085a1439d\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"id1\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230832527d4c115085a1439d\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":12,\"total_tokens\":184,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":1}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" tool\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" returned\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"21\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" sky\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" One\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" short\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" sentence\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"It\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"'s\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" \"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"21\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" in\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" Paris.\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083253db85d9fb89714977\",\"created\":0,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":198,\"completion_tokens\":26,\"total_tokens\":224,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":15}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"message\":{\"content\":\"\",\"reasoning_content\":\"The user wants the weather in Paris. I'll call the get_weather tool with city \\\"Paris\\\", then answer in one short sentence.\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"name\":\"get_weather\"},\"id\":\"call_-6961338003297923438\",\"index\":0,\"type\":\"function\"}]}}],\"created\":1797985976,\"id\":\"20261223083255516c3181f93347bb\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"20261223083255516c3181f93347bb\",\"usage\":{\"completion_tokens\":39,\"completion_tokens_details\":{\"reasoning_tokens\":28},\"prompt_tokens\":172,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":211}}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_-6961338003297923438",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         },
+         "index": 0
+        }
+       ],
+       "reasoning_content": "The user wants the weather in Paris. I'll call the get_weather tool with city \"Paris\", then answer in one short sentence."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_-6961338003297923438"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"It's 21°C and clear in Paris.\",\"role\":\"assistant\"}}],\"created\":1797985977,\"id\":\"202612230832564c878fe390d24b8e\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"202612230832564c878fe390d24b8e\",\"usage\":{\"completion_tokens\":12,\"completion_tokens_details\":{\"reasoning_tokens\":1},\"prompt_tokens\":225,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":237}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"id1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"index\":0}],\"reasoning\":\"The user wants the weather in Paris. I'll call the get_weather tool with city \\\"Paris\\\", then answer in one short sentence.\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":39,\"total_tokens\":211,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":28,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"20261223083255516c3181f93347bb\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"glm-5.3-flash\"}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's 21°C and clear in Paris.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":225,\"completion_tokens\":12,\"total_tokens\":237,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":1,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"202612230832564c878fe390d24b8e\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"glm-5.3-flash\"}"
+    ]
+   }
+  ]
+ },
+ "messages": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"Hi\",\"reasoning_content\":\"The user has asked me to reply with exactly \\\"Hi\\\". This is a simple request. I should just comply.\",\"role\":\"assistant\"}}],\"created\":1797985979,\"id\":\"20261223083258cb40c5735ec54ead\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"20261223083258cb40c5735ec54ead\",\"usage\":{\"completion_tokens\":26,\"completion_tokens_details\":{\"reasoning_tokens\":24},\"prompt_tokens\":17,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":43}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"20261223083258cb40c5735ec54ead\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"glm-5.3-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"The user has asked me to reply with exactly \\\"Hi\\\". This is a simple request. I should just comply.\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"Hi\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":17,\"output_tokens\":26}}"
+    ]
+   }
+  ]
+ },
+ "messages_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_tokens": 800
+    },
+    "status": 400,
+    "type": "",
+    "lines": [
+     "{\"error\":{\"code\":\"1211\",\"message\":\"模型不存在，请检查模型代码。\"}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 400,
+    "lines": [
+     "{\"error\":{\"message\":\"模型不存在，请检查模型代码。 (id1)\",\"type\":\"\",\"param\":\"\",\"code\":\"1211\"}}"
+    ]
+   }
+  ]
+ },
+ "messages_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" user\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" has\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" asked\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" me\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" to\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" reply\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" exactly\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" This\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" is\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" a\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" simple\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\",\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" instruction\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" I\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" should\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" just\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" respond\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" nothing\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" else\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" -\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" no\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" extra\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" punctuation\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" beyond\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" what\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"'s\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" specified\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\",\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" no\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" additional\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" text\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\\n\\n\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" instruction\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" says\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"ex\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"actly\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\":\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" -\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" so\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" my\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" response\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" should\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" be\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" precisely\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" the\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" word\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330019f2b79d83224edd\",\"created\":1797985980,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":68,\"total_tokens\":85,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":66}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"glm-5.3-flash\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":12,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"signature\":\"\",\"thinking\":\"\",\"type\":\"thinking\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" user\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" has\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" asked\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" me\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" to\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" reply\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" with\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" exactly\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" \\\"\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"Hi\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"\\\".\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" This\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" is\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" a\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" simple\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\",\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" clear\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" instruction\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\".\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" I\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" should\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" just\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" respond\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" with\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" \\\"\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"Hi\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"\\\"\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" and\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" nothing\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" else\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" -\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" no\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" extra\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" punctuation\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" beyond\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" what\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"'s\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" specified\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\",\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" no\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" additional\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" text\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\".\\n\\n\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" instruction\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" says\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" \\\"\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"ex\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"actly\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\":\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" Hi\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"\\\"\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" -\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" so\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" my\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" response\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" should\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" be\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" precisely\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" the\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" word\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" \\\"\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"Hi\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"\\\".\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":1,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"Hi\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":1,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":17,\"output_tokens\":68}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"20261223083302623778b594d341fc\",\"created\":1797985982,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"call_46df6ad39a564681834cbeb1\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083302623778b594d341fc\",\"created\":1797985982,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":12,\"total_tokens\":184,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":1}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_46df6ad39a564681834cbeb1",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_46df6ad39a564681834cbeb1"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" tool\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" returned\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"21\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" skies\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" One\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" short\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" sentence\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"It\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"'s\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" \"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"21\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" in\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" Paris\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"2026122308330311cf6f0bec124a69\",\"created\":1797985983,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":198,\"completion_tokens\":26,\"total_tokens\":224,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":15}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"glm-5.3-flash\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":67,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"id\":\"id2\",\"input\":{},\"name\":\"get_weather\",\"type\":\"tool_use\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"partial_json\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":172,\"output_tokens\":12}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"glm-5.3-flash\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":147,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"signature\":\"\",\"thinking\":\"\",\"type\":\"thinking\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"The\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" tool\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" returned\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" \",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"21\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"°C\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" and\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" clear\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" skies\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\".\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" One\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" short\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" sentence\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\".\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":1,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"It\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"'s\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" clear\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" and\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" \",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"21\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"°C\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" in\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" Paris\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\".\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":1,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":198,\"output_tokens\":26}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"message\":{\"content\":\"\",\"reasoning_content\":\"The user wants the weather in Paris. I'll call the tool, then answer in one short sentence.\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"name\":\"get_weather\"},\"id\":\"call_-6961337487901846898\",\"index\":0,\"type\":\"function\"}]}}],\"created\":1797985986,\"id\":\"202612230833051875986aefe7449b\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"202612230833051875986aefe7449b\",\"usage\":{\"completion_tokens\":33,\"completion_tokens_details\":{\"reasoning_tokens\":22},\"prompt_tokens\":172,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":205}}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_-6961337487901846898",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ],
+       "reasoning_content": "The user wants the weather in Paris. I'll call the tool, then answer in one short sentence."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_-6961337487901846898"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"It's clear and 21°C in Paris right now.\",\"role\":\"assistant\"}}],\"created\":1797985987,\"id\":\"20261223083306738039140e154ec5\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"20261223083306738039140e154ec5\",\"usage\":{\"completion_tokens\":14,\"completion_tokens_details\":{\"reasoning_tokens\":1},\"prompt_tokens\":219,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":233}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"202612230833051875986aefe7449b\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"glm-5.3-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"The user wants the weather in Paris. I'll call the tool, then answer in one short sentence.\",\"signature\":\"\"},{\"type\":\"tool_use\",\"id\":\"id1\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"}}],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":172,\"output_tokens\":33}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"20261223083306738039140e154ec5\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"glm-5.3-flash\",\"content\":[{\"type\":\"text\",\"text\":\"It's clear and 21°C in Paris right now.\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":219,\"output_tokens\":14}}"
+    ]
+   }
+  ]
+ },
+ "responses": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"Hi\",\"reasoning_content\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less.\",\"role\":\"assistant\"}}],\"created\":1797985989,\"id\":\"20261223083308d0bcbc0256b54815\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"20261223083308d0bcbc0256b54815\",\"usage\":{\"completion_tokens\":21,\"completion_tokens_details\":{\"reasoning_tokens\":19},\"prompt_tokens\":17,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":38}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"glm-5.3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\" - nothing more, nothing less.\"}]},{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":17,\"output_tokens\":21,\"total_tokens\":38,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":19}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ },
+ "responses_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_tokens": 800
+    },
+    "status": 400,
+    "type": "",
+    "lines": [
+     "{\"error\":{\"code\":\"1211\",\"message\":\"模型不存在，请检查模型代码。\"}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 400,
+    "lines": [
+     "{\"error\":{\"message\":\"模型不存在，请检查模型代码。 (id1)\",\"type\":\"\",\"param\":\"\",\"code\":\"1211\"}}"
+    ]
+   }
+  ]
+ },
+ "responses_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" user\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" wants\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" me\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" to\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" reply\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" exactly\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" This\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" is\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" a\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" simple\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" instruction\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" I\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" should\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" just\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" output\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" nothing\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" else\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083310175004fe3d79412a\",\"created\":1797985990,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":31,\"total_tokens\":48,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":29}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"glm-5.3-flash\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"in_progress\",\"summary\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.added\n",
+     "data: {\"type\":\"response.reasoning_summary_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"The\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":4,\"item_id\":\"id2\",\"delta\":\" user\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\" wants\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":6,\"item_id\":\"id2\",\"delta\":\" me\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":7,\"item_id\":\"id2\",\"delta\":\" to\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":8,\"item_id\":\"id2\",\"delta\":\" reply\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":9,\"item_id\":\"id2\",\"delta\":\" with\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":10,\"item_id\":\"id2\",\"delta\":\" exactly\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":11,\"item_id\":\"id2\",\"delta\":\" \\\"\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":12,\"item_id\":\"id2\",\"delta\":\"Hi\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":13,\"item_id\":\"id2\",\"delta\":\"\\\".\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":14,\"item_id\":\"id2\",\"delta\":\" This\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":15,\"item_id\":\"id2\",\"delta\":\" is\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":16,\"item_id\":\"id2\",\"delta\":\" a\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":17,\"item_id\":\"id2\",\"delta\":\" simple\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":18,\"item_id\":\"id2\",\"delta\":\" instruction\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":19,\"item_id\":\"id2\",\"delta\":\".\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":20,\"item_id\":\"id2\",\"delta\":\" I\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":21,\"item_id\":\"id2\",\"delta\":\" should\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":22,\"item_id\":\"id2\",\"delta\":\" just\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":23,\"item_id\":\"id2\",\"delta\":\" output\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":24,\"item_id\":\"id2\",\"delta\":\" \\\"\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":25,\"item_id\":\"id2\",\"delta\":\"Hi\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":26,\"item_id\":\"id2\",\"delta\":\"\\\"\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":27,\"item_id\":\"id2\",\"delta\":\" with\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":28,\"item_id\":\"id2\",\"delta\":\" nothing\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":29,\"item_id\":\"id2\",\"delta\":\" else\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":30,\"item_id\":\"id2\",\"delta\":\".\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.done\n",
+     "data: {\"type\":\"response.reasoning_summary_text.done\",\"sequence_number\":31,\"item_id\":\"id2\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple instruction. I should just output \\\"Hi\\\" with nothing else.\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.done\n",
+     "data: {\"type\":\"response.reasoning_summary_part.done\",\"sequence_number\":32,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple instruction. I should just output \\\"Hi\\\" with nothing else.\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":33,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple instruction. I should just output \\\"Hi\\\" with nothing else.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple instruction. I should just output \\\"Hi\\\" with nothing else.\"}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":34,\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"id3\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":35,\"output_index\":1,\"item_id\":\"id3\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":36,\"output_index\":1,\"item_id\":\"id3\",\"delta\":\"Hi\",\"id\":\"id1\",\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":37,\"output_index\":1,\"item_id\":\"id3\",\"text\":\"Hi\",\"id\":\"id1\",\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":38,\"output_index\":1,\"item_id\":\"id3\",\"part\":{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"content_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":39,\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":40,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"glm-5.3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple instruction. I should just output \\\"Hi\\\" with nothing else.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to reply with exactly \\\"Hi\\\". This is a simple instruction. I should just output \\\"Hi\\\" with nothing else.\"}]},{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":17,\"output_tokens\":31,\"total_tokens\":48,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":29}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"The\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" user\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" wants\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" me\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" to\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" check\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" the\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" weather\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" in\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" Paris\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" using\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" the\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" tool\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\",\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" then\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" answer\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" in\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" one\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" short\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" sentence\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" Let\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" me\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" call\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" the\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" get\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"_weather\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" function\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" with\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" \\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Paris\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\\\"\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" as\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" the\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\" city\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"call_55aa463bcc34427985b7fd73\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"202612230833123778644189014387\",\"created\":1797985992,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"tool_calls\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":172,\"completion_tokens\":48,\"total_tokens\":220,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":37}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "55aa463bcc34427985b7fd73",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ],
+       "reasoning_content": "The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function with \"Paris\" as the city."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "55aa463bcc34427985b7fd73"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream;charset=UTF-8",
+    "lines": [
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"It\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"'s\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" currently\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" clear\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" and\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" \"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"21\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"°C\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" in\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" Paris\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\".\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"20261223083313b02768e574324f59\",\"created\":1797985993,\"object\":\"chat.completion.chunk\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":234,\"completion_tokens\":13,\"total_tokens\":247,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":1}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"glm-5.3-flash\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"in_progress\",\"summary\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.added\n",
+     "data: {\"type\":\"response.reasoning_summary_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"The\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":4,\"item_id\":\"id2\",\"delta\":\" user\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\" wants\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":6,\"item_id\":\"id2\",\"delta\":\" me\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":7,\"item_id\":\"id2\",\"delta\":\" to\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":8,\"item_id\":\"id2\",\"delta\":\" check\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":9,\"item_id\":\"id2\",\"delta\":\" the\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":10,\"item_id\":\"id2\",\"delta\":\" weather\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":11,\"item_id\":\"id2\",\"delta\":\" in\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":12,\"item_id\":\"id2\",\"delta\":\" Paris\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":13,\"item_id\":\"id2\",\"delta\":\" using\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":14,\"item_id\":\"id2\",\"delta\":\" the\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":15,\"item_id\":\"id2\",\"delta\":\" tool\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":16,\"item_id\":\"id2\",\"delta\":\",\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":17,\"item_id\":\"id2\",\"delta\":\" then\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":18,\"item_id\":\"id2\",\"delta\":\" answer\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":19,\"item_id\":\"id2\",\"delta\":\" in\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":20,\"item_id\":\"id2\",\"delta\":\" one\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":21,\"item_id\":\"id2\",\"delta\":\" short\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":22,\"item_id\":\"id2\",\"delta\":\" sentence\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":23,\"item_id\":\"id2\",\"delta\":\".\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":24,\"item_id\":\"id2\",\"delta\":\" Let\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":25,\"item_id\":\"id2\",\"delta\":\" me\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":26,\"item_id\":\"id2\",\"delta\":\" call\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":27,\"item_id\":\"id2\",\"delta\":\" the\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":28,\"item_id\":\"id2\",\"delta\":\" get\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":29,\"item_id\":\"id2\",\"delta\":\"_weather\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":30,\"item_id\":\"id2\",\"delta\":\" function\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":31,\"item_id\":\"id2\",\"delta\":\" with\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":32,\"item_id\":\"id2\",\"delta\":\" \\\"\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":33,\"item_id\":\"id2\",\"delta\":\"Paris\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":34,\"item_id\":\"id2\",\"delta\":\"\\\"\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":35,\"item_id\":\"id2\",\"delta\":\" as\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":36,\"item_id\":\"id2\",\"delta\":\" the\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":37,\"item_id\":\"id2\",\"delta\":\" city\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.delta\n",
+     "data: {\"type\":\"response.reasoning_summary_text.delta\",\"sequence_number\":38,\"item_id\":\"id2\",\"delta\":\".\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_text.done\n",
+     "data: {\"type\":\"response.reasoning_summary_text.done\",\"sequence_number\":39,\"item_id\":\"id2\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function with \\\"Paris\\\" as the city.\",\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.reasoning_summary_part.done\n",
+     "data: {\"type\":\"response.reasoning_summary_part.done\",\"sequence_number\":40,\"item_id\":\"id2\",\"part\":{\"type\":\"summary_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function with \\\"Paris\\\" as the city.\"},\"id\":\"id1\",\"output_index\":0,\"summary_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":41,\"item\":{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function with \\\"Paris\\\" as the city.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function with \\\"Paris\\\" as the city.\"}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":42,\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"in_progress\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"\"},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.added\n",
+     "data: {\"type\":\"response.required_action.added\",\"sequence_number\":43,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":44,\"output_index\":1,\"item_id\":\"id3\",\"delta\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":45,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"type\":\"response.function_call_arguments.done\",\"sequence_number\":46,\"output_index\":1,\"item_id\":\"id3\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":47,\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"completed\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":48,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.done\n",
+     "data: {\"type\":\"response.required_action.done\",\"sequence_number\":49,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":50,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"glm-5.3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function with \\\"Paris\\\" as the city.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants me to check the weather in Paris using the tool, then answer in one short sentence. Let me call the get_weather function with \\\"Paris\\\" as the city.\"}]},{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"completed\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}],\"usage\":{\"input_tokens\":172,\"output_tokens\":48,\"total_tokens\":220,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":37}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"glm-5.3-flash\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"It\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"id2\",\"delta\":\"'s\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"id2\",\"delta\":\" currently\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":6,\"item_id\":\"id2\",\"delta\":\" clear\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":7,\"item_id\":\"id2\",\"delta\":\" and\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":8,\"item_id\":\"id2\",\"delta\":\" \",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":9,\"item_id\":\"id2\",\"delta\":\"21\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":10,\"item_id\":\"id2\",\"delta\":\"°C\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":11,\"item_id\":\"id2\",\"delta\":\" in\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":12,\"item_id\":\"id2\",\"delta\":\" Paris\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":13,\"item_id\":\"id2\",\"delta\":\".\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":14,\"item_id\":\"id2\",\"text\":\"It's currently clear and 21°C in Paris.\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":15,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"It's currently clear and 21°C in Paris.\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":16,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"It's currently clear and 21°C in Paris.\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":17,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"glm-5.3-flash\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"It's currently clear and 21°C in Paris.\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":234,\"output_tokens\":13,\"total_tokens\":247,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":1}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"message\":{\"content\":\"\",\"reasoning_content\":\"The user wants the weather in Paris. I'll use the get_weather tool.\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"name\":\"get_weather\"},\"id\":\"call_-6961337831499231187\",\"index\":0,\"type\":\"function\"}]}}],\"created\":1797985996,\"id\":\"20261223083315999176a7229b492b\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"20261223083315999176a7229b492b\",\"usage\":{\"completion_tokens\":28,\"completion_tokens_details\":{\"reasoning_tokens\":17},\"prompt_tokens\":172,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":200}}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "-6961337831499231187",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ],
+       "reasoning_content": "The user wants the weather in Paris. I'll use the get_weather tool."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "-6961337831499231187"
+      }
+     ],
+     "model": "glm-5.3-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"The weather in Paris is clear with a temperature of 21°C.\",\"role\":\"assistant\"}}],\"created\":1797985997,\"id\":\"20261223083316f3bcd13dec874495\",\"model\":\"glm-5.3-flash\",\"object\":\"chat.completion\",\"request_id\":\"20261223083316f3bcd13dec874495\",\"usage\":{\"completion_tokens\":16,\"completion_tokens_details\":{\"reasoning_tokens\":1},\"prompt_tokens\":214,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":230}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"glm-5.3-flash\",\"output\":[{\"type\":\"reasoning\",\"id\":\"id2\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants the weather in Paris. I'll use the get_weather tool.\"}],\"summary\":[{\"type\":\"summary_text\",\"text\":\"The user wants the weather in Paris. I'll use the get_weather tool.\"}]},{\"type\":\"function_call\",\"id\":\"id3\",\"status\":\"completed\",\"call_id\":\"id3\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}],\"usage\":{\"input_tokens\":172,\"output_tokens\":28,\"total_tokens\":200,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":17}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id3\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"glm-5.3-flash\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"The weather in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":214,\"output_tokens\":16,\"total_tokens\":230,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":1}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ }
+}

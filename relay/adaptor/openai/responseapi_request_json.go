@@ -8,8 +8,8 @@ import (
 )
 
 // MarshalJSON serializes a ResponseAPIRequest with model-compatible reasoning
-// and sampling parameters. It returns the encoded JSON payload or the
-// serialization error without mutating the request or its shared slices.
+// and sampling parameters. It returns the encoded JSON payload or the serialization
+// error without mutating the request or its shared slices.
 func (request ResponseAPIRequest) MarshalJSON() ([]byte, error) {
 	type responseAPIRequestAlias ResponseAPIRequest
 

@@ -2,14 +2,13 @@ package controller
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/Laisky/one-api/relay/adaptor/jina"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/helper"
-	"github.com/Laisky/one-api/common/metrics"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -33,7 +31,6 @@ import (
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
-	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // RelayRerankHelper handles POST /v1/rerank requests using the dedicated DTO pipeline.
@@ -64,7 +61,7 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// operator free-search contract (per_call {}) prices each call at zero.
 	modelRatio, perCallBilling := resolveRerankUnitRate(rerankRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
 	modelConfig, _ := pricing.ResolveModelConfig(rerankRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
+	groupRatio := billedGroupFor(c, meta).Ratio
 
 	promptTokens := countRerankPromptTokens(ctx, rerankRequest)
 	if meta.ChannelType == channeltype.Jina {
@@ -92,23 +89,16 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 	preConsumedQuota, bizErr := preConsumeRerankQuota(c, totalQuota, meta)
 	if bizErr != nil {
-		// The returned error is logged once by the relay outcome at its
-		// status-derived level; this DEBUG line only adds admission context.
-		lg.Debug("preConsumeRerankQuota failed",
-			zap.Int("status_code", bizErr.StatusCode),
-			zap.String("err_msg", bizErr.Message))
+		logAdmissionFailure(c, "preConsumeRerankQuota", bizErr)
 		return bizErr
 	}
 	markPreConsumed(c, preConsumedQuota)
 	defer billingAuditSafetyNet(c)
-
-	provisionalLogId := recordProvisionalLog(c, meta, rerankRequest.Model, preConsumedQuota)
-	c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
+	c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, meta, rerankRequest.Model, preConsumedQuota))
 
 	adaptorImpl := relay.GetAdaptor(meta.APIType)
 	if adaptorImpl == nil {
 		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "invalid_api_type")
-		preConsumedQuota = 0
 		return openai.ErrorWrapper(errors.Errorf("invalid api type: %d", meta.APIType), "invalid_api_type", http.StatusBadRequest)
 	}
 	adaptorImpl.Init(meta)
@@ -119,148 +109,46 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return openai.ErrorWrapper(err, "convert_request_failed", http.StatusInternalServerError)
 	}
 
-	requestBodyBytes, _ := io.ReadAll(requestBody)
-	requestBody = bytes.NewBuffer(requestBodyBytes)
-
 	resp, err := adaptorImpl.DoRequest(c, meta, requestBody)
 	if err != nil {
-		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "do_request_failed")
+		settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
 		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
 
 	upstreamCapture := wrapUpstreamResponse(resp)
 
-	quotaId := c.GetInt(ctxkey.Id)
-	requestId := c.GetString(ctxkey.RequestId)
-	provisionalQuota := preConsumedQuota
-	if provisionalQuota == 0 && totalQuota > 0 {
-		provisionalQuota = totalQuota
-	}
-	if requestId != "" {
-		if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, provisionalQuota); err != nil {
-			lg.Warn("record provisional user request cost failed", zap.Error(err), zap.String("request_id", requestId))
-		}
-	}
-
+	recordRequestCost(c, cmp.Or(preConsumedQuota, max(totalQuota, 0)))
 	if isErrorHappened(meta, resp) {
-		recordUpstreamClientRejection(c, resp.StatusCode)
-		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "upstream_http_error")
-		if requestId != "" {
-			if err := recordZeroCostAfterFailure(c, quotaId, requestId); err != nil {
-				lg.Warn("update user request cost to zero failed", zap.Error(err))
-			}
+		if releaseRefusedAttempt(c, meta, resp, preConsumedQuota) {
+			clearProvisionalCost(c)
 		}
 		return RelayErrorHandlerWithContext(c, resp)
 	}
 
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 	usage, respErr := adaptorImpl.DoResponse(c, resp, meta)
-	if upstreamCapture != nil {
-		logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "rerank")
-	} else {
-		logUpstreamResponseFromBytes(lg, resp, nil, "rerank")
-	}
-	if respErr != nil {
-		if usage == nil {
-			scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "do_response_failed_without_usage")
-			if requestId != "" {
-				if err := recordZeroCostAfterFailure(c, quotaId, requestId); err != nil {
-					lg.Warn("update user request cost to zero failed", zap.Error(err))
-				}
-			}
-			return respErr
-		}
+	logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "rerank")
+	if respErr != nil && usage == nil {
+		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "do_response_failed_without_usage")
+		clearProvisionalCost(c)
+		return respErr
 	}
 
-	// Refund any pre-consumed quota that is safe to return (no-op on the
-	// forwarded success path). Do NOT zero preConsumedQuota here: postConsume
-	// settles via delta (quotaDelta = totalQuota - preConsumedQuota), so the
-	// kept pre-consume plus the delta equals exactly one charge. Zeroing it
-	// would make postConsume recharge the full totalQuota on top of the
-	// still-deducted pre-consume, double charging the user. Mirrors text.go.
-	// Successful dispatch retains its hold for the single final delta settlement below.
-
-	if usage != nil {
-		userIdStr := strconv.Itoa(meta.UserId)
-		username := c.GetString(ctxkey.Username)
-		if username == "" {
-			username = "unknown"
-		}
-		group := meta.Group
-		if group == "" {
-			group = "default"
-		}
-
-		apiFormat := c.GetString(ctxkey.APIFormat)
-		if apiFormat == "" {
-			apiFormat = "unknown"
-		}
-		apiType := relaymode.String(meta.Mode)
-		tokenId := strconv.Itoa(meta.TokenId)
-
-		metrics.Recorder().RecordRelayRequest(
-			meta.StartTime,
-			meta.ChannelId,
-			channeltype.IdToName(meta.ChannelType),
-			meta.ActualModelName,
-			userIdStr,
-			group,
-			tokenId,
-			apiFormat,
-			apiType,
-			true,
-			usage.PromptTokens,
-			usage.CompletionTokens,
-			0,
-		)
-
-		userBalance := float64(getUserQuotaFromContext(c))
-		metrics.Recorder().RecordUserMetrics(
-			userIdStr,
-			username,
-			group,
-			0,
-			usage.PromptTokens,
-			usage.CompletionTokens,
-			userBalance,
-		)
-
-		metrics.Recorder().RecordModelUsage(meta.ActualModelName, channeltype.IdToName(meta.ChannelType), time.Since(meta.StartTime))
-	}
-
-	markBillingReconciled(c)
-	runPostBillingWithTimeout(detachForBilling(c), "postBillingRerank", lg, postBillingTimeoutInfo{
-		userID:              meta.UserId,
-		channelID:           meta.ChannelId,
-		model:               rerankRequest.Model,
-		requestID:           requestId,
-		startTime:           meta.StartTime,
-		estimatedQuota:      func() float64 { return float64(totalQuota) },
-		guardTimeoutLog:     func() bool { return usage != nil },
-		logMessage:          "CRITICAL BILLING TIMEOUT",
-		includeElapsedField: true,
-	}, func(ctx context.Context) {
-		quota := postConsumeRerankQuota(ctx, usage, meta, rerankRequest, preConsumedQuota, totalQuota, modelRatio, groupRatio, perCallBilling)
-		if requestId != "" {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, quota); err != nil {
-				lg.Error("update user request cost failed", zap.Error(err), zap.String("request_id", requestId))
-			}
-		}
+	recordRelayUsage(c, meta, usage, true)
+	settleAttempt(c, meta, rerankRequest.Model, usage, respErr, float64(totalQuota), func(ctx context.Context) int64 {
+		return postConsumeRerankQuota(ctx, usage, meta, rerankRequest, preConsumedQuota, totalQuota, modelRatio, groupRatio, perCallBilling)
 	})
-
-	markResponseSettlement(c, usage, respErr)
 	return respErr
 }
 
+// getAndValidateRerankRequest reads the client's request from c. It returns the
+// normalized request or the reason it is refused.
 func getAndValidateRerankRequest(c *gin.Context) (*relaymodel.RerankRequest, error) {
 	rawBody, err := common.GetRequestBody(c)
 	if err != nil {
 		return nil, errors.Wrap(err, "get request body")
 	}
 
-	if err := validator.ValidateUnknownParametersWithContext(c, rawBody); err != nil {
-		return nil, errors.Wrap(err, "unknown parameter validation failed")
-	}
+	validator.LogUnknownParameters(c, rawBody)
 
 	rerankRequest := &relaymodel.RerankRequest{}
 	if err := common.UnmarshalBodyReusable(c, rerankRequest); err != nil {

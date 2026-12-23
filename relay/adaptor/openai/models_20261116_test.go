@@ -31,20 +31,18 @@ func TestGPT6CyberEffectivePricing(t *testing.T) {
 	for _, input := range []int{272_000, 272_001} {
 		for _, output := range []int{0, 128_000} {
 			effective := pricing.ResolveEffectivePricingForUsage(name, input, output, provider)
-			inRate, outRate, cacheRate := 20.0, 100.0, 2.0
+			inRate, outRate, cacheRate, writeRate, extendedRate := 20.0, 100.0, 2.0, 25.0, 50.0
 			if input > 272_000 {
-				inRate, outRate, cacheRate = 40, 150, 4
+				inRate, outRate, cacheRate, writeRate, extendedRate = 40, 150, 4, 50, 100
 			}
 			require.InDelta(t, inRate, effective.InputRatio/ratio.MilliTokensUsd, 1e-9)
 			require.InDelta(t, outRate, effective.OutputRatio/ratio.MilliTokensUsd, 1e-9)
 			require.InDelta(t, cacheRate, effective.CachedInputRatio/ratio.MilliTokensUsd, 1e-9)
-			if input <= 272_000 {
-				require.InDelta(t, 25, effective.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-9)
-			}
+			require.InDelta(t, writeRate, effective.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-9)
+			require.InDelta(t, extendedRate, effective.CacheWrite12hRatio/ratio.MilliTokensUsd, 1e-9)
 			require.Zero(t, effective.CacheWrite1hRatio, "12h writes must not be mislabeled as Claude 1h writes")
 		}
 	}
-	require.Zero(t, cfg.Tiers[0].CacheWrite5mRatio, "no guessed long-context cache-write tariff")
 	require.InDelta(t, 12.5, provider.GetModelRatio("gpt-5.6-cyber")/ratio.MilliTokensUsd, 1e-9)
 }
 

@@ -91,24 +91,24 @@ func TestVertexLiveVideoOutputTariffSettlesExactly(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, raw string
-		// exact is the published charge; legacy is today's charge with every
-		// VIDEO token at the cheapest unattributed-output (text) rate.
-		exact, legacy int64
+		// exact is the published charge; unpriced charges every VIDEO token at the
+		// dearest output rate, $12.00 for audio.
+		exact, unpriced int64
 	}{
 		// 100 x $0.75 + 1000 x $1.00 = $0.001075 = 537.5 quota, rounded up once.
-		// Legacy: 100 x $0.75 + 1000 x $4.50 = $0.004575 = 2287.5 quota.
+		// Unpriced: 100 x $0.75 + 1000 x $12.00 = $0.012075 = 6037.5 quota.
 		{"avatar only", `{"promptTokenCount":100,"responseTokenCount":1000,"totalTokenCount":1100,` +
 			`"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}],` +
-			`"responseTokensDetails":[{"modality":"VIDEO","tokenCount":1000}]}`, 538, 2288},
+			`"responseTokensDetails":[{"modality":"VIDEO","tokenCount":1000}]}`, 538, 6038},
 		// Adds 400 text-out tokens at $4.50: +$0.0018 = +900 quota.
 		{"text and avatar", `{"promptTokenCount":100,"responseTokenCount":1400,"totalTokenCount":1500,` +
 			`"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}],` +
-			`"responseTokensDetails":[{"modality":"TEXT","tokenCount":400},{"modality":"VIDEO","tokenCount":1000}]}`, 1438, 3188},
+			`"responseTokensDetails":[{"modality":"TEXT","tokenCount":400},{"modality":"VIDEO","tokenCount":1000}]}`, 1438, 6938},
 		// Avatar speech: 600 audio-out tokens at $12.00 = 3600 quota, plus 1000
 		// avatar tokens and the 100 text-in tokens.
 		{"speech and avatar", `{"promptTokenCount":100,"responseTokenCount":1600,"totalTokenCount":1700,` +
 			`"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}],` +
-			`"responseTokensDetails":[{"modality":"AUDIO","tokenCount":600},{"modality":"VIDEO","tokenCount":1000}]}`, 4138, 5888},
+			`"responseTokensDetails":[{"modality":"AUDIO","tokenCount":600},{"modality":"VIDEO","tokenCount":1000}]}`, 4138, 9638},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -126,7 +126,7 @@ func TestVertexLiveVideoOutputTariffSettlesExactly(t *testing.T) {
 			_, legacy := settleLiveReceiptForModel(t, vertexOperatorLiveModel, operator, tc.raw)
 			require.True(t, legacy.UnpricedUsage, "without the field the receipt stays flagged")
 			require.Contains(t, strings.Join(legacy.BillingIssues, "; "), "video output")
-			require.Equal(t, tc.legacy, legacy.TotalQuota, "without the field the charge is unchanged")
+			require.Equal(t, tc.unpriced, legacy.TotalQuota, "without the field the dearest output rate applies")
 		})
 	}
 }

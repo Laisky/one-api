@@ -23,7 +23,7 @@ func TestGPT61TerraReviewerRejectsPresentNonStringTTL(t *testing.T) {
 		{"tools_null", "{\"model\":\"gpt-6.1-terra\",\"input\":\"hi\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"A small lookup tool\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"prompt_cache_breakpoint\":{\"ttl\":null}}]}"},
 		{"prompt_null", "{\"model\":\"gpt-6.1-terra\",\"prompt\":{\"id\":\"pmpt_cache_test\",\"prompt_cache_breakpoint\":{\"ttl\":null}}}"},
 		{"tools_numeric", "{\"model\":\"gpt-6.1-terra\",\"input\":\"hi\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"A small lookup tool\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"prompt_cache_breakpoint\":{\"ttl\":3600}}]}"},
-		{"prompt_paid", "{\"model\":\"gpt-6.1-terra\",\"prompt\":{\"id\":\"pmpt_cache_test\",\"prompt_cache_breakpoint\":{\"ttl\":\"12h\"}}}"},
+		{"prompt_unpriced", "{\"model\":\"gpt-6.1-terra\",\"prompt\":{\"id\":\"pmpt_cache_test\",\"prompt_cache_breakpoint\":{\"ttl\":\"24h\"}}}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := []byte(tc.body)
@@ -37,7 +37,7 @@ func TestGPT61TerraReviewerRejectsPresentNonStringTTL(t *testing.T) {
 
 // TestGPT61TerraReviewerPreservesNonControlData distinguishes structural
 // provider cache controls from user-supplied tool schemas and prompt variables.
-// Valid default/30m cache controls must remain admissible.
+// Valid default/30m/12h cache controls must remain admissible.
 func TestGPT61TerraReviewerPreservesNonControlData(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -49,6 +49,7 @@ func TestGPT61TerraReviewerPreservesNonControlData(t *testing.T) {
 		{"input_empty_ttl", "{\"model\":\"gpt-6.1-terra\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\",\"prompt_cache_breakpoint\":{\"ttl\":\"\"}}]}]}"},
 		{"input_30m_casefold", "{\"model\":\"gpt-6.1-terra\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\",\"prompt_cache_breakpoint\":{\"ttl\":\" 30M \"}}]}]}"},
 		{"tools_30m", "{\"model\":\"gpt-6.1-terra\",\"input\":\"hi\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"A small lookup tool\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"prompt_cache_breakpoint\":{\"ttl\":\"30m\"}}]}"},
+		{"prompt_12h", "{\"model\":\"gpt-6.1-terra\",\"prompt\":{\"id\":\"pmpt_cache_test\",\"prompt_cache_breakpoint\":{\"ttl\":\"12h\"}}}"},
 		{"prompt_30m", "{\"model\":\"gpt-6.1-terra\",\"prompt\":{\"id\":\"pmpt_cache_test\",\"prompt_cache_breakpoint\":{\"ttl\":\"30m\"}}}"},
 		{"ordinary_text_literal", "{\"model\":\"gpt-6.1-terra\",\"input\":\"literal prompt_cache_breakpoint TTL 12h must not be interpreted\"}"},
 	} {
@@ -57,7 +58,7 @@ func TestGPT61TerraReviewerPreservesNonControlData(t *testing.T) {
 			var request openai.ResponseAPIRequest
 			require.NoError(t, json.Unmarshal(raw, &request))
 			_, _, _, err := normalizeResponseAPIRawBody(raw, &request, channeltype.OpenAI)
-			require.NoError(t, err, "valid data or audited 30m control was rejected")
+			require.NoError(t, err, "valid data or a priced cache lifetime was rejected")
 		})
 	}
 }
@@ -69,7 +70,7 @@ func TestGPT61TerraReviewerProviderIsolation(t *testing.T) {
 	for _, channel := range []int{channeltype.Azure, channeltype.OpenAICompatible, channeltype.Groq} {
 		var root map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(raw, &root))
-		changed, err := normalizeNativeOpenAIStandardTier(root, "gpt-6.1-terra", channel)
+		changed, err := normalizeNativeOpenAIControls(root, "gpt-6.1-terra", channel)
 		require.NoError(t, err)
 		require.False(t, changed)
 	}

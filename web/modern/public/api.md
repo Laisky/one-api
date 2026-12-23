@@ -14,9 +14,12 @@ Base URL: `https://oneapi.laisky.com`
 | `GET`    | `/v1/models`                  | Relay API key  | List models available to the relay key.                  |
 | `POST`   | `/v1/embeddings`              | Relay API key  | Create embedding vectors.                                |
 | `POST`   | `/v1/rerank`                  | Relay API key  | Rerank documents.                                        |
+| `POST`   | `/v1/decisions`               | Relay API key  | OpenAI Decisions API (native OpenAI channels only).      |
 | `POST`   | `/v1/images/generations`      | Relay API key  | Generate images.                                         |
 | `POST`   | `/v1/audio/transcriptions`    | Relay API key  | Transcribe audio.                                        |
 | `GET`    | `/v1/realtime`                | Relay API key  | Realtime websocket endpoint.                             |
+| `GET`    | `/v1/realtime/translations`   | Relay API key  | Realtime speech translation websocket endpoint.          |
+| `POST`   | `/v1/realtime/calls`          | Relay API key  | Start a Realtime call over WebRTC (SDP offer/answer).    |
 | `POST`   | `/mcp`                        | Relay API key  | MCP Streamable HTTP JSON-RPC endpoint.                   |
 
 ## Public Discovery

@@ -1,7 +1,6 @@
 package validator
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -10,98 +9,52 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// GetKnownParameters extracts all valid JSON parameter names from GeneralOpenAIRequest struct
+// GetKnownParameters returns the top-level JSON parameter names that the accepted
+// general and rerank request structs declare.
 func GetKnownParameters() map[string]bool {
-	knownParams := make(map[string]bool)
-	// Collect known parameters from multiple request structs that we accept
-	// This includes legacy/general OpenAI-style DTOs as well as rerank-specific DTO.
-	requestTypes := []reflect.Type{
-		reflect.TypeOf(model.GeneralOpenAIRequest{}),
-		reflect.TypeOf(model.RerankRequest{}),
-	}
-
-	for _, requestType := range requestTypes {
-		// Iterate through all fields
-		for i := 0; i < requestType.NumField(); i++ {
-			field := requestType.Field(i)
-
-			// Get the JSON tag
-			jsonTag := field.Tag.Get("json")
-			if jsonTag == "" || jsonTag == "-" {
-				continue
-			}
-
-			// Parse the JSON tag (format: "name,omitempty" or just "name")
-			tagParts := strings.Split(jsonTag, ",")
-			if len(tagParts) > 0 && tagParts[0] != "" {
-				paramName := tagParts[0]
-				knownParams[paramName] = true
+	known := make(map[string]bool)
+	for _, request := range []reflect.Type{
+		reflect.TypeFor[model.GeneralOpenAIRequest](),
+		reflect.TypeFor[model.RerankRequest](),
+	} {
+		for field := range request.Fields() {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if name != "" && name != "-" {
+				known[name] = true
 			}
 		}
 	}
-
-	return knownParams
+	return known
 }
 
-// ValidateUnknownParameters checks for unknown parameters in the raw JSON request.
-// Instead of rejecting requests with unknown parameters, it logs a warning and allows
-// the request to proceed. This ensures forward compatibility when upstream services
-// add new parameters that one-api hasn't explicitly added yet.
-//
-// Note: Unknown parameters will be dropped during deserialization since they're not
-// defined in the struct. If you need a new parameter to be passed through, add it
-// to the appropriate request struct (e.g., GeneralOpenAIRequest).
-func ValidateUnknownParameters(requestBody []byte) error {
-	unknownParams := findUnknownParameters(requestBody)
-	if len(unknownParams) > 0 {
-		// Log warning but don't reject the request
-		logger.FromContext(context.Background()).Warn("request contains unknown parameters that will be ignored",
-			zap.Strings("unknown_params", unknownParams),
-		)
+// LogUnknownParameters warns about top-level request parameters that one-api does
+// not know. They are not refused, so a parameter a provider adds keeps working on a
+// channel that receives the caller's own body; a converted request drops them.
+// Parameters: c carries the logger and the selected channel, whose Jina extensions
+// are excluded, and requestBody is the raw JSON body.
+func LogUnknownParameters(c *gin.Context, requestBody []byte) {
+	if unknown := filterJinaNativeParameters(c, findUnknownParameters(requestBody)); len(unknown) > 0 {
+		gmw.GetLogger(c).Warn("request contains parameters that one-api does not know; a channel that takes the original body still receives them",
+			zap.Strings("unknown_params", unknown))
 	}
-
-	return nil
 }
 
-// ValidateUnknownParametersWithContext logs unknown request parameters with
-// request context. Jina parameters recognized for the selected native endpoint
-// are excluded from the warning.
-func ValidateUnknownParametersWithContext(c *gin.Context, requestBody []byte) error {
-	unknownParams := filterJinaNativeParameters(c, findUnknownParameters(requestBody))
-	if len(unknownParams) > 0 {
-		lg := gmw.GetLogger(c)
-		lg.Warn("request contains unknown parameters that will be ignored",
-			zap.Strings("unknown_params", unknownParams),
-		)
-	}
-
-	return nil
-}
-
-// findUnknownParameters identifies parameters in the request body that are not
-// defined in the known request structs.
+// findUnknownParameters returns the top-level names of requestBody that no known
+// request struct declares, or nil when it is not a JSON object.
 func findUnknownParameters(requestBody []byte) []string {
-	// Parse the JSON to extract field names
-	var rawRequest map[string]any
-	if err := json.Unmarshal(requestBody, &rawRequest); err != nil {
-		// If JSON is invalid, let the normal validation handle it
+	var request map[string]json.RawMessage
+	if err := json.Unmarshal(requestBody, &request); err != nil {
 		return nil
 	}
-
-	// Get known parameters
-	knownParams := GetKnownParameters()
-
-	// Check for unknown parameters
-	var unknownParams []string
-	for paramName := range rawRequest {
-		if !knownParams[paramName] {
-			unknownParams = append(unknownParams, paramName)
+	known := GetKnownParameters()
+	var unknown []string
+	for name := range request {
+		if !known[name] {
+			unknown = append(unknown, name)
 		}
 	}
-
-	return unknownParams
+	return unknown
 }

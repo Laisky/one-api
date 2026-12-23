@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -21,19 +22,16 @@ var errResponseContinuationStoreUnavailable = errors.New("owned Responses parent
 // than authorizing paid provider work with an incremental-only allowance.
 var errResponseContinuationUnpriceable = errors.New("cannot safely price inherited Responses context; start a new request with complete input without previous_response_id")
 
-// responseContinuationTierPrompt augments a tier allowance with known inherited
-// provider context. Parameters: c identifies the owner-resolved gateway parent,
-// meta supplies the current provider/model, request holds the prepared upstream
-// handle, and incremental is the actual current-body counter. Returns: checked
-// inherited-plus-incremental input or a wrapped lookup/arithmetic error.
-// Active paid tiers fail closed when the saved parent cannot establish a budget;
-// callers bypass this lookup for non-tier contracts and authoritative free groups.
+// responseContinuationTierPrompt adds the stored context that request continues to
+// incremental, the counted input of its own body. Parameters: c names the gateway parent
+// whose ownership is established, meta is the attempt and request the prepared request with
+// the provider's response id. Returns: the whole input, or an error when the stored parent
+// does not establish it. It is the HTTP form of responseWSTurns.inheritedTokens.
 func responseContinuationTierPrompt(c *gin.Context, meta *metalib.Meta, request *openai.ResponseAPIRequest, incremental int) (int, error) {
-	if request == nil || request.PreviousResponseId == nil {
+	if request.PreviousResponseId == nil {
 		return incremental, nil
 	}
-	if c == nil || meta == nil || *request.PreviousResponseId == "" ||
-		!state.Enabled() || state.Store() == nil {
+	if *request.PreviousResponseId == "" || !state.Enabled() || state.Store() == nil {
 		return 0, errors.Wrap(errResponseContinuationUnpriceable, "continuation metadata or state is unavailable")
 	}
 	parentID := c.GetString(ctxNativeGatewayParent)
@@ -64,13 +62,11 @@ func responseContinuationTierPrompt(c *gin.Context, meta *metalib.Meta, request 
 		binding.UpstreamResponseID == "" || binding.UpstreamResponseID != *request.PreviousResponseId {
 		return 0, errors.Wrap(errResponseContinuationUnpriceable, "continuation parent pricing identity does not match")
 	}
-	// Keep HTTP and native WebSocket continuations on the same explicit
-	// inherited-usage validation contract.
-	inherited, err := responseTierInheritedTokens(parent.Usage)
+	inherited, err := responseTierInheritedTokens(parent.Usage, false)
 	if err != nil {
 		return 0, err
 	}
-	if incremental < 0 || inherited > int(^uint(0)>>1)-incremental {
+	if inherited > math.MaxInt-incremental {
 		return 0, errors.New("owned Responses continuation token budget overflows")
 	}
 	return inherited + incremental, nil

@@ -23,13 +23,13 @@ func rawReceiptJSONResponse(body io.ReadCloser) *http.Response {
 }
 
 // rawReceiptSettledUsage returns the usage the controller settles for a
-// non-stream attempt: DoResponse's result, or for a converted Claude body the
-// receipt published beside the deferred rendering. Parameters: t asserts, c is
+// non-stream attempt: DoResponse's result, or for a converted Claude body, which
+// comes without one, the receipt published beside the deferred rendering. Parameters: t asserts, c is
 // the request context, mode the client mode and usage the DoResponse result.
 // Returns: the settlement usage, which may be nil.
 func rawReceiptSettledUsage(t *testing.T, c *gin.Context, mode int, usage *model.Usage) *model.Usage {
 	t.Helper()
-	if mode != relaymode.ClaudeMessages {
+	if mode != relaymode.ClaudeMessages || usage != nil {
 		return usage
 	}
 	stored, ok := c.Get(ctxkey.ConvertedResponseUsage)
@@ -114,9 +114,9 @@ func TestRawUsageReceiptJSONCaptureLimit(t *testing.T) {
 		// native is the settlement of the Responses and Chat renderings; claude
 		// is the receipt published beside the converted Claude body.
 		native, claude counters
-		// nativeErr reports that the Responses and Chat handlers return the
-		// provider failure beside the retained receipt.
-		nativeErr bool
+		// failed reports that every handler returns the provider failure beside the
+		// retained receipt.
+		failed bool
 		// reason is the settled estimate label; empty for a complete receipt.
 		reason string
 	}{
@@ -125,7 +125,7 @@ func TestRawUsageReceiptJSONCaptureLimit(t *testing.T) {
 		{name: "no_usage_non_text_padding", body: unmeasured, native: counters{rawReceiptPromptTokens, 0}, claude: counters{0, 0},
 			reason: "response_usage_capture_limit"},
 		// A paid failure's receipt settles exactly beside its error.
-		{name: "failed_with_usage", body: failed, native: counters{20, 2}, claude: counters{20, 2}, nativeErr: true},
+		{name: "failed_with_usage", body: failed, native: counters{20, 2}, claude: counters{20, 2}, failed: true},
 	} {
 		for _, mode := range rawReceiptModes {
 			t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
@@ -134,13 +134,15 @@ func TestRawUsageReceiptJSONCaptureLimit(t *testing.T) {
 				usage, apiErr := (&Adaptor{ChannelType: channeltype.OpenAI}).DoResponse(c, rawReceiptJSONResponse(body), info)
 				settled := rawReceiptSettledUsage(t, c, mode.mode, usage)
 				want := tc.native
-				switch {
-				case mode.mode == relaymode.ClaudeMessages:
+				if mode.mode == relaymode.ClaudeMessages {
 					want = tc.claude
+				}
+				switch {
+				case tc.failed:
+					require.NotNil(t, apiErr, "the provider failure must still reach the client")
+				case mode.mode == relaymode.ClaudeMessages:
 					require.Nil(t, apiErr)
 					require.Nil(t, usage, "the controller must still render the converted Claude body")
-				case tc.nativeErr:
-					require.NotNil(t, apiErr, "the provider failure must still reach the client")
 				default:
 					require.Nil(t, apiErr)
 				}

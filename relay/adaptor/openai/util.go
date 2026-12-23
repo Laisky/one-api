@@ -33,9 +33,3 @@ func ErrorWrapper(err error, code string, statusCode int) *model.ErrorWithStatus
 func UpstreamErrorWrapper(err error, code string, statusCode int) *model.ErrorWithStatusCode {
 	return openai_compatible.UpstreamErrorWrapper(err, code, statusCode)
 }
-
-// NormalizeDataLine normalizes SSE data lines
-// This function delegates to the shared implementation for consistency
-func NormalizeDataLine(data string) string {
-	return openai_compatible.NormalizeDataLine(data)
-}

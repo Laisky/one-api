@@ -186,6 +186,7 @@ func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Met
 		}
 		return openai_compatible.Handler(c, resp, promptTokens, modelName)
 	})
+	openai_compatible.DeclarePromptCache(c, usage)
 	if observer != nil {
 		if costUSD, found := observer.Finish(); found {
 			AttachReportedCost(c, usage, costUSD)
@@ -253,7 +254,7 @@ func (a *Adaptor) GetModelRatio(modelName string) float64 {
 	pricing := a.GetDefaultModelPricing()
 
 	// Check if we have specific OpenRouter pricing for this model
-	if price, exists := pricing[modelName]; exists {
+	if price, exists := pricing[TariffModelName(modelName)]; exists {
 		// Return the OpenRouter-specific input token ratio
 		return price.Ratio
 	}
@@ -282,7 +283,7 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 	pricing := a.GetDefaultModelPricing()
 
 	// Check if we have specific OpenRouter completion ratio for this model
-	if price, exists := pricing[modelName]; exists {
+	if price, exists := pricing[TariffModelName(modelName)]; exists {
 		// Return the OpenRouter-specific completion ratio
 		return price.CompletionRatio
 	}

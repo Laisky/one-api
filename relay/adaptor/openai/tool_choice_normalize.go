@@ -55,6 +55,9 @@ func normalizeToolChoiceMap(choice map[string]any) (map[string]any, bool) {
 
 	originalType, _ := choice["type"].(string)
 	typeName := strings.ToLower(strings.TrimSpace(originalType))
+	if _, nested := choice[typeName].(map[string]any); typeName == "allowed_tools" || (nested && typeName == customToolType) {
+		return choice, false // these name no function
+	}
 	if typeName == "" {
 		if _, ok := choice["function"].(map[string]any); ok {
 			typeName = "function"
@@ -153,10 +156,14 @@ func normalizeToolChoiceMap(choice map[string]any) (map[string]any, bool) {
 // {"type":"function","name":"..."}. This helper funnels legacy formats
 // (e.g. {"type":"tool","name":"..."}) through NormalizeToolChoice and
 // flattens nested function blocks accordingly while preserving auxiliary
-// fields like mode or reason.
+// fields like mode or reason. Choices of custom, allowed and hosted tools keep
+// their type; see responseToolChoice.
 func NormalizeToolChoiceForResponse(choice any) (any, bool) {
 	if choice == nil {
 		return nil, false
+	}
+	if converted, ok := responseToolChoice(choice); ok {
+		return converted, true
 	}
 
 	normalized, changed := NormalizeToolChoice(choice)

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -23,98 +24,131 @@ var timeFormat = "2006-01-02T15:04:05.000Z"
 
 var inMemoryRateLimiter common.InMemoryRateLimiter
 
-func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
-	ctx := gmw.Ctx(c)
-
-	key := fmt.Sprintf("rateLimit:%s:%s", mark, c.ClientIP())
-
+// rateLimitKey builds the storage key of one limiter and resolves its allowance.
+// Parameters: c is the request context, maxRequestNum the limiter's configured
+// allowance and mark its short mark. Returns: the key, scoped to the client IP,
+// or to the request credential for the token ("GR", "CV") and channel ("CR")
+// limiters, and the allowance, which for "CR" is the selected channel's own
+// limit; a non-positive allowance means the request is not limited.
+func rateLimitKey(c *gin.Context, maxRequestNum int, mark string) (string, int) {
 	switch mark {
-	case "GR":
+	case "GR", "CV":
+		// "CV" is the Conversations API: keyed per authenticated token so a single
+		// token cannot flood the quota-free state-write path (row L09).
 		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
+		return fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8])), maxRequestNum
 	case "CR":
-		maxRequestNum = c.GetInt(ctxkey.RateLimit)
-		if maxRequestNum <= 0 {
-			return
-		}
 		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s:%d", mark, hex.EncodeToString(hashedToken[:8]), c.GetInt(ctxkey.ChannelId))
-	case "CV":
-		// Conversations API: key per authenticated token so a single token cannot
-		// flood the quota-free state-write path (row L09).
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
+		return fmt.Sprintf("rateLimit:%s:%s:%d", mark, hex.EncodeToString(hashedToken[:8]), c.GetInt(ctxkey.ChannelId)),
+			c.GetInt(ctxkey.RateLimit)
+	default:
+		return fmt.Sprintf("rateLimit:%s:%s", mark, c.ClientIP()), maxRequestNum
 	}
+}
 
+// takeRedisRateLimit consumes one request from key's sliding window in Redis
+// without touching the HTTP response. Parameters: ctx bounds the Redis calls,
+// key is the limiter key, maxRequestNum the positive allowance and duration the
+// window in seconds. Returns: whether the request is allowed, the seconds until
+// a denied client may retry, and an error when Redis cannot answer.
+func takeRedisRateLimit(ctx context.Context, key string, maxRequestNum int, duration int64) (bool, int64, error) {
 	rdb := common.RDB
 	listLength, err := rdb.LLen(ctx, key).Result()
 	if err != nil {
-		AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to get list length"))
-		return
+		return false, 0, errors.Wrap(err, "failed to get list length")
 	}
 
 	if listLength < int64(maxRequestNum) {
 		rdb.LPush(ctx, key, time.Now().Format(timeFormat))
 		rdb.Expire(ctx, key, config.RateLimitKeyExpirationDuration)
-	} else {
-		oldTimeStr, err := rdb.LIndex(ctx, key, -1).Result()
-		if err != nil {
-			AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to get old time"))
-			return
-		}
+		return true, 0, nil
+	}
 
-		oldTime, err := time.Parse(timeFormat, oldTimeStr)
-		if err != nil {
-			AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to parse old time"))
-			return
-		}
+	oldTimeStr, err := rdb.LIndex(ctx, key, -1).Result()
+	if err != nil {
+		return false, 0, errors.Wrap(err, "failed to get old time")
+	}
+	oldTime, err := time.Parse(timeFormat, oldTimeStr)
+	if err != nil {
+		return false, 0, errors.Wrap(err, "failed to parse old time")
+	}
+	nowTimeStr := time.Now().Format(timeFormat)
+	nowTime, err := time.Parse(timeFormat, nowTimeStr)
+	if err != nil {
+		return false, 0, errors.Wrap(err, "failed to parse now time")
+	}
 
-		nowTimeStr := time.Now().Format(timeFormat)
-		nowTime, err := time.Parse(timeFormat, nowTimeStr)
-		if err != nil {
-			AbortWithError(c, http.StatusInternalServerError, errors.Wrap(err, "failed to parse now time"))
-			return
-		}
+	// time.Since will return negative number!
+	// See: https://stackoverflow.com/questions/50970900/why-is-time-since-returning-negative-durations-on-windows
+	if elapsed := int64(nowTime.Sub(oldTime).Seconds()); elapsed < duration {
+		rdb.Expire(ctx, key, config.RateLimitKeyExpirationDuration)
+		return false, duration - elapsed, nil
+	}
+	rdb.LPush(ctx, key, time.Now().Format(timeFormat))
+	rdb.LTrim(ctx, key, 0, int64(maxRequestNum-1))
+	rdb.Expire(ctx, key, config.RateLimitKeyExpirationDuration)
+	return true, 0, nil
+}
 
-		// time.Since will return negative number!
-		// See: https://stackoverflow.com/questions/50970900/why-is-time-since-returning-negative-durations-on-windows
-		if int64(nowTime.Sub(oldTime).Seconds()) < duration {
-			setRateLimitExceededHeaders(c, mark, maxRequestNum, duration-int64(nowTime.Sub(oldTime).Seconds()))
-			rdb.Expire(ctx, key, config.RateLimitKeyExpirationDuration)
-			AbortWithError(c, http.StatusTooManyRequests, errors.New("rate limit exceeded"))
-		} else {
-			rdb.LPush(ctx, key, time.Now().Format(timeFormat))
-			rdb.LTrim(ctx, key, 0, int64(maxRequestNum-1))
-			rdb.Expire(ctx, key, config.RateLimitKeyExpirationDuration)
-		}
+// redisRateLimiter applies one limiter backed by Redis and aborts the request
+// with HTTP 429 when the window is full, or HTTP 500 when Redis cannot answer.
+// Parameters: c is the request context, maxRequestNum the configured allowance,
+// duration the window in seconds and mark the limiter's short mark.
+func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
+	key, allowance := rateLimitKey(c, maxRequestNum, mark)
+	if allowance <= 0 {
+		return
+	}
+
+	allowed, resetSeconds, err := takeRedisRateLimit(gmw.Ctx(c), key, allowance, duration)
+	if err != nil {
+		AbortWithError(c, http.StatusInternalServerError, err)
+		return
+	}
+	if !allowed {
+		setRateLimitExceededHeaders(c, mark, allowance, resetSeconds)
+		AbortWithError(c, http.StatusTooManyRequests, errors.New("rate limit exceeded"))
 	}
 }
 
+// memoryRateLimiter applies one limiter backed by process memory and aborts the
+// request with HTTP 429 when the window is full. Parameters: c is the request
+// context, maxRequestNum the configured allowance, duration the window in
+// seconds and mark the limiter's short mark.
 func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
-	key := fmt.Sprintf("rateLimit:%s:%s", mark, c.ClientIP())
-
-	switch mark {
-	case "GR":
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
-	case "CR":
-		maxRequestNum = c.GetInt(ctxkey.RateLimit)
-		if maxRequestNum <= 0 {
-			return
-		}
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s:%d", mark, hex.EncodeToString(hashedToken[:8]), c.GetInt(ctxkey.ChannelId))
-	case "CV":
-		// Conversations API: key per authenticated token (row L09).
-		hashedToken := sha256.Sum256([]byte(GetTokenKeyParts(c)[0]))
-		key = fmt.Sprintf("rateLimit:%s:%s", mark, hex.EncodeToString(hashedToken[:8]))
-	}
-
-	if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
-		setRateLimitExceededHeaders(c, mark, maxRequestNum, duration)
-		AbortWithError(c, http.StatusTooManyRequests, errors.New("rate limit exceeded"))
+	key, allowance := rateLimitKey(c, maxRequestNum, mark)
+	if allowance <= 0 {
 		return
 	}
+
+	if !inMemoryRateLimiter.Request(key, allowance, duration) {
+		setRateLimitExceededHeaders(c, mark, allowance, duration)
+		AbortWithError(c, http.StatusTooManyRequests, errors.New("rate limit exceeded"))
+	}
+}
+
+// takeChannelRateLimit consumes one request of the bound channel's limit with
+// the same key, allowance and window as ChannelRateLimit, for a channel selected
+// after that middleware ran. It never writes to the HTTP response. Parameters: c
+// is a request context already bound by SetupContextForSelectedChannel. Returns:
+// true when the request is allowed or channel limiting is off, and an error when
+// the limiter backend cannot answer.
+func takeChannelRateLimit(c *gin.Context) (bool, error) {
+	if !config.ChannelRateLimitEnabled || config.RateLimitDisabled {
+		return true, nil
+	}
+	key, allowance := rateLimitKey(c, 0, "CR")
+	if allowance <= 0 {
+		return true, nil
+	}
+
+	if common.IsRedisEnabled() {
+		allowed, _, err := takeRedisRateLimit(gmw.Ctx(c), key, allowance, config.ChannelRateLimitDuration)
+		return allowed, errors.WithStack(err)
+	}
+	// It's safe to call multi times.
+	inMemoryRateLimiter.Init(config.RateLimitKeyExpirationDuration)
+	return inMemoryRateLimiter.Request(key, allowance, config.ChannelRateLimitDuration), nil
 }
 
 // setRateLimitExceededHeaders attaches standard rate-limit metadata for a

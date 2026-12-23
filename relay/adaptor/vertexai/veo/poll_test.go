@@ -136,7 +136,7 @@ func TestDoResponse_PollIsBounded(t *testing.T) {
 	provider := newFakeVertex(t, http.StatusOK, acceptedCreateBody, pendingReply())
 	c, _ := newRecordingContext(t)
 
-	usage, got := (&Adaptor{pollInterval: time.Millisecond, pollTimeout: 100 * time.Millisecond}).
+	usage, got := (&Adaptor{pollInterval: time.Millisecond, pollTimeout: time.Second}).
 		DoResponse(c, provider.createLikeRelay(t), veoChatMeta())
 	require.NotNil(t, usage)
 	requireVeoLocalProvenance(t, got, "veo_poll_timeout", http.StatusGatewayTimeout)

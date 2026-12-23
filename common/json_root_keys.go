@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
 )
@@ -69,30 +68,15 @@ func ScanJSONRootKeys(body []byte) ([]string, error) {
 // Parameters: body is valid JSON. Returns: the decoded root keys, or an error
 // when the root is not an object.
 func scanValidJSONRootKeys(body []byte) ([]string, error) {
-	i := skipJSONSpace(body, 0)
-	if body[i] != '{' {
+	object, ok := ParseJSONObject(nil, body)
+	if !ok {
 		return nil, errors.WithStack(errJSONRootNotObject)
 	}
 	var keys []string
-	i = skipJSONSpace(body, i+1)
-	if body[i] == '}' {
-		return keys, nil
+	for _, member := range object {
+		keys = append(keys, string(member.Name))
 	}
-	for {
-		end := jsonStringEnd(body, i)
-		key, err := decodeJSONKey(body[i:end])
-		if err != nil {
-			return nil, errors.Wrap(err, "decode JSON root key")
-		}
-		keys = append(keys, key)
-		i = skipJSONSpace(body, end)
-		i = skipJSONValue(body, skipJSONSpace(body, i+1))
-		i = skipJSONSpace(body, i)
-		if body[i] == '}' {
-			return keys, nil
-		}
-		i = skipJSONSpace(body, i+1)
-	}
+	return keys, nil
 }
 
 // skipJSONSpace returns the index of the first non-whitespace byte at or
@@ -166,25 +150,4 @@ func skipJSONValue(b []byte, i int) int {
 		}
 		return i
 	}
-}
-
-// decodeJSONKey unquotes one JSON string token the way encoding/json does,
-// including escape decoding and U+FFFD replacement of invalid UTF-8.
-// Parameters: raw is a complete quoted string token. Returns: its value.
-func decodeJSONKey(raw []byte) (string, error) {
-	plain := len(raw) >= 2
-	for _, c := range raw {
-		if c == '\\' || c >= utf8.RuneSelf {
-			plain = false
-			break
-		}
-	}
-	if plain {
-		return string(raw[1 : len(raw)-1]), nil
-	}
-	var key string
-	if err := json.Unmarshal(raw, &key); err != nil {
-		return "", errors.Wrap(err, "unquote JSON key")
-	}
-	return key, nil
 }

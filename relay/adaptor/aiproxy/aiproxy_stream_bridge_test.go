@@ -68,7 +68,7 @@ func TestStreamHandler_RoutesThroughRewriter(t *testing.T) {
 		"data:{\"content\":\" world\",\"model\":\"m\"}\n"
 	resp := cannedUpstream(upstream)
 
-	errResp, usage := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, 3, "fixture")
 	require.Nil(t, errResp)
 	require.NotNil(t, usage)
 
@@ -100,7 +100,7 @@ func TestStreamHandler_RoutesDocumentsThroughRewriter(t *testing.T) {
 	upstream := "data:{\"content\":\"Answer\",\"model\":\"m\",\"documents\":[{\"title\":\"Doc One\",\"url\":\"https://example.test/doc\"}]}\n"
 	resp := cannedUpstream(upstream)
 
-	errResp, usage := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, 3, "fixture")
 	require.Nil(t, errResp)
 	require.NotNil(t, usage)
 
@@ -127,7 +127,7 @@ func TestStreamHandler_ReadErrorDoesNotFinalizeAsCompleted(t *testing.T) {
 	resp := cannedUpstream("")
 	resp.Body = &failingReadCloser{data: []byte("data:{\"content\":\"partial\",\"model\":\"m\"}\n")}
 
-	errResp, usage := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, 3, "fixture")
 	require.NotNil(t, errResp)
 	require.NotNil(t, usage)
 	require.Equal(t, "read_stream_failed", errResp.Code)
@@ -147,7 +147,7 @@ func TestStreamHandler_ChunkDoneRenderedStillUsesBridge(t *testing.T) {
 
 	resp := cannedUpstream("data:{\"content\":\"Hello\",\"model\":\"m\"}\n")
 
-	errResp, usage := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, 3, "fixture")
 	require.Nil(t, errResp)
 	require.NotNil(t, usage)
 	require.Contains(t, rw.JoinedDeltas(), "Hello")
@@ -164,9 +164,9 @@ func TestStreamHandler_EmitsChatCompletionChunks(t *testing.T) {
 
 	upstream := "data:{\"content\":\"Hello\",\"model\":\"m\"}\n" +
 		"data:{\"content\":\" world\",\"model\":\"m\"}\n"
-	resp := cannedUpstream(upstream)
+	resp := cannedUpstream(upstream + "data:{\"finish\":true}\n")
 
-	errResp, _ := StreamHandler(c, resp)
+	errResp, _ := StreamHandler(c, resp, 3, "fixture")
 	require.Nil(t, errResp)
 
 	body := rec.Body.String()

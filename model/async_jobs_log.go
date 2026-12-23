@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -10,7 +11,8 @@ import (
 	"github.com/Laisky/one-api/common/config"
 )
 
-// AsyncTaskLogReceipt serializes versioned log delivery inside LOG_DB. One task
+// AsyncTaskLogReceipt serializes versioned log delivery inside LOG_DB, also for
+// live sessions, whose keys start with liveLogReceiptPrefix. One task
 // owns one log row, updated from held to settled/refunded, never duplicate charges.
 // Revision fencing prevents a delayed hold writer from overwriting a final bill.
 type AsyncTaskLogReceipt struct {
@@ -165,13 +167,13 @@ func writeAsyncTaskRequestCost(ctx context.Context, task *AsyncTask) error {
 			if existing.UserID != current.UserID || (existing.UserUUID != nil && *existing.UserUUID != current.UserUUID) {
 				return errors.New("async request cost owner mismatch")
 			}
-			return errors.Wrap(tx.Model(&UserRequestCost{}).Where("id = ? AND user_id = ?", existing.Id, current.UserID).Updates(map[string]any{"quota": asyncTaskFinancialQuota(&current), "revision": gorm.Expr("revision + 1")}).Error, "update async request cost")
+			return errors.Wrap(tx.Model(&UserRequestCost{}).Where("id = ? AND user_id = ?", existing.Id, current.UserID).Updates(map[string]any{"quota": gorm.Expr("carried_quota + ?", asyncTaskFinancialQuota(&current)), "revision": gorm.Expr("revision + 1")}).Error, "update async request cost")
 		})
 	})
 }
 
 // CleanAsyncTaskLogReceipts deletes only bounded, old receipts whose original
-// task no longer exists in the primary database. This ordering is safe with split
+// task or live session no longer exists in the primary database. This ordering is safe with split
 // LOG_DB: a crash before acknowledgement leaves the task and therefore its receipt.
 func CleanAsyncTaskLogReceipts(ctx context.Context, now time.Time) error {
 	if DB == nil || LOG_DB == nil {
@@ -183,8 +185,12 @@ func CleanAsyncTaskLogReceipts(ctx context.Context, now time.Time) error {
 	}
 	for _, receipt := range receipts {
 		var count int64
-		if err := DB.WithContext(ctx).Model(&AsyncTask{}).Where("id = ?", receipt.TaskID).Count(&count).Error; err != nil {
-			return errors.Wrap(err, "check retained async task")
+		owner, id := any(&AsyncTask{}), receipt.TaskID
+		if session, live := strings.CutPrefix(id, liveLogReceiptPrefix); live {
+			owner, id = &LiveSession{}, session
+		}
+		if err := DB.WithContext(ctx).Model(owner).Where("id = ?", id).Count(&count).Error; err != nil {
+			return errors.Wrap(err, "check retained owner of a log receipt")
 		}
 		if count == 0 {
 			if err := LOG_DB.WithContext(ctx).Where("task_id = ?", receipt.TaskID).Delete(&AsyncTaskLogReceipt{}).Error; err != nil {

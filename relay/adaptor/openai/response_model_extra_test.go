@@ -483,7 +483,7 @@ func TestParseResponseAPIStreamEvent(t *testing.T) {
 		// Verify event fields
 		require.Equal(t, "response.output_text.delta", streamEvent.Type)
 
-		delta := extractStringFromRaw(streamEvent.Delta, "text", "delta")
+		delta := model.ResponseEventText(streamEvent.Delta, "text", "delta")
 		require.Equal(t, "Why", delta)
 	})
 

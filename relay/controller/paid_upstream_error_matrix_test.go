@@ -306,10 +306,10 @@ func TestPaidUpstreamErrorReceiptMatrix(t *testing.T) {
 
 // TestPaidUpstreamErrorCyberReceiptDimensions sends gpt-6-cyber error bodies
 // whose receipts carry Cyber-specific billing dimensions through every client
-// protocol and status. A priority service tier and 12h cache writes are
-// unpriced: settlement retains the larger of the reservation and the Standard
-// price as a flagged estimate. Short-context 30m cache writes are priced at
-// Cyber's $25/M write rate (ratio 12.5) and settle exactly.
+// protocol and status. A priority service tier is unpriced: settlement retains
+// the larger of the reservation and the Standard price as a flagged estimate.
+// Short-context cache writes are priced at Cyber's $25/M (30m, ratio 12.5) and
+// $50/M (12h, ratio 25) write rates and settle exactly.
 func TestPaidUpstreamErrorCyberReceiptDimensions(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -327,9 +327,9 @@ func TestPaidUpstreamErrorCyberReceiptDimensions(t *testing.T) {
 		// + 4,000 x 50 = 170,000 + 1,000 + 25,000 + 200,000.
 		{name: "cache_write_30m_short_context", priced: 396_000, receipt: paidMatrixReceipt{tier: "default", prompt: 20_000, completion: 4_000,
 			details: `"cached_tokens":1000,"cache_write_tokens":2000,"cache_write_tokens_details":{"ttl_30m_tokens":2000}`}},
-		// 19,000 x 10 (12h writes have no tariff and stay ordinary input)
-		// + 1,000 30m writes x 12.5 + 4,000 x 50 = 190,000 + 12,500 + 200,000.
-		{name: "cache_write_12h", priced: 402_500, unpriced: true, receipt: paidMatrixReceipt{tier: "default", prompt: 20_000, completion: 4_000,
+		// 18,000 uncached x 10 + 1,000 30m writes x 12.5 + 1,000 12h writes x 25
+		// + 4,000 x 50 = 180,000 + 12,500 + 25,000 + 200,000.
+		{name: "cache_write_12h", priced: 417_500, receipt: paidMatrixReceipt{tier: "default", prompt: 20_000, completion: 4_000,
 			details: `"cache_write_tokens":2000,"cache_write_tokens_details":{"ttl_30m_tokens":1000,"ttl_12h_tokens":1000}`}},
 	} {
 		for _, status := range paidMatrixStatuses {

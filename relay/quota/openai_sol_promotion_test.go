@@ -25,7 +25,7 @@ func TestGPT56SolPromotionCutoff(t *testing.T) {
 
 	provider := &openai.Adaptor{ChannelType: channeltype.OpenAI}
 	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
-	for _, name := range []string{"gpt-5.6-sol", "gpt-5.6"} {
+	for _, name := range []string{"gpt-5.6-sol", "gpt-5.6", "gpt-daybreak-blue-latest"} {
 		for _, row := range []struct {
 			at                           time.Time
 			prompt, threshold            int
@@ -99,7 +99,6 @@ func TestGPT56SolPromotionPreservesPricingBoundaries(t *testing.T) {
 		input, cached, output float64
 	}{
 		{name, &openai.Adaptor{ChannelType: channeltype.Azure}, 4, .4, 20},
-		{"gpt-daybreak-blue-latest", native, 4, .4, 20},
 		{"gpt-5.6-cyber", native, 12.5, 1.25, 75},
 		{"gpt-6.2-sol", native, 2, .1, 10},
 	} {

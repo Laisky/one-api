@@ -207,6 +207,10 @@
           "label": "Completions"
         },
         "custom_url_badge": "カスタム URL",
+        "decisions": {
+          "description": "Decisions API は 1 つの共有入力に対する最大 400 件の質問に、スコア付きの選択肢で回答します。リクエストはそのまま OpenAI に渡され、ストリーミングには対応せず、入力トークンのみが課金されます。",
+          "label": "Decisions"
+        },
         "default_badge": "デフォルト",
         "edit_endpoint": "ドキュメントを表示してエンドポイント URL を編集",
         "embeddings": {
@@ -223,6 +227,10 @@
           "label": "画像生成"
         },
         "label": "サポートされるエンドポイント",
+        "live": {
+          "description": "GPT-Live API は /v1/live/sessions で低遅延の音声セッションを提供します。WebSocket（GET、モデルは最初の session.start メッセージで指定）または WebRTC セッションの作成（SDP オファー付きの POST）です。WebRTC セッションはサーバー側の sideband で計測・制御されます。SIP とセッション制御エンドポイントは拒否されます。",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "説明",
           "example": "cURL の例",
@@ -241,8 +249,12 @@
           "label": "OCR / レイアウト解析"
         },
         "realtime": {
-          "description": "Realtime API は WebSocket を通じて低遅延の双方向通信を実現します。音声アシスタントやリアルタイム対話アプリに最適です。",
+          "description": "Realtime API は WebSocket を通じて低遅延の双方向通信を実現します。OpenAI と Azure のチャネルでは WebRTC と SIP の通話にも対応します。音声アシスタントやリアルタイム対話アプリに最適です。",
           "label": "Realtime API"
+        },
+        "realtime_translation": {
+          "description": "リアルタイム翻訳 API は WebSocket を通じて、リアルタイムの音声を翻訳済みの音声とテキストに変換します。料金は音声の長さに基づきます。WebRTC 通話と client secret は、音声を計測できないため拒否されます。",
+          "label": "リアルタイム翻訳"
         },
         "rerank": {
           "description": "Rerank API は文書一覧をクエリとの関連度に基づいて並べ替えます。検索結果や RAG システムの改善に役立ちます。",
@@ -328,6 +340,20 @@
         "label": "API キー",
         "placeholder": "API キーを入力してください"
       },
+      "live_webhook": {
+        "copy_url": "Webhook URL をコピー",
+        "description": "署名付きの OpenAI webhook がこのゲートウェイに届くまで、Instant Connect チケット（POST /v1/live/connections）は拒否されます。チケットから開始されたセッションを通知するのは webhook だけだからです。その他の GPT-Live セッションには不要です。",
+        "heading": "GPT-Live Instant Connect（任意）",
+        "keep_secret": "シークレットを保持",
+        "remove_secret": "シークレットを削除",
+        "removing_note": "保存すると、登録済みのシークレットが削除されます。まだ有効なチケットから開始されたセッションは課金できなくなるため、チケットの有効期限が切れるまで待ってください。",
+        "secret_help": "webhook の作成時に OpenAI が一度だけ表示するシークレット（whsec_...）です。書き込み専用で保存されます。新しいシークレットは、新しいテストイベントで確認する必要があります。",
+        "secret_label": "Webhook 署名シークレット",
+        "secret_stored_placeholder": "シークレットは登録済みです。空のままにすると保持されます",
+        "url_after_create": "先にチャンネルを作成し、もう一度開くと webhook URL が表示されます。",
+        "url_help": "この API キーの OpenAI プロジェクトで、live.transport.connected イベント用の webhook をこの URL で作成します。署名シークレットをここに保存し、OpenAI ダッシュボードからテストイベントを送信してください。",
+        "url_label": "Webhook URL"
+      },
       "loading": "チャンネルを読み込み中...",
       "mcp": {
         "blacklist_add": "追加",
@@ -337,7 +363,7 @@
       },
       "model_configs": {
         "format_error": "model_configs を整形できません: {{error}}",
-        "help": "モデルごとの統一設定。フィールド: ratio (入力価格乗数), completion_ratio (出力乗数), max_tokens (制限)。",
+        "help": "モデルごとの統一設定。フィールド: ratio (入力価格乗数), completion_ratio (出力乗数), max_tokens (制限), cache_write_5m_ratio・cache_write_1h_ratio・cache_write_12h_ratio (キャッシュ書き込み価格), service_tiers (priority、flex、ultrafast、speed:fast などの処理ティアの倍率)。",
         "invalid": "無効なモデル設定フォーマット",
         "invalid_short": "✗ 無効な設定",
         "label": "モデル設定 (JSON)",
@@ -549,6 +575,11 @@
         "invalid_json_title": "無効な JSON",
         "mapping_keys_not_supported": "これらのマッピングキーはサポートモデルに含まれていないため、該当エイリアスへのリクエストは拒否されます: {{models}}",
         "mapping_targets_not_recognized": "これらのマッピングターゲットは、このチャンネルのモデルとして認識されません: {{entries}}",
+        "model_configs_field_boolean": "モデル「{{model}}」：{{field}} は true または false である必要があります",
+        "model_configs_field_non_negative": "モデル「{{model}}」：{{field}} は 0 以上の数値である必要があります",
+        "model_configs_field_object": "モデル「{{model}}」：{{field}} はオブジェクトである必要があります",
+        "model_configs_field_positive": "モデル「{{model}}」：{{field}} は正の数値である必要があります",
+        "model_configs_field_time": "モデル「{{model}}」：{{field}} は 2027-03-01T08:00:00Z のような日時である必要があります",
         "model_configs_message": "モデル設定が無効です。",
         "model_configs_title": "無効な設定",
         "model_configs_unrecognized_keys": "モデル「{{model}}」に認識できる設定キーがありません（不明なキー：{{keys}}）",

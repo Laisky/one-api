@@ -122,8 +122,7 @@ func TestNativePromptCacheFlatOverrideStaysFlat(t *testing.T) {
 			m := &metalib.Meta{ChannelType: host, APIType: channeltype.ToAPIType(host), ActualModelName: modelName,
 				Mode: relaymode.ChatCompletions, StartTime: at}
 			for _, prompt := range []int{100_000, 272_001} {
-				quote, cache, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: prompt},
-					3, 4, nil, 1, local, nil, m)
+				quote, cache, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: prompt}, attemptPrices{modelRatio: 3, completionRatio: 4, groupRatio: 1, configs: local}, m, request)
 				require.NoError(t, err)
 				inputRate := int64(3)
 				if host == channeltype.OpenAI {
@@ -133,7 +132,7 @@ func TestNativePromptCacheFlatOverrideStaysFlat(t *testing.T) {
 					"%s host %d must keep its flat tariff at %d tokens", modelName, host, prompt)
 				require.Equal(t, host == channeltype.OpenAI, cache.write5m)
 				require.False(t, cache.write1h)
-				require.False(t, cache.pinExplicit)
+				require.False(t, cache.write12h)
 			}
 		}
 	}
@@ -149,21 +148,21 @@ func TestNativePromptCacheFlatOverrideFollowUpQuotes(t *testing.T) {
 	c, _, _ := protocolContext(t, channeltype.OpenAI, name, "/v1/responses", "{}", "", 1_000_000, 1, false, &local)
 	m := metalib.GetByContext(c)
 	m.OriginModelName, m.ActualModelName = name, name
-	round, aggregate, err := quoteMCPTierRoundQuota(c, m, name, 100_000, 1, 1,
+	round, aggregate, err := quotePreparedRound(c, m, name, 100_000, 1, 1,
 		[]byte(`{"model":"gpt-5.6-sol","input":[{"role":"user","content":"hello"}]}`),
 		&relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
 	require.NoError(t, err)
 	require.EqualValues(t, 100_000*6+12, round)
 	require.EqualValues(t, 100_025*6+8*12+11, aggregate)
 
-	funding := newResponseWSTierFunding(c, m, 0)
-	require.True(t, funding.enabled, "a native flat write contract must fund every WebSocket frame")
+	turns := newResponseWSTurns(c, m, 0)
+	require.True(t, turns.tiered, "a native flat write contract must fund every WebSocket frame")
 	frame := []byte(`{"type":"response.create","model":"gpt-5.6-sol","input":"hello","max_output_tokens":1}`)
-	added, quoted, err := funding.additionalQuote(gmw.Ctx(c), frame)
+	added, err := turns.quote(gmw.Ctx(c), frame, false)
 	require.NoError(t, err)
 	var request openai.ResponseAPIRequest
 	require.NoError(t, json.Unmarshal(frame, &request))
 	prompt := getResponseAPIPromptTokens(gmw.Ctx(c), &request)
-	require.Equal(t, int64(prompt*6+12), quoted)
-	require.Equal(t, quoted, added)
+	require.Equal(t, int64(prompt*6+12), turns.admitted.quota)
+	require.Equal(t, turns.admitted.quota, added)
 }

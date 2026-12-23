@@ -33,8 +33,8 @@ func TestCountGeminiOutputImages(t *testing.T) {
 		},
 	}
 
-	counts := countGeminiOutputImages(response)
-	require.Equal(t, 3, counts.Total)
+	counts := countGeminiImages(response, false)
+	require.Equal(t, 3, counts.total())
 	require.Equal(t, 2, counts.Inline)
 	require.Equal(t, 1, counts.File)
 }

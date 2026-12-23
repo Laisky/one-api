@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"encoding/json"
 
 	"github.com/Laisky/errors/v2"
@@ -35,12 +36,18 @@ type ClaudeContent struct {
 	Input        json.RawMessage   `json:"input,omitempty"`
 	Thinking     string            `json:"thinking,omitempty"`
 	Signature    string            `json:"signature,omitempty"`
+	// Citations are the sources of a text block. ToolUseID and Content belong to the result
+	// block of a server tool. All three keep the encoding of whoever produced them.
+	Citations json.RawMessage `json:"citations,omitempty"`
+	ToolUseID string          `json:"tool_use_id,omitempty"`
+	Content   json.RawMessage `json:"content,omitempty"`
 }
 
 // claudeTextBlockWire is the text block wire shape; text is always present.
 type claudeTextBlockWire struct {
 	Type         string            `json:"type"`
 	Text         string            `json:"text"`
+	Citations    json.RawMessage   `json:"citations,omitempty"`
 	ExtraContent *ToolExtraContent `json:"extra_content,omitempty"`
 }
 
@@ -75,7 +82,7 @@ func (c ClaudeContent) MarshalJSON() ([]byte, error) {
 	)
 	switch c.Type {
 	case "text":
-		out, err = json.Marshal(claudeTextBlockWire{Type: c.Type, Text: c.Text, ExtraContent: c.ExtraContent})
+		out, err = json.Marshal(claudeTextBlockWire{Type: c.Type, Text: c.Text, Citations: c.Citations, ExtraContent: c.ExtraContent})
 	case "thinking":
 		out, err = json.Marshal(claudeThinkingBlockWire{Type: c.Type, Thinking: c.Thinking, Signature: c.Signature})
 	case "tool_use":
@@ -115,9 +122,9 @@ type ClaudeCacheCreation struct {
 //
 // For OpenAI-semantics usage (see PromptIncludesCacheBuckets) cache_read is the
 // cached count, cache_creation is the 5m + 1h writes with their TTL split, and
-// input_tokens is the remainder, clamped like quota.Compute (writes beyond the
-// uncached remainder are trimmed 1h first) so the three buckets sum to
-// PromptTokens. Usage already in Anthropic semantics keeps PromptTokens as
+// input_tokens is the remainder. Buckets that add up to more than the prompt are
+// fitted like quota.Compute does at ordinary cache prices: the reads give way, so
+// the three buckets sum to PromptTokens. Usage already in Anthropic semantics keeps PromptTokens as
 // input_tokens. 12h cache writes have no Anthropic bucket and stay in
 // input_tokens. Output is unchanged. Parameters: usage is the receipt (nil
 // yields zero usage) and modelName the model it is billed under. Returns: the
@@ -133,13 +140,9 @@ func ClaudeUsageFromUsage(usage *Usage, modelName string) ClaudeUsage {
 	write5m, write1h := max(usage.CacheWrite5mTokens, 0), max(usage.CacheWrite1hTokens, 0)
 	input := max(usage.PromptTokens, 0)
 	if usage.PromptIncludesCacheBuckets(modelName) {
-		input -= read
-		if excess := write5m + write1h - input; excess > 0 {
-			trimmed := min(write1h, excess)
-			write1h -= trimmed
-			write5m -= min(write5m, excess-trimmed)
-		}
-		input -= write5m + write1h
+		writes := write5m + write1h
+		read = min(read, input-writes-max(usage.CacheWrite12hTokens, 0))
+		input -= read + writes
 	}
 	out := ClaudeUsage{
 		InputTokens:              input,
@@ -155,10 +158,9 @@ func ClaudeUsageFromUsage(usage *Usage, modelName string) ClaudeUsage {
 
 // ConvertedClaudeBillingUsage returns the server-only settlement receipt of a
 // Claude Messages response converted from an OpenAI-semantics upstream: the
-// prompt, completion, cache-read, and 5m/1h cache-write counters of usage, with
-// TotalTokens = prompt + completion. These are exactly the counters the
-// controller historically re-parsed from the converted body, so settling on the
-// receipt keeps billing unchanged while the body moves to Anthropic semantics.
+// prompt, completion, cache-read, and cache-write counters of usage, the breakdown
+// of a side with audio and the labels of an estimated count, with TotalTokens =
+// prompt + completion.
 // Parameters: usage is the measured upstream receipt. Returns: a fresh receipt,
 // or nil when usage reports no positive prompt or completion count (the
 // controller then keeps its estimate fallback).
@@ -166,16 +168,38 @@ func ConvertedClaudeBillingUsage(usage *Usage) *Usage {
 	if usage == nil || (usage.PromptTokens <= 0 && usage.CompletionTokens <= 0) {
 		return nil
 	}
+	completion, reason := usage.CompletionTokens, usage.BillingEstimateReason
+	if completion <= 0 && usage.PromptTokens > 0 && usage.TotalTokens > usage.PromptTokens && usage.PromptCache != PromptCacheExcluded {
+		// The total still states the output that the provider left out.
+		completion = usage.TotalTokens - usage.PromptTokens
+		reason = cmp.Or(reason, "converted_claude_usage_missing_counters")
+	}
 	receipt := &Usage{
 		PromptTokens:       usage.PromptTokens,
-		CompletionTokens:   usage.CompletionTokens,
-		TotalTokens:        usage.PromptTokens + usage.CompletionTokens,
+		CompletionTokens:   completion,
+		TotalTokens:        usage.PromptTokens + completion,
 		CacheWrite5mTokens: max(usage.CacheWrite5mTokens, 0),
 		CacheWrite1hTokens: max(usage.CacheWrite1hTokens, 0),
-		PromptCache:        usage.PromptCache,
+		// The body has no bucket for these, but they have their own price.
+		CacheWrite12hTokens: max(usage.CacheWrite12hTokens, 0),
+		PromptCache:         usage.PromptCache,
+		// The labels of an estimated or upper-bound count belong to the count.
+		BillingEstimateReason:   reason,
+		BillingUpperBoundReason: usage.BillingUpperBoundReason,
+		OutputEstimate:          usage.OutputEstimate,
 	}
 	if usage.PromptTokensDetails != nil && usage.PromptTokensDetails.CachedTokens > 0 {
 		receipt.PromptTokensDetails = &UsagePromptTokensDetails{CachedTokens: usage.PromptTokensDetails.CachedTokens}
+	}
+	// Audio has a price of its own, so its breakdown belongs to the receipt.
+	if details := usage.PromptTokensDetails; details != nil && details.AudioTokens > 0 {
+		owned := *details
+		owned.CachedTokens = max(owned.CachedTokens, 0)
+		receipt.PromptTokensDetails = &owned
+	}
+	if details := usage.CompletionTokensDetails; details != nil && details.AudioTokens > 0 {
+		owned := *details
+		receipt.CompletionTokensDetails = &owned
 	}
 	return receipt
 }

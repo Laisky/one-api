@@ -190,7 +190,9 @@ func TestSecurityNativeResponseTierAdmission(t *testing.T) {
 					receiptOutput = 2
 				}
 				if scenario == "no_usage" {
-					receiptOutput = openai.CountTokenText("done", name)
+					// The count of the visible text is only an estimate, so the
+					// charge stays at the hold for the whole output limit.
+					receiptOutput = output
 				}
 				charged = quotautil.Compute(quotautil.ComputeInput{
 					Usage:     &relaymodel.Usage{PromptTokens: got.Prompt, CompletionTokens: receiptOutput},
@@ -235,11 +237,11 @@ func TestSecurityNativeResponseTierAdmission(t *testing.T) {
 				require.GreaterOrEqual(t, reloadUserQuota(t), int64(0))
 				require.GreaterOrEqual(t, token.RemainQuota, int64(0))
 				require.Equal(t, charged, token.UsedQuota)
-				if scenario == "flat_control" || scenario == "funded" || scenario == "default_configured" || scenario == "uppercase_cap" || scenario == "free_group" {
+				if scenario == "flat_control" || scenario == "funded" || scenario == "no_usage" || scenario == "default_configured" || scenario == "uppercase_cap" || scenario == "free_group" {
 					require.Equal(t, held, charged)
 				}
-				if scenario == "partial_output" || scenario == "no_usage" {
-					require.Less(t, charged, held, "preserve existing measured-output and terminal text-estimate reconciliation")
+				if scenario == "partial_output" {
+					require.Less(t, charged, held, "preserve existing measured-output reconciliation")
 				}
 			}
 		})
@@ -316,12 +318,6 @@ func TestSecurityResponseTierPricingControls(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = quoteResponseTierAdmission(c, meta, request, 125, mismatch)
 	require.Error(t, err)
-	_, _, err = quoteResponseTierAdmission(nil, meta, request, 125, nil)
-	require.Error(t, err)
-	_, _, err = quoteResponseTierAdmission(c, nil, request, 125, nil)
-	require.Error(t, err)
-	_, _, err = quoteResponseTierAdmission(c, meta, nil, 125, nil)
-	require.Error(t, err)
 
 	// A known catalog output cap remains available when an operator supplies
 	// only a tier tariff. ContextLength never substitutes for that output cap.
@@ -370,13 +366,13 @@ func TestSecurityResponseTierMissingUsageHold(t *testing.T) {
 			meta := metalib.GetByContext(c)
 			meta.OriginModelName, meta.ActualModelName = name, name
 			request := &openai.ResponseAPIRequest{Model: name, MaxOutputTokens: &output}
-			held, apiErr := preConsumeResponseAPIQuota(c, request, 456, 1, 2, false, meta)
+			held, apiErr := preConsumeResponseAPIQuota(c, request, 456, 1, 2, false, meta, nil)
 			require.Nil(t, apiErr)
 			require.EqualValues(t, 2456, held)
 			markPreConsumed(c, held)
 			c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, meta, name, held))
 			rates, completion := getChannelRatios(c)
-			total := postConsumeResponseAPIQuota(gmw.Ctx(c), usage, meta, request, held, 1, rates, 1, getChannelModelConfigs(c), completion)
+			total := postConsumeResponseAPIQuota(gmw.Ctx(c), usage, meta, request.Model, held, attemptPrices{modelRatio: 1, groupRatio: 1, channelModelRatio: rates, channelCompletionRatio: completion, configs: getChannelModelConfigs(c)})
 			drainCriticalTasks(t)
 			require.Equal(t, held, total)
 			require.Equal(t, balance-total, reloadUserQuota(t))

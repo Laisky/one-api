@@ -11,7 +11,7 @@ import (
 	"github.com/Laisky/one-api/relay/channeltype"
 )
 
-// OpenAI's GPT-5.6+ prompt-cache contract (verified 2026-11-18):
+// OpenAI's GPT-5.6+ prompt-cache contract (verified 2026-12-22):
 //   - Caching is on by default: without prompt_cache_options.mode="explicit"
 //     OpenAI places one implicit breakpoint and bills the written prefix as a
 //     30m cache write (1.25x uncached input).
@@ -20,7 +20,9 @@ import (
 //     breakpoints on content parts (including function_call_output output).
 //   - mode="explicit" without any explicit breakpoint disables caching, so the
 //     request creates no cache write.
-//   - ttl "12h" writes bill 2.5x input and are not metered by this gateway.
+//   - ttl "12h", at the root or on a breakpoint, extends the lifetime on the
+//     Responses API only and bills the write at 2.5x input. A breakpoint without
+//     a ttl inherits the root one.
 //
 // Sources:
 //   - https://developers.openai.com/api/docs/guides/prompt-caching.md
@@ -31,6 +33,7 @@ const (
 	promptCacheModeExplicit  = "explicit"
 	promptCacheModeImplicit  = "implicit"
 	promptCacheTTLDefault    = "30m"
+	promptCacheTTLExtended   = "12h"
 
 	promptCacheScanMaxDepth = 64
 	promptCacheScanMaxNodes = 100_000
@@ -56,6 +59,9 @@ type PromptCacheWriteIntent struct {
 	Prewarm bool
 	// Breakpoints counts explicit prompt_cache_breakpoint controls.
 	Breakpoints int
+	// Extended reports that the root options or a breakpoint ask for the 12h
+	// lifetime, whose writes have their own price.
+	Extended bool
 }
 
 // Writes reports whether OpenAI may bill a cache write for the request. It
@@ -65,12 +71,11 @@ func (i PromptCacheWriteIntent) Writes() bool {
 	return !i.ExplicitMode || i.Breakpoints > 0
 }
 
-// ClientRequestsWrites reports whether the client explicitly asked for cache
-// writes rather than inheriting OpenAI's implicit default. It takes no
-// parameters and returns true for explicit breakpoints, an explicit implicit
-// mode, or prewarm.
-func (i PromptCacheWriteIntent) ClientRequestsWrites() bool {
-	return i.Breakpoints > 0 || i.ImplicitModeRequested || i.Prewarm
+// ErrExtendedLifetimeUnsupported refuses a 12h cache lifetime that the selected
+// provider, model or endpoint does not sell. Returns: a client request refusal.
+func ErrExtendedLifetimeUnsupported() error {
+	return adaptor.UnbillableRequestControl(errors.New(
+		"the 12h prompt-cache lifetime is available only for models with a published 12h cache-write price through OpenAI's Responses API; use 30m or omit the TTL"))
 }
 
 // ImplicitPromptCacheWrites reports whether the native OpenAI catalog meters
@@ -97,20 +102,11 @@ func meteredPromptCacheModel(modelName string) bool {
 	return known && config.CacheWrite5mRatio > 0
 }
 
-// InspectPromptCacheWriteIntent validates the native prompt-cache controls of
-// a JSON request body and summarizes its write intent. Parameter body is the
-// serialized provider payload. It returns the intent, or an error for a
-// malformed control, an unsupported mode, or a TTL other than the metered
-// default 30m lifetime.
-func InspectPromptCacheWriteIntent(body []byte) (PromptCacheWriteIntent, error) {
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(body, &root); err != nil {
-		return PromptCacheWriteIntent{}, errors.Wrap(err, "decode OpenAI prompt-cache request")
-	}
-	if root == nil {
-		return PromptCacheWriteIntent{}, errors.New("OpenAI prompt-cache request must be a JSON object")
-	}
-	return InspectPromptCacheWriteIntentRoot(root)
+// ExtendedPromptCacheWrites reports whether OpenAI sells 12h cache writes for
+// modelName on this channel. Parameters are the relay channel type and the mapped
+// model ID. It returns false for every non-native channel.
+func ExtendedPromptCacheWrites(channelType int, modelName string) bool {
+	return ImplicitPromptCacheWrites(channelType, modelName) && nativeModelRatios[normalizedModelName(modelName)].CacheWrite12hRatio > 0
 }
 
 // InspectPromptCacheWriteIntentRoot is InspectPromptCacheWriteIntent for an
@@ -138,6 +134,7 @@ func inspectPromptCacheWriteIntentRoot(root map[string]json.RawMessage) (PromptC
 		intent.ExplicitMode = options.mode == promptCacheModeExplicit
 		intent.ImplicitModeRequested = options.mode == promptCacheModeImplicit
 		intent.Prewarm = options.prewarm
+		intent.Extended = options.ttl == promptCacheTTLExtended
 	}
 	for _, key := range promptCacheBreakpointRoots {
 		raw := root[key]
@@ -149,7 +146,7 @@ func inspectPromptCacheWriteIntentRoot(root map[string]json.RawMessage) (PromptC
 			return PromptCacheWriteIntent{}, errors.Wrapf(err, "decode OpenAI %s cache breakpoints", key)
 		}
 		nodes := 0
-		if err := scanPromptCacheBreakpoints(node, 0, &nodes, &intent.Breakpoints); err != nil {
+		if err := scanPromptCacheBreakpoints(node, 0, &nodes, &intent); err != nil {
 			return PromptCacheWriteIntent{}, err
 		}
 	}
@@ -212,15 +209,19 @@ func decodePromptCacheOptions(raw json.RawMessage) (promptCacheOptions, error) {
 // prompt_cache_options: only the metered mode, ttl and prewarm controls are
 // kept, normalized to lower case. Diagnostics such as comparison_response_id
 // reference provider response IDs outside this gateway's ownership model and
-// are dropped. Parameter raw is the field's JSON value. It returns the
-// sanitized JSON, false when nothing forwardable remains, or a validation error.
-func SanitizePromptCacheOptions(raw json.RawMessage) (json.RawMessage, bool, error) {
+// are dropped. Parameters: raw is the field's JSON value and extended reports
+// whether the destination sells 12h writes. It returns the sanitized JSON, false
+// when nothing forwardable remains, or a refusal.
+func SanitizePromptCacheOptions(raw json.RawMessage, extended bool) (json.RawMessage, bool, error) {
 	if isJSONNull(raw) {
 		return nil, false, nil
 	}
 	options, err := decodePromptCacheOptions(raw)
 	if err != nil {
 		return nil, false, adaptor.UnbillableRequestControl(err)
+	}
+	if options.ttl == promptCacheTTLExtended && !extended {
+		return nil, false, ErrExtendedLifetimeUnsupported()
 	}
 	out := map[string]any{}
 	if options.hasMode {
@@ -248,9 +249,10 @@ func SanitizePromptCacheOptions(raw json.RawMessage) (json.RawMessage, bool, err
 // interpreted, and strings are never parsed as embedded JSON. An output field
 // is walked only as an array of content parts (function_call_output). The walk
 // is bounded against deep or wide inputs. Parameters: value is a decoded
-// subtree, depth its nesting, nodes the shared work counter and count receives
-// the number of breakpoints. It returns a validation or traversal-limit error.
-func scanPromptCacheBreakpoints(value any, depth int, nodes, count *int) error {
+// subtree, depth its nesting, nodes the shared work counter and intent receives
+// the breakpoint count and lifetime. It returns a validation or traversal-limit
+// error.
+func scanPromptCacheBreakpoints(value any, depth int, nodes *int, intent *PromptCacheWriteIntent) error {
 	if depth > promptCacheScanMaxDepth {
 		return errors.New("OpenAI cache breakpoint structure exceeds nesting limit")
 	}
@@ -261,7 +263,7 @@ func scanPromptCacheBreakpoints(value any, depth int, nodes, count *int) error {
 	switch item := value.(type) {
 	case []any:
 		for _, child := range item {
-			if err := scanPromptCacheBreakpoints(child, depth+1, nodes, count); err != nil {
+			if err := scanPromptCacheBreakpoints(child, depth+1, nodes, intent); err != nil {
 				return err
 			}
 		}
@@ -279,8 +281,9 @@ func scanPromptCacheBreakpoints(value any, depth int, nodes, count *int) error {
 				if err := validatePromptCacheTTL(ttl, "OpenAI cache breakpoint TTL"); err != nil {
 					return err
 				}
+				intent.Extended = intent.Extended || strings.EqualFold(strings.TrimSpace(ttl), promptCacheTTLExtended)
 			}
-			*count++
+			intent.Breakpoints++
 		}
 		for key, child := range item {
 			switch key {
@@ -295,7 +298,7 @@ func scanPromptCacheBreakpoints(value any, depth int, nodes, count *int) error {
 					continue
 				}
 			}
-			if err := scanPromptCacheBreakpoints(child, depth+1, nodes, count); err != nil {
+			if err := scanPromptCacheBreakpoints(child, depth+1, nodes, intent); err != nil {
 				return err
 			}
 		}
@@ -303,12 +306,12 @@ func scanPromptCacheBreakpoints(value any, depth int, nodes, count *int) error {
 	return nil
 }
 
-// validatePromptCacheTTL accepts only the default 30m lifetime this gateway
-// meters. Parameters: ttl is the requested lifetime and label names the field
-// in the error. It returns nil for an empty or 30m TTL (case-insensitive,
-// surrounding spaces ignored), else an error naming the unmetered lifetime.
+// validatePromptCacheTTL accepts the two lifetimes OpenAI prices. Parameters:
+// ttl is the requested lifetime and label names the field in the error. It
+// returns nil for an empty, 30m or 12h TTL (case-insensitive, surrounding spaces
+// ignored), else an error naming the unmetered lifetime.
 func validatePromptCacheTTL(ttl, label string) error {
-	if ttl = strings.TrimSpace(ttl); ttl == "" || strings.EqualFold(ttl, promptCacheTTLDefault) {
+	if ttl = strings.TrimSpace(ttl); ttl == "" || strings.EqualFold(ttl, promptCacheTTLDefault) || strings.EqualFold(ttl, promptCacheTTLExtended) {
 		return nil
 	}
 	return errors.Errorf("%s %q requires a separately metered tariff", label, ttl)

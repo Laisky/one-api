@@ -84,7 +84,7 @@ func clientCompatibilityClaudePaidErrorLoop(t *testing.T, turns []string) client
 	stored := &model.MCPServer{Name: "client-compatibility-loop", Status: model.MCPServerStatusEnabled, BaseURL: mcpServer.URL}
 	require.NoError(t, model.DB.Create(stored).Error)
 	t.Cleanup(func() { require.NoError(t, model.DB.Delete(stored).Error) })
-	registry := &claudeToolSearchMCPRegistry{candidatesByName: map[string][]mcp.ToolCandidate{}, requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{}}
+	registry := &mcpToolRegistry{candidatesByName: map[string][]mcp.ToolCandidate{}, selectedIndex: map[string]int{}}
 	for _, name := range []string{"probe_a", "probe_b"} {
 		tool := &model.MCPTool{ServerId: stored.Id, Name: name, InputSchema: `{"type":"object","properties":{}}`}
 		require.NoError(t, model.DB.Create(tool).Error)
@@ -189,7 +189,7 @@ func clientCompatibilityClaudePaidErrorLoop(t *testing.T, turns []string) client
 		for i := 0; i < 2; i++ {
 			billingAuditSafetyNet(c)
 			ResetPerAttemptBillingForRetry(c.Request.Context(), c)
-			require.NoError(t, recordZeroCostAfterFailure(c, fallbackUserID, requestID))
+			clearProvisionalCost(c)
 		}
 	}
 	drainCriticalTasks(t)
@@ -213,7 +213,7 @@ func TestClientCompatibilityClaudePaidErrorsRetainLedger(t *testing.T) {
 	// Each round is representable independently; only their cache sum overflows.
 	overflowLast := strings.Replace(final, `"input_tokens":11,"output_tokens":7`, fmt.Sprintf(`"cache_creation_input_tokens":%d,"cache_creation":{"ephemeral_1h_input_tokens":%d},"input_tokens":0,"output_tokens":0`, int(^uint(0)>>1), int(^uint(0)>>1)), 1)
 	for _, body := range []string{overflowFirst, overflowLast} {
-		_, receiptErr := anthropic.ParseClaudeMessageUsage([]byte(body))
+		_, receiptErr := anthropic.ParseClaudeMessageUsage(nil, []byte(body))
 		require.NoError(t, receiptErr, "merge-overflow fixture must be independently valid")
 	}
 	for _, tc := range []struct {
@@ -221,12 +221,17 @@ func TestClientCompatibilityClaudePaidErrorsRetainLedger(t *testing.T) {
 		turns []string
 		code  string
 		tools int
+		// retry says that another channel may answer after this attempt was charged.
+		retry bool
 	}{
-		{"invalid_first", []string{invalid}, "invalid_claude_mcp_usage", 0},
-		{"invalid_after_accepted_round", []string{first, invalid}, "invalid_claude_mcp_usage", 1},
-		{"merge_overflow_after_accepted_round", []string{overflowFirst, overflowLast}, "invalid_mcp_usage", 1},
+		{"invalid_first", []string{invalid}, "invalid_claude_mcp_usage", 0, false},
+		{"invalid_after_accepted_round", []string{first, invalid}, "invalid_claude_mcp_usage", 1, false},
+		{"merge_overflow_after_accepted_round", []string{overflowFirst, overflowLast}, "invalid_mcp_usage", 1, false},
 		// A status/envelope alone is not the private no-work proof used by admission refunds.
-		{"unknown_error_without_no_work_proof", []string{`{"type":"error","error":{"type":"future_error","message":"synthetic uncertain failure"}}`}, "invalid_claude_mcp_usage", 0},
+		{"unknown_error_without_no_work_proof", []string{`{"type":"error","error":{"type":"future_error","message":"synthetic uncertain failure"}}`}, "invalid_claude_mcp_usage", 0, false},
+		// Nothing was delivered or executed, so a broken first answer follows the plain rule.
+		{"unreadable_first", []string{final[:40]}, "parse_claude_response_failed", 0, true},
+		{"unreadable_after_accepted_round", []string{first, final[:40]}, "parse_claude_response_failed", 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := clientCompatibilityClaudePaidErrorLoop(t, tc.turns)
@@ -244,7 +249,7 @@ func TestClientCompatibilityClaudePaidErrorsRetainLedger(t *testing.T) {
 			require.Equal(t, result.debit, result.tokenDebit)
 			require.Equal(t, result.debit, result.tokenUsed)
 			require.Equal(t, result.debit, result.cost)
-			require.False(t, result.retryAllowed, "accepted work must not be replayed after settlement")
+			require.Equal(t, tc.retry, result.retryAllowed, "accepted work must not be replayed after settlement")
 			require.Empty(t, result.body, "failed continuation must not render successful content")
 			require.Len(t, result.logs, 1, "reconcile one provisional receipt rather than duplicate settlement")
 			require.Equal(t, model.LogTypeConsume, result.logs[0].Type)

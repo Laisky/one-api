@@ -170,6 +170,18 @@ describe('model API examples', () => {
     assert.ok(realtime.response.startsWith('HTTP/1.1 101'));
   });
 
+  it('sends Realtime translation and transcription models to the endpoint that serves them', () => {
+    for (const [model, endpoint] of [
+      ['gpt-realtime', '/v1/realtime?model=gpt-realtime'],
+      ['gpt-realtime-translate', '/v1/realtime/translations?model=gpt-realtime-translate'],
+      ['gpt-realtime-whisper', '/v1/realtime?intent=transcription&model=gpt-realtime-whisper'],
+    ]) {
+      const [example] = buildModelApiExamples(model, {}, BASE_URL);
+      assert.equal(example.endpoint, `${BASE_URL}${endpoint}`);
+      assert.ok(example.request.includes(endpoint));
+    }
+  });
+
   it('preserves gateway path prefixes and strips a trailing v1 only once', () => {
     assert.equal(normalizeApiBaseUrl('https://gateway.example/one-api/v1/?debug=1#section'), 'https://gateway.example/one-api');
     assert.equal(buildModelApiExamples('gpt-4o', {}, 'https://gateway.example/one-api/v1/')[0].endpoint, 'https://gateway.example/one-api/v1/chat/completions');

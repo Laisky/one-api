@@ -44,126 +44,68 @@ var CompatibleChannels = []int{
 	channeltype.XunfeiV2,
 }
 
-// GetCompatibleChannelPricing returns the default pricing table for an
-// OpenAI-compatible channel type.
-//
-// The OpenAI adaptor serves every channel in CompatibleChannels, so its pricing
-// methods must answer for the channel actually in use rather than for OpenAI.
-// Before this existed, a Doubao/MiniMax/BaiduV2/... channel resolved no price at
-// all and fell through to DefaultPricingMethods' 2.5 USD/1M — e.g. Doubao-pro-32k
-// billed ~8750x its published rate. Keep the cases here in lockstep with
-// GetCompatibleChannelMeta; TestCompatibleChannelPricingCoversAdvertisedModels
-// fails if the two drift apart.
-//
-// Parameters:
-//   - channelType: the channel type from relay/channeltype.
-//
-// Return values:
-//   - map[string]adaptor.ModelConfig: pricing for that channel. Only a native
-//     OpenAI channel gets first-party dated schedules (nativeModelRatios); an
-//     unset channel type and the plain OpenAI-compatible resellers get the shared
-//     fallback catalog, because an adaptor whose channel is unknown (an
-//     embedder such as Azure, or a catalog sweep) is no evidence of OpenAI itself.
-func GetCompatibleChannelPricing(channelType int) map[string]adaptor.ModelConfig {
-	switch channelType {
-	case channeltype.OpenAI:
-		return nativeModelRatios
-	case channeltype.Azure:
-		// Azure inherits OpenAI's catalog except native-only IDs, so the
-		// embedded OpenAI adaptor never sees a tariff Foundry did not publish.
-		return inheritedModelRatios
-	case channeltype.AI360:
-		return ai360.ModelRatios
-	case channeltype.Moonshot:
-		return moonshot.ModelRatios
-	case channeltype.Baichuan:
-		return baichuan.ModelRatios
-	case channeltype.Minimax:
-		return minimax.ModelRatios
-	case channeltype.Mistral:
-		return mistral.ModelRatios
-	case channeltype.Groq:
-		return groq.ModelRatios
-	case channeltype.LingYiWanWu:
-		return lingyiwanwu.ModelRatios
-	case channeltype.StepFun:
-		return stepfun.ModelRatios
-	case channeltype.DeepSeek:
-		deepseekAdaptor := &deepseek.Adaptor{}
-		return deepseekAdaptor.GetDefaultModelPricing()
-	case channeltype.TogetherAI:
-		return togetherai.ModelRatios
-	case channeltype.Doubao:
-		return doubao.ModelRatios
-	case channeltype.Novita:
-		return novita.ModelRatios
-	case channeltype.SiliconFlow:
-		return siliconflow.ModelRatios
-	case channeltype.XAI:
-		return xai.ModelRatios
-	case channeltype.BaiduV2:
-		return baiduv2.ModelRatios
-	case channeltype.XunfeiV2:
-		return xunfeiv2.ModelRatios
-	case channeltype.OpenRouter:
-		openrouterAdaptor := &openrouter.Adaptor{}
-		return openrouterAdaptor.GetDefaultModelPricing()
-	case channeltype.AliBailian:
-		return alibailian.ModelRatios
-	case channeltype.GeminiOpenAICompatible:
-		return geminiOpenaiCompatible.ModelRatios
-	default:
-		return sharedModelRatios
-	}
+// channelCatalog is what this adaptor publishes for one channel type.
+type channelCatalog struct {
+	name   string
+	prices map[string]adaptor.ModelConfig
+	models []string
 }
 
-func GetCompatibleChannelMeta(channelType int) (string, []string) {
-	switch channelType {
-	case channeltype.OpenAI:
-		return "openai", ModelList
-	case channeltype.Azure:
-		return "azure", inheritedModelList
-	case channeltype.AI360:
-		return "360", ai360.ModelList
-	case channeltype.Moonshot:
-		return "moonshot", moonshot.ModelList
-	case channeltype.Baichuan:
-		return "baichuan", baichuan.ModelList
-	case channeltype.Minimax:
-		return "minimax", minimax.ModelList
-	case channeltype.Mistral:
-		return "mistralai", mistral.ModelList
-	case channeltype.Groq:
-		return "groq", groq.ModelList
-	case channeltype.LingYiWanWu:
-		return "lingyiwanwu", lingyiwanwu.ModelList
-	case channeltype.StepFun:
-		return "stepfun", stepfun.ModelList
-	case channeltype.DeepSeek:
-		deepseekAdaptor := &deepseek.Adaptor{}
-		return "deepseek", deepseekAdaptor.GetModelList()
-	case channeltype.TogetherAI:
-		return "together.ai", togetherai.ModelList
-	case channeltype.Doubao:
-		return "doubao", doubao.ModelList
-	case channeltype.Novita:
-		return "novita", novita.ModelList
-	case channeltype.SiliconFlow:
-		return "siliconflow", siliconflow.ModelList
-	case channeltype.XAI:
-		return "xai", xai.ModelList
-	case channeltype.BaiduV2:
-		return "baiduv2", baiduv2.ModelList
-	case channeltype.XunfeiV2:
-		return "xunfeiv2", xunfeiv2.ModelList
-	case channeltype.OpenRouter:
-		adaptor := &openrouter.Adaptor{}
-		return "openrouter", adaptor.GetModelList()
-	case channeltype.AliBailian:
-		return "alibailian", alibailian.ModelList
-	case channeltype.GeminiOpenAICompatible:
-		return "geminiv2", geminiOpenaiCompatible.ModelList
-	default:
-		return "openai", sharedModelList
+// dedicatedChannelCatalogs holds the audited catalog of every channel type that has its
+// own; the others inherit the shared OpenAI catalog.
+var dedicatedChannelCatalogs = map[int]channelCatalog{
+	channeltype.OpenAI: {"openai", nativeModelRatios, ModelList},
+	// Azure inherits OpenAI's catalog except native-only IDs, so the embedded OpenAI
+	// adaptor never sees a tariff Foundry did not publish.
+	channeltype.Azure:                  {"azure", azureModelRatios, inheritedModelList},
+	channeltype.AI360:                  {"360", ai360.ModelRatios, ai360.ModelList},
+	channeltype.Moonshot:               {"moonshot", moonshot.ModelRatios, moonshot.ModelList},
+	channeltype.Baichuan:               {"baichuan", baichuan.ModelRatios, baichuan.ModelList},
+	channeltype.Minimax:                {"minimax", minimax.ModelRatios, minimax.ModelList},
+	channeltype.Mistral:                {"mistralai", mistral.ModelRatios, mistral.ModelList},
+	channeltype.Groq:                   {"groq", groq.ModelRatios, groq.ModelList},
+	channeltype.LingYiWanWu:            {"lingyiwanwu", lingyiwanwu.ModelRatios, lingyiwanwu.ModelList},
+	channeltype.StepFun:                {"stepfun", stepfun.ModelRatios, stepfun.ModelList},
+	channeltype.DeepSeek:               {"deepseek", deepseek.ModelRatios, adaptor.GetModelListFromPricing(deepseek.ModelRatios)},
+	channeltype.TogetherAI:             {"together.ai", togetherai.ModelRatios, togetherai.ModelList},
+	channeltype.Doubao:                 {"doubao", doubao.ModelRatios, doubao.ModelList},
+	channeltype.Novita:                 {"novita", novita.ModelRatios, novita.ModelList},
+	channeltype.SiliconFlow:            {"siliconflow", siliconflow.ModelRatios, siliconflow.ModelList},
+	channeltype.XAI:                    {"xai", xai.ModelRatios, xai.ModelList},
+	channeltype.BaiduV2:                {"baiduv2", baiduv2.ModelRatios, baiduv2.ModelList},
+	channeltype.XunfeiV2:               {"xunfeiv2", xunfeiv2.ModelRatios, xunfeiv2.ModelList},
+	channeltype.OpenRouter:             {"openrouter", openrouter.ModelRatios, adaptor.GetModelListFromPricing(openrouter.ModelRatios)},
+	channeltype.AliBailian:             {"alibailian", alibailian.ModelRatios, alibailian.ModelList},
+	channeltype.GeminiOpenAICompatible: {"geminiv2", geminiOpenaiCompatible.ModelRatios, geminiOpenaiCompatible.ModelList},
+}
+
+// GetCompatibleChannelPricing returns the prices this adaptor bills on a channel type,
+// so that a Doubao or MiniMax channel is never billed at OpenAI's or the default price.
+// Parameters: channelType is a relay/channeltype value. Returns: the channel's own table
+// or the shared fallback catalog. Only a native OpenAI channel gets the first-party
+// dated schedules: an unset type, as an embedder or a catalog sweep has, is no evidence
+// of OpenAI itself.
+func GetCompatibleChannelPricing(channelType int) map[string]adaptor.ModelConfig {
+	if catalog, ok := dedicatedChannelCatalogs[channelType]; ok {
+		return catalog.prices
 	}
+	return sharedModelRatios
+}
+
+// inheritsSharedCatalog reports whether a channel type bills from the shared OpenAI
+// catalog because it has none of its own: the generic compatible types and the legacy
+// OpenAI resellers (API2D, CloseAI, ...). Parameters: channelType is a relay/channeltype
+// value. Returns: false also for an unset type.
+func inheritsSharedCatalog(channelType int) bool {
+	_, dedicated := dedicatedChannelCatalogs[channelType]
+	return channelType != channeltype.Unknown && !dedicated
+}
+
+// GetCompatibleChannelMeta returns the provider name and the model discovery list of a
+// channel type. Parameters: channelType is a relay/channeltype value.
+func GetCompatibleChannelMeta(channelType int) (string, []string) {
+	if catalog, ok := dedicatedChannelCatalogs[channelType]; ok {
+		return catalog.name, catalog.models
+	}
+	return "openai", sharedModelList
 }

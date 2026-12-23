@@ -59,3 +59,20 @@ func TestConfiguredLiveModelDoesNotInheritAnotherModelsRestrictions(t *testing.T
 	}
 	require.NoError(t, ValidateLiveModelName("operator-configured-live-id"))
 }
+
+// prepareLiveSetup parses a setup for the Developer API. Parameters: data is the frame,
+// actual the mapped model and original its public alias. Returns: the provider's frame.
+func prepareLiveSetup(data []byte, actual, original string) ([]byte, error) {
+	return prepareLiveSetupForResource(data, actual, original, "models/"+actual)
+}
+
+// prepareLiveSetupForResource parses a setup without tool prices and resumption identity.
+// Parameters: as for prepareLiveSetup, and resource is the provider's name of the model.
+// Returns: the provider's frame.
+func prepareLiveSetupForResource(data []byte, actual, original, resource string) ([]byte, error) {
+	setup, err := parseLiveSetup(data, liveSetupRules{actual: actual, original: original, resource: resource})
+	if err != nil {
+		return nil, err
+	}
+	return setup.frame, nil
+}

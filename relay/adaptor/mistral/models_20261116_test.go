@@ -58,7 +58,7 @@ func TestVoxtral3AudioTariffs(t *testing.T) {
 	t.Parallel()
 	a := &mistral.Adaptor{}
 	for prefix, price := range map[string]float64{"voxtral-mini-transcribe": .0035, "voxtral-small-transcribe": .004} {
-		for _, suffix := range []string{"-3-0", "-3", "-latest"} {
+		for _, suffix := range []string{"-3-0", "-3-1", "-3", "-latest"} {
 			id := prefix + suffix
 			require.Contains(t, a.GetModelList(), id)
 			cfg := a.GetDefaultModelPricing()[id]
@@ -69,7 +69,7 @@ func TestVoxtral3AudioTariffs(t *testing.T) {
 			require.InDelta(t, price/60, cfg.Audio.UsdPerSecond, 1e-12)
 		}
 	}
-	for _, suffix := range []string{"-3-0", "-3", "-latest"} {
+	for _, suffix := range []string{"-3-0", "-3-1", "-3", "-latest"} {
 		cfg := a.GetDefaultModelPricing()["voxtral-mini-tts"+suffix]
 		require.NotNil(t, cfg.Audio)
 		require.Equal(t, "characters", cfg.Audio.InputUnit)

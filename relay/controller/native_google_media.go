@@ -146,8 +146,10 @@ func nativeGooglePromptErrorStatus(meta *metalib.Meta, converted any, err error)
 }
 
 // applyNativeGoogleUsageEvidence restores private accounting evidence after a
-// public protocol conversion. Missing audio breakdowns retain the existing hold
-// explicitly as an estimate instead of refunding down to the cheaper text rate.
+// public protocol conversion. Parameters: c is the request context and usage the
+// receipt to complete. A receipt without an audio breakdown takes the one that Google
+// counted for the same prompt before the request; a prompt of another size is charged
+// at its dearest modality instead of the cheaper text rate.
 func applyNativeGoogleUsageEvidence(c *gin.Context, usage *relaymodel.Usage) {
 	if usage == nil {
 		return
@@ -163,7 +165,13 @@ func applyNativeGoogleUsageEvidence(c *gin.Context, usage *relaymodel.Usage) {
 	}
 	if raw, ok := c.Get(nativeGoogleMediaUsageKey); ok {
 		if expected, valid := raw.(*relaymodel.Usage); valid && expected != nil && expected.NativeGoogleAudio != nil && expected.NativeGoogleAudio.Tokens > 0 && usage.NativeGoogleAudio == nil {
-			usage.BillingEstimateReason = "gemini_audio_usage_missing_modality_receipt"
+			counted := *expected.NativeGoogleAudio
+			// The count before the request knows nothing about the cache.
+			counted.CachedTokens, counted.CachedKnown = 0, usage.PromptTokensDetails == nil || usage.PromptTokensDetails.CachedTokens == 0
+			if usage.PromptTokens != expected.PromptTokens {
+				counted = relaymodel.NativeGoogleAudioUsage{Unknown: true}
+			}
+			usage.NativeGoogleAudio = &counted
 		}
 	}
 }
@@ -189,6 +197,7 @@ func mergeNativeGoogleAudio(left, right *relaymodel.NativeGoogleAudioUsage) (*re
 			return nil, errors.WithStack(err)
 		}
 		total.CachedKnown = total.CachedKnown && receipt.CachedKnown
+		total.Unknown = total.Unknown || receipt.Unknown
 	}
 	return total, nil
 }

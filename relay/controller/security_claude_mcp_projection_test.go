@@ -71,7 +71,7 @@ func TestSecurityNativeClaudeMCPProjection(t *testing.T) {
 			tool := &model.MCPTool{ServerId: stored.Id, Name: "probe", InputSchema: `{"type":"object","properties":{}}`}
 			require.NoError(t, model.DB.Create(tool).Error)
 			t.Cleanup(func() { require.NoError(t, model.DB.Delete(tool).Error) })
-			registry := &claudeToolSearchMCPRegistry{candidatesByName: map[string][]mcp.ToolCandidate{"probe": {{ResolvedTool: mcp.ResolvedTool{Tool: tool, ServerID: stored.Id, ServerLabel: stored.Name, ServerURL: mcpServer.URL, Policy: mcp.ToolPolicySnapshot{Allowed: true}}}}}, requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{}}
+			registry := &mcpToolRegistry{candidatesByName: map[string][]mcp.ToolCandidate{"probe": {{ResolvedTool: mcp.ResolvedTool{Tool: tool, ServerID: stored.Id, ServerLabel: stored.Name, ServerURL: mcpServer.URL, Policy: mcp.ToolPolicySnapshot{Allowed: true}}}}}, selectedIndex: map[string]int{}}
 			var upstreamCalls atomic.Int32
 			observed := make(chan []byte, 2)
 			provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

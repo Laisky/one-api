@@ -232,7 +232,7 @@ func TestBuildPerPageDisplayPricing(t *testing.T) {
 // TestPerPageFreeWindowOverlayJSON verifies that a free per-page window overlay
 // keeps its zero fields on the wire so it is distinguishable from no override.
 func TestPerPageFreeWindowOverlayJSON(t *testing.T) {
-	result := buildTimeWindowOverlayDisplayWithBase(adaptorpkg.ModelConfig{PerPage: &adaptorpkg.PerPagePricingConfig{}}, 0, 0, func(v float64) float64 { return v })
+	result := buildTimeWindowOverlayDisplay(adaptorpkg.ModelConfig{PerPage: &adaptorpkg.PerPagePricingConfig{}}, adaptorpkg.ModelConfig{}, 0, func(v float64) float64 { return v })
 	body, err := json.Marshal(result)
 	require.NoError(t, err)
 	var fields map[string]json.RawMessage
@@ -241,20 +241,20 @@ func TestPerPageFreeWindowOverlayJSON(t *testing.T) {
 	require.NotContains(t, fields, "per_call_pricing")
 }
 
-// TestConvertLocalDisplayConfigPerPage verifies that channel-local per-page
+// TestConvertLocalModelConfigPerPage verifies that channel-local per-page
 // tariffs, including those nested in time-window overlays, survive conversion
 // into the adaptor-shaped display config.
-func TestConvertLocalDisplayConfigPerPage(t *testing.T) {
-	require.Nil(t, convertLocalDisplayConfig(model.ModelConfigLocal{Ratio: 1}).PerPage)
+func TestConvertLocalModelConfigPerPage(t *testing.T) {
+	require.Nil(t, pricing.ConvertLocalModelConfig(model.ModelConfigLocal{Ratio: 1}).PerPage)
 
-	converted := convertLocalDisplayConfig(model.ModelConfigLocal{PerPage: &model.PerPagePricingLocal{UsdPerThousandPages: 7}})
+	converted := pricing.ConvertLocalModelConfig(model.ModelConfigLocal{PerPage: &model.PerPagePricingLocal{UsdPerThousandPages: 7}})
 	require.Equal(t, &adaptorpkg.PerPagePricingConfig{UsdPerThousandPages: 7}, converted.PerPage)
 	require.Nil(t, converted.PerCall)
 
-	windows := convertLocalDisplayTimeWindows([]model.TimeWindowLocal{{
+	windows := pricing.ConvertLocalModelConfig(model.ModelConfigLocal{TimeWindows: []model.TimeWindowLocal{{
 		Ranges:  []model.ClockRangeLocal{{Start: "00:00", End: "01:00"}},
 		Overlay: model.ModelConfigLocal{PerPage: &model.PerPagePricingLocal{}},
-	}})
+	}}}).TimeWindows
 	require.Len(t, windows, 1)
 	require.Equal(t, &adaptorpkg.PerPagePricingConfig{}, windows[0].Overlay.PerPage)
 }

@@ -20,7 +20,6 @@ import (
 	"github.com/Laisky/one-api/common/graceful"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -350,18 +349,7 @@ func TestProvisionalLogAlwaysSettles(t *testing.T) {
 				"a pending provisional row is hidden by design")
 
 			ctx = newCacheBillingContext(t, requestID, provisionalLogID)
-			postConsumeResponseAPIQuota(
-				ctx,
-				tc.usage,
-				newCacheBillingMeta(channelID),
-				&openai.ResponseAPIRequest{Model: modelName},
-				preConsumedQuot,
-				1,
-				nil,
-				1,
-				nil,
-				map[string]float64{modelName: 1},
-			)
+			postConsumeResponseAPIQuota(ctx, tc.usage, newCacheBillingMeta(channelID), modelName, preConsumedQuot, attemptPrices{modelRatio: 1, groupRatio: 1, channelCompletionRatio: map[string]float64{modelName: 1}})
 
 			visible := visibleLogsForRequest(t, requestID)
 			stored := allLogRowsForRequest(t, requestID)

@@ -244,7 +244,7 @@ func TestIssue599PortableDispatchProvenance(t *testing.T) {
 			require.NotNil(t, got.usage)
 			require.Equal(t, 18, got.usage.TotalTokens, "measured receipt must survive terminal errors and cancellation")
 			require.Equal(t, int32(1), boundary.closes.Load(), "handler must close the installed body exactly once")
-			_, _, total := capture.Snapshot()
+			total := capture.total
 			require.Equal(t, len(wire), total, "logging wrapper must account every upstream fixture byte")
 			if opaque != nil {
 				require.Equal(t, int32(1), opaque.closes.Load())

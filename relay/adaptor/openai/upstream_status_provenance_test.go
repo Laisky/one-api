@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -167,89 +166,4 @@ func TestVideoHandlerBodyReadFailureStaysLocal(t *testing.T) {
 			require.True(t, failure.IsOneAPIError())
 		})
 	}
-}
-
-// TestRealtimeSessionsHandlerProviderStatusProvenance verifies that a provider
-// 429/5xx answer to the realtime sessions request is attributed to the provider
-// and keeps its raw-passthrough client JSON unchanged.
-//
-// Parameters:
-//   - t: the running test.
-//
-// Returns: none.
-func TestRealtimeSessionsHandlerProviderStatusProvenance(t *testing.T) {
-	const providerBody = `{"error":{"message":"slow down","type":"rate_limit_error"}}`
-	const expected = `{"message":"{\"error\":{\"message\":\"slow down\",\"type\":\"rate_limit_error\"}}","type":"upstream_error","param":"","code":%d,"status_code":%d}`
-	for _, status := range provenanceProviderStatuses {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(status)
-				if _, err := io.WriteString(w, providerBody); err != nil {
-					t.Errorf("write provider body: %v", err)
-				}
-			}))
-			t.Cleanup(upstream.Close)
-
-			c, w := newProvenanceContext("/v1/realtime/sessions", `{"model":"gpt-realtime"}`)
-			failure, writeErr := RealtimeSessionsHandler(c, &rmeta.Meta{BaseURL: upstream.URL, APIKey: "sk-provenance-fixture"})
-			require.NoError(t, writeErr)
-			require.Equal(t, status, w.Code)
-			require.Equal(t, providerBody, w.Body.String())
-			requireProviderMarked(t, failure, status, fmt.Sprintf(expected, status, status))
-		})
-	}
-}
-
-// TestRealtimeSessionsHandlerWithoutProviderStatusStaysUnmarked verifies that a
-// transport failure with no provider response, and a failure reading the
-// provider body, keep their 502 and are not provider-status marked.
-//
-// Parameters:
-//   - t: the running test.
-//
-// Returns: none.
-func TestRealtimeSessionsHandlerWithoutProviderStatusStaysUnmarked(t *testing.T) {
-	t.Run("closed_port", func(t *testing.T) {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		closedURL := "http://" + listener.Addr().String()
-		require.NoError(t, listener.Close())
-
-		c, _ := newProvenanceContext("/v1/realtime/sessions", `{"model":"gpt-realtime"}`)
-		failure, callErr := RealtimeSessionsHandler(c, &rmeta.Meta{BaseURL: closedURL, APIKey: "sk-provenance-fixture"})
-		require.Error(t, callErr)
-		require.NotNil(t, failure)
-		require.Equal(t, http.StatusBadGateway, failure.StatusCode)
-		require.Equal(t, "upstream_request_failed", failure.Code)
-		require.False(t, failure.FromUpstream)
-	})
-	t.Run("truncated_body_503", func(t *testing.T) {
-		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Length", "100")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			if _, err := io.WriteString(w, `{"err`); err != nil {
-				t.Errorf("write truncated body: %v", err)
-				return
-			}
-			w.(http.Flusher).Flush()
-			conn, _, err := w.(http.Hijacker).Hijack()
-			if err != nil {
-				t.Errorf("hijack provider connection: %v", err)
-				return
-			}
-			if err := conn.Close(); err != nil {
-				t.Errorf("close provider connection: %v", err)
-			}
-		}))
-		t.Cleanup(upstream.Close)
-
-		c, _ := newProvenanceContext("/v1/realtime/sessions", `{"model":"gpt-realtime"}`)
-		failure, callErr := RealtimeSessionsHandler(c, &rmeta.Meta{BaseURL: upstream.URL, APIKey: "sk-provenance-fixture"})
-		require.Error(t, callErr)
-		require.NotNil(t, failure)
-		require.Equal(t, http.StatusBadGateway, failure.StatusCode)
-		require.Equal(t, "read_upstream_failed", failure.Code)
-		require.False(t, failure.FromUpstream)
-	})
 }

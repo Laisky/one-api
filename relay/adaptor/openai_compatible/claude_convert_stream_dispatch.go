@@ -66,6 +66,9 @@ func (t *claudeOpenAIStreamTranslator) consume(payload string) {
 		}
 		if len(chunk.Choices) > 0 {
 			t.lastChat = true
+		} else if failure := ReportedFailure([]byte(payload)); failure != nil {
+			t.responses.fail("", failure.Message)
+			return
 		}
 		t.chat.consume(&chunk)
 	}

@@ -1,9 +1,12 @@
 import { NameWithId } from '@/components/shared/NameWithId';
 import { TimestampDisplay } from '@/components/ui/timestamp';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { getCacheWriteSummaries, getProcessingSummary } from '@/lib/log-metadata';
+import { formatCompactNumber } from '@/lib/number-format';
+import { processingTierLabel } from '@/lib/processing-tier';
 import type { ModernColumnDef as ColumnDef } from '@/lib/table';
 import { cn, renderQuota } from '@/lib/utils';
-import type { LogEntry, LogMetadata } from '@/types/log';
+import type { LogEntry } from '@/types/log';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 
@@ -37,25 +40,6 @@ const getLatencyColor = (ms?: number) => {
   if (ms < 1000) return 'text-success';
   if (ms < 3000) return 'text-warning';
   return 'text-destructive';
-};
-
-/** coerceTokenCount converts finite numeric metadata values to integer token counts. */
-const coerceTokenCount = (value: unknown) => {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
-  return Math.trunc(value);
-};
-
-/** getCacheWriteSummaries extracts five-minute and one-hour cache-write token totals. */
-export const getCacheWriteSummaries = (metadata?: LogMetadata) => {
-  const details = metadata?.cache_write_tokens;
-  if (!details) {
-    return { fiveMinute: 0, oneHour: 0 };
-  }
-
-  return {
-    fiveMinute: coerceTokenCount(details.ephemeral_5m),
-    oneHour: coerceTokenCount(details.ephemeral_1h),
-  };
 };
 
 /** LogColumnsOptions supplies current permissions, filters, and localization to the log columns. */
@@ -154,7 +138,8 @@ export const createLogColumns = ({
           accessorKey: 'completion_tokens',
           header: t('logs.table.completion'),
           cell: ({ row }) => {
-            const { fiveMinute, oneHour } = getCacheWriteSummaries(row.original.metadata);
+            const { fiveMinute, oneHour, twelveHour } = getCacheWriteSummaries(row.original.metadata);
+            const { serviceTier, multiplier } = getProcessingSummary(row.original.metadata);
             return (
               <TooltipProvider>
                 <Tooltip>
@@ -166,6 +151,17 @@ export const createLogColumns = ({
                       <div>{t('logs.tooltip.output_tokens', { value: row.original.completion_tokens ?? 0 })}</div>
                       <div>{t('logs.tooltip.cache_write_5m', { value: fiveMinute })}</div>
                       <div>{t('logs.tooltip.cache_write_1h', { value: oneHour })}</div>
+                      <div>{t('logs.tooltip.cache_write_12h', { value: twelveHour })}</div>
+                      {serviceTier && (
+                        <div>
+                          {t('logs.tooltip.service_tier', {
+                            value: processingTierLabel(serviceTier, (key, fallback) => t(`models.detail.${key}`, fallback)),
+                          })}
+                        </div>
+                      )}
+                      {multiplier !== undefined && (
+                        <div>{t('logs.tooltip.processing_multiplier', { value: formatCompactNumber(multiplier) })}</div>
+                      )}
                     </div>
                   </TooltipContent>
                 </Tooltip>

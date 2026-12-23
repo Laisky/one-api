@@ -138,7 +138,7 @@ The middleware (`middleware.APIFormatAutoDetect`) runs early in the request chai
    - XAI channels (native support)
    - OpenAI-compatible channels with explicit `response_api` format configuration
      All other channels fall back to Chat Completions.
-4. When falling back, the controller converts the request with `ConvertResponseAPIToChatCompletionRequest`, updates `meta.RequestURLPath` to `/v1/chat/completions`, and sets `meta.ResponseAPIFallback = true` to avoid recursive reconversion later in the pipeline.
+4. When falling back, the controller converts the request with `ConvertResponseAPIToChatCompletionRequest`, updates `meta.RequestURLPath` to `/v1/chat/completions`, and sets `meta.ResponseAPIFallback = true` to avoid recursive reconversion later in the pipeline. A request that the gateway handles in Chat form although the channel has the Responses API (gateway MCP tools, conversations that the gateway stores) also sets `meta.NativeResponsesUpstream`: the adaptor then sends it to `/v1/responses`, like a request of a Chat client.
 5. The adaptor call proceeds. If a fallback was used, the upstream Chat Completion response is transformed back into a Responses envelope via `ResponseAPIHandler` (non-streaming) or `ResponseAPIStreamHandler` (streaming). The helper registered under `ctxkey.ResponseRewriteHandler` performs the final rewrite before bytes are flushed to the client.
 6. `normalizeResponseAPIRawBody` also deletes `temperature`/`top_p` keys from the raw payload when the sanitized struct dropped them, ensuring double coverage for channels that reject those parameters outright.
 
@@ -230,6 +230,7 @@ These safeguards execute before every upstream call, so the same rules apply to 
 | `ctxkey.ResponseAPIRequestOriginal`                               | Snapshot of the user’s original Responses payload for metadata echoes.                                  |
 | `ctxkey.ClaudeMessagesConversion` / `ctxkey.ClaudeMessagesNative` | Flags describing the Claude pipeline path.                                                              |
 | `meta.ResponseAPIFallback`                                        | Marks that the active request already fell back to Chat Completions.                                    |
+| `meta.NativeResponsesUpstream`                                    | Marks a fallback request whose channel has the Responses API, which carries its rounds.                 |
 
 Refer to `common/ctxkey/key.go` and `relay/meta/relay_meta.go` for the authoritative list.
 

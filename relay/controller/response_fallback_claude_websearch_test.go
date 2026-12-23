@@ -143,7 +143,7 @@ func requireWebSearchToolSummary(t *testing.T, c *gin.Context) {
 }
 
 // TestResponseFallbackClaudeWebSearchJSON proves a non-streaming fallback maps
-// the Codex web_search declaration to the dynamic Claude server tool, renders
+// the Codex web_search declaration to the basic Claude server tool, renders
 // web_search_call items, and charges tokens plus exactly two receipted searches.
 func TestResponseFallbackClaudeWebSearchJSON(t *testing.T) {
 	result := runResponsesWebSearchCase(t, responsesWebSearchCase{
@@ -154,7 +154,7 @@ func TestResponseFallbackClaudeWebSearchJSON(t *testing.T) {
 	require.Nil(t, result.apiErr, fmt.Sprint(result.apiErr))
 	require.EqualValues(t, 1, result.calls)
 	require.Equal(t, []any{map[string]any{
-		"type": "web_search_20260209", "name": "web_search", "allowed_domains": []any{"example.com"},
+		"type": "web_search_20250305", "name": "web_search", "allowed_domains": []any{"example.com"},
 		"user_location": map[string]any{"type": "approximate", "country": "US"},
 		// max_uses equals the reserved search allowance, so the hold bounds the work.
 		"max_uses": float64(anthropic.ConvertedWebSearchMaxUses),
@@ -301,6 +301,20 @@ func TestResponseFallbackClaudeWebSearchUnsupportedPlatform(t *testing.T) {
 	// The same request holds exactly ten searches more while a first-party
 	// provider runs; the complete receipt then refunds the unused allowance.
 	require.Equal(t, claudeServerToolDefaultReservedUses*claudeToolPolicyPerSearch, forwardedHold-droppedHold)
+}
+
+// TestResponseFallbackClaudeWebSearchKeepsBlockedDomains proves the documented
+// exclusion list of a Responses search reaches Claude.
+func TestResponseFallbackClaudeWebSearchKeepsBlockedDomains(t *testing.T) {
+	result := runResponsesWebSearchCase(t, responsesWebSearchCase{
+		channel: channeltype.Anthropic, actual: "claude-opus-4-6",
+		payload:     `{"model":"alias","input":"news?","max_output_tokens":64,"tools":[{"type":"web_search","filters":{"blocked_domains":["b.com"]}}]}`,
+		contentType: "application/json", response: fmt.Sprintf(claudeToolPolicyNativeJSON, `,"server_tool_use":{"web_search_requests":2}`),
+		tooling: claudeToolPolicyAllowSearch(),
+	})
+	require.Nil(t, result.apiErr, fmt.Sprint(result.apiErr))
+	require.Equal(t, []any{map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": float64(10),
+		"blocked_domains": []any{"b.com"}}}, result.body["tools"])
 }
 
 // TestResponseFallbackClaudeWebSearchRejectsContradictoryFilters proves options

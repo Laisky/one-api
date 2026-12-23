@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
@@ -24,75 +25,24 @@ import (
 // renderChatResponseAsResponseAPI renders a Chat Completion response as a Response API response
 func renderChatResponseAsResponseAPI(c *gin.Context, status int, textResp *openai_compatible.SlimTextResponse, originalReq *openai.ResponseAPIRequest, meta *metalib.Meta) error {
 	c.Set(ctxkey.ResponseRewriteApplied, true)
-	responseID := generateResponseAPIID(c, textResp)
-	statusText, incomplete := deriveResponseStatus(textResp.Choices)
-	usage := (&openai.ResponseAPIUsage{}).FromModelUsage(&textResp.Usage)
 	lg := gmw.GetLogger(c)
-	output := buildResponseOutput(lg, textResp.Choices, responseFallbackCatalogForRender(c, originalReq))
-	toolCalls := buildRequiredActionToolCalls(textResp.Choices)
-
-	// Commit a gateway response node so the fallback ID is resolvable, retrievable,
-	// and deletable (closes B10). No-op when the feature is inactive; on any store
-	// failure the response still renders with a synthetic ID.
-	var storePtr *bool
-	var conversationPtr *openai.ResponseAPIConversation
-	if commit := pendingCommitFromContext(c); commit != nil {
-		res := commitFallbackResponseNode(c, commit, output, usage, statusText)
-		output = res.output
-		if res.committed {
-			responseID = res.gatewayID
-		}
-		storeMode := res.storeMode
-		storePtr = &storeMode
-		if res.conversation != "" {
-			conversationPtr = &openai.ResponseAPIConversation{Id: res.conversation}
-		}
-	}
-	// Persisted state keeps gateway thinking envelopes for previous_response_id;
-	// the client sees them only when it opted in through include.
-	output = clientVisibleResponseOutput(output, responseIncludesReasoningEncryptedContent(originalReq))
-
-	response := openai.ResponseAPIResponse{
-		Id:                 responseID,
-		Object:             "response",
-		CreatedAt:          time.Now().Unix(),
-		Status:             statusText,
-		Model:              userVisibleModelName(meta, originalReq.Model),
-		Output:             output,
-		Usage:              usage,
-		Store:              storePtr,
-		Conversation:       conversationPtr,
-		Instructions:       originalReq.Instructions,
-		MaxOutputTokens:    originalReq.MaxOutputTokens,
-		Metadata:           originalReq.Metadata,
-		ParallelToolCalls:  originalReq.ParallelToolCalls != nil && *originalReq.ParallelToolCalls,
-		PreviousResponseId: originalReq.PreviousResponseId,
-		Reasoning:          originalReq.Reasoning,
-		ServiceTier:        originalReq.ServiceTier,
-		Temperature:        originalReq.Temperature,
-		Text:               originalReq.Text,
-		ToolChoice:         originalReq.ToolChoice,
-		ToolsEcho:          responseToolsEcho(lg, originalReq.Tools),
-		TopP:               originalReq.TopP,
-		Truncation:         originalReq.Truncation,
-		User:               originalReq.User,
-	}
+	response := responseForRequest(originalReq, responseToolsEcho(lg, originalReq.Tools))
+	response.Id = generateResponseAPIID(c)
+	response.CreatedAt = time.Now().Unix()
+	response.Status, response.IncompleteDetails = deriveResponseStatus(textResp.Choices)
+	response.Model = userVisibleModelName(meta, originalReq.Model)
 	if response.Model == "" && meta != nil {
 		response.Model = meta.ActualModelName
 	}
-
-	if len(toolCalls) > 0 {
-		response.RequiredAction = &openai.ResponseAPIRequiredAction{
-			Type: "submit_tool_outputs",
-			SubmitToolOutputs: &openai.ResponseAPISubmitToolOutputs{
-				ToolCalls: toolCalls,
-			},
-		}
+	response.Usage = (&openai.ResponseAPIUsage{}).FromModelUsage(&textResp.Usage)
+	response.Output = buildResponseOutput(lg, textResp.Choices, responseFallbackCatalogForRender(c, originalReq))
+	response.RequiredAction = submitToolOutputs(buildRequiredActionToolCalls(textResp.Choices))
+	if commit := pendingCommitFromContext(c); commit != nil {
+		commit.storeBuffered(c, response)
 	}
-
-	if incomplete != nil {
-		response.IncompleteDetails = incomplete
-	}
+	// Persisted state keeps gateway thinking envelopes for previous_response_id;
+	// the client sees them only when it opted in through include.
+	response.Output = clientVisibleResponseOutput(response.Output, responseIncludesReasoningEncryptedContent(originalReq))
 
 	data, err := json.Marshal(response)
 	if err != nil {
@@ -103,6 +53,28 @@ func renderChatResponseAsResponseAPI(c *gin.Context, status int, textResp *opena
 	c.Writer.WriteHeader(status)
 	_, err = c.Writer.Write(data)
 	return errors.Wrap(err, "write response API response")
+}
+
+// responseForRequest returns a Response object that echoes request. Parameters: toolsEcho
+// is the encoded tools, see responseToolsEcho. The caller sets what the answer decides.
+func responseForRequest(request *openai.ResponseAPIRequest, toolsEcho json.RawMessage) *openai.ResponseAPIResponse {
+	return &openai.ResponseAPIResponse{
+		Object:             "response",
+		Instructions:       request.Instructions,
+		MaxOutputTokens:    request.MaxOutputTokens,
+		Metadata:           request.Metadata,
+		ParallelToolCalls:  request.ParallelToolCalls != nil && *request.ParallelToolCalls,
+		PreviousResponseId: request.PreviousResponseId,
+		Reasoning:          request.Reasoning,
+		ServiceTier:        request.ServiceTier,
+		Temperature:        request.Temperature,
+		Text:               request.Text,
+		ToolChoice:         request.ToolChoice,
+		ToolsEcho:          toolsEcho,
+		TopP:               request.TopP,
+		Truncation:         request.Truncation,
+		User:               request.User,
+	}
 }
 
 // renderChatResponseAsResponseAPIStream renders a completed Chat Completion response as a terminal Responses API SSE sequence.
@@ -133,24 +105,29 @@ func renderChatResponseAsResponseAPIStream(c *gin.Context, status int, textResp 
 	return nil
 }
 
-// generateResponseAPIID generates a unique ID for a Response API response
-func generateResponseAPIID(c *gin.Context, _ *openai_compatible.SlimTextResponse) string {
+// generateResponseAPIID derives the ID of a Response API response from the request ID.
+func generateResponseAPIID(c *gin.Context) string {
 	if reqID := c.GetString(ctxkey.RequestId); reqID != "" {
 		return fmt.Sprintf("resp-%s", reqID)
 	}
 	return fmt.Sprintf("resp-%d", time.Now().UnixNano())
 }
 
+// incompleteReasons maps the finish reasons of an unfinished Chat choice to the reason in
+// the incomplete_details of a Response.
+var incompleteReasons = map[string]string{
+	"length":         "max_output_tokens",
+	"content_filter": "content_filter",
+}
+
 // deriveResponseStatus derives the status of a Response API response from Chat Completion choices
 func deriveResponseStatus(choices []openai_compatible.TextResponseChoice) (string, *openai.IncompleteDetails) {
 	status := "completed"
 	for _, choice := range choices {
-		switch choice.FinishReason {
-		case "length":
-			return "incomplete", &openai.IncompleteDetails{Reason: "max_output_tokens"}
-		case "content_filter":
-			return "incomplete", &openai.IncompleteDetails{Reason: "content_filter"}
-		case "cancelled":
+		if reason := incompleteReasons[choice.FinishReason]; reason != "" {
+			return "incomplete", &openai.IncompleteDetails{Reason: reason}
+		}
+		if choice.FinishReason == "cancelled" {
 			status = "cancelled"
 		}
 	}
@@ -172,7 +149,7 @@ func buildResponseOutput(lg glog.Logger, choices []openai_compatible.TextRespons
 		appendBlocks := func(ready func(relaymodel.ClaudeThinkingBlock) bool) {
 			for nextBlock < len(blocks) && ready(blocks[nextBlock]) {
 				block := blocks[nextBlock]
-				output = append(output, newClaudeThinkingReasoningItem(lg, newClaudeThinkingReasoningID(), block, strings.TrimSpace(block.Thinking)))
+				output = append(output, newClaudeThinkingReasoningItem(lg, newReasoningID(), block, strings.TrimSpace(block.Thinking)))
 				nextBlock++
 			}
 		}
@@ -182,17 +159,7 @@ func buildResponseOutput(lg glog.Logger, choices []openai_compatible.TextRespons
 		// preceded each of them. Verbatim Claude blocks supersede the joined
 		// reasoning text.
 		if reasoning := extractReasoning(msg); len(blocks) == 0 && reasoning != "" {
-			output = append(output, openai.OutputItem{
-				Id:     "rs_" + random.GetRandomString(16),
-				Type:   "reasoning",
-				Status: "completed",
-				Content: []openai.OutputContent{
-					{Type: "reasoning_text", Text: reasoning},
-				},
-				Summary: []openai.OutputContent{
-					{Type: "summary_text", Text: reasoning},
-				},
-			})
+			output = append(output, newReasoningTextItem(newReasoningID(), "completed", reasoning))
 		}
 		appendBlocks(func(block relaymodel.ClaudeThinkingBlock) bool { return block.ToolCallsBefore == 0 && !block.AfterText })
 		output = append(output, webSearchCallOutputItems(msg.WebSearchCalls)...)
@@ -210,29 +177,17 @@ func buildResponseOutput(lg glog.Logger, choices []openai_compatible.TextRespons
 
 		for toolIndex, tool := range msg.ToolCalls {
 			appendBlocks(func(block relaymodel.ClaudeThinkingBlock) bool { return block.ToolCallsBefore <= toolIndex })
-			arguments := ""
-			if tool.Function != nil && tool.Function.Arguments != nil {
-				switch v := tool.Function.Arguments.(type) {
-				case string:
-					arguments = v
-				default:
-					if b, err := json.Marshal(v); err == nil {
-						arguments = string(b)
-					}
-				}
+			function := relaymodel.Function{}
+			if tool.Function != nil {
+				function = *tool.Function
 			}
 			// Mirror the streaming bridge's function_call item exactly: both id and
 			// call_id must be present and carry the same normalized call ID. A client
 			// that keys the tool call on either field has to see the same value from
 			// the streamed and the non-streamed fallback of the same channel.
-			callID := ensureResponseAPICallID(tool.Id)
-			name := ""
-			if tool.Function != nil {
-				name = tool.Function.Name
-			}
 			// The catalog restores namespaced, custom and tool_search identities
 			// that fallback flattened into ordinary Chat function tools.
-			item := catalog.ResponseFallbackToolCallItem(callID, name, arguments)
+			item := fallbackToolCallItem(catalog, ensureResponseAPICallID(tool.Id), function.Name, tool.ToolsetName, toolArgumentsText(function.Arguments))
 			item.ExtraContent = tool.ExtraContent
 			output = append(output, item)
 		}
@@ -253,29 +208,50 @@ func buildRequiredActionToolCalls(choices []openai_compatible.TextResponseChoice
 			if callID == "" {
 				continue
 			}
-			arguments := ""
-			if tool.Function.Arguments != nil {
-				switch v := tool.Function.Arguments.(type) {
-				case string:
-					arguments = v
-				default:
-					if b, err := json.Marshal(v); err == nil {
-						arguments = string(b)
-					}
-				}
-			}
-			toolCalls = append(toolCalls, openai.ResponseAPIToolCall{
-				ExtraContent: tool.ExtraContent,
-				Id:           callID,
-				Type:         "function",
-				Function: &openai.ResponseAPIFunctionCall{
-					Name:      tool.Function.Name,
-					Arguments: arguments,
-				},
-			})
+			toolCalls = append(toolCalls, requiredToolCall(callID, tool.Function.Name, toolArgumentsText(tool.Function.Arguments), tool.ExtraContent))
 		}
 	}
 	return toolCalls
+}
+
+// requiredToolCall renders a tool call for the required_action of a Response.
+func requiredToolCall(callID, name, arguments string, extra *relaymodel.ToolExtraContent) openai.ResponseAPIToolCall {
+	return openai.ResponseAPIToolCall{
+		ExtraContent: extra,
+		Id:           callID,
+		Type:         "function",
+		Function:     &openai.ResponseAPIFunctionCall{Name: name, Arguments: arguments},
+	}
+}
+
+// submitToolOutputs returns the required_action that asks for the outputs of calls, or nil
+// without calls.
+func submitToolOutputs(calls []openai.ResponseAPIToolCall) *openai.ResponseAPIRequiredAction {
+	if len(calls) == 0 {
+		return nil
+	}
+	return &openai.ResponseAPIRequiredAction{
+		Type:              "submit_tool_outputs",
+		SubmitToolOutputs: &openai.ResponseAPISubmitToolOutputs{ToolCalls: calls},
+	}
+}
+
+// toolArgumentsText returns upstream tool-call arguments as a JSON string:
+// strings and byte slices verbatim, other values JSON-encoded, nil as "".
+func toolArgumentsText(args any) string {
+	switch v := args.(type) {
+	case string:
+		return v
+	case []byte:
+		return string(v)
+	case nil:
+		return ""
+	default:
+		if data, err := json.Marshal(v); err == nil {
+			return string(data)
+		}
+		return ""
+	}
 }
 
 // ensureResponseAPICallID ensures that a tool call ID is in the format expected by the Response API
@@ -293,25 +269,42 @@ func ensureResponseAPICallID(originalID string) string {
 	return "call_" + trimmed
 }
 
-// convertMessageContent converts a Chat Completion message content to Response API output content
+// convertMessageContent converts the content and the refusal of a Chat Completion
+// message to Response API output content. Parameters: msg is the message. Returns:
+// its parts, none for a message without text.
 func convertMessageContent(msg relaymodel.Message) []openai.OutputContent {
+	contents := convertMessageText(msg)
+	if msg.Refusal != "" {
+		contents = append(contents, openai.OutputContent{Type: refusalPartType, Refusal: string(msg.Refusal)})
+	}
+	return contents
+}
+
+// convertMessageText converts the content field alone for convertMessageContent and
+// returns its parts.
+func convertMessageText(msg relaymodel.Message) []openai.OutputContent {
 	var contents []openai.OutputContent
 	if msg.IsStringContent() {
-		text := strings.TrimSpace(msg.StringContent())
+		whole := msg.StringContent()
+		text := strings.TrimSpace(whole)
 		if msg.ExtraContent != nil {
-			text = msg.StringContent()
+			text = whole
 		}
 		if text != "" || msg.ExtraContent != nil {
-			contents = append(contents, openai.OutputContent{Type: "output_text", Text: text, ExtraContent: msg.ExtraContent})
+			start := utf8.RuneCountInString(whole[:strings.Index(whole, text)])
+			contents = append(contents, openai.OutputContent{Type: "output_text", Text: text, ExtraContent: msg.ExtraContent,
+				Annotations: openai.ResponseURLCitations(msg.Annotations, start, utf8.RuneCountInString(text))})
 		}
 		return contents
 	}
 
-	for _, part := range responseGoogleTextParts(msg) {
+	parts := responseGoogleTextParts(msg)
+	sources := partAnnotations(parts, msg.Annotations)
+	for i, part := range parts {
 		switch part.Type {
 		case relaymodel.ContentTypeText:
 			if part.Text != nil && (*part.Text != "" || part.ExtraContent != nil) {
-				contents = append(contents, openai.OutputContent{Type: "output_text", Text: *part.Text, ExtraContent: part.ExtraContent})
+				contents = append(contents, openai.OutputContent{Type: "output_text", Text: *part.Text, ExtraContent: part.ExtraContent, Annotations: sources[i]})
 			}
 		case relaymodel.ContentTypeImageURL:
 			if part.ImageURL != nil && part.ImageURL.Url != "" {
@@ -324,6 +317,40 @@ func convertMessageContent(msg relaymodel.Message) []openai.OutputContent {
 		}
 	}
 	return contents
+}
+
+// partAnnotations distributes the web sources of a message over its text parts. Parameters:
+// parts is the content and annotations are the sources, with offsets in the text of all
+// parts together. Returns: the sources of each part with offsets inside it. A source that
+// covers no text belongs to the last part that has some.
+func partAnnotations(parts []relaymodel.MessageContent, annotations relaymodel.Annotations) [][]any {
+	sources := make([][]any, len(parts))
+	if len(annotations) == 0 {
+		return sources
+	}
+	last := -1
+	for i, part := range parts {
+		if part.Type == relaymodel.ContentTypeText && part.Text != nil && *part.Text != "" {
+			last = i
+		}
+	}
+	start := 0
+	for i := range last + 1 {
+		if parts[i].Type != relaymodel.ContentTypeText || parts[i].Text == nil {
+			continue
+		}
+		length := utf8.RuneCountInString(*parts[i].Text)
+		var own relaymodel.Annotations
+		for _, annotation := range annotations {
+			first, end := annotation.UrlCitation.StartIndex, annotation.UrlCitation.EndIndex
+			if (first < end && first < start+length && end > start) || (first >= end && i == last) {
+				own = append(own, annotation)
+			}
+		}
+		sources[i] = openai.ResponseURLCitations(own, start, length)
+		start += length
+	}
+	return sources
 }
 
 // extractReasoning extracts reasoning content from a Chat Completion message

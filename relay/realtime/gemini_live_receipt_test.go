@@ -17,11 +17,10 @@ const (
 	liveThinkingSpokenReceipt     = `{"promptTokenCount":3104,"promptTokensDetails":[{"modality":"TEXT","tokenCount":2668},{"modality":"AUDIO","tokenCount":289}],"responseTokenCount":42,"responseTokensDetails":[{"modality":"AUDIO","tokenCount":42}],"thoughtsTokenCount":49,"totalTokenCount":3146}`
 )
 
-// TestGeminiLiveCapturedReceipts decodes the receipts that real Live sessions
-// actually send. Parameters: t is the test handle. Returns: none. Before this,
-// every one of them was rejected, which billed a real conversation at zero and
-// closed the socket on the first turn.
-func TestGeminiLiveCapturedReceipts(t *testing.T) {
+// TestDecodeGeminiUsage decodes the receipts that real Live sessions send and further incomplete
+// ones. A counter that is stated besides the details is charged besides them: neither a remainder
+// nor an equal or smaller number proves that they already contain it.
+func TestDecodeGeminiUsage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
@@ -48,6 +47,26 @@ func TestGeminiLiveCapturedReceipts(t *testing.T) {
 			raw:  liveThinkingSpokenReceipt,
 			want: Tokens{Input: 3104, Text: 2668, Audio: 289, Unallocated: 147,
 				Output: 91, OutputText: 49, OutputAudio: 42, ReasoningTokens: 49},
+		},
+		{
+			name: "prompt remainder happens to equal additional tool count",
+			raw:  `{"promptTokenCount":100,"responseTokenCount":20,"totalTokenCount":135,"thoughtsTokenCount":10,"toolUsePromptTokenCount":5,"promptTokensDetails":[{"modality":"TEXT","tokenCount":95}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":20}],"toolUsePromptTokensDetails":[{"modality":"TEXT","tokenCount":5}]}`,
+			want: Tokens{Input: 105, Text: 100, Unallocated: 5, Output: 30, OutputText: 30, ReasoningTokens: 10},
+		},
+		{
+			name: "response remainder happens to equal additional thinking count",
+			raw:  `{"promptTokenCount":100,"responseTokenCount":20,"totalTokenCount":130,"thoughtsTokenCount":10,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":10}]}`,
+			want: Tokens{Input: 100, Text: 100, Output: 30, OutputText: 10, OutputAudio: 10, OutputUnallocated: 10, ReasoningTokens: 10},
+		},
+		{
+			name: "thinking beside a response without modality",
+			raw:  `{"promptTokenCount":100,"responseTokenCount":100,"totalTokenCount":200,"thoughtsTokenCount":50,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100}]}`,
+			want: Tokens{Input: 100, Text: 100, Output: 150, OutputText: 50, OutputUnallocated: 100, ReasoningTokens: 50},
+		},
+		{
+			name: "tool tokens that the total leaves out",
+			raw:  `{"promptTokenCount":100,"responseTokenCount":20,"totalTokenCount":120,"toolUsePromptTokenCount":5,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":90}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":20}],"toolUsePromptTokensDetails":[{"modality":"TEXT","tokenCount":5}]}`,
+			want: Tokens{Input: 105, Text: 5, Audio: 90, Unallocated: 10, Output: 20, OutputText: 20},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,22 +103,16 @@ func TestGeminiLiveCapturedSessionBills(t *testing.T) {
 	require.EqualValues(t, 161, ledger.OutputTokens)
 }
 
-// TestGeminiLiveUnattributedCostsCheapestModality prices an unexplained
-// remainder. Parameters: t is the test handle. Returns: none. The remainder is
-// charged, but only at the lowest rate the receipt could justify, so a provider
-// gap can never inflate a caller's bill.
-func TestGeminiLiveUnattributedCostsCheapestModality(t *testing.T) {
+// TestGeminiLiveUnattributedCostsDearestModality prices an unexplained
+// remainder. Parameters: t is the test handle. Returns: none. Google does not say
+// which modality it was, so it costs the highest rate it can have.
+func TestGeminiLiveUnattributedCostsDearestModality(t *testing.T) {
 	t.Parallel()
 	record, err := DecodeGeminiUsage([]byte(liveOrdinaryTurnReceipt))
 	require.NoError(t, err)
 	rates := Rates{Text: 0.75, Audio: 3, Image: 1, Video: 1, OutputText: 4.5, OutputAudio: 12}
 	cost, err := Cost(record, rates)
 	require.NoError(t, err)
-	// 306*0.75 + 222*3 + 20*0.75 (unattributed at the text rate) + 100*4.5 + 61*12
-	require.InDelta(t, 306*0.75+222*3+20*0.75+100*4.5+61*12, cost, 1e-9)
-
-	// An unpriced modality must not drag the remainder down to free.
-	cost, err = Cost(record, Rates{Text: 0, Audio: 3, Image: 1, Video: 1, OutputText: 4.5, OutputAudio: 12})
-	require.NoError(t, err)
-	require.InDelta(t, 222*3+20*1+100*4.5+61*12, cost, 1e-9)
+	// 306*0.75 + 222*3 + 20*3 (unattributed at the audio rate) + 100*4.5 + 61*12
+	require.InDelta(t, 306*0.75+222*3+20*3+100*4.5+61*12, cost, 1e-9)
 }

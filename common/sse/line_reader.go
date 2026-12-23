@@ -98,14 +98,14 @@ func (r *LineReader) Next() (Line, error) {
 	fragment, err := r.reader.ReadSlice('\n')
 	switch {
 	case err == nil:
-		return classifyLine(normalizeSmallLine(fragment)), nil
+		return classifyLine(trimTrailingLineEnding(fragment)), nil
 	case errkind.HasOnlyCause(err, bufio.ErrBufferFull):
 		return r.buildLargeLine(fragment)
 	case errkind.HasOnlyCause(err, io.EOF):
 		if len(fragment) == 0 {
 			return Line{}, io.EOF
 		}
-		return classifyLine(normalizeSmallLine(fragment)), nil
+		return classifyLine(trimTrailingLineEnding(fragment)), nil
 	default:
 		return Line{}, errors.Wrap(err, "read SSE line")
 	}
@@ -266,11 +266,6 @@ func classifyLine(raw []byte) Line {
 	}
 
 	return line
-}
-
-// normalizeSmallLine removes the trailing CRLF or LF bytes from a small line.
-func normalizeSmallLine(raw []byte) []byte {
-	return cloneBytes(trimTrailingLineEnding(raw))
 }
 
 // trimTrailingLineEnding removes a single trailing LF and optional preceding CR.

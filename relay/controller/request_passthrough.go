@@ -67,29 +67,45 @@ type passthroughMergeStats struct {
 // raw request into an updated payload without letting nested extra_body override
 // explicit top-level request fields.
 func mergeControlledPassthroughJSON(original, updated []byte, allowUnknown bool, omit ...string) ([]byte, passthroughMergeStats, bool, error) {
-	var stats passthroughMergeStats
-
 	if len(updated) == 0 {
-		return original, stats, false, nil
+		return original, passthroughMergeStats{}, false, nil
 	}
 
 	updatedMap, err := unmarshalJSONMap(updated)
 	if err != nil {
-		return nil, stats, false, errors.Wrap(err, "unmarshal updated payload")
+		return nil, passthroughMergeStats{}, false, errors.Wrap(err, "unmarshal updated payload")
 	}
 
 	originalMap, err := unmarshalJSONMap(original)
 	if err != nil {
 		originalMap = map[string]json.RawMessage{}
 	}
+	stats, changed, err := mergeControlledPassthrough(originalMap, updatedMap, allowUnknown, omit...)
+	if err != nil {
+		return nil, stats, false, err
+	}
+	if !changed {
+		return updated, stats, false, nil
+	}
+	merged, err := json.Marshal(updatedMap)
+	if err != nil {
+		return nil, stats, false, errors.Wrap(err, "marshal merged payload")
+	}
+	return merged, stats, !bytes.Equal(updated, merged), nil
+}
+
+// mergeControlledPassthrough is mergeControlledPassthroughJSON for decoded payloads. It
+// changes both maps in place, leaves the result in updatedMap and reports whether that
+// one changed.
+func mergeControlledPassthrough(originalMap, updatedMap map[string]json.RawMessage, allowUnknown bool, omit ...string) (stats passthroughMergeStats, changed bool, err error) {
 	// Go's typed decoders accept any case-folded spelling of extra_body, so the
 	// raw maps must apply the same allowlisted merge to that spelling instead of
 	// preserving it verbatim as an unknown field.
 	if err := canonicalizeExtraBodyKey(originalMap); err != nil {
-		return nil, stats, false, errors.Wrap(err, "canonicalize original extra_body")
+		return stats, false, errors.Wrap(err, "canonicalize original extra_body")
 	}
 	if err := canonicalizeExtraBodyKey(updatedMap); err != nil {
-		return nil, stats, false, errors.Wrap(err, "canonicalize updated extra_body")
+		return stats, false, errors.Wrap(err, "canonicalize updated extra_body")
 	}
 
 	var filteredFields map[string]struct{}
@@ -100,7 +116,6 @@ func mergeControlledPassthroughJSON(original, updated []byte, allowUnknown bool,
 	// Capture typed defaults before removing the transport-only extra_body key.
 	combinedExtraBody, rejected := collectCombinedExtraBody(originalMap, updatedMap)
 	stats.ExtraBodyRejected += rejected
-	changed := false
 	if _, ok := updatedMap[extraBodyKey]; ok {
 		delete(updatedMap, extraBodyKey)
 		changed = true
@@ -177,26 +192,7 @@ func mergeControlledPassthroughJSON(original, updated []byte, allowUnknown bool,
 			changed = true
 		}
 	}
-	if !changed {
-		return updated, stats, false, nil
-	}
-
-	merged, err := json.Marshal(updatedMap)
-	if err != nil {
-		return nil, stats, false, errors.Wrap(err, "marshal merged payload")
-	}
-
-	return merged, stats, !bytes.Equal(updated, merged), nil
-}
-
-// hasPassthroughDiagnostics reports whether any controlled passthrough activity occurred.
-func hasPassthroughDiagnostics(stats passthroughMergeStats) bool {
-	return stats.UnknownPreserved > 0 ||
-		stats.AllowedRootPreserved > 0 ||
-		stats.ExtraBodyMerged > 0 ||
-		stats.ExtraBodySkipped > 0 ||
-		stats.ExtraBodyRejected > 0 ||
-		stats.UnsupportedParametersRemoved > 0
+	return stats, changed, nil
 }
 
 // collectCombinedExtraBody merges raw and typed extra_body maps, prioritizing raw

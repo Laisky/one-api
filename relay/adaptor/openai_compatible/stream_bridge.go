@@ -3,6 +3,7 @@ package openai_compatible
 import (
 	"encoding/json"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
@@ -44,6 +45,7 @@ func StreamRewriterFromContext(c *gin.Context) StreamRewriteHandler {
 // their existing chunk type without conversion. The returned error mirrors
 // render.ObjectData so existing call sites can keep logging it.
 func RenderStreamChunkWithBridge(c *gin.Context, chunk any) error {
+	recordDelivered(c, chunk)
 	if rw := StreamRewriterFromContext(c); rw != nil {
 		if normalized, ok := normalizeStreamChunk(chunk); ok {
 			if handled, _ := rw.HandleChunk(c, normalized); handled {
@@ -63,6 +65,7 @@ func RenderStreamChunkWithBridge(c *gin.Context, chunk any) error {
 	if err != nil {
 		return err
 	}
+	observeChatStream(c, payload)
 	if err = (common.CustomEvent{Data: "data: " + string(payload)}).Render(c.Writer); err != nil {
 		return err
 	}
@@ -72,14 +75,21 @@ func RenderStreamChunkWithBridge(c *gin.Context, chunk any) error {
 
 // FinalizeStreamWithBridge emits the terminal SSE events for a stream. With a
 // rewrite bridge active it finalizes usage and emits the Responses API
-// completion events; otherwise it writes the chat-completions `data: [DONE]`
-// sentinel. usage may be nil.
+// completion events; otherwise it writes the usage chunk, if the caller asked for it and
+// has not received it yet, and the chat-completions `data: [DONE]` sentinel, or an error
+// chunk instead of it after MarkStreamInterrupted. usage may be nil. Output that it does not count is completed in place, see CompleteDeliveredUsage.
 func FinalizeStreamWithBridge(c *gin.Context, usage *model.Usage) {
 	_ = FinalizeStreamWithBridgeChecked(c, usage)
 }
 
 // FinalizeStreamWithBridgeChecked reports errors writing the terminal stream frame.
 func FinalizeStreamWithBridgeChecked(c *gin.Context, usage *model.Usage) error {
+	interrupted := c.GetBool(streamInterruptedKey)
+	c.Set(streamInterruptedKey, false)
+	usage = finishDelivered(c, usage)
+	if interrupted && usage != nil && usage.BillingEstimateReason == "" {
+		usage.BillingEstimateReason = StreamInterruptedReason
+	}
 	if rw := StreamRewriterFromContext(c); rw != nil {
 		rw.FinalizeUsage(usage)
 		if handled, _ := rw.HandleDone(c); handled {
@@ -89,7 +99,18 @@ func FinalizeStreamWithBridgeChecked(c *gin.Context, usage *model.Usage) error {
 			return nil
 		}
 	}
-	if err := (common.CustomEvent{Data: "data: [DONE]"}).Render(c.Writer); err != nil {
+	if err := writeChatStreamUsage(c, usage); err != nil {
+		return err
+	}
+	last := "[DONE]"
+	if interrupted {
+		payload, err := json.Marshal(gin.H{"error": UnfinishedAnswer(nil).Error})
+		if err != nil {
+			return errors.Wrap(err, "encode the error event of an interrupted stream")
+		}
+		last = string(payload)
+	}
+	if err := (common.CustomEvent{Data: "data: " + last}).Render(c.Writer); err != nil {
 		return err
 	}
 	c.Writer.Flush()

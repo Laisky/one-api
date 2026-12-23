@@ -3,6 +3,7 @@ package openai
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -39,20 +40,8 @@ func PrepareSiliconFlowImage(c *gin.Context, request *model.ImageRequest) error 
 	if payload == nil {
 		return errors.New("image input must be an object")
 	}
-	if raw, exists := payload["extra_body"]; exists {
-		var extra map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &extra); err != nil || extra == nil {
-			return errors.New("extra_body must be an object")
-		}
-		for key, value := range extra {
-			if key == "model" || key == "prompt" {
-				return errors.New("extra_body must not replace billed model or prompt")
-			}
-			if _, exists := payload[key]; !exists {
-				payload[key] = value
-			}
-		}
-		delete(payload, "extra_body")
+	if err := mergeSiliconFlowExtraBody(payload); err != nil {
+		return err
 	}
 	for _, key := range []string{"n", "batch_size", "num_images", "num_outputs"} {
 		if raw, exists := payload[key]; exists {
@@ -80,27 +69,11 @@ func PrepareSiliconFlowImage(c *gin.Context, request *model.ImageRequest) error 
 		}
 		delete(payload, key)
 	}
-	var size string
-	for _, key := range []string{"size", "image_size"} {
-		if raw, exists := payload[key]; exists {
-			var value string
-			if err := json.Unmarshal(raw, &value); err != nil {
-				return errors.Wrapf(err, "decode image %s", key)
-			}
-			value = strings.TrimSpace(strings.ToLower(value))
-			if size != "" && size != value {
-				return errors.New("size and image_size disagree")
-			}
-			size = value
-		}
+	size, err := siliconFlowImageSize(payload)
+	if err != nil {
+		return err
 	}
 	if size != "" {
-		width, height, ok := strings.Cut(size, "x")
-		w, e1 := strconv.Atoi(width)
-		h, e2 := strconv.Atoi(height)
-		if !ok || e1 != nil || e2 != nil || w < 64 || h < 64 || w > 4096 || h > 4096 {
-			return errors.New("image_size must contain dimensions between 64 and 4096")
-		}
 		request.Size = size
 	}
 	if raw, exists := payload["response_format"]; exists {
@@ -114,6 +87,62 @@ func PrepareSiliconFlowImage(c *gin.Context, request *model.ImageRequest) error 
 	request.N = 1
 	c.Set(siliconFlowImagePayloadKey, payload)
 	return nil
+}
+
+// mergeSiliconFlowExtraBody moves the members of extra_body into the request itself, where
+// the checks see them. Parameters: payload is changed in place. Returns: an error when
+// extra_body is no object or would replace what the request is billed by.
+func mergeSiliconFlowExtraBody(payload map[string]json.RawMessage) error {
+	raw, exists := payload["extra_body"]
+	if !exists {
+		return nil
+	}
+	var extra map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &extra); err != nil || extra == nil {
+		return errors.New("extra_body must be an object")
+	}
+	for key, value := range extra {
+		if key == "model" || key == "prompt" {
+			return errors.New("extra_body must not replace billed model or prompt")
+		}
+		if _, exists := payload[key]; !exists {
+			payload[key] = value
+		}
+	}
+	delete(payload, "extra_body")
+	return nil
+}
+
+// siliconFlowImageSize reads the image dimensions from size and image_size. Parameters:
+// payload is the request. Returns: the dimensions as "WxH", empty when none are stated, or
+// an error when the two differ or are out of range.
+func siliconFlowImageSize(payload map[string]json.RawMessage) (string, error) {
+	var size string
+	for _, key := range []string{"size", "image_size"} {
+		raw, exists := payload[key]
+		if !exists {
+			continue
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return "", errors.Wrapf(err, "decode image %s", key)
+		}
+		value = strings.TrimSpace(strings.ToLower(value))
+		if size != "" && size != value {
+			return "", errors.New("size and image_size disagree")
+		}
+		size = value
+	}
+	if size == "" {
+		return "", nil
+	}
+	width, height, _ := strings.Cut(size, "x")
+	for _, side := range []string{width, height} {
+		if pixels, err := strconv.Atoi(side); err != nil || pixels < 64 || pixels > 4096 {
+			return "", errors.New("image_size must contain dimensions between 64 and 4096")
+		}
+	}
+	return size, nil
 }
 
 // ConvertSiliconFlowImage constructs the native request from the normalized
@@ -141,10 +170,7 @@ func ConvertSiliconFlowImage(c *gin.Context, request *model.ImageRequest) (any, 
 	case "Bytedance/Z-Image-Turbo":
 		wireModel = "Tongyi-MAI/Z-Image-Turbo"
 	}
-	payload := make(map[string]json.RawMessage, len(original)+3)
-	for key, value := range original {
-		payload[key] = value
-	}
+	payload := maps.Clone(original)
 	for key, value := range map[string]string{"model": wireModel, "prompt": request.Prompt, "image_size": request.Size} {
 		encoded, err := json.Marshal(value)
 		if err != nil {

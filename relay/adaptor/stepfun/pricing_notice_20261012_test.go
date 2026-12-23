@@ -15,8 +15,7 @@ import (
 // without applying a universal increase to existing accounts. It accepts t.
 func TestStep5GrandfatheredCacheNotice(t *testing.T) {
 	t.Parallel()
-	a := &stepfun.Adaptor{}
-	cfg, exists := a.GetDefaultModelPricing()["step-5-preview"]
+	cfg, exists := stepfun.ModelRatios["step-5-preview"]
 	require.True(t, exists)
 	require.Contains(t, cfg.Description, "2026-10-14 00:30 Asia/Shanghai")
 	require.Contains(t, cfg.Description, "2026-10-13 16:30 UTC")

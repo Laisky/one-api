@@ -42,7 +42,7 @@ func TestPR421PendingRefundOutlivesRetryReset(t *testing.T) {
 			markPreConsumed(c, hold)
 			c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 			markBillingReconciled(c)
-			goRollbackPreConsumed(c, task+"PendingRefund", fallbackTokenID, hold, nil, nil)
+			goRollbackPreConsumed(c, task+"PendingRefund", fallbackTokenID, hold)
 			ResetPerAttemptBillingForRetry(context.Background(), c)
 			cancel()
 			c.Set(ctxkey.Id, -999)

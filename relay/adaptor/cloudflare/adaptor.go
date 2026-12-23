@@ -63,8 +63,9 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, metaInfo
 // ConvertRequest converts supported OpenAI request modes to the schema accepted
 // by the selected Cloudflare OpenAI-compatible endpoint. Chat and legacy
 // Completions requests that set no output limit carry the gateway-resolved
-// default as max_tokens.
-func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
+// default as max_tokens, every Chat message states its content, and streamed
+// requests ask for their usage.
+func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("cloudflare request is nil")
 	}
@@ -72,11 +73,14 @@ func (a *Adaptor) ConvertRequest(_ *gin.Context, relayMode int, request *model.G
 	switch relayMode {
 	case relaymode.ChatCompletions:
 		applyDefaultOutputLimit(request)
+		requireMessageContent(request)
+		openaicompatible.RequestHiddenStreamUsage(c, request)
 		return request, nil
 	case relaymode.Embeddings, relaymode.ResponseAPI:
 		return request, nil
 	case relaymode.Completions:
 		applyDefaultOutputLimit(request)
+		openaicompatible.RequestHiddenStreamUsage(c, request)
 		return convertCompletionToChatRequest(request)
 	default:
 		return nil, errors.Errorf("cloudflare relay mode %d is not supported", relayMode)
@@ -93,22 +97,34 @@ func (a *Adaptor) ConvertImageRequest(_ *gin.Context, _ *model.ImageRequest) (an
 // Chat Completions request while preserving tools, structured content, streaming,
 // and the context markers needed for response conversion.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	converted, err := openaicompatible.ConvertClaudeRequest(c, request)
+	converted, err := openaicompatible.ConvertClaudeRequestWithUsage(c, request)
 	if err != nil {
 		return nil, errors.Wrap(err, "convert Claude Messages request for Cloudflare")
+	}
+	if chatRequest, ok := converted.(*model.GeneralOpenAIRequest); ok {
+		requireMessageContent(chatRequest)
 	}
 	return converted, nil
 }
 
-// DoRequest sends a Cloudflare request using the common adaptor transport.
+// DoRequest sends a Cloudflare request using the common adaptor transport. Text deltas of
+// a streamed answer that Workers AI wrote as numbers or other JSON values become strings
+// again before any reader sees them.
 func (a *Adaptor) DoRequest(c *gin.Context, metaInfo *meta.Meta, requestBody io.Reader) (*http.Response, error) {
-	return adaptor.DoRequestHelper(a, c, metaInfo, requestBody)
+	response, err := adaptor.DoRequestHelper(a, c, metaInfo, requestBody)
+	restoreStreamText(response)
+	return response, err
 }
 
 // DoResponse handles Cloudflare's OpenAI-compatible responses, including native
-// Responses API output and conversion back to Claude Messages when requested.
+// Responses API output and conversion back to Claude Messages when requested. An
+// embedding is charged by the cost that its header states.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, metaInfo *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
-	return (&openaiadaptor.Adaptor{}).DoResponse(c, resp, metaInfo)
+	usage, err = (&openaiadaptor.Adaptor{}).DoResponse(c, resp, metaInfo)
+	if resp != nil && metaInfo.Mode == relaymode.Embeddings {
+		applyStatedEmbeddingCost(resp.Header, metaInfo, usage)
+	}
+	return usage, err
 }
 
 // GetModelList returns the currently supported Cloudflare model identifiers.

@@ -1,14 +1,13 @@
 package controller
 
 import (
-	"io"
+	"cmp"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Laisky/zap/zapcore"
-	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
@@ -35,20 +34,20 @@ const (
 
 // liveTariffCase is one row of the Live configuration matrix.
 type liveTariffCase struct {
-	label, model, entry string
-	vertex, noEntry     bool
-	group               float64
+	label, model, entry   string
+	vertex, noEntry, free bool
+	group                 float64
 	// setup is the first client frame; empty selects the default AUDIO setup.
 	setup string
 	// frames are sent in order; the provider answers the last with receipt.
-	frames            []string
-	prompt, response  liveModalities
-	refusal           string
-	forwarded         []string
-	charge            int64
-	upperBound        string
-	refusedUnpriced   bool
-	expectedEstimated bool
+	frames  []string
+	receipt [2]liveModalities
+	charge  int64
+	// refusal is liveAdmissionRefusal or the reason with which the gateway closes the session
+	// instead of forwarding the last frame, or the setup when there is none.
+	refusal string
+	// upperBound is the basis of a conservative price.
+	upperBound string
 }
 
 // TestGeminiLiveTariffMatrix drives the production RelayRealtime handler, a
@@ -79,45 +78,45 @@ func TestGeminiLiveTariffMatrix(t *testing.T) {
 	image := liveImageChunkInput(64, 64)
 	for _, tc := range []liveTariffCase{
 		{label: "vertex_complete", model: "gemini-3.8-live", vertex: true, entry: liveEntryComplete,
-			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: vertexLiveTestRates.charge(1, text)},
+			frames: []string{textFrame}, receipt: text, charge: vertexLiveTestRates.charge(1, text)},
 		{label: "developer_operator_complete", model: liveOperatorModel, entry: liveEntryComplete,
-			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: 2800},
+			frames: []string{textFrame}, receipt: text, charge: 2800},
 		{label: "vertex_text_audio_without_image", model: "gemini-3.8-live", vertex: true, entry: liveEntryTextAudio,
-			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: 2800},
+			frames: []string{textFrame}, receipt: text, charge: 2800},
 		{label: "developer_operator_text_audio_without_image", model: liveOperatorModel, entry: liveEntryTextAudio,
-			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: 2800},
+			frames: []string{textFrame}, receipt: text, charge: 2800},
 		{label: "vertex_image_at_audio_upper_bound_group_2", model: liveOperatorModel, vertex: true, entry: liveEntryTextAudio, group: 2,
-			frames: []string{textFrame, image}, prompt: textImage[0], response: textImage[1], forwarded: []string{"text", "image"},
+			frames: []string{textFrame, image}, receipt: textImage,
 			charge: boundedVertex.charge(2, textImage), upperBound: "visual_input<audio_input"},
 		{label: "vertex_text_output_at_audio_upper_bound", model: liveOperatorModel, vertex: true, entry: liveEntryAudioOnly,
-			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"},
+			frames: []string{textFrame}, receipt: text,
 			charge: boundedOutput.charge(1, text), upperBound: "text_output<audio_output"},
 		{label: "vertex_text_image_text_session", model: liveOperatorModel, vertex: true, entry: liveEntryTextImage, setup: liveTextSetupJSON,
-			frames: []string{textFrame, image}, prompt: textImageText[0], response: textImageText[1], forwarded: []string{"text", "image"},
+			frames: []string{textFrame, image}, receipt: textImageText,
 			charge: vertexLiveTestRates.charge(1, textImageText)},
 		{label: "vertex_text_image_audio_setup_refused", model: liveOperatorModel, vertex: true, entry: liveEntryTextImage,
-			refusal: liveCloseUnpriceable, refusedUnpriced: true},
+			refusal: liveCloseUnpriceable},
 		{label: "vertex_text_image_audio_input_refused", model: liveOperatorModel, vertex: true, entry: liveEntryTextImage, setup: liveTextSetupJSON,
-			frames: []string{liveAudioInput(1)}, refusal: liveCloseUnpriceable, refusedUnpriced: true},
+			frames: []string{liveAudioInput(1)}, refusal: liveCloseUnpriceable},
 		{label: "vertex_text_only_text_session", model: liveOperatorModel, vertex: true, entry: liveEntryTextOnly, setup: liveTextSetupJSON,
-			frames: []string{textFrame}, prompt: textOnly[0], response: textOnly[1], forwarded: []string{"text"}, charge: 400},
+			frames: []string{textFrame}, receipt: textOnly, charge: 400},
 		{label: "vertex_text_only_image_refused", model: liveOperatorModel, vertex: true, entry: liveEntryTextOnly, setup: liveTextSetupJSON,
-			frames: []string{image}, refusal: liveCloseUnpriceable, refusedUnpriced: true},
+			frames: []string{image}, refusal: liveCloseUnpriceable},
 		{label: "vertex_text_only_audio_model_refused", model: liveVertexOperatorAudioModel, vertex: true, entry: liveEntryTextOnly, refusal: liveAdmissionRefusal},
 		{label: "developer_catalog_metadata_entry_inherits", model: "gemini-3.8-live", entry: liveEntryMetadata,
-			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
+			frames: []string{textFrame}, receipt: inherited,
 			charge: developerLive38TestRates.charge(1, inherited)},
 		{label: "developer_catalog_without_entry_inherits", model: "gemini-3.1-flash-live-preview", noEntry: true,
-			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
+			frames: []string{textFrame}, receipt: inherited,
 			charge: developerLive38TestRates.charge(1, inherited)},
 		{label: "developer_catalog_metadata_entry_image_upper_bound", model: "gemini-3.1-flash-live-preview", entry: liveEntryMetadata,
-			frames: []string{textFrame, image}, prompt: inheritedImage[0], response: inheritedImage[1], forwarded: []string{"text", "image"},
+			frames: []string{textFrame, image}, receipt: inheritedImage,
 			charge: bounded31.charge(1, inheritedImage), upperBound: "visual_input<audio_input"},
 		{label: "developer_catalog_omitted_base_inherits", model: "gemini-3.8-live", entry: liveEntryOmittedBase,
-			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
+			frames: []string{textFrame}, receipt: inherited,
 			charge: inheritedMultipliers.charge(1, inherited)},
 		{label: "developer_catalog_zero_base_inherits", model: "gemini-3.8-live", entry: liveEntryZeroBase,
-			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
+			frames: []string{textFrame}, receipt: inherited,
 			charge: inheritedMultipliers.charge(1, inherited)},
 		{label: "vertex_omitted_base_refused", model: liveVertexOperatorAudioModel, vertex: true, entry: liveEntryOmittedBase, refusal: liveAdmissionRefusal},
 		{label: "vertex_zero_base_refused", model: liveVertexOperatorAudioModel, vertex: true, entry: liveEntryZeroBase, refusal: liveAdmissionRefusal},
@@ -137,17 +136,17 @@ func TestGeminiLiveTariffMatrix(t *testing.T) {
 		// Vertex publishes these Live tariffs: no entry, a metadata entry and
 		// an entry without a base price all bill at them, never free.
 		{label: "vertex_catalog_without_entry_inherits", model: "gemini-3.8-live", vertex: true, noEntry: true,
-			frames: []string{textFrame, image}, prompt: inheritedImage[0], response: inheritedImage[1], forwarded: []string{"text", "image"},
+			frames: []string{textFrame, image}, receipt: inheritedImage,
 			charge: developerLive38TestRates.charge(1, inheritedImage)},
 		{label: "vertex_catalog_metadata_entry_inherits", model: "gemini-live-2.5-flash-native-audio", vertex: true, entry: liveEntryMetadata,
-			frames: []string{textFrame, image}, prompt: inheritedImage[0], response: inheritedImage[1], forwarded: []string{"text", "image"},
+			frames: []string{textFrame, image}, receipt: inheritedImage,
 			charge: vertexLive25TestRates.charge(1, inheritedImage)},
 		{label: "vertex_catalog_zero_base_inherits", model: "gemini-3.8-live", vertex: true, entry: liveEntryZeroBase,
-			frames: []string{textFrame}, prompt: inherited[0], response: inherited[1], forwarded: []string{"text"},
+			frames: []string{textFrame}, receipt: inherited,
 			charge: inheritedMultipliers.charge(1, inherited)},
 		{label: "developer_operator_without_entry_refused", model: liveOperatorModel, noEntry: true, refusal: liveAdmissionRefusal},
-		{label: "vertex_complete_free_group", model: "gemini-3.8-live", vertex: true, entry: liveEntryComplete, group: -1,
-			frames: []string{textFrame}, prompt: text[0], response: text[1], forwarded: []string{"text"}, charge: 0},
+		{label: "vertex_complete_free_group", model: "gemini-3.8-live", vertex: true, entry: liveEntryComplete, free: true,
+			frames: []string{textFrame}, receipt: text, charge: 0},
 	} {
 		t.Run(tc.label, func(t *testing.T) { runLiveTariffCase(t, tc) })
 	}
@@ -156,141 +155,70 @@ func TestGeminiLiveTariffMatrix(t *testing.T) {
 // liveCloseUnpriceable is the close reason of work refused for lack of a price.
 const liveCloseUnpriceable = "gemini_live_unpriceable_input"
 
-// runLiveTariffCase runs one matrix row end to end and asserts provider
-// traffic, the durable ledger and the consume log. Parameters: t owns the
-// case and tc describes it. Returns: none.
+// runLiveTariffCase runs one matrix row end to end and asserts provider traffic, the durable
+// ledger and the consume log.
 func runLiveTariffCase(t *testing.T, tc liveTariffCase) {
-	const balance = int64(10_000_000)
-	group := tc.group
-	switch {
-	case group == 0:
-		group = 1
-	case group < 0:
-		group = 0
+	options := liveBudgetOptions{Balance: 10_000_000, Group: tc.group, Free: tc.free, Model: tc.model, Entry: tc.entry, NoEntry: tc.noEntry, Vertex: tc.vertex}
+	if tc.refusal == "" {
+		options.Script, options.Final = map[int][]string{len(tc.frames): {liveModalityReceipt(tc.receipt[0], tc.receipt[1])}}, len(tc.frames)
 	}
-	recorder := newLiveRecorder(balance, balance, map[int][][]byte{len(tc.frames): {liveModalityReceipt(tc.prompt, tc.response)}})
-	recorder.final = len(tc.frames)
-	if tc.refusal != "" {
-		recorder = newLiveRecorder(balance, balance, nil)
-	}
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: balance, TokenQuota: balance, Group: group, Model: tc.model,
-		EntryJSON: tc.entry, NoEntry: tc.noEntry, Vertex: tc.vertex}, recorder.serve)
-	requireLedgerUnchanged := func() {
-		t.Helper()
-		env.finish()
-		userQuota, tokenQuota := env.balances()
-		require.Equal(t, balance, userQuota, "refused work must cost nothing")
-		require.Equal(t, balance, tokenQuota)
-		require.Empty(t, recorder.kinds(), "no client frame reaches the provider")
-	}
-	conn, response, err := websocket.DefaultDialer.Dial(env.gateway, http.Header{"Authorization": []string{"Bearer caller-fixture"}})
+	env := newLiveBudgetEnv(t, options, nil)
+	conn, status, body := env.dial()
 	if tc.refusal == liveAdmissionRefusal {
-		require.Error(t, err, "the session must be refused before any provider work")
-		require.NotNil(t, response)
-		body, readErr := io.ReadAll(response.Body)
-		require.NoError(t, readErr)
-		require.NoError(t, response.Body.Close())
-		require.Equal(t, http.StatusBadRequest, response.StatusCode)
-		require.Contains(t, string(body), "invalid_realtime_pricing")
-		requireLedgerUnchanged()
+		require.Nil(t, conn, "the session must be refused before any provider work")
+		require.Equal(t, http.StatusBadRequest, status)
+		require.Contains(t, body, "invalid_realtime_pricing")
+		env.untouched()
 		require.Zero(t, env.dials.Load(), "no provider connection before a price is known")
 		return
 	}
-	require.NoError(t, err)
-	if response != nil && response.Body != nil {
-		require.NoError(t, response.Body.Close())
-	}
-	defer conn.Close()
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
-	setup := tc.setup
-	if setup == "" {
-		setup = `{"setup":{}}`
-	}
-	require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(setup)))
-	if tc.refusal != "" && len(tc.frames) == 0 {
-		require.Equal(t, tc.refusal, awaitClose(conn, 5*time.Second), "the setup is refused before forwarding")
-		requireLedgerUnchanged()
-		require.Zero(t, env.setups.Load(), "the unpriceable setup never reaches the provider")
-		requireRefusedMetadata(t, env, tc.refusedUnpriced)
-		return
-	}
-	_, ack, err := conn.ReadMessage()
-	require.NoError(t, err)
-	require.JSONEq(t, `{"setupComplete":{}}`, string(ack))
-	for _, frame := range tc.frames {
-		require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(frame)))
+	require.NotNil(t, conn, body)
+	sendLive(t, conn, cmp.Or(tc.setup, `{"setup":{}}`))
+	if len(tc.frames) > 0 {
+		_, ack, err := conn.ReadMessage()
+		require.NoError(t, err)
+		require.JSONEq(t, `{"setupComplete":{}}`, string(ack))
+		sendLive(t, conn, tc.frames...)
 	}
 	if tc.refusal != "" {
 		require.Equal(t, tc.refusal, awaitClose(conn, 5*time.Second))
-		requireLedgerUnchanged()
-		require.EqualValues(t, 1, env.setups.Load())
-		requireRefusedMetadata(t, env, tc.refusedUnpriced)
+		row := env.settled()
+		require.Zero(t, row.Quota, "refused work must cost nothing")
+		require.Empty(t, env.received(), "no client frame reaches the provider")
+		require.EqualValues(t, min(1, len(tc.frames)), env.setups.Load(), "an unpriceable setup never reaches the provider")
+		require.Equal(t, true, row.Metadata["realtime_budget_refused_unpriced_modality"])
+		entries := env.logs.FilterMessageSnippet("before forwarding").All()
+		require.NotEmpty(t, entries, "a pricing refusal is diagnosable")
+		for _, entry := range entries {
+			require.Equal(t, zapcore.WarnLevel, entry.Level, "a missing operator price is a 4xx-class condition")
+			for _, field := range entry.Context {
+				require.False(t, strings.Contains(field.String, "live-budget-provider-key"), "logs never carry credentials")
+			}
+		}
 		return
 	}
 	_, frame, err := conn.ReadMessage()
 	require.NoError(t, err)
 	require.Contains(t, string(frame), "usageMetadata")
 	awaitClose(conn, 500*time.Millisecond)
-	env.finish()
-	frames, errs := recorder.snapshot()
-	require.Empty(t, errs)
-	require.Equal(t, tc.forwarded, recorder.kinds(), "exactly the funded client frames reach the provider")
-	for _, arrived := range frames {
-		if group > 0 {
+	row := env.settled()
+	frames := env.received()
+	require.Len(t, frames, len(tc.frames), "exactly the funded client frames reach the provider")
+	for i, arrived := range frames {
+		require.Equal(t, liveFrameKind([]byte(tc.frames[i])), arrived.Kind)
+		if !tc.free {
 			require.Positive(t, arrived.UserDebit, "a durable reservation precedes provider work")
 			require.Equal(t, arrived.UserDebit, arrived.TokenDebit, "user and token are debited together")
 		}
 	}
-	userQuota, tokenQuota := env.balances()
-	require.Equal(t, tc.charge, balance-userQuota, "the session settles at the expected tariff")
-	require.Equal(t, tc.charge, balance-tokenQuota, "unused reservations are refunded to the token")
-	log := requireOneLiveConsumeLog(t, env, tc.charge)
-	reason, _ := log["billing_estimate_reason"].(string)
-	if tc.upperBound == "" || group == 0 {
+	require.EqualValues(t, tc.charge, row.Quota, "the session settles at the expected tariff and refunds the rest")
+	reason, _ := row.Metadata["billing_estimate_reason"].(string)
+	if tc.upperBound == "" {
 		require.Empty(t, reason, "exact tariffs carry no upper-bound label")
-		require.Equal(t, true, log["realtime_billing_complete"])
+		require.Equal(t, true, row.Metadata["realtime_billing_complete"])
 		return
 	}
 	require.Contains(t, reason, tc.upperBound, "a conservative modality price is labelled with its basis")
-	require.Equal(t, true, log[model.LogMetadataKeyEstimatedCharge])
-	require.Equal(t, "provider_tokens_upper_bound", log["billing_source"])
-}
-
-// requireOneLiveConsumeLog asserts the session settled exactly once.
-// Parameters: t owns assertions, env the fixture and charge the expected
-// quota. Returns: the log metadata.
-func requireOneLiveConsumeLog(t *testing.T, env *liveBudgetEnv, charge int64) model.LogMetadata {
-	t.Helper()
-	var rows []model.Log
-	for _, logs := range env.consumeLogs() {
-		rows = append(rows, logs...)
-	}
-	require.Len(t, rows, 1, "a session settles exactly once")
-	require.EqualValues(t, charge, rows[0].Quota)
-	metadata := model.LogMetadata{}
-	if rows[0].Metadata != nil {
-		metadata = rows[0].Metadata
-	}
-	return metadata
-}
-
-// requireRefusedMetadata asserts the refusal is visible in the settled log:
-// refused work leaves no charge, and a pricing refusal is labelled.
-// Parameters: t owns assertions, env the fixture and unpriced the expectation.
-// Returns: none.
-func requireRefusedMetadata(t *testing.T, env *liveBudgetEnv, unpriced bool) {
-	t.Helper()
-	metadata := requireOneLiveConsumeLog(t, env, 0)
-	if !unpriced {
-		return
-	}
-	require.Equal(t, true, metadata["realtime_budget_refused_unpriced_modality"])
-	entries := env.logs.FilterMessageSnippet("before forwarding").All()
-	require.NotEmpty(t, entries, "a pricing refusal is diagnosable")
-	for _, entry := range entries {
-		require.Equal(t, zapcore.WarnLevel, entry.Level, "a missing operator price is a 4xx-class condition")
-		for _, field := range entry.Context {
-			require.False(t, strings.Contains(field.String, "live-budget-provider-key"), "logs never carry credentials")
-		}
-	}
+	require.Equal(t, true, row.Metadata[model.LogMetadataKeyEstimatedCharge])
+	require.Equal(t, "provider_tokens_upper_bound", row.Metadata["billing_source"])
 }

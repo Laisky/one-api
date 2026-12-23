@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -26,7 +25,7 @@ func TestSecurityResponseUnknownUsageRetainsHold(t *testing.T) {
 				usage.BillingEstimateReason = "response_stream_incomplete_or_missing_receipt"
 			}
 			meta := &metalib.Meta{UserId: fallbackUserID, TokenId: fallbackTokenID, ChannelId: fallbackChannelID, ActualModelName: "gpt-4o", OriginModelName: "gpt-4o"}
-			quota := postConsumeResponseAPIQuota(context.Background(), usage, meta, &openai.ResponseAPIRequest{Model: "gpt-4o"}, 100, 1, nil, 1, map[string]model.ModelConfigLocal{"gpt-4o": {Ratio: 1, CompletionRatio: 1}}, nil)
+			quota := postConsumeResponseAPIQuota(context.Background(), usage, meta, "gpt-4o", 100, attemptPrices{modelRatio: 1, groupRatio: 1, configs: map[string]model.ModelConfigLocal{"gpt-4o": {Ratio: 1, CompletionRatio: 1}}})
 			expected := int64(5)
 			if estimated {
 				expected = 100

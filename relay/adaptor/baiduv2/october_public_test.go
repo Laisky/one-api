@@ -23,10 +23,8 @@ func TestOctoberQianfanPublishedChat(t *testing.T) {
 	for id, prices := range map[string][3]float64{"glm-5.3-flash": {.8, .23, 2.8}, "glm-5.3": {8, 2, 28}, "glm-5.2": {8, 2, 28}} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			native := &baiduv2.Adaptor{}
-			cfg, ok := native.GetDefaultModelPricing()[id]
+			cfg, ok := baiduv2.ModelRatios[id]
 			require.True(t, ok)
-			require.Contains(t, native.GetModelList(), id)
 			require.Contains(t, baiduv2.ModelList, id)
 			require.EqualValues(t, 1000000, cfg.ContextLength)
 			require.EqualValues(t, 131072, cfg.MaxOutputTokens)
@@ -62,10 +60,10 @@ func TestOctoberQianfanPublishedChat(t *testing.T) {
 			require.Equal(t, req.Messages, got.Messages)
 			copy := cfg.Clone()
 			copy.InputModalities[0] = "changed"
-			require.Equal(t, "text", native.GetDefaultModelPricing()[id].InputModalities[0])
+			require.Equal(t, "text", baiduv2.ModelRatios[id].InputModalities[0])
 		})
 	}
-	historical := (&baiduv2.Adaptor{}).GetDefaultModelPricing()["GLM-5.3"]
+	historical := baiduv2.ModelRatios["GLM-5.3"]
 	require.InDelta(t, 8, historical.Ratio/ratio.MilliTokensRmb, 1e-12)
 	require.Len(t, historical.TimeWindows, 3)
 	require.NotContains(t, baiduv2.ModelList, "glm-5.2-fast", "pricing display names alone do not establish an API ID")
@@ -81,7 +79,7 @@ func TestOctoberQianfanQwenTiers(t *testing.T) {
 	} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			cfg, ok := (&baiduv2.Adaptor{}).GetDefaultModelPricing()[id]
+			cfg, ok := baiduv2.ModelRatios[id]
 			require.True(t, ok)
 			require.Contains(t, baiduv2.ModelList, id)
 			require.EqualValues(t, 256000, cfg.ContextLength)
@@ -101,7 +99,7 @@ func TestOctoberQianfanQwenTiers(t *testing.T) {
 			}
 			cloned := cfg.Clone()
 			cloned.Tiers[0].Ratio = 999
-			require.NotEqual(t, cloned.Tiers[0].Ratio, (&baiduv2.Adaptor{}).GetDefaultModelPricing()[id].Tiers[0].Ratio)
+			require.NotEqual(t, cloned.Tiers[0].Ratio, baiduv2.ModelRatios[id].Tiers[0].Ratio)
 		})
 	}
 }

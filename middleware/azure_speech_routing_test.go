@@ -54,7 +54,7 @@ func TestAzureLegacyEndpointsUnchanged(t *testing.T) {
 		ch := &model.Channel{Type: channeltype.Azure, Config: config, ModelMapping: &mapping}
 		for _, mode := range modes {
 			want := channeltype.IsEndpointSupported(mode, defaults)
-			require.Equal(t, want, channelSupportsEndpoint(ch, mode), "config %q mode %d", config, mode)
+			require.Equal(t, want, channelSupportsEndpointWithContext(nil, ch, mode), "config %q mode %d", config, mode)
 			require.Equal(t, want, channelSupportsEndpointWithContext(azureRoutingContext("voice"), ch, mode), "config %q mode %d", config, mode)
 		}
 	}

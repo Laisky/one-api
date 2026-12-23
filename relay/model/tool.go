@@ -1,7 +1,9 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"strings"
 
@@ -16,7 +18,11 @@ type Tool struct {
 	Id           string            `json:"id,omitempty"`       // Unique identifier for the tool
 	Type         string            `json:"type,omitempty"`     // Tool type (e.g., "function", "mcp"), may be empty when splicing claude tools stream messages
 	Function     *Function         `json:"function,omitempty"` // Function definition (for type="function")
+	Custom       *CustomTool       `json:"custom,omitempty"`   // Custom tool definition or call (for type="custom")
 	Index        *int              `json:"index,omitempty"`    // Index identifies which function call the delta is for in streaming responses
+	// ToolsetName is the client toolset whose member a call names, such as computer.
+	// Members of two toolsets can share a name, and only Claude has such calls.
+	ToolsetName string `json:"toolset_name,omitempty"`
 	// Web-search specific configuration (type="web_search")
 	SearchContextSize *string           `json:"search_context_size,omitempty"`
 	Filters           *WebSearchFilters `json:"filters,omitempty"`
@@ -28,6 +34,105 @@ type Tool struct {
 	RequireApproval any               `json:"require_approval,omitempty"` // Approval requirement: "never", or object with tool-specific settings
 	AllowedTools    []string          `json:"allowed_tools,omitempty"`    // List of allowed tool names from the MCP server
 	Headers         map[string]string `json:"headers,omitempty"`          // Additional headers for MCP server requests (e.g., Authorization)
+
+	// CacheControl is the definition's prompt-cache breakpoint as the client sent
+	// it. Only the Claude Messages converter forwards it.
+	CacheControl json.RawMessage `json:"-"`
+	// ForwardedCacheControl puts the breakpoint on the wire of a Chat upstream that
+	// accepts one. Decoding never sets it; see CacheControl.
+	ForwardedCacheControl json.RawMessage `json:"cache_control,omitempty"`
+
+	// DeclaredType is the type as the caller spelled it when a converter replaced
+	// it with the upstream's name; empty otherwise. It is never sent.
+	DeclaredType string `json:"-"`
+	// MaxUses is the caller's limit on calls of a provider-hosted tool. Chat has no
+	// field for it, so only the conversion to the Responses API forwards it.
+	MaxUses *int64 `json:"-"`
+	// CustomFormat is the input format of a custom tool declared with its fields
+	// beside the type, as the Responses API does. Such a tool stays a Function for
+	// upstreams without custom tools; CustomDefinition returns it for the others.
+	CustomFormat json.RawMessage `json:"-"`
+	// DeferLoading keeps the tool out of the prompt until a tool search finds it. Chat has
+	// no field for it, so only the Claude Messages converter forwards it.
+	DeferLoading *bool `json:"-"`
+	// Raw is the caller's definition of a provider-specific tool, whose settings have
+	// no field here. MarshalJSON sends them on.
+	Raw json.RawMessage `json:"-"`
+}
+
+// CustomTool is a tool with free-form text input: a definition in a request, a call
+// in an assistant message, or a piece of a call in a streamed delta.
+type CustomTool struct {
+	Name        string          `json:"name,omitempty"`        // Tool name; absent from the later deltas of a call
+	Description string          `json:"description,omitempty"` // Definition only
+	Format      json.RawMessage `json:"format,omitempty"`      // Definition only: text or a grammar
+	Input       *string         `json:"input,omitempty"`       // Call only: the text, which may be empty
+}
+
+// CustomDefinition returns the definition of a custom tool, whichever way the caller
+// declared it. Returns: the definition in Chat's form, or nil for any other tool and
+// for one with function parameters, which a custom tool cannot have.
+func (t *Tool) CustomDefinition() *CustomTool {
+	if t.Custom != nil {
+		return t.Custom
+	}
+	if t.Type != "custom" || t.Function == nil || t.Function.Parameters != nil || t.Function.Arguments != nil ||
+		len(t.Function.Required) > 0 || t.Function.Strict != nil {
+		return nil
+	}
+	custom := &CustomTool{Name: t.Function.Name, Description: t.Function.Description, Format: t.CustomFormat}
+	var grammar map[string]json.RawMessage
+	if json.Unmarshal(t.CustomFormat, &grammar) != nil || grammar["definition"] == nil {
+		return custom
+	}
+	kind := grammar["type"]
+	delete(grammar, "type")
+	nested, err := json.Marshal(map[string]any{"type": kind, "grammar": grammar})
+	if err == nil {
+		custom.Format = nested
+	}
+	return custom
+}
+
+// MarshalJSON renders the tool in Chat's form, in which the fields of a custom tool
+// are nested as those of a function are. A provider-specific tool keeps the settings
+// of its definition. Returns: the JSON, or an encoding error.
+func (t Tool) MarshalJSON() ([]byte, error) {
+	if custom := t.CustomDefinition(); custom != nil {
+		t.Function, t.Custom = nil, custom
+	}
+	type alias Tool
+	encoded, err := json.Marshal(alias(t))
+	if err != nil {
+		return nil, errors.Wrap(err, "marshal tool")
+	}
+	if len(t.Raw) == 0 {
+		return encoded, nil
+	}
+	var fields, typed map[string]json.RawMessage
+	if err := json.Unmarshal(t.Raw, &fields); err != nil {
+		return nil, errors.Wrap(err, "decode tool settings")
+	}
+	if err := json.Unmarshal(encoded, &typed); err != nil {
+		return nil, errors.Wrap(err, "decode tool")
+	}
+	if _, nested := fields["function"]; !nested {
+		delete(typed, "function") // it was only read from fields beside the type
+	}
+	delete(fields, "function")
+	delete(fields, "cache_control") // see CacheControl
+	maps.Copy(fields, typed)
+	encoded, err = json.Marshal(fields)
+	return encoded, errors.Wrap(err, "marshal tool settings")
+}
+
+// CallerType returns the tool type as the caller spelled it, for matching and
+// messages. Returns: DeclaredType, or Type when no converter replaced it.
+func (t *Tool) CallerType() string {
+	if t.DeclaredType != "" {
+		return t.DeclaredType
+	}
+	return t.Type
 }
 
 // Function represents a function definition within a tool.
@@ -69,6 +174,27 @@ func (f *Function) ArgumentsJSON() (string, error) {
 		return "", errors.Wrap(err, "marshal tool call arguments")
 	}
 	return string(encoded), nil
+}
+
+// CallText returns the text the model generated for this tool call or call delta,
+// without its name: the arguments of a function or the input of a custom tool. It is
+// what an estimate counts when the provider reports no usage. Returns: the text, or
+// "" when the call has none.
+func (t *Tool) CallText() string {
+	switch {
+	case t.Custom != nil && t.Custom.Input != nil:
+		return *t.Custom.Input
+	case t.Function == nil || t.Function.Arguments == nil:
+		return ""
+	}
+	if text, ok := t.Function.Arguments.(string); ok {
+		return text
+	}
+	encoded, err := json.Marshal(t.Function.Arguments)
+	if err != nil {
+		return "" // decoded JSON always encodes again
+	}
+	return string(encoded)
 }
 
 // FunctionName returns the tool call's function name without dereferencing a nil
@@ -149,6 +275,10 @@ func (t *Tool) UnmarshalJSON(data []byte) error {
 		Arguments   ToolArgumentValue `json:"arguments"`
 		Required    []string          `json:"required"`
 		Strict      *bool             `json:"strict"`
+		CacheRaw    json.RawMessage   `json:"cache_control"`
+		Deferred    *bool             `json:"defer_loading"`
+		Format      json.RawMessage   `json:"format"`
+		Input       json.RawMessage   `json:"input"`
 	}
 
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -164,7 +294,24 @@ func (t *Tool) UnmarshalJSON(data []byte) error {
 
 	*t = Tool(raw.alias)
 	t.Function = raw.Function
+	t.CacheControl, t.DeferLoading = raw.CacheRaw, raw.Deferred
+	switch strings.ToLower(strings.TrimSpace(t.Type)) {
+	case "", "function", "custom", "mcp":
+	default:
+		t.Raw = bytes.Clone(data)
+	}
 
+	if t.Type == "custom" && t.Function == nil {
+		if t.Custom != nil {
+			return nil
+		}
+		var input *string
+		if len(raw.Input) > 0 && json.Unmarshal(raw.Input, &input) == nil && input != nil {
+			t.Custom = &CustomTool{Name: raw.Name, Input: input}
+			return nil
+		}
+		t.CustomFormat = raw.Format
+	}
 	if t.Function == nil {
 		if hasFunctionShape(raw.Name, raw.Description, parameters, raw.Arguments.Value, raw.Required, raw.Strict) {
 			t.Function = &Function{

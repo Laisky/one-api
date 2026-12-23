@@ -172,15 +172,15 @@ func TestClaudeStreamResponsesFailedEmitsError(t *testing.T) {
 
 // TestClaudeStreamChatDropWithoutCompletion keeps the honest-proxy contract: a
 // stream that ends with no finish_reason, terminal event, or [DONE] does not
-// receive a fabricated stop_reason, content_block_stop, or message_stop, and
-// the unfinished tool call's partial arguments are never delivered as input.
+// receive a fabricated stop_reason, content_block_stop, or message_stop; an
+// error event tells the client that the answer is incomplete, and the unfinished tool call's partial arguments are never delivered as input.
 func TestClaudeStreamChatDropWithoutCompletion(t *testing.T) {
 	t.Parallel()
 	out := convertClaudeStreamForTest(t,
 		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"f","arguments":"{\"x\":"}}]}}]}`,
 	)
 	report := claudeconformance.ValidateStream([]byte(out))
-	require.Equal(t, []string{"message_start", "content_block_start"}, report.Events)
+	require.Equal(t, []string{"message_start", "content_block_start", "error"}, report.Events)
 	require.NotContains(t, out, "input_json_delta")
 }
 

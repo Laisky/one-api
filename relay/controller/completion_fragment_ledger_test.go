@@ -83,7 +83,9 @@ func TestDeepSeekCompletionFragmentLedger(t *testing.T) {
 				require.Equal(t, http.MethodPost, observed.method)
 				require.Equal(t, "/v1/chat/completions", observed.path)
 				require.Equal(t, "deepseek-chat", observed.model)
-				completion := 3
+				// The tokenizer reads the joined choices as 4 tokens; a quarter of
+				// the bytes would be 3.
+				completion := 4
 				if measured {
 					completion = 7
 				}

@@ -77,8 +77,10 @@ func capacityRetryBudget(ctx context.Context, lg glog.Logger, group, routedModel
 
 // selectCapacityRetryChannel picks the channel for the next retry attempt from
 // the channels serving (group, originalModel) that are not in failedChannels,
-// always from the highest remaining priority tier (see selectRetryChannel), and
-// skips channels proven too small by capacityFloor.
+// and skips channels proven too small by capacityFloor. It always asks for the
+// highest remaining priority tier (ignoreFirstPriority=false): both routing paths
+// recompute the tiers after exclusions, so skipping a tier here would skip the next
+// one the operator wants tried.
 //
 // Parameters:
 //   - ctx: request scope for logging and database reads.

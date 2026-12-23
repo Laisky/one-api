@@ -17,7 +17,8 @@ type vertexLiveTariff struct {
 
 // vertexLiveTariffs are the Vertex AI Live API prices of Live-only models.
 // Source: https://cloud.google.com/vertex-ai/generative-ai/pricing (Gemini Live
-// API rows, standard tier; no priority or flex price exists), read 2026-12-09;
+// API rows, standard tier; no priority or flex price exists), read 2026-12-09
+// and, for gemini-transcribe-live-1, 2026-12-22;
 // availability from the model pages under
 // https://docs.cloud.google.com/gemini/platform/models/gemini/. Text output
 // includes reasoning, and transcripts bill as text output. Live Translate and
@@ -44,6 +45,10 @@ var vertexLiveTariffs = map[string]vertexLiveTariff{
 	"gemini-3.5-transcribe-live": {text: 3.50, audio: 3.50, outputText: 21.00,
 		inputs: []string{"audio"}, outputs: []string{"text"},
 		description: "Gemini 3.5 Transcribe Live on the Vertex AI Live API (GA; global, us and eu): text-only streaming transcription."},
+	"gemini-transcribe-live-1": {text: 2.50, audio: 2.50, outputText: 15.00,
+		contextLength: 32_768, maxOutput: 8_192,
+		inputs: []string{"audio"}, outputs: []string{"text"},
+		description: "Gemini Transcribe Live 1 on the Vertex AI Live API (GA; us and eu): text-only streaming transcription."},
 }
 
 // VertexLiveModelConfigs returns the verified Vertex AI Live tariffs as model

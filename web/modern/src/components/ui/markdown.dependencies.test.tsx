@@ -97,3 +97,31 @@ describe('Markdown compact line breaks', () => {
     expect(container.querySelector('.katex-error')).toBeNull();
   });
 });
+
+
+describe('Markdown HTML parser compatibility', () => {
+  it('renders malformed standalone UTF-16 units inside raw HTML without dropping adjacent content', () => {
+    const content = 'Before <span title="\uDC00\uDC00">safe \uD83D\uDE03</span> after';
+    const { container } = render(<MarkdownRenderer content={content} />);
+    expect(container.querySelector('span[title]')?.textContent).toBe('safe \uD83D\uDE03');
+    expect(container.textContent).toContain('Before safe \uD83D\uDE03 after');
+  });
+
+  it('preserves raw HTML, sanitized attributes, GFM tables, and math', () => {
+    const content = [
+      '<strong>raw HTML</strong> <a href="https://example.test" onclick="alert(1)">link</a>',
+      '',
+      '| A | B |',
+      '| - | - |',
+      '| 1 | 2 |',
+      '',
+      '$x^2$',
+    ].join('\n');
+    const { container } = render(<MarkdownRenderer compact={false} content={content} />);
+    expect(container.querySelector('strong')?.textContent).toBe('raw HTML');
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.test');
+    expect(container.querySelector('a')?.hasAttribute('onclick')).toBe(false);
+    expect(container.querySelector('tbody tr')?.textContent).toBe('12');
+    expect(container.querySelector('.katex')).not.toBeNull();
+  });
+});

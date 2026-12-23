@@ -18,10 +18,13 @@ type UsageMetadata struct {
 	// CachedContentTokenCount is the portion of PromptTokenCount served from Gemini's
 	// context cache. Gemini includes these tokens in PromptTokenCount but discounts them,
 	// so they must be surfaced to bill the cached portion at CachedInputRatio.
-	CachedContentTokenCount int                   `json:"cachedContentTokenCount,omitempty"`
-	CandidatesTokenCount    int                   `json:"candidatesTokenCount,omitempty"`
-	TotalTokenCount         int                   `json:"totalTokenCount,omitempty"`
-	ThoughtsTokenCount      int                   `json:"thoughtsTokenCount,omitempty"`
+	CachedContentTokenCount int `json:"cachedContentTokenCount,omitempty"`
+	CandidatesTokenCount    int `json:"candidatesTokenCount,omitempty"`
+	TotalTokenCount         int `json:"totalTokenCount,omitempty"`
+	ThoughtsTokenCount      int `json:"thoughtsTokenCount,omitempty"`
+	// ToolUsePromptTokenCount is what the tools that Google ran added to the prompt. It is
+	// part of TotalTokenCount and not of PromptTokenCount.
+	ToolUsePromptTokenCount int                   `json:"toolUsePromptTokenCount,omitempty"`
 	PromptTokensDetails     []PromptTokensDetails `json:"promptTokensDetails,omitempty"`
 	CandidatesTokensDetails []PromptTokensDetails `json:"candidatesTokensDetails,omitempty"`
 	CacheTokensDetails      []PromptTokensDetails `json:"cacheTokensDetails,omitempty"`
@@ -33,7 +36,9 @@ type PromptTokensDetails struct {
 }
 
 type EmbeddingRequest struct {
-	Model                string      `json:"model"`
+	// Model repeats the model of the batch, which the Gemini API requires and Vertex AI
+	// refuses in this form.
+	Model                string      `json:"model,omitempty"`
 	Content              ChatContent `json:"content"`
 	TaskType             string      `json:"taskType,omitempty"`
 	Title                string      `json:"title,omitempty"`
@@ -50,7 +55,9 @@ type EmbeddingData struct {
 
 type EmbeddingResponse struct {
 	Embeddings []EmbeddingData `json:"embeddings"`
-	Error      *Error          `json:"error,omitempty"`
+	// UsageMetadata is the provider's receipt; an API that states none leaves it empty.
+	UsageMetadata *UsageMetadata `json:"usageMetadata,omitempty"`
+	Error         *Error         `json:"error,omitempty"`
 }
 
 // CountTokensResponse captures Gemini countTokens output for embedding preflight.
@@ -109,6 +116,9 @@ type Part struct {
 	InlineData       *InlineData       `json:"inlineData,omitempty"`
 	FileData         *FileData         `json:"fileData,omitempty"`
 	FunctionCall     *FunctionCall     `json:"functionCall,omitempty"`
+	// ExecutableCode and CodeExecutionResult are one run of Google's code execution.
+	ExecutableCode      *ExecutableCode      `json:"executableCode,omitempty"`
+	CodeExecutionResult *CodeExecutionResult `json:"codeExecutionResult,omitempty"`
 }
 
 type ChatContent struct {
@@ -123,6 +133,12 @@ type ChatSafetySettings struct {
 
 type ChatTools struct {
 	FunctionDeclarations any `json:"function_declarations,omitempty"`
+	// The tools that Google runs itself. ConfigureGoogleTools sets them.
+	GoogleSearch        *GoogleSearchSettings `json:"googleSearch,omitempty"`
+	EnterpriseWebSearch *GoogleSearchSettings `json:"enterpriseWebSearch,omitempty"`
+	GoogleMaps          *struct{}             `json:"googleMaps,omitempty"`
+	CodeExecution       *struct{}             `json:"codeExecution,omitempty"`
+	URLContext          *struct{}             `json:"urlContext,omitempty"`
 }
 
 // ThinkingConfig configures the native Gemini reasoning level.

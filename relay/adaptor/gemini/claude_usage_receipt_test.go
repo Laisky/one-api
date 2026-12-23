@@ -104,3 +104,26 @@ func TestGeminiClaudeStreamUsageSemantics(t *testing.T) {
 	require.Equal(t, &model.Usage{PromptTokens: 1000, CompletionTokens: 40, TotalTokens: 1040,
 		PromptTokensDetails: &model.UsagePromptTokensDetails{CachedTokens: 800}}, geminiRecordedReceipt(t, c))
 }
+
+// TestClaudeConversionPassesAnswerlessBodyThrough checks that a success body without any
+// answer is not dressed up as an empty Claude message, while a blocked prompt and a
+// finished empty candidate stay messages.
+func TestClaudeConversionPassesAnswerlessBodyThrough(t *testing.T) {
+	for body, message := range map[string]bool{
+		`{}`: false, `{"error":{"message":"synthetic overload"}}`: false,
+		`{"promptFeedback":{"blockReason":"SAFETY"}}`:                         true,
+		`{"candidates":[{"content":{"role":"model"},"finishReason":"STOP"}]}`: true,
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		converted, failure := (&Adaptor{}).convertNonStreamingToClaudeResponse(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}, []byte(body), &meta.Meta{ActualModelName: "gemini-2.5-flash", PromptTokens: 5})
+		require.Nil(t, failure)
+		out, err := io.ReadAll(converted.Body)
+		require.NoError(t, err)
+		if !message {
+			require.Equal(t, body, string(out))
+			continue
+		}
+		require.Contains(t, string(out), `"type":"message"`)
+	}
+}

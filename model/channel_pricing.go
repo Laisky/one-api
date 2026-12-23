@@ -19,7 +19,8 @@ func (channel *Channel) GetModelPriceConfigs() map[string]ModelConfigLocal {
 // GetModelPriceConfigsWithContext parses channel pricing with a context-aware
 // logger. Parameters: ctx carries request correlation when pricing is resolved
 // during an HTTP request. Returns: parsed model pricing or nil when absent or
-// malformed.
+// malformed. A saved audio ratio that only repeats a former default is left out, so
+// every reader prices the model from the catalogue (dropSupersededAudioRatios).
 func (channel *Channel) GetModelPriceConfigsWithContext(ctx context.Context) map[string]ModelConfigLocal {
 	modelPriceConfigs, err := ParseModelPriceConfigs(channel.ModelConfigs)
 	if err != nil {
@@ -28,6 +29,7 @@ func (channel *Channel) GetModelPriceConfigsWithContext(ctx context.Context) map
 		return nil
 	}
 
+	dropSupersededAudioRatios(channel.Type, modelPriceConfigs)
 	return modelPriceConfigs
 }
 

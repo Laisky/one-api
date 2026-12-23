@@ -2,8 +2,9 @@ package controller
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
-	"io"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -14,7 +15,6 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -135,8 +135,11 @@ func (w *responseCaptureWriter) Size() int {
 	return w.ResponseWriter.Size()
 }
 
-// getResponseAPIRequestBody gets the request body for Response API requests
-func getResponseAPIRequestBody(c *gin.Context, meta *metalib.Meta, responseAPIRequest *openai.ResponseAPIRequest, adaptor adaptor.Adaptor) (io.Reader, error) {
+// getResponseAPIRequestBody returns the provider body of a native Responses request:
+// the client's body with every field the gateway admitted, mapped or scoped replaced.
+// Parameters: c holds the client's body, meta is the attempt and responseAPIRequest the
+// admitted request, whose service tier and cache key it settles.
+func getResponseAPIRequestBody(c *gin.Context, meta *metalib.Meta, responseAPIRequest *openai.ResponseAPIRequest) ([]byte, error) {
 	lg := gmw.GetLogger(c)
 	// Preserve compatible raw fields only within the admitted billing boundary.
 	rawBody, err := common.GetRequestBody(c)
@@ -148,6 +151,9 @@ func getResponseAPIRequestBody(c *gin.Context, meta *metalib.Meta, responseAPIRe
 	// body is rebuilt; the client's raw value is never forwarded.
 	if responseAPIRequest != nil {
 		openai.ScopePromptCacheKey(lg, meta, &responseAPIRequest.PromptCacheKey, "responses")
+		if err := admitResponseServiceTier(c, meta, responseAPIRequest, rawBody); err != nil {
+			return nil, errors.Wrap(err, "admit Responses service tier")
+		}
 	}
 	patched, stats, changed, err := normalizeResponseAPIRawBody(rawBody, responseAPIRequest, meta.ChannelType)
 	if err != nil {
@@ -165,285 +171,220 @@ func getResponseAPIRequestBody(c *gin.Context, meta *metalib.Meta, responseAPIRe
 		)
 	}
 
-	return bytes.NewReader(patched), nil
+	if patched, err = applyAttemptFields(meta, patched); err != nil {
+		return nil, errors.Wrap(err, "apply the admitted request fields")
+	}
+	return patched, nil
 }
 
-// normalizeResponseAPIRawBody normalizes native Responses payloads and typed fallbacks.
-// Parameters: rawBody is the original payload, request holds sanitized fields,
-// and channelType selects provider semantics. Returns: normalized JSON, content
-// statistics, whether the payload changed, and a wrapped error when preparation fails.
+// normalizeResponseAPIRawBody returns the provider body of a native Responses request.
+// Parameters: rawBody is the client's body, request holds the admitted fields, which
+// replace the client's, and channelType selects provider semantics. Returns: the body,
+// which is rawBody itself when nothing had to change, what the content normalization
+// did, whether the body changed, and a refusal or a wrapped error.
 func normalizeResponseAPIRawBody(rawBody []byte, request *openai.ResponseAPIRequest, channelType int) ([]byte, openai.ResponseAPIInputContentNormalizationStats, bool, error) {
 	var stats openai.ResponseAPIInputContentNormalizationStats
+	refuse := func(err error) ([]byte, openai.ResponseAPIInputContentNormalizationStats, bool, error) {
+		return nil, stats, false, err
+	}
 	if request == nil {
-		return nil, stats, false, errors.New("Response API billing validation requires a typed request")
+		return refuse(errors.New("Response API billing validation requires a typed request"))
 	}
 	if err := validateResponseToolSearchInput(request.Input); err != nil {
-		return nil, stats, false, err
+		return refuse(err)
 	}
 	if err := validateNativeResponseToolBilling(request.Tools); err != nil {
-		return nil, stats, false, err
+		return refuse(err)
 	}
-
 	normalizeResponseProviderReasoning(request, channelType)
 
-	// Rebuild unavailable raw input from the typed request, then run it through
-	// the same normalization and controlled extension merge as ordinary input.
-	// Returning json.Marshal(request) here would leak extra_body to the wire
-	// and skip query-injected thinking settings and content normalization.
-	usedTypedFallback := false
+	// A body that is not JSON is rebuilt from the typed request and takes the same
+	// path: sending that request as it is would leak extra_body to the wire.
 	var root map[string]json.RawMessage
-	if err := json.Unmarshal(rawBody, &root); err != nil {
-		patched, marshalErr := json.Marshal(request)
-		if marshalErr != nil {
-			return rawBody, stats, false, errors.Wrap(marshalErr, "marshal response API request for fallback")
+	rebuilt := json.Unmarshal(rawBody, &root) != nil
+	if rebuilt {
+		var err error
+		if rawBody, err = json.Marshal(request); err != nil {
+			return refuse(errors.Wrap(err, "marshal response API request for fallback"))
 		}
-		// Discard any partially decoded fields from the invalid original body.
-		root = nil
-		if decodeErr := json.Unmarshal(patched, &root); decodeErr != nil {
-			return rawBody, stats, false, errors.Wrap(decodeErr, "decode typed response API fallback")
+		root = nil // the invalid body may have been decoded in part
+		if err = json.Unmarshal(rawBody, &root); err != nil {
+			return refuse(errors.Wrap(err, "decode typed response API fallback"))
 		}
-		rawBody = patched
-		usedTypedFallback = true
 	}
-
 	if root == nil {
-		return nil, stats, false, errors.New("Response API request body must be a JSON object")
+		return refuse(errors.New("Response API request body must be a JSON object"))
 	}
+	original := maps.Clone(root)
 	// Inspect the actual raw history too: a separately supplied typed request
 	// must not authorize a different catalog in passthrough input.
 	if rawInput, ok := root["input"]; ok {
 		items, err := openai.InspectResponseToolSearchInput(rawInput)
 		if err != nil {
-			return nil, stats, false, err
+			return refuse(err)
 		}
 		if err := validateResponseToolSearchItems(items); err != nil {
-			return nil, stats, false, err
+			return refuse(err)
 		}
 	}
+
 	// Never forward any spelling of the background flag (#483). Stripping here
 	// also forces a re-marshal, so exact duplicate keys in the raw body cannot
-	// survive on the unchanged-raw passthrough path below.
+	// survive on the unchanged path below.
 	changed := openai.StripResponseBackgroundKeys(root)
-	guardChanged, guardErr := normalizeNativeOpenAIStandardTier(root, request.Model, channelType)
-	if guardErr != nil {
-		return nil, stats, false, errors.Wrap(guardErr, "validate native OpenAI Standard pricing")
+	var fieldErr error
+	apply := func(fieldChanged bool, err error) {
+		changed, fieldErr = changed || fieldChanged, cmp.Or(fieldErr, err)
 	}
-	changed = changed || guardChanged
+	apply(normalizeNativeOpenAIControls(root, request.Model, channelType))
+	if fieldErr != nil {
+		return refuse(errors.Wrap(fieldErr, "validate native OpenAI priced controls"))
+	}
 	for key := range root {
-		if nativeResponseRootDenied(key) || !nativeResponseRootAllowed(key) {
+		if nativeResponseRootDenied(key) || !nativeResponseRootAllowed(key) || key == maxTurnsRootKey && channelType != channeltype.XAI {
 			delete(root, key)
 			changed = true
 		}
 	}
-	if keyChanged, err := syncResponsePromptCacheKey(root, request.PromptCacheKey); err != nil {
-		return nil, stats, false, err
-	} else if keyChanged {
-		changed = true
-	}
 
+	apply(syncResponsePromptCacheKey(root, request.PromptCacheKey))
+	if request.ServiceTier != nil { // the admitted one, see admitResponseServiceTier
+		apply(syncRootField(root, serviceTierRootKey, request.ServiceTier, true))
+	}
 	if request.Model != "" {
-		modelBytes, err := json.Marshal(request.Model)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "marshal mapped model value")
-		}
-		if existing, ok := root["model"]; !ok || !bytes.Equal(existing, modelBytes) {
-			root["model"] = modelBytes
-			changed = true
-		}
+		apply(syncRootField(root, "model", request.Model, true))
 	}
-
-	// Sync previous_response_id from the typed request so the same-provider handle
-	// rewrite (ST-021) actually reaches the upstream. In the common case the typed
-	// value equals the raw value and this is a no-op. The typed value is the only
-	// one resolveNativePreviousResponse owner-resolved, so a raw parent the typed
-	// request does not carry (for example a JSON body sent with a non-JSON
-	// Content-Type, whose typed view is bound from the query) was never authorized
-	// and is removed instead of forwarded.
-	if request.PreviousResponseId == nil {
-		if _, ok := root["previous_response_id"]; ok {
-			delete(root, "previous_response_id")
-			changed = true
-		}
-	} else {
-		prevBytes, err := json.Marshal(*request.PreviousResponseId)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "marshal previous_response_id")
-		}
-		if existing, ok := root["previous_response_id"]; !ok || !bytes.Equal(existing, prevBytes) {
-			root["previous_response_id"] = prevBytes
-			changed = true
-		}
-	}
-
-	if request.ToolChoice == nil {
-		if _, ok := root["tool_choice"]; ok {
-			delete(root, "tool_choice")
-			changed = true
-		}
-	} else {
-		choiceBytes, err := json.Marshal(request.ToolChoice)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "marshal request tool_choice")
-		}
-		if existing, ok := root["tool_choice"]; !ok || !bytes.Equal(existing, choiceBytes) {
-			root["tool_choice"] = choiceBytes
-			changed = true
-		}
-	}
-
+	// Only the typed parent was resolved for its owner. A raw one that the typed
+	// request does not carry was never authorized and is removed, for example in a
+	// JSON body with a non-JSON Content-Type, whose typed view is bound from the query.
+	apply(syncRootField(root, "previous_response_id", request.PreviousResponseId, request.PreviousResponseId != nil))
+	apply(syncRootField(root, "tool_choice", request.ToolChoice, request.ToolChoice != nil))
+	apply(syncRootField(root, "text", request.Text, request.Text != nil))
 	if request.Temperature == nil {
-		if _, ok := root["temperature"]; ok {
-			delete(root, "temperature")
-			changed = true
-		}
+		apply(syncRootField(root, "temperature", nil, false))
 	}
-
 	if request.TopP == nil {
-		if _, ok := root["top_p"]; ok {
-			delete(root, "top_p")
-			changed = true
-		}
-	}
-
-	if request.Text == nil {
-		if _, ok := root["text"]; ok {
-			delete(root, "text")
-			changed = true
-		}
-	} else {
-		textBytes, err := json.Marshal(request.Text)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "marshal sanitized response text config")
-		}
-		if existing, ok := root["text"]; !ok || !bytes.Equal(existing, textBytes) {
-			root["text"] = textBytes
-			changed = true
-		}
+		apply(syncRootField(root, "top_p", nil, false))
 	}
 
 	// Normalize the typed summary before synchronizing all known reasoning
 	// fields. The query path may have changed effort even when summary is valid.
-	if request.Reasoning != nil && (channelType == channeltype.OpenAI || channelType == channeltype.Azure) {
-		norm := openai.NormalizeResponseReasoningSummaryForModel(request.Model, request.Reasoning)
-		if norm.Changed {
-			stats.ReasoningSummaryFixed++
-		}
+	if request.Reasoning != nil && (channelType == channeltype.OpenAI || channelType == channeltype.Azure) &&
+		openai.NormalizeResponseReasoningSummaryForModel(request.Model, request.Reasoning).Changed {
+		stats.ReasoningSummaryFixed++
 	}
-	if reasoningChanged, err := syncResponseReasoning(root, request.Reasoning); err != nil {
-		return nil, stats, false, errors.Wrap(err, "synchronize Response API reasoning")
-	} else {
-		changed = changed || reasoningChanged
-	}
-
+	reasoningChanged, err := syncResponseReasoning(root, request.Reasoning)
+	apply(reasoningChanged, errors.Wrap(err, "synchronize Response API reasoning"))
 	// Make query-injected allowlisted extensions visible to the common merge.
 	// Its raw-first precedence still preserves explicit client extension values.
 	if len(request.ExtraBody) > 0 {
-		extraBody, err := json.Marshal(request.ExtraBody)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "marshal response extra_body")
-		}
-		root["extra_body"] = extraBody
+		apply(syncRootField(root, extraBodyKey, request.ExtraBody, true))
 		changed = true
 	}
+	apply(normalizeResponseRawInput(root, request, &stats))
+	apply(syncResponseTools(root, request.Tools))
+	if fieldErr != nil {
+		return refuse(fieldErr)
+	}
 
+	_, merged, err := mergeControlledPassthrough(original, root, false)
+	if err != nil {
+		return refuse(errors.Wrap(err, "merge response passthrough fields"))
+	}
+	if !changed && !merged {
+		return rawBody, stats, rebuilt, nil
+	}
+	wire, err := json.Marshal(root)
+	if err != nil {
+		return refuse(errors.Wrap(err, "marshal patched Response API request"))
+	}
+	return wire, stats, rebuilt || !bytes.Equal(rawBody, wire), nil
+}
+
+// syncRootField makes a decoded request body state value under key, or not state key at
+// all when stated is false. It reports whether the body changed, or an encoding error.
+func syncRootField(root map[string]json.RawMessage, key string, value any, stated bool) (bool, error) {
+	if !stated {
+		_, exists := root[key]
+		delete(root, key)
+		return exists, nil
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return false, errors.Wrapf(err, "encode request field %s", key)
+	}
+	if bytes.Equal(root[key], encoded) {
+		return false, nil
+	}
+	root[key] = encoded
+	return true, nil
+}
+
+// normalizeResponseRawInput rewrites the input history of a decoded Responses body into
+// what a native provider accepts. Parameters: root is the body, request receives the
+// normalized input and stats counts the changes. It reports whether root changed.
+func normalizeResponseRawInput(root map[string]json.RawMessage, request *openai.ResponseAPIRequest, stats *openai.ResponseAPIInputContentNormalizationStats) (bool, error) {
+	rawInput := root["input"]
+	if len(rawInput) == 0 {
+		return false, nil
+	}
 	// Clients replay the extra_content carriers the gateway emits for Gemini turns; native
 	// Responses providers define no such field on input items and reject unknown parameters.
-	if rawInput, ok := root["input"]; ok && len(rawInput) > 0 {
-		scopedInput, removed, err := relaymodel.StripResponsesInputProviderMetadata(rawInput)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "strip gateway provider metadata from response input")
-		}
-		if removed > 0 {
-			root["input"] = scopedInput
-			stats.ProviderMetadataRemoved += removed
-			changed = true
-		}
-	}
-
-	// Backward-compat: normalize historical assistant/user message content item types.
-	// Some clients send assistant history with type=input_text, but OpenAI expects output_text (or refusal) for assistant.
-	if rawInput, ok := root["input"]; ok && len(rawInput) > 0 {
-		parsed := openai.ResponseAPIInput{}
-		if err := json.Unmarshal(rawInput, &parsed); err == nil {
-			inputStats, inputChanged := openai.NormalizeResponseAPIInputContentTypes(&parsed)
-			dataURLStats, dataURLChanged := openai.NormalizeResponseAPIInputEmbeddedImageDataURLs(&parsed)
-			// Gateway Claude thinking envelopes are only replayable on Claude
-			// fallback routes; a native provider would reject them as invalid
-			// encrypted reasoning after a client switches channels mid-session.
-			envelopesStripped := openai.StripResponseGatewayClaudeReasoning(&parsed) > 0
-			if inputChanged || dataURLChanged || envelopesStripped {
-				stats.AssistantInputTextFixed += inputStats.AssistantInputTextFixed
-				stats.NonAssistantOutputTextFixed += inputStats.NonAssistantOutputTextFixed
-				stats.DataURLRedacted += dataURLStats.DataURLRedacted
-				stats.DataURLRedactedBytes += dataURLStats.DataURLRedactedBytes
-				request.Input = parsed
-				inputBytes, err := json.Marshal(parsed)
-				if err != nil {
-					return nil, stats, false, errors.Wrap(err, "marshal normalized response input")
-				}
-				root["input"] = inputBytes
-				changed = true
-			}
-		}
-	}
-
-	if len(request.Tools) == 0 {
-		if _, ok := root["tools"]; ok {
-			delete(root, "tools")
-			changed = true
-		}
-	} else {
-		toolsBytes, err := json.Marshal(request.Tools)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "marshal sanitized response tools")
-		}
-
-		// Compare only the typed representation to determine whether sanitization
-		// actually changed the tools. If it did not, retain the raw array so custom
-		// provider fields (for example Codex apply_patch grammar metadata) survive
-		// native Responses passthrough.
-		existing, exists := root["tools"]
-		typedToolsChanged := true
-		if exists {
-			var originalTools []openai.ResponseAPITool
-			if err := json.Unmarshal(existing, &originalTools); err == nil {
-				if originalTypedBytes, err := json.Marshal(originalTools); err == nil {
-					typedToolsChanged = !bytes.Equal(originalTypedBytes, toolsBytes)
-				}
-			}
-		}
-		if !exists || typedToolsChanged {
-			if exists {
-				mergedTools, mergeErr := mergeResponseToolsPreservingUnknown(existing, request.Tools)
-				if mergeErr != nil {
-					return nil, stats, false, errors.Wrap(mergeErr, "merge sanitized response tools")
-				}
-				toolsBytes = mergedTools
-			}
-			root["tools"] = toolsBytes
-			changed = true
-		}
-	}
-
-	if !changed {
-		merged, _, mergeChanged, err := mergeControlledPassthroughJSON(rawBody, rawBody, false)
-		if err != nil {
-			return nil, stats, false, errors.Wrap(err, "merge response passthrough fields")
-		}
-		return merged, stats, usedTypedFallback || mergeChanged, nil
-	}
-
-	patched, err := json.Marshal(root)
+	scoped, removed, err := relaymodel.StripResponsesInputProviderMetadata(rawInput)
 	if err != nil {
-		return nil, stats, false, errors.Wrap(err, "marshal patched Response API request")
+		return false, errors.Wrap(err, "strip gateway provider metadata from response input")
+	}
+	if removed > 0 {
+		root["input"], rawInput = scoped, scoped
+		stats.ProviderMetadataRemoved += removed
 	}
 
-	merged, _, mergeChanged, err := mergeControlledPassthroughJSON(rawBody, patched, false)
+	var parsed openai.ResponseAPIInput
+	if json.Unmarshal(rawInput, &parsed) != nil {
+		return removed > 0, nil
+	}
+	// Some clients send assistant history as input_text, but OpenAI expects output_text.
+	inputStats, inputChanged := openai.NormalizeResponseAPIInputContentTypes(&parsed)
+	dataURLStats, dataURLChanged := openai.NormalizeResponseAPIInputEmbeddedImageDataURLs(&parsed)
+	// Gateway Claude thinking envelopes are only replayable on Claude fallback routes; a
+	// native provider would reject them as invalid encrypted reasoning after a client
+	// switches channels mid-session.
+	envelopesStripped := openai.StripResponseGatewayClaudeReasoning(&parsed) > 0
+	if !inputChanged && !dataURLChanged && !envelopesStripped {
+		return removed > 0, nil
+	}
+	stats.AssistantInputTextFixed += inputStats.AssistantInputTextFixed
+	stats.NonAssistantOutputTextFixed += inputStats.NonAssistantOutputTextFixed
+	stats.DataURLRedacted += dataURLStats.DataURLRedacted
+	stats.DataURLRedactedBytes += dataURLStats.DataURLRedactedBytes
+	request.Input = parsed
+	_, err = syncRootField(root, "input", parsed, true)
+	return true, err
+}
+
+// syncResponseTools makes a decoded Responses body declare the admitted tools. The raw
+// array is kept when sanitization changed nothing, so provider fields the gateway does
+// not model (for example the grammar metadata of Codex apply_patch) survive. It reports
+// whether root changed.
+func syncResponseTools(root map[string]json.RawMessage, tools []openai.ResponseAPITool) (bool, error) {
+	existing, exists := root["tools"]
+	if len(tools) == 0 || !exists {
+		return syncRootField(root, "tools", tools, len(tools) > 0)
+	}
+	admitted, err := json.Marshal(tools)
 	if err != nil {
-		return nil, stats, false, errors.Wrap(err, "merge response passthrough fields")
+		return false, errors.Wrap(err, "marshal sanitized response tools")
 	}
-
-	return merged, stats, usedTypedFallback || (changed || mergeChanged) && !bytes.Equal(rawBody, merged), nil
+	var stated []openai.ResponseAPITool
+	if json.Unmarshal(existing, &stated) == nil {
+		if encoded, err := json.Marshal(stated); err == nil && bytes.Equal(encoded, admitted) {
+			return false, nil
+		}
+	}
+	if root["tools"], err = mergeResponseToolsPreservingUnknown(existing, tools); err != nil {
+		return false, errors.Wrap(err, "merge sanitized response tools")
+	}
+	return true, nil
 }
 
 // mergeResponseToolsPreservingUnknown overlays sanitized typed tool fields on

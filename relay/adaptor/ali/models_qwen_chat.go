@@ -610,8 +610,8 @@ func qwenChatModels() map[string]adaptor.ModelConfig {
 			Ratio: nativeRate(10), CompletionRatio: 3, CachedInputRatio: nativeRate(.5),
 			ContextLength: 1_000_000, MaxOutputTokens: 262_144,
 			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
-			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens"},
-			Description: "Qwen4 Max on DashScope, Beijing tariff. Upstream supports 262144 combined reasoning/output tokens, or 131072 output tokens without thinking. Native Ali currently forwards text messages only and does not forward reasoning_effort, explicit cache blocks or reasoning history. Published cache creation prices are CNY 12.5/20 per million tokens for 5m/1h; these unsupported native write modes are not enabled by this entry.",
+			SupportedFeatures: []string{"tools", "json_mode", "structured_outputs", "reasoning"}, SupportedSamplingParameters: []string{"max_tokens"},
+			Description: "Qwen4 Max on DashScope, Beijing tariff. Upstream supports 262144 combined reasoning/output tokens, or 131072 output tokens without thinking. Native Ali forwards text, tools, reasoning history, the thinking switch and a thinking budget, but no images, effort level or explicit cache blocks. Published cache creation prices are CNY 12.5/20 per million tokens for 5m/1h; these unsupported native write modes are not enabled by this entry.",
 		},
 	}
 }

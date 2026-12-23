@@ -144,9 +144,16 @@ function chatExamples(model: string, base: string): ModelApiExample[] {
   return model.toLowerCase().includes('codex') ? [responses, chat, messages] : [chat, responses, messages];
 }
 
+/** realtimePath returns the Realtime path and query prefix that serves the model: translation has its own path, transcription its own intent. */
+function realtimePath(model: string): string {
+  const name = model.toLowerCase().split('/').pop() ?? '';
+  if (/^gpt-realtime-translate(?:-|$)/.test(name)) return '/v1/realtime/translations?';
+  return /^gpt-realtime-whisper(?:-|$)/.test(name) ? '/v1/realtime?intent=transcription&' : '/v1/realtime?';
+}
+
 /** websocketExample builds only an HTTP upgrade probe for the supplied native protocol; it does not send application frames. */
 function websocketExample(model: string, base: string, gemini: boolean): ModelApiExample {
-  const endpoint = `${base}/v1/realtime?model=${encodeURIComponent(model)}`;
+  const endpoint = `${base}${realtimePath(model)}model=${encodeURIComponent(model)}`;
   return {
     id: gemini ? 'gemini_live' : 'realtime', method: 'GET', endpoint,
     request: formatCurl('GET', endpoint, [

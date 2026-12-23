@@ -31,7 +31,7 @@ func TestGeminiSeptember18SystemInstructions(t *testing.T) {
 			const userPrompt = "Summarize the next task."
 
 			t.Run("chat_completions", func(t *testing.T) {
-				request := ConvertRequest(model.GeneralOpenAIRequest{
+				request := convertNative(t, model.GeneralOpenAIRequest{
 					Model: modelName,
 					Messages: []model.Message{
 						{Role: "system", Content: systemPrompt},

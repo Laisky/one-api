@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,6 +106,32 @@ func TestResponseStateAffinityPinsBoundChannel(t *testing.T) {
 	got := responseStateAffinityChannel(c, relaymode.ResponseAPI, "default", "gpt-5", false)
 	require.NotNil(t, got)
 	require.Equal(t, 7, got.Id)
+}
+
+// TestResponseStateAffinityOfProviderID proves that a response which a native provider
+// created, over HTTP or WebSocket, prefers its channel although its id has not the shape of
+// the gateway's own ids, and that an id no provider issues is not looked up.
+func TestResponseStateAffinityOfProviderID(t *testing.T) {
+	bound := &dbmodel.Channel{Id: 7, Type: channeltype.OpenAI, Name: "bound", Status: dbmodel.ChannelStatusEnabled,
+		Models: "gpt-5", Group: "default", Config: "{}"}
+	setupAffinityTestDB(t, bound)
+	require.NoError(t, bound.AddAbilities())
+	originalMemory := config.MemoryCacheEnabled
+	config.MemoryCacheEnabled = false
+	t.Cleanup(func() { config.MemoryCacheEnabled = originalMemory })
+	enableAffinityState(t, 7)
+	for id, pinned := range map[string]bool{
+		"resp_" + strings.Repeat("a", 48):                             true,
+		"resp_" + strings.Repeat("a", maxContinuedResponseIDLength-5): true,
+		"resp_" + strings.Repeat("a", maxContinuedResponseIDLength-4): false,
+	} {
+		_, err := state.Store().CreateResponse(context.Background(), &state.ResponseStateRecord{GatewayResponseID: id,
+			Owner: state.OwnerScope{UserID: 1, TokenID: 1}, Status: state.StatusCompleted, StoreMode: true,
+			Binding: &state.ProviderBinding{ChannelID: 7, ActualModel: "gpt-5", UpstreamResponseID: id}}, "")
+		require.NoError(t, err)
+		got := responseStateAffinityChannel(affinityContext(t, id), relaymode.ResponseAPI, "default", "gpt-5", false)
+		require.Equal(t, pinned, got != nil, "an id of %d characters", len(id))
+	}
 }
 
 // TestResponseStateAffinityDisabledIsNoOp proves the resolver is inert when the

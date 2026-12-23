@@ -143,13 +143,8 @@ func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Met
 			errResp, responseText, usage = openai.StreamHandler(c, resp, meta.Mode)
 		}
 
-		if usage == nil || usage.TotalTokens == 0 {
-			usage = openai.ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens)
-		}
-		if usage != nil && usage.TotalTokens != 0 && usage.PromptTokens == 0 {
-			usage.PromptTokens = meta.PromptTokens
-			usage.CompletionTokens = usage.TotalTokens - meta.PromptTokens
-		}
+		usage = openai.CompleteStreamUsage(c, usage, responseText, meta)
+		openai.AnnotateResponseStreamUsage(c, usage)
 		return usage, errResp
 	}
 

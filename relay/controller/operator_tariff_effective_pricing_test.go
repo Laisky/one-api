@@ -167,7 +167,7 @@ const lyriaMaxTokens = 128
 const azureCyberChatReply = `{"id":"chatcmpl-azure","object":"chat.completion","model":"gpt-6-cyber","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ack"}}],"usage":{"prompt_tokens":20,"completion_tokens":2,"total_tokens":22}}`
 
 // aiproxyLibraryReply is an AIProxy library answer. The library API reports no
-// token usage, so settlement must retain the operator-priced reservation.
+// token usage, so settlement must estimate at the operator tariff.
 const aiproxyLibraryReply = `{"success":true,"answer":"ack","documents":[]}`
 
 // cyberOperatorTariff is a deliberately non-native operator price for
@@ -183,8 +183,9 @@ var cyberOperatorTariff = model.ModelConfigLocal{Ratio: 4 * billingratio.MilliTo
 // dispatch exactly once, reserve at the operator tariff, and settle the
 // hand-computed operator charge with balance delta == consume-log quota ==
 // request cost == expected. Azure bills the provider receipt; the AIProxy
-// library returns no usage, so its documented settlement retains the
-// operator-priced reservation rather than refunding it or billing natively.
+// library returns no usage, so its documented settlement charges the plausible
+// output of a reasoning model at the operator tariff, never less than the
+// reservation and never at the native prices.
 func TestNativeOnlyCyberOperatorTariffMatrixHTTP(t *testing.T) {
 	useProductionGlobalPricing(t)
 	aiproxyEndpoints := channeltype.DefaultEndpointsForChannelType(channeltype.AIProxyLibrary)
@@ -275,7 +276,11 @@ func TestNativeOnlyCyberOperatorTariffMatrixHTTP(t *testing.T) {
 
 					want := azureReceiptCharge
 					if !host.receiptUsage {
-						want = wantReservation
+						// The library API carries no output limit and reports no usage, so
+						// a reasoning model costs its shown token ("ack") and the default
+						// output limit.
+						want = tokenReservationQuote(false, prompt, config.DefaultMaxToken+1, inputRatio, completionRatio)
+						require.Greater(t, want, wantReservation)
 					}
 					require.Equal(t, balance-want, reloadUserQuota(t), "balance delta must equal the operator charge")
 					require.Equal(t, want, consumeLogQuota(t, requestID), "the consume log must record the operator charge")

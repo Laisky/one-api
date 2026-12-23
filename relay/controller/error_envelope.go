@@ -3,8 +3,10 @@ package controller
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/Laisky/errors/v2"
 
@@ -57,6 +59,12 @@ type GeneralErrorResponse struct {
 	// Detail holds a string FastAPI-style "detail" member. A non-string detail,
 	// such as a FastAPI validation error list, is absent.
 	Detail string `json:"detail"`
+	// Listed is the first readable entry of an "errors" list, the form in which
+	// Cloudflare reports failures: {"errors":[{"message":"...","code":5028}]}.
+	Listed struct {
+		Message string
+		Code    any
+	} `json:"-"`
 }
 
 // decodeUpstreamErrorEnvelope decodes an upstream error body into the
@@ -216,6 +224,38 @@ func (o *upstreamResponseObject) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// upstreamErrorList decodes the "errors" member, a list of error objects, and
+// keeps its first entry with a message. A member of another kind, and an entry
+// that is not an object or has no string message, is absent.
+type upstreamErrorList struct {
+	first upstreamErrorObject
+}
+
+// UnmarshalJSON implements json.Unmarshaler for upstreamErrorList.
+//
+// Parameters:
+//   - data: one raw JSON value.
+//
+// Returns:
+//   - error: a wrapped decode failure for a malformed list; the receiver is then
+//     left untouched, as it is by a list without a readable entry.
+func (l *upstreamErrorList) UnmarshalJSON(data []byte) error {
+	if model.ErrorJSONKind(data) != '[' {
+		return nil
+	}
+	var entries []upstreamNestedError
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return errors.Wrap(err, "decode upstream error list")
+	}
+	for _, entry := range entries {
+		if entry.object.Message.Value() != "" {
+			l.first = entry.object
+			return nil
+		}
+	}
+	return nil
+}
+
 // generalErrorResponseWire is the tolerant decoding form of GeneralErrorResponse.
 // It keeps encoding/json's case-insensitive key matching so legacy providers that
 // send keys such as "Message" still parse.
@@ -231,6 +271,7 @@ type generalErrorResponseWire struct {
 	Header   upstreamMessageObject  `json:"header"`
 	Response upstreamResponseObject `json:"response"`
 	Detail   model.ErrorTextMember  `json:"detail"`
+	Errors   upstreamErrorList      `json:"errors"`
 }
 
 // UnmarshalJSON decodes an upstream error body tolerantly. The root must be a
@@ -301,6 +342,9 @@ func (w *generalErrorResponseWire) applyTo(e *GeneralErrorResponse) {
 	setErrorText(&e.Header.Message, w.Header.Message)
 	setErrorText(&e.Response.Error.Message, w.Response.Error.Message)
 	setErrorText(&e.Detail, w.Detail)
+	if listed := w.Errors.first; listed.Message.Value() != "" {
+		e.Listed.Message, e.Listed.Code = listed.Message.Value(), listed.Code.value
+	}
 }
 
 // setErrorText stores member's string in dst when the member was present and
@@ -317,18 +361,38 @@ func setErrorText(dst *string, member model.ErrorTextMember) {
 
 // ToMessage returns the first non-empty human-readable message in the envelope,
 // preferring the nested OpenAI error, then a bare string error, then flat and
-// legacy provider keys, and finally a string FastAPI "detail".
+// legacy provider keys, a string FastAPI "detail", and finally the first
+// readable entry of an "errors" list.
 //
 // Returns:
 //   - string: the selected message, or "" when the body carries no message.
 func (e GeneralErrorResponse) ToMessage() string {
 	for _, message := range []string{
 		e.Error.Message, e.ErrorText, e.Message, e.Msg, e.Err, e.ErrorMsg,
-		e.Header.Message, e.Response.Error.Message, e.Detail,
+		e.Header.Message, e.Response.Error.Message, e.Detail, e.Listed.Message,
 	} {
 		if message != "" {
 			return message
 		}
 	}
 	return ""
+}
+
+// statesSuccess reports whether the envelope's code says that nothing failed, as Coze and
+// other providers mark every success document with "code": 0. The texts beside such a code
+// describe the success. A member that only a failure has outweighs the code. It takes no
+// parameters. Returns: true for the codes 0, 200, "ok" and "success", and for an empty code
+// without a message.
+func (e GeneralErrorResponse) statesSuccess() bool {
+	if e.Code == nil || e.Error.Code != nil ||
+		e.Error.Message+e.ErrorText+e.Err+e.ErrorMsg+e.Response.Error.Message+e.Listed.Message != "" {
+		return false
+	}
+	switch strings.ToLower(fmt.Sprint(e.Code)) {
+	case "0", "200", "ok", "success":
+		return true
+	case "":
+		return e.ToMessage() == ""
+	}
+	return false
 }

@@ -59,6 +59,6 @@ func TestIssue599LoggingBodyPreservesNativeCancellation(t *testing.T) {
 	_, err = io.ReadAll(resp.Body)
 	require.ErrorIs(t, err, context.Canceled)
 	require.NoError(t, resp.Body.Close())
-	_, _, total := capture.Snapshot()
+	total := capture.total
 	require.Equal(t, len(wire), total)
 }

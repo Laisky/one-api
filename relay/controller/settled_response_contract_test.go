@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,30 +52,25 @@ func TestSettledResponseErrorContract(t *testing.T) {
 		}
 	}
 	// The guard must keep covering the helpers that settle errored responses.
-	for _, helper := range []string{"RelayTextHelper", "RelayResponseAPIHelper", "RelayClaudeMessagesHelper", "RelayRerankHelper", "RelayOCRHelper", "RelayVoiceCloneHelper"} {
+	for _, helper := range []string{"RelayTextHelper", "relayResponseAPIThroughChat", "RelayResponseAPIHelper", "settle" /* of claudeMessagesAttempt */, "RelayRerankHelper", "RelayOCRHelper", "RelayVoiceCloneHelper"} {
 		require.True(t, checked[helper], "contract guard no longer recognizes %s", helper)
 	}
 }
 
-// settledResponseFacts reports the first runPostBillingWithTimeout call, whether
-// the function handles a respErr value and whether it marks the settlement.
+// settledResponseFacts reports the first statement of body that schedules the billing,
+// whether body handles a respErr value and whether it marks the settlement. The shared
+// settleAttempt and chatAttempt.settle do both.
 func settledResponseFacts(body *ast.BlockStmt) (billing token.Pos, usesRespErr, marks bool) {
 	ast.Inspect(body, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.Ident:
-			if n.Name == "respErr" {
-				usesRespErr = true
-			}
+			usesRespErr = usesRespErr || n.Name == "respErr"
 		case *ast.CallExpr:
-			if callee, ok := n.Fun.(*ast.Ident); ok {
-				switch callee.Name {
-				case "runPostBillingWithTimeout":
-					if !billing.IsValid() || n.Pos() < billing {
-						billing = n.Pos()
-					}
-				case "markResponseSettlement":
-					marks = true
-				}
+			callee := types.ExprString(n.Fun)
+			shared := callee == "settleAttempt" || callee == "attempt.settle"
+			marks = marks || shared || callee == "markResponseSettlement"
+			if (shared || callee == "runPostBillingWithTimeout") && !billing.IsValid() {
+				billing = n.Pos()
 			}
 		}
 		return true

@@ -29,6 +29,8 @@ export const MODEL_API_SOURCES = {
   // The provider's clone reference was unavailable; this pins the reviewed gateway contract.
   clone: 'https://github.com/Laisky/one-api/blob/0932e2853c0c51d6eba3a686b975a1fbca8fcc65/relay/adaptor/zhipu/voice_clone.go',
   realtime: 'https://developers.openai.com/api/docs/guides/voice-websockets',
+  realtime_translation: 'https://developers.openai.com/api/docs/guides/realtime-translation',
+  realtime_transcription: 'https://developers.openai.com/api/docs/guides/realtime-transcription',
   gemini_live: 'https://ai.google.dev/gemini-api/docs/live-api',
   transcription: 'https://developers.openai.com/api/docs/guides/speech-to-text',
   groq_asr: 'https://console.groq.com/docs/speech-to-text',
@@ -97,6 +99,8 @@ export function resolveModelApiProfile(model: string, data: ModelApiMetadata): M
   }
   if (/^(?:mistral|codestral)-embed(?:-|$)/.test(name)) return known('embeddings', MODEL_API_SOURCES.mistral_embed);
   if (/^(?:omni|text)-moderation(?:-|$)/.test(name)) return known('moderation', MODEL_API_SOURCES.moderation);
+  if (/^gpt-realtime-translate(?:-|$)/.test(name)) return known('realtime', MODEL_API_SOURCES.realtime_translation);
+  if (/^gpt-realtime-whisper(?:-|$)/.test(name)) return known('realtime', MODEL_API_SOURCES.realtime_transcription);
   if (/^(?:gpt.*|glm)-realtime(?:-|$)/.test(name) || /^gpt-4o.*-realtime/.test(name)) return known('realtime', MODEL_API_SOURCES.realtime);
   if (/^gpt-.*transcribe-diarize(?:-|$)/.test(name)) return known('diarization', MODEL_API_SOURCES.transcription);
   if (/^(?:whisper-1$|whisper-large-v3(?:-turbo)?$|gpt-.*transcrib|glm-asr-)/.test(name)) return known('transcription', name.startsWith('glm-') ? MODEL_API_SOURCES.glm_asr : name.startsWith('whisper-large') ? MODEL_API_SOURCES.groq_asr : MODEL_API_SOURCES.transcription);

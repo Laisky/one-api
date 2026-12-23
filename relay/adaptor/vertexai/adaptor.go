@@ -122,14 +122,7 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 		if err != nil {
 			return nil, err
 		}
-		native, err := adaptor.ConvertRequest(c, relaymode.ChatCompletions, converted)
-		if err == nil {
-			err = configureVertexGoogleRequest(meta.ActualModelName, converted, native)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return native, nil
+		return a.ConvertRequest(c, relaymode.ChatCompletions, converted)
 	}
 
 	// Convert the Claude Messages request to Chat Completions for the managed
@@ -232,6 +225,7 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 	// Live-only models bill at Vertex's own published Live tariffs, never at
 	// the Developer API catalog skipped above.
 	maps.Copy(pricing, VertexLiveModelConfigs())
+	maps.Copy(pricing, VertexSpeechModelConfigs())
 	maps.Copy(pricing, maas.ModelRatios)
 
 	// Import Veo models from veo subadaptor
@@ -284,16 +278,19 @@ func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 // DefaultToolingConfigForModel returns Vertex AI tooling defaults for one model.
 // Claude partner models also price Anthropic's canonical web_search capability so
 // native Messages requests are admitted and billed at Vertex's published rate;
-// other models keep the channel-wide defaults. Parameters: modelName is the
+// Gemini 3 and later pay grounding by query; other models keep the channel-wide defaults. Parameters: modelName is the
 // upstream model. Returns: the effective provider tooling configuration.
 func (a *Adaptor) DefaultToolingConfigForModel(modelName string) adaptor.ChannelToolConfig {
 	if geminiOpenaiCompatible.IsGeminiNanoBanana21Model(modelName) {
 		return adaptor.ChannelToolConfig{}
 	}
-	if getModelEndpointType(modelName) != EndpointTypeClaude {
-		return VertexAIToolingDefaults
+	if getModelEndpointType(modelName) == EndpointTypeClaude {
+		return VertexAIClaudeToolingDefaults
 	}
-	return VertexAIClaudeToolingDefaults
+	if geminiOpenaiCompatible.GeminiGroundsPerQuery(modelName) {
+		return VertexAIQueryToolingDefaults
+	}
+	return VertexAIToolingDefaults
 }
 
 // ModelEndpointType represents different endpoint types for VertexAI models
@@ -424,10 +421,17 @@ func (a *Adaptor) buildVeoURL(meta *meta.Meta) (string, error) {
 // buildClaudeURL builds the URL for Claude models: streamRawPredict for a
 // streaming request (whose body carries "stream": true) and rawPredict
 // otherwise, the pairing Google documents and Anthropic's Vertex client uses.
-// Parameters: meta carries the project, region, model and IsStream. Returns
-// the URL.
+// Parameters: meta carries the project, region, model and IsStream. Returns the
+// URL, or a refusal when the model has no endpoint in the channel's region.
 func (a *Adaptor) buildClaudeURL(meta *meta.Meta) (string, error) {
-	baseHost, location := a.getDefaultHostAndLocation(meta)
+	location, err := claudeLocation(meta.ActualModelName, meta.Config.Region)
+	if err != nil {
+		return "", err
+	}
+	baseHost := vertexHost(location)
+	if meta.BaseURL != "" {
+		baseHost = customVertexHost(meta.BaseURL)
+	}
 	specifier := "rawPredict"
 	if meta.IsStream {
 		specifier = "streamRawPredict"
@@ -457,34 +461,38 @@ func (a *Adaptor) buildGeminiURL(meta *meta.Meta) (string, error) {
 // getDefaultHostAndLocation returns the default host and location for standard VertexAI models
 func (a *Adaptor) getDefaultHostAndLocation(meta *meta.Meta) (baseHost, location string) {
 	location = "us-central1"
-	baseHost = "us-central1-aiplatform.googleapis.com"
 
 	// Check if model requires global endpoint
-	if IsRequireGlobalEndpoint(meta.ActualModelName) {
-		location = "global"
-		baseHost = "aiplatform.googleapis.com"
+	if embedding := geminiEmbeddingLocation(meta.ActualModelName, meta.Config.Region); embedding != "" {
+		location = embedding
+	} else if IsRequireGlobalEndpoint(meta.ActualModelName) {
+		location = globalLocation
 	} else if meta.Config.Region != "" {
 		location = meta.Config.Region
-		baseHost = fmt.Sprintf("%s-aiplatform.googleapis.com", location)
 	}
+	baseHost = vertexHost(location)
 
 	// Handle custom base URL
 	if meta.BaseURL != "" {
-		baseHost = strings.TrimPrefix(meta.BaseURL, "https://")
-		baseHost = strings.TrimPrefix(baseHost, "http://")
-		baseHost = strings.TrimSuffix(baseHost, "/")
+		baseHost = customVertexHost(meta.BaseURL)
 	}
 
 	return baseHost, location
+}
+
+// customVertexHost returns the host and path prefix of an operator's base URL,
+// without its scheme and trailing slash.
+func customVertexHost(baseURL string) string {
+	host := strings.TrimPrefix(baseURL, "https://")
+	host = strings.TrimPrefix(host, "http://")
+	return strings.TrimSuffix(host, "/")
 }
 
 // applyCustomHostAndRegion applies custom base URL and region overrides
 func (a *Adaptor) applyCustomHostAndRegion(baseHost, location string, meta *meta.Meta) (string, string) {
 	// Handle custom base URL
 	if meta.BaseURL != "" {
-		baseHost = strings.TrimPrefix(meta.BaseURL, "https://")
-		baseHost = strings.TrimPrefix(baseHost, "http://")
-		baseHost = strings.TrimSuffix(baseHost, "/")
+		baseHost = customVertexHost(meta.BaseURL)
 	}
 
 	// Handle custom region if specified
@@ -574,10 +582,20 @@ func getQwenEndpointConfig(model string) (baseHost, defaultRegion string) {
 	}
 }
 
-// SetupRequestHeader sets the common headers and a Vertex OAuth bearer token on
-// req. It returns an error when the token cannot be obtained.
+// SetupRequestHeader sets the common headers, the caller's Claude betas and a Vertex
+// OAuth bearer token on req. It returns an error when Vertex does not offer a beta or
+// the token cannot be obtained.
 func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *meta.Meta) error {
 	adaptor.SetupCommonRequestHeader(c, req, meta)
+	if _, ok := GetAdaptor(meta.ActualModelName).(*vertexaiClaude.Adaptor); ok {
+		betas, err := vertexaiClaude.BetaHeader(c, meta.ActualModelName)
+		if err != nil {
+			return err
+		}
+		if betas != "" {
+			req.Header.Set("anthropic-beta", betas)
+		}
+	}
 	token, err := getToken(c, meta.ChannelId, meta.Config.VertexAIADC)
 	if err != nil {
 		return errors.Wrap(err, "get Vertex AI token")
@@ -589,11 +607,14 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 // DoRequest prepares native Claude transport fields before using the shared HTTP path.
 func (a *Adaptor) DoRequest(c *gin.Context, m *meta.Meta, requestBody io.Reader) (*http.Response, error) {
 	if _, ok := GetAdaptor(m.ActualModelName).(*vertexaiClaude.Adaptor); ok {
-		normalized, err := anthropic.PrepareRequestBody(c, m.ActualModelName, requestBody)
+		if _, err := vertexaiClaude.BetaHeader(c, m.ActualModelName); err != nil {
+			return nil, err // before the request exists, as every other refusal
+		}
+		normalized, err := anthropic.PreparePlatformRequestBody(c, anthropic.VertexProcessing, m.ActualModelName, requestBody)
 		if err != nil {
 			return nil, err
 		}
-		prepared, err := vertexaiClaude.PrepareRequestBody(normalized, m.IsStream)
+		prepared, err := vertexaiClaude.PrepareRequestBody(normalized, m.ActualModelName, m.IsStream)
 		if err != nil {
 			return nil, err
 		}

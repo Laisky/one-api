@@ -10,13 +10,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 )
 
-// These tests exercise the audio/video pre-consume ROLLBACK path (goRollbackPreConsumed,
-// reached via goAudioRollbackPreConsumed / goVideoRollbackPreConsumed) against a real
+// These tests exercise the audio/video pre-consume ROLLBACK path (goRollbackPreConsumed) against a real
 // (sqlite) database and assert on the user's actual quota balance. The rollback runs from a
 // defer AFTER the handler returns, on a detached, c-free, BillingTimeoutSec-bounded context;
 // these tests prove the money actually moves correctly there:
@@ -54,7 +52,7 @@ func TestAudioRollback_DBAccounting_RefundsExactlyOnce(t *testing.T) {
 	require.Equal(t, start-Q, reloadUserQuota(t), "pre-consume should deduct Q")
 
 	c, _ := newRollbackContext(t, "audio-rollback-"+t.Name(), false)
-	goAudioRollbackPreConsumed(c, fallbackTokenID, Q)
+	goRollbackPreConsumed(c, "audioRollbackPreConsumed", fallbackTokenID, Q)
 	drainBilling(t)
 
 	require.Equal(t, start, reloadUserQuota(t),
@@ -70,7 +68,7 @@ func TestVideoRollback_DBAccounting_RefundsExactlyOnce(t *testing.T) {
 	require.Equal(t, start-Q, reloadUserQuota(t), "pre-consume should deduct Q")
 
 	c, _ := newRollbackContext(t, "video-rollback-"+t.Name(), false)
-	goVideoRollbackPreConsumed(c, fallbackTokenID, Q)
+	goRollbackPreConsumed(c, "videoRollbackPreConsumed", fallbackTokenID, Q)
 	drainBilling(t)
 
 	require.Equal(t, start, reloadUserQuota(t),
@@ -87,7 +85,7 @@ func TestAudioRollback_DBAccounting_SurvivesClientDisconnect(t *testing.T) {
 
 	preConsume(t, Q)
 	c, cancel := newRollbackContext(t, "audio-rollback-disconnect-"+t.Name(), true)
-	goAudioRollbackPreConsumed(c, fallbackTokenID, Q)
+	goRollbackPreConsumed(c, "audioRollbackPreConsumed", fallbackTokenID, Q)
 	cancel() // client disconnects / handler returns: request context is cancelled
 	drainBilling(t)
 
@@ -111,8 +109,9 @@ func TestRollback_DBAccounting_ConcurrentMix(t *testing.T) {
 	// runs MySQL/Postgres). See billing_accounting_test.go for the rationale.
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err)
+	previousMaxOpen := sqlDB.Stats().MaxOpenConnections
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { sqlDB.SetMaxOpenConns(config.SQLMaxOpenConns) })
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(previousMaxOpen) })
 
 	for i := 0; i < total; i++ {
 		preConsume(t, Q)
@@ -130,9 +129,9 @@ func TestRollback_DBAccounting_ConcurrentMix(t *testing.T) {
 			c.Set(ctxkey.TokenId, fallbackTokenID)
 			c.Set(ctxkey.RequestId, fmt.Sprintf("rollback-mix-%d", i))
 			if i%2 == 0 {
-				goAudioRollbackPreConsumed(c, fallbackTokenID, Q)
+				goRollbackPreConsumed(c, "audioRollbackPreConsumed", fallbackTokenID, Q)
 			} else {
-				goVideoRollbackPreConsumed(c, fallbackTokenID, Q)
+				goRollbackPreConsumed(c, "videoRollbackPreConsumed", fallbackTokenID, Q)
 			}
 		}(i)
 	}

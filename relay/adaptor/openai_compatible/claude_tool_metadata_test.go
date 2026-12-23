@@ -55,8 +55,8 @@ func TestClaudeGoogleToolMetadataBridge(t *testing.T) {
 // TestClaudeGoogleToolMetadataNativeScope keeps unrelated Claude-to-Chat lowering's established wire contract.
 func TestClaudeGoogleToolMetadataNativeScope(t *testing.T) {
 	block := map[string]any{"type": "tool_use", "id": "call_one", "name": "lookup", "input": map[string]any{}, "extra_content": map[string]any{"google": map[string]any{"thought_signature": "c2lnPQ=="}}}
-	ordinary := convertClaudeMessageToOpenAI(model.ClaudeMessage{Role: "assistant", Content: []any{block}})
-	native := convertClaudeMessageToOpenAI(model.ClaudeMessage{Role: "assistant", Content: []any{block}}, true)
+	ordinary := convertClaudeMessageToOpenAI(model.ClaudeMessage{Role: "assistant", Content: []any{block}}, claudeLowering{})
+	native := convertClaudeMessageToOpenAI(model.ClaudeMessage{Role: "assistant", Content: []any{block}}, claudeLowering{nativeMedia: true})
 	require.Nil(t, ordinary[0].ToolCalls[0].ExtraContent)
 	require.Equal(t, "c2lnPQ==", model.ToolThoughtSignature(native[0].ToolCalls[0]))
 }

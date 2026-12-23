@@ -12,7 +12,9 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/asyncvideo"
+	rcontroller "github.com/Laisky/one-api/relay/controller"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -45,6 +47,12 @@ func shouldRetry(c *gin.Context, bizErr *model.ErrorWithStatusCode) error {
 		return errors.Errorf(
 			"specific channel ID (%d) was provided, retry is unvailable",
 			specificChannelId)
+	}
+
+	if affinityID := c.GetInt(ctxkey.ResponseStateAffinityChannelId); affinityID != 0 && openai.HeldResponseWSClient(c) != nil {
+		// Over HTTP another channel can replay the stored items. A WebSocket sends the
+		// provider only the id, which no other provider knows.
+		return errors.Errorf("channel ID (%d) holds the response that the websocket continues", affinityID)
 	}
 
 	// A Live-only Google model cannot use this selected channel's REST adaptor,
@@ -220,7 +228,7 @@ func recordVideoCreationVerdict(c *gin.Context, bizErr *model.ErrorWithStatusCod
 		return
 	}
 	rejectedChannel := 0
-	if providerRejectedVideoCreation(bizErr) {
+	if rcontroller.ProviderRejectedVideoCreation(bizErr) {
 		rejectedChannel = c.GetInt(ctxkey.ChannelId)
 		lg := gmw.GetLogger(c)
 		lg.Debug("provider rejected paid video creation before admission; replay on another channel is safe",
@@ -228,39 +236,4 @@ func recordVideoCreationVerdict(c *gin.Context, bizErr *model.ErrorWithStatusCod
 		)
 	}
 	c.Set(videoCreationRejectedChannelKey, rejectedChannel)
-}
-
-// providerRejectedVideoCreation reports whether bizErr proves the provider
-// refused a video creation before admitting any job, so no billable job exists.
-// Only provider-attributed (FromUpstream) answers count: a locally produced
-// error proves nothing about the provider. The allowed statuses are explicit
-// admission refusals (400, 401, 402, 403, 404, 413, 422 and 429): providers
-// return them synchronously before creating a job (xAI documents that auth,
-// missing-model and rate-limit errors precede job creation; Google AIP-151
-// requires errors that prevent a long-running operation from starting to be
-// returned instead of an operation; Stripe and AWS treat validation, auth and
-// throttling as refusals before execution). 408 is excluded because proxies
-// and gateways use it for processing timeouts, 409 because it can mean an
-// equivalent job is already running, and 5xx, transport failures, timeouts and
-// cancellations because the job may exist. Transient 4xx shapes that describe
-// generated output are excluded too, since the provider may have done work.
-// Parameter bizErr is the attempt's normalized failure. It returns true only for
-// a definitive provider rejection.
-func providerRejectedVideoCreation(bizErr *model.ErrorWithStatusCode) bool {
-	if bizErr == nil || !bizErr.FromUpstream {
-		return false
-	}
-	if errors.Is(bizErr.RawError, context.Canceled) || errors.Is(bizErr.RawError, context.DeadlineExceeded) {
-		return false
-	}
-	if isRetryableUpstreamClientError(bizErr) {
-		return false
-	}
-	switch bizErr.StatusCode {
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden,
-		http.StatusNotFound, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
-		return true
-	default:
-		return false
-	}
 }

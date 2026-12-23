@@ -18,7 +18,7 @@ func reasoningModelConfig(meta *metalib.Meta, modelName string) (adaptor.ModelCo
 	if provider == nil {
 		return adaptor.ModelConfig{}, false
 	}
-	cfg, known := provider.GetDefaultModelPricing()[modelName]
+	cfg, known := provider.GetDefaultModelPricing()[adaptor.TariffModelName(provider, modelName)]
 	return cfg, known
 }
 

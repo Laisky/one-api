@@ -214,6 +214,9 @@ func normalizePath(path string) string {
 		if strings.HasPrefix(path, "/v1/moderations") {
 			return "/v1/moderations"
 		}
+		if path == "/v1/decisions" {
+			return path
+		}
 		if strings.HasPrefix(path, "/v1/images/") {
 			return "/v1/images/:action"
 		}

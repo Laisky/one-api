@@ -2,22 +2,25 @@ package novita_test
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/Laisky/one-api/relay/adaptor/novita"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
+	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/relaymode"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
 // TestNovemberNovitaPublishedCatalog pins new model tariffs and host limits through
-// native and generic discovery. Fixtures were read from https://api.novita.ai/v3/openai/models.
+// the adaptor that serves the channel. Fixtures were read from https://api.novita.ai/v3/openai/models.
 func TestNovemberNovitaPublishedCatalog(t *testing.T) {
 	t.Parallel()
-	a := &novita.Adaptor{}
-	generic := &openai.Adaptor{ChannelType: channeltype.Novita}
+	a := &openai.Adaptor{ChannelType: channeltype.Novita}
 	for _, tc := range []struct {
 		id                    string
 		input, cached, output float64
@@ -36,11 +39,10 @@ func TestNovemberNovitaPublishedCatalog(t *testing.T) {
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
-			cfg, ok := a.GetDefaultModelPricing()[tc.id]
+			cfg, ok := novita.ModelRatios[tc.id]
 			require.True(t, ok)
 			require.Contains(t, a.GetModelList(), tc.id)
-			require.Contains(t, generic.GetModelList(), tc.id)
-			require.Equal(t, cfg, generic.GetDefaultModelPricing()[tc.id])
+			require.Equal(t, cfg, a.GetDefaultModelPricing()[tc.id])
 			require.InDelta(t, tc.input, a.GetModelRatio(tc.id)/ratio.MilliTokensUsd, 1e-10)
 			require.InDelta(t, tc.cached, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-10)
 			require.InDelta(t, tc.output, a.GetModelRatio(tc.id)*a.GetCompletionRatio(tc.id)/ratio.MilliTokensUsd, 1e-10)
@@ -53,15 +55,18 @@ func TestNovemberNovitaPublishedCatalog(t *testing.T) {
 }
 
 // TestNovemberNovitaRequestPreservation verifies each new model ID and a tool-bearing
-// request survive the provider converter without account-level catalogue filtering.
+// request survive the request converter without account-level catalogue filtering.
 func TestNovemberNovitaRequestPreservation(t *testing.T) {
 	t.Parallel()
-	for _, id := range []string{"tencent/hy4-flash", "tencent/hy4", "deepseek/deepseek-v4.1-flash-1017", "zai-org/glm-5.3-flashX", "moonshotai/kimi-k3.1-pro-highspeed", "moonshotai/kimi-k3.1-pro", "minimax/minimax-m3.1-flash", "qwen/qwen4-max", "stepfun/step-5-preview", "inclusionai/ling-3.1-flash"} {
+	for _, id := range []string{"tencent/hy4-flash", "tencent/hy4", "deepseek/deepseek-v4.1-flash-1017", "zai-org/glm-5.3-flashX", "moonshotai/kimi-k3.1-pro-highspeed", "moonshotai/kimi-k3.1-pro", "minimax/minimax-m3.1-flash", "qwen/qwen4-max", "stepfun/step-5-preview", "inclusionai/ling-3.1-flash",
+		"xiaomimimo/mimo-v2.6-pro", "deepseek/deepseek-v4.1-flash-p", "inclusionai/ling-3.0-flash-sante"} {
 		var request model.GeneralOpenAIRequest
-		require.NoError(t, json.Unmarshal([]byte(`{"model":"`+id+`","messages":[{"role":"user","content":"Look up availability."}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{}}}}],"tool_choice":"auto"}`), &request))
+		require.NoError(t, json.Unmarshal([]byte(`{"model":"`+id+`","messages":[{"role":"user","content":"Look up availability."}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{}}}}],"tool_choice":"auto","max_completion_tokens":512}`), &request))
 		before, err := json.Marshal(&request)
 		require.NoError(t, err)
-		converted, err := (&novita.Adaptor{}).ConvertRequest(nil, 0, &request)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		meta.Set2Context(c, &meta.Meta{ChannelType: channeltype.Novita, Mode: relaymode.ChatCompletions, ActualModelName: id})
+		converted, err := (&openai.Adaptor{ChannelType: channeltype.Novita}).ConvertRequest(c, relaymode.ChatCompletions, &request)
 		require.NoError(t, err)
 		after, err := json.Marshal(converted)
 		require.NoError(t, err)

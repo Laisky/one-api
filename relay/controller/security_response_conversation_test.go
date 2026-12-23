@@ -186,8 +186,8 @@ func TestSecurityResponseNativeConversationOwnership(t *testing.T) {
 				if scenario == "owner" {
 					require.Nil(t, apiErr, "the owner's gateway conversation must be served")
 					require.Len(t, calls, 1, "exactly one provider call")
-					require.True(t, strings.HasSuffix(calls[0].path, "/v1/chat/completions"),
-						"a gateway conversation has no provider handle, so it must divert to the hydrating fallback; got %s", calls[0].path)
+					require.True(t, strings.HasSuffix(calls[0].path, "/v1/responses"),
+						"the hydrated conversation goes to the API the provider has; got %s", calls[0].path)
 					require.NotContains(t, calls[0].body, convID, "the gateway conversation ID must never reach the provider")
 					require.Contains(t, calls[0].body, conversationPriorMarker, "the stored conversation items must be hydrated")
 					require.Contains(t, calls[0].body, "follow-up turn")

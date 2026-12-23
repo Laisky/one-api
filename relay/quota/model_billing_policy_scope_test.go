@@ -14,36 +14,40 @@ import (
 	"github.com/Laisky/one-api/relay/quota"
 )
 
-// TestModelBillingPolicyReceiptScope pins which settling providers apply each
-// catalog billing policy to provider receipts. Native-tariff-only policies
-// yield to a known hosted provider; other policies follow the model on every
-// provider, and an unknown provider stays conservative. Parameter t reports
-// failures; nothing returns.
+// TestModelBillingPolicyReceiptScope pins which settling providers flag a receipt
+// their tariff cannot price. OpenAI flags a processing tier the model does not
+// sell and a long context without a published price; a hosted provider bills by its
+// own tariff; an unknown provider stays conservative for every model with a policy.
+// Parameter t reports failures; nothing returns.
 func TestModelBillingPolicyReceiptScope(t *testing.T) {
 	t.Parallel()
 	providers := []struct {
 		name     string
 		provider func() adaptor.Adaptor
 		native   bool
+		// prices reports whether the provider supplies a catalog at all, and tiers
+		// whether that catalog sells OpenAI's processing tiers.
+		prices, tiers bool
 	}{
-		{"missing", func() adaptor.Adaptor { return nil }, true},
-		{"native_openai", func() adaptor.Adaptor { return &openai.Adaptor{ChannelType: channeltype.OpenAI} }, true},
-		{"unset_openai", func() adaptor.Adaptor { return &openai.Adaptor{} }, true},
-		{"azure", func() adaptor.Adaptor { return &openai.Adaptor{ChannelType: channeltype.Azure} }, false},
-		{"openai_compatible", func() adaptor.Adaptor { return &openai.Adaptor{ChannelType: channeltype.OpenAICompatible} }, false},
-		{"aiproxy", func() adaptor.Adaptor { return &aiproxy.Adaptor{} }, false},
+		{"missing", func() adaptor.Adaptor { return nil }, true, false, false},
+		{"native_openai", func() adaptor.Adaptor { return &openai.Adaptor{ChannelType: channeltype.OpenAI} }, true, true, true},
+		{"unset_openai", func() adaptor.Adaptor { return &openai.Adaptor{} }, true, true, false},
+		{"azure", func() adaptor.Adaptor { return &openai.Adaptor{ChannelType: channeltype.Azure} }, false, true, false},
+		{"openai_compatible", func() adaptor.Adaptor { return &openai.Adaptor{ChannelType: channeltype.OpenAICompatible} }, false, true, false},
+		{"aiproxy", func() adaptor.Adaptor { return &aiproxy.Adaptor{} }, false, true, false},
 	}
 	models := []struct {
-		name                  string
-		declared, nativeOnly  bool
-		longContextWriteGuard bool
+		name          string
+		declared      bool
+		fast          bool // fast processing has a published price
+		estimatedLong bool // the long-context price is unpublished
 	}{
-		{"gpt-6.1-terra", true, false, false},
-		{" GPT-6.1-Terra ", true, false, false},
-		{"gpt-6-cyber", true, true, true},
-		{"\tGPT-6-CYBER ", true, true, true},
-		{"gpt-6-sol", false, false, false},
-		{"gpt-5.6-cyber", false, false, false},
+		{"gpt-6.1-terra", true, true, false},
+		{" GPT-6.1-Terra ", true, false, false}, // a non-canonical ID has no catalog price
+		{"gpt-6-cyber", true, false, false},
+		{"\tGPT-6-CYBER ", true, false, false},
+		{"gpt-6-sol", false, true, false},
+		{"gpt-5.6-cyber", true, false, true},
 	}
 	receipts := []struct {
 		name     string
@@ -65,10 +69,10 @@ func TestModelBillingPolicyReceiptScope(t *testing.T) {
 					Usage: &usage, ModelName: modelCase.name, ModelRatio: 2 * ratio.MilliTokensUsd,
 					GroupRatio: 1, PricingAdaptor: providerCase.provider(),
 				})
-				applies := modelCase.declared && (!modelCase.nativeOnly || providerCase.native)
-				want := applies && receiptCase.tierOnly
+				guarded := providerCase.native && (modelCase.declared || providerCase.prices)
+				want := guarded && receiptCase.tierOnly && !(providerCase.tiers && modelCase.fast)
 				if receiptCase.name == "long_context_cache_write" {
-					want = applies && modelCase.longContextWriteGuard
+					want = guarded && providerCase.prices && modelCase.estimatedLong
 				}
 				require.Equal(t, want, result.UnpricedUsage, name)
 				require.Positive(t, result.TotalQuota, name)

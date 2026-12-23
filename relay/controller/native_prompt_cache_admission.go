@@ -4,120 +4,102 @@ import (
 	"encoding/json"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/Laisky/zap"
-	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
-// errUnpricedPromptCacheWrite marks an admission refusal for explicit client
-// cache writes in a catalog tier whose cache-write price is unpublished.
-var errUnpricedPromptCacheWrite = errors.New("requested prompt-cache writes have no published tariff for this input size")
-
-// promptCacheAdmission is one dispatch's admitted cache-write funding: the
-// write buckets the tier quote must fund and whether the attempt must be sent
-// with prompt_cache_options.mode="explicit".
+// promptCacheAdmission names the cache-write buckets that the tier quote of one
+// dispatch must fund.
 type promptCacheAdmission struct {
-	write5m, write1h bool
-	pinExplicit      bool
+	write5m, write1h, write12h bool
 }
 
-// decideTierAdmissionCacheWrites computes the cache-write buckets a tiered
-// admission must fund for one prepared dispatch without changing request
-// state. It merges structural cache_control controls with the independently
-// documented native OpenAI and OpenRouter GPT-5.6+ automatic write contracts.
-// For a native catalog tier without a
-// published cache-write price (for example GPT-6 Cyber above 272,000 input
-// tokens) and no explicit operator tier, it refuses explicit client cache
-// writes and otherwise requires prompt_cache_options.mode="explicit", so the
-// upstream cannot create a write the gateway cannot price. Parameters: m is
-// the attempt metadata, modelName the mapped model, payload the exact provider
-// body, promptTokens the same input count the tier quote selects its tier
-// with, configs the channel model configs and provider the pricing adaptor.
-// It returns the decision, or a validation/refusal error.
-func decideTierAdmissionCacheWrites(m *metalib.Meta, modelName string, payload any, promptTokens int,
-	configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (promptCacheAdmission, error) {
+// decideTierAdmissionCacheWrites returns the cache-write buckets that a tiered
+// admission must fund: those of the structural cache_control objects, and those of
+// a host that meters automatic writes. Parameters: m is the attempt metadata,
+// modelName the mapped model and payload the exact provider body. Returns: the
+// decision, or the refusal of an invalid control or of a lifetime without a price.
+func decideTierAdmissionCacheWrites(m *metalib.Meta, modelName string, payload any) (promptCacheAdmission, error) {
 	write5m, write1h, err := tierAdmissionCacheWrites(payload)
 	if err != nil {
 		return promptCacheAdmission{}, err
 	}
-	decision := promptCacheAdmission{write5m: write5m, write1h: write1h}
 	contract := promptCacheContractFor(m, modelName)
-	if contract.host == promptCacheHostOpenRouter {
-		writes, err := inspectOpenRouterPromptCacheWrites(payload)
-		if err != nil {
-			return promptCacheAdmission{}, errors.Wrap(err, "inspect OpenRouter prompt-cache controls")
-		}
-		// OpenRouter translates cache_control into an OpenAI breakpoint but
-		// drops its Anthropic TTL. All permitted writes use the 30m tariff,
-		// stored in the legacy 5m bucket. Native pinning does not apply here.
-		return promptCacheAdmission{write5m: write5m || write1h || writes}, nil
-	}
-	if contract.host != promptCacheHostNativeOpenAI {
-		return decision, nil
+	if !contract.meteredAutomaticWrites() {
+		return promptCacheAdmission{write5m: write5m, write1h: write1h}, nil
 	}
 	raw, err := tierAdmissionPayloadJSON(payload)
 	if err != nil {
 		return promptCacheAdmission{}, err
 	}
-	intent, err := openai.InspectPromptCacheWriteIntent(raw)
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return promptCacheAdmission{}, errors.Wrap(err, "decode prompt-cache admission payload")
+	}
+	if contract.host == promptCacheHostOpenRouter {
+		writes, err := openRouterCacheWrites(root)
+		if err != nil {
+			return promptCacheAdmission{}, errors.Wrap(err, "inspect OpenRouter prompt-cache controls")
+		}
+		return promptCacheAdmission{write5m: write5m || write1h || writes}, nil
+	}
+	intent, err := promptCacheWriteIntent(root)
 	if err != nil {
 		return promptCacheAdmission{}, errors.Wrap(err, "inspect native OpenAI prompt-cache controls")
 	}
-	policy, declared := openai.NativeModelBillingPolicy(m.ChannelType, modelName)
-	cfg, _ := pricing.ResolveModelConfigRatioOnly(modelName, configs, provider, m.StartTime)
-	if !declared || !pricing.CacheWriteUnpriced(policy, cfg, promptTokens, 0) {
-		// The 30m lifetime bills through the legacy 5m write bucket.
-		decision.write5m = decision.write5m || intent.Writes()
-		return decision, nil
+	if intent.Extended && !contract.extended {
+		return promptCacheAdmission{}, errors.WithStack(openai.ErrExtendedLifetimeUnsupported())
 	}
-	if intent.ClientRequestsWrites() {
-		return promptCacheAdmission{}, adaptor.UnbillableRequestControl(errors.Wrapf(errUnpricedPromptCacheWrite,
-			"%s publishes no cache-write price at %d input tokens; remove prompt_cache_breakpoint and prompt_cache_options mode/prewarm, shorten the input, or have the operator configure an explicit cache_write_5m_ratio tier",
-			modelName, promptTokens))
-	}
-	// Explicit mode without breakpoints already creates no write.
-	return promptCacheAdmission{write1h: write1h, pinExplicit: intent.Writes()}, nil
+	// The 30m lifetime bills through the 5m bucket. Breakpoints can mix lifetimes, so
+	// an extended request funds both.
+	return promptCacheAdmission{
+		write5m: write5m || intent.Writes(), write1h: write1h, write12h: intent.Extended && intent.Writes(),
+	}, nil
 }
 
-// recordPromptCacheAdmission stores one attempt's pin decision so the native
-// OpenAI adaptor applies it at dispatch, clearing a previous attempt's
-// decision. Parameters: c is the request context (nil for WebSocket frames,
-// which cannot be rewritten), m the attempt metadata, and decision the
-// admitted funding. It returns an error when a required pin cannot be applied.
-func recordPromptCacheAdmission(c *gin.Context, m *metalib.Meta, decision promptCacheAdmission) error {
-	if decision.pinExplicit && c == nil {
-		return adaptor.UnbillableRequestControl(errors.Wrap(errUnpricedPromptCacheWrite, "implicit prompt caching cannot be disabled on this transport"))
-	}
-	openai.SetPromptCacheExplicitPin(c, m, decision.pinExplicit)
-	if decision.pinExplicit {
-		gmw.GetLogger(c).Debug("admission pins explicit prompt-cache mode: cache-write tier is unpublished",
-			zap.String("model", m.ActualModelName), zap.Int("prompt_tokens", m.PromptTokens))
-	}
-	return nil
-}
-
-// tierAdmissionCacheWritesForDispatch decides and records one dispatch's
-// cache-write funding (see decideTierAdmissionCacheWrites and
-// recordPromptCacheAdmission). Parameters match decideTierAdmissionCacheWrites
-// plus c, the request context. It returns the 5m and 1h write eligibility, or
-// a validation/refusal error.
-func tierAdmissionCacheWritesForDispatch(c *gin.Context, m *metalib.Meta, modelName string, payload any, promptTokens int,
-	configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (bool, bool, error) {
-	decision, err := decideTierAdmissionCacheWrites(m, modelName, payload, promptTokens, configs, provider)
+// openRouterCacheWrites reports whether a request to OpenRouter permits cache
+// writes. OpenRouter turns cache_control, also inside the input of a Responses
+// request, into an OpenAI breakpoint and drops its TTL, so every write has the 30m
+// price, which the 5m bucket holds. It counts both OpenAI lifetimes together, so 12h
+// is refused. Source read on 2026-11-22:
+// https://openrouter.ai/docs/guides/best-practices/prompt-caching
+// Parameters: root is the decoded provider body. Returns: the decision or the refusal.
+func openRouterCacheWrites(root map[string]json.RawMessage) (bool, error) {
+	intent, err := promptCacheWriteIntent(root)
 	if err != nil {
-		openai.SetPromptCacheExplicitPin(c, m, false)
-		return false, false, err
+		return false, err
 	}
-	if err := recordPromptCacheAdmission(c, m, decision); err != nil {
-		return false, false, err
+	if intent.Extended {
+		return false, errors.WithStack(openai.ErrExtendedLifetimeUnsupported())
 	}
-	return decision.write5m, decision.write1h, nil
+	write5m, write1h, err := tierAdmissionCacheWrites(map[string]json.RawMessage{"messages": root["input"]})
+	if err != nil {
+		return false, err
+	}
+	return write5m || write1h || intent.Writes(), nil
+}
+
+// promptCacheWriteIntent summarizes the prompt-cache controls of one provider
+// request, including the breakpoints that Chat Completions carries in messages.
+// Parameter root is the decoded provider body and is not modified. It returns the
+// write intent, or a validation refusal.
+func promptCacheWriteIntent(root map[string]json.RawMessage) (openai.PromptCacheWriteIntent, error) {
+	intent, err := openai.InspectPromptCacheWriteIntentRoot(root)
+	if err != nil {
+		return openai.PromptCacheWriteIntent{}, err
+	}
+	messages, ok := root["messages"]
+	if !ok {
+		return intent, nil
+	}
+	chat, err := openai.InspectPromptCacheWriteIntentRoot(map[string]json.RawMessage{"input": messages})
+	if err != nil {
+		return openai.PromptCacheWriteIntent{}, err
+	}
+	intent.Breakpoints += chat.Breakpoints
+	intent.Extended = intent.Extended || chat.Extended
+	return intent, nil
 }
 
 // tierAdmissionPayloadJSON returns payload's JSON encoding without

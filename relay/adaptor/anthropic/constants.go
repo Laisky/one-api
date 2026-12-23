@@ -9,6 +9,9 @@ const (
 	AnthropicBetaMessages = "messages-2023-12-15"
 	// AnthropicBetaAdvancedToolUse gates Anthropic's advanced tool-use features, including Tool Search.
 	AnthropicBetaAdvancedToolUse = "advanced-tool-use-2025-11-20"
+	// AnthropicBetaFastMode gates fast inference on the Claude API for the models
+	// released before it was generally available.
+	AnthropicBetaFastMode = "fast-mode-2026-02-01"
 
 	// ToolTypeWebSearch is the canonical web-search built-in identifier.
 	ToolTypeWebSearch = "web_search"

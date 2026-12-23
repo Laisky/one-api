@@ -70,8 +70,9 @@ func TestBilling_CrossPathConcurrency_ExactAccounting(t *testing.T) {
 	// (production uses MySQL/Postgres which handle the write concurrency natively).
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err)
+	previousMaxOpen := sqlDB.Stats().MaxOpenConnections
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { sqlDB.SetMaxOpenConns(config.SQLMaxOpenConns) })
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(previousMaxOpen) })
 	require.NoError(t, model.DB.Exec("PRAGMA busy_timeout = 30000").Error)
 
 	const (
@@ -116,7 +117,6 @@ func TestBilling_CrossPathConcurrency_ExactAccounting(t *testing.T) {
 				startTime:       time.Now(),
 				estimatedQuota:  func() float64 { return 0 },
 				guardTimeoutLog: func() bool { return true },
-				logMessage:      "CRITICAL BILLING TIMEOUT",
 			}, func(ctx context.Context) {
 				if e := model.PostConsumeTokenQuota(ctx, fallbackTokenID, A-P); e != nil {
 					atomic.AddInt64(&dbErrs, 1)
@@ -129,7 +129,7 @@ func TestBilling_CrossPathConcurrency_ExactAccounting(t *testing.T) {
 			c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 			scheduleConservativeRefund(c, P, fallbackTokenID, "upstream_http_error")
 		case 3: // audio/video rollback: always refunds the pre-consume.
-			goAudioRollbackPreConsumed(c, fallbackTokenID, P)
+			goRollbackPreConsumed(c, "audioRollbackPreConsumed", fallbackTokenID, P)
 		}
 	})
 

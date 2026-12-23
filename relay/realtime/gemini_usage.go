@@ -1,8 +1,10 @@
 package realtime
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 )
@@ -15,9 +17,9 @@ type GeminiModalityCount struct {
 }
 
 // GeminiUsageMetadata preserves the independent usage counters in Google's Live
-// API. Pointers distinguish an omitted aggregate from a reported zero.
+// API. Protobuf JSON may omit a zero; pointers mark the counts where that matters.
 type GeminiUsageMetadata struct {
-	Prompt          *int64                `json:"promptTokenCount"`
+	Prompt          int64                 `json:"promptTokenCount"`
 	Response        *int64                `json:"responseTokenCount"`
 	Total           *int64                `json:"totalTokenCount"`
 	Cached          int64                 `json:"cachedContentTokenCount"`
@@ -27,15 +29,42 @@ type GeminiUsageMetadata struct {
 	ResponseDetails []GeminiModalityCount `json:"responseTokensDetails"`
 	CacheDetails    []GeminiModalityCount `json:"cacheTokensDetails"`
 	ToolDetails     []GeminiModalityCount `json:"toolUsePromptTokensDetails"`
+	// Candidates and CandidateDetails are the names Vertex AI gives Response and
+	// ResponseDetails.
+	Candidates       *int64                `json:"candidatesTokenCount"`
+	CandidateDetails []GeminiModalityCount `json:"candidatesTokensDetails"`
+}
+
+// mergeResponseNames folds Vertex AI's names of the response counters into the Gemini
+// Developer API's, and sets a response count that neither states to zero. Parameters: none
+// beyond the receipt. Returns: ErrInvalidUsage when a receipt states both and they differ,
+// because neither can then be trusted.
+func (u *GeminiUsageMetadata) mergeResponseNames() error {
+	u.Response = cmp.Or(u.Response, u.Candidates, new(int64))
+	if u.Candidates != nil && *u.Candidates != *u.Response {
+		return errors.Wrap(ErrInvalidUsage, "Gemini response counts differ")
+	}
+	if len(u.ResponseDetails) == 0 {
+		u.ResponseDetails = u.CandidateDetails
+	}
+	if len(u.CandidateDetails) != 0 && !slices.Equal(u.CandidateDetails, u.ResponseDetails) {
+		return errors.Wrap(ErrInvalidUsage, "Gemini response partitions differ")
+	}
+	return nil
 }
 
 // DecodeGeminiUsage validates and partitions a Live receipt. Parameters: raw is
 // the upstream usageMetadata object. Returns: a record or a classifiable error.
-// Missing modality breakdowns stay unallocated and use minimum-rate pricing.
-// Classify aggregate inclusion before refining partitions: a missing modality
-// count that happens to equal a tool/thinking counter is not evidence of overlap.
-// Transcriptions are already in the provider's TEXT partition and are never
-// tokenized again. Thinking uses unallocated output before adding proven excess.
+//
+// Google documents two meanings of totalTokenCount and real sessions send both: with
+// and without thinking and tool-use tokens. Every captured receipt whose total leaves
+// them out reports them outside the prompt and response counts as well, so they are
+// always charged in addition, and so is a part of the total that no counter explains.
+// Only a total below prompt plus response contradicts itself. Tokens without a modality
+// stay unallocated and are priced at the dearest one. Cached tokens are part of the
+// prompt. Their attributed part is kept, because some models discount it; a part without a
+// modality costs full price.
+// Transcriptions are already in the provider's TEXT partition and never tokenized again.
 func DecodeGeminiUsage(raw json.RawMessage) (Record, error) {
 	if err := ValidateGeminiJSON(raw); err != nil {
 		return Record{}, err
@@ -47,25 +76,27 @@ func DecodeGeminiUsage(raw json.RawMessage) (Record, error) {
 	if u.Total == nil {
 		return Record{}, errors.Wrap(ErrIncompleteUsage, "Gemini usage lacks aggregate counts")
 	}
-	// Protobuf JSON may omit zero-valued scalar fields. Accept an omitted
-	// prompt/response only as zero; the aggregate must still reconcile.
-	var zero int64
-	if u.Prompt == nil {
-		u.Prompt = &zero
+	if err := u.mergeResponseNames(); err != nil {
+		return Record{}, err
 	}
-	if u.Response == nil {
-		u.Response = &zero
-	}
-	for _, n := range []int64{*u.Prompt, *u.Response, *u.Total, u.Cached, u.Thoughts, u.ToolPrompt} {
+	for _, n := range []int64{u.Prompt, *u.Response, *u.Total, u.Cached, u.Thoughts, u.ToolPrompt} {
 		if n < 0 || n > math.MaxInt32 {
 			return Record{}, errors.Wrap(ErrInvalidUsage, "Gemini count outside int32 range")
 		}
 	}
-	tool, toolRemainder, err := geminiPartition(u.ToolDetails, u.ToolPrompt, false)
+	unexplained := *u.Total - u.Prompt - *u.Response
+	if unexplained < 0 {
+		return Record{}, errors.Wrap(ErrInvalidUsage, "Gemini total is below its prompt and response counts")
+	}
+	unexplained = max(unexplained-u.Thoughts-u.ToolPrompt, 0)
+	if u.Cached > u.Prompt {
+		return Record{}, errors.Wrap(ErrInvalidUsage, "Gemini cached count exceeds the prompt count")
+	}
+	in, inRemainder, err := geminiPartition(u.PromptDetails, u.Prompt, false)
 	if err != nil {
 		return Record{}, err
 	}
-	in, inRemainder, err := geminiPartition(u.PromptDetails, *u.Prompt, false)
+	tool, toolRemainder, err := geminiPartition(u.ToolDetails, u.ToolPrompt, false)
 	if err != nil {
 		return Record{}, err
 	}
@@ -73,70 +104,26 @@ func DecodeGeminiUsage(raw json.RawMessage) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	t := Tokens{Input: *u.Prompt, Output: *u.Response, Text: in[0], Audio: in[1], Image: in[2], Video: in[3],
-		Unallocated: inRemainder, OutputText: out[0], OutputAudio: out[1], OutputUnallocated: outRemainder,
-		OutputVideo: out[3]}
-	base := t.Input + t.Output
-	switch {
-	case *u.Total == base:
-		if u.ToolPrompt > t.Input {
-			return Record{}, errors.Wrap(ErrInvalidUsage, "Gemini tool subset exceeds prompt count")
-		}
-		// A known tool modality is a lower bound for the same prompt modality.
-		// Fill only its deficit from unallocated input; other tool tokens may
-		// already overlap attributed prompt tokens. Never invent extra input.
-		parents := []*int64{&t.Text, &t.Audio, &t.Image, &t.Video}
-		for i, parent := range parents {
-			missing := max(tool[i]-*parent, 0)
-			if missing > t.Unallocated {
-				return Record{}, errors.Wrap(ErrInvalidUsage, "Gemini subset exceeds parent count")
-			}
-			*parent += missing
-			t.Unallocated -= missing
-		}
-		// Live receipts sometimes exclude thinking even from totalTokenCount.
-		// Existing output text and unknown output can already contain thoughts;
-		// only thinking beyond that capacity proves additional output tokens.
-		if remaining := u.Thoughts - t.OutputText; remaining > 0 {
-			reclassified := min(remaining, t.OutputUnallocated)
-			t.OutputText += reclassified
-			t.OutputUnallocated -= reclassified
-			// Billing is unchanged by this reclassification; the explicit
-			// video subset only has to stay within what remains unallocated.
-			t.OutputVideo = min(t.OutputVideo, t.OutputUnallocated)
-			if remaining -= reclassified; remaining > 0 {
-				t.Output += remaining
-				t.OutputText += remaining
-			}
-		}
-	case *u.Total == base+u.Thoughts+u.ToolPrompt:
-		// The aggregate proves these counters are additional. Incomplete prompt
-		// or response details cannot contradict that merely by numerical equality.
-		t.Input += u.ToolPrompt
-		t.Text += tool[0]
-		t.Audio += tool[1]
-		t.Image += tool[2]
-		t.Video += tool[3]
-		t.Unallocated += toolRemainder
-		t.Output += u.Thoughts
-		t.OutputText += u.Thoughts
-	default:
-		return Record{}, errors.Wrap(ErrInvalidUsage, "Gemini total does not reconcile")
-	}
-	t.ReasoningTokens = u.Thoughts
-	if _, _, err := geminiPartition(u.CacheDetails, u.Cached, false); err != nil {
+	cached, _, err := geminiPartition(u.CacheDetails, u.Cached, false)
+	if err != nil {
 		return Record{}, err
 	}
-	if u.Cached > 0 {
-		// These Live models publish no context-cache discount. Retaining an
-		// ambiguous cache receipt as ordinary input would silently overcharge.
-		return Record{}, errors.Wrap(ErrIncompleteUsage, "Gemini Live cache pricing is not published")
+	t := Tokens{
+		Input: u.Prompt + u.ToolPrompt, Text: in[0] + tool[0], Audio: in[1] + tool[1], Image: in[2] + tool[2],
+		Video: in[3] + tool[3], Unallocated: inRemainder + toolRemainder,
+		Output: *u.Response + u.Thoughts + unexplained, OutputText: out[0] + u.Thoughts, OutputAudio: out[1],
+		OutputUnallocated: outRemainder + unexplained, OutputVideo: out[3], ReasoningTokens: u.Thoughts,
 	}
+	t.CachedText, t.CachedAudio = min(cached[0], t.Text), min(cached[1], t.Audio)
+	t.CachedImage, t.CachedVideo = min(cached[2], t.Image), min(cached[3], t.Video)
 	if err := t.Validate(); err != nil {
 		return Record{}, err
 	}
 	return Record{Tokens: t}, nil
 }
+
+// geminiModalities names the modalities in the order of geminiPartition's counts.
+var geminiModalities = []string{"TEXT", "AUDIO", "IMAGE", "VIDEO"}
 
 // geminiPartition validates a disjoint modality partition. Parameters: details
 // contains upstream counts, total is its parent, and output restricts the
@@ -154,42 +141,21 @@ func geminiPartition(details []GeminiModalityCount, total int64, output bool) ([
 		return result, 0, errors.Wrap(ErrInvalidUsage, "too many Gemini modalities")
 	}
 	var seen [4]bool
-	var reported, attributed int64
+	unreported, remaining := total, total
 	for _, d := range details {
-		i := -1
-		switch d.Modality {
-		case "TEXT":
-			i = 0
-		case "AUDIO":
-			i = 1
-		case "IMAGE":
-			i = 2
-		case "VIDEO":
-			i = 3
-		}
-		if output && i > 1 {
-			// An IMAGE or VIDEO response (for example a Live avatar) stays
-			// unattributed rather than silently priced as audio. Its explicit
-			// count is kept so pricing can apply an operator video output
-			// price, or flag the receipt instead of settling it as exact.
-			if d.Count < 0 || d.Count > total-reported {
-				return result, 0, errors.Wrap(ErrInvalidUsage, "invalid Gemini modality partition")
-			}
-			reported += d.Count
-			result[i] += d.Count
-			continue
-		}
-		if d.Count < 0 || d.Count > total-reported || (i >= 0 && seen[i]) {
+		i := slices.Index(geminiModalities, d.Modality)
+		unattributed := i < 0 || output && i > 1
+		if d.Count < 0 || d.Count > unreported || !unattributed && seen[i] {
 			return result, 0, errors.Wrap(ErrInvalidUsage, "invalid Gemini modality partition")
 		}
-		reported += d.Count
+		unreported -= d.Count
 		if i >= 0 {
+			result[i] += d.Count
+		}
+		if !unattributed {
 			seen[i] = true
-			result[i] = d.Count
-			attributed += d.Count
+			remaining -= d.Count
 		}
 	}
-	// Counts under a modality this build does not price stay in the remainder
-	// together with the counts the provider never broke down at all.
-	return result, total - attributed, nil
+	return result, remaining, nil
 }

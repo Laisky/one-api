@@ -56,7 +56,7 @@ func TestLowerResponseAgentMessageContentShapes(t *testing.T) {
 			raw := `{"model":"fixture","input":[` + item + `]}`
 
 			lowered, _, lowerErr := fallbackLower(t, raw)
-			fidelityErr := ValidateResponseAPIFallbackFidelity(fallbackToolRequest(t, raw).Input, true)
+			fidelityErr := ValidateResponseAPIFallbackFidelityWithOptions(fallbackToolRequest(t, raw).Input, true, ResponseFallbackConversionOptions{})
 			if tc.wantErr {
 				for _, err := range []error{lowerErr, fidelityErr} {
 					require.ErrorIs(t, err, ErrResponseFallbackNotRepresentable)
@@ -102,7 +102,7 @@ func TestConvertResponseAPIAgentMessageAdmission(t *testing.T) {
 			// Both admission passes the controller runs (before and after
 			// hydration) reject the item, so no quota or upstream work starts.
 			for _, allowReferences := range []bool{true, false} {
-				err := ValidateResponseAPIFallbackFidelity(request.Input, allowReferences)
+				err := ValidateResponseAPIFallbackFidelityWithOptions(request.Input, allowReferences, ResponseFallbackConversionOptions{})
 				require.ErrorIs(t, err, ErrResponseFallbackNotRepresentable)
 				require.NotErrorIs(t, err, ErrResponseFallbackStateNotPortable)
 				require.NotContains(t, err.Error(), responseAgentMessageReviewCanary)

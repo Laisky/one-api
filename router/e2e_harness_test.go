@@ -125,7 +125,8 @@ func newE2EEnv(t *testing.T, respond e2eResponder, channels ...e2eChannel) *e2eE
 		require.NoError(t, conn.Close())
 	})
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}, &model.ChannelGroup{}, &model.Ability{},
-		&model.UserRequestCost{}, &model.QuotaRefund{}, &model.Log{}, &model.Trace{}, &model.MCPServer{}, &model.MCPTool{}))
+		&model.UserRequestCost{}, &model.QuotaRefund{}, &model.Log{}, &model.Trace{}, &model.MCPServer{}, &model.MCPTool{}, &model.LiveSession{},
+		&model.LiveConnection{}, &model.LiveWebhook{}))
 
 	user := &model.User{Id: e2eUserID, UUID: uuid.NewString(), Username: "e2e-owner", Status: model.UserStatusEnabled, Quota: e2eBalance, Group: "default"}
 	key := strings.ReplaceAll(uuid.NewString(), "-", "")

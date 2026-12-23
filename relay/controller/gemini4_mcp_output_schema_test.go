@@ -76,8 +76,7 @@ func TestGemini4MCPOutputSchemaSurvivesToolRound(t *testing.T) {
 		candidatesByName: map[string][]mcp.ToolCandidate{"probe": {{ResolvedTool: mcp.ResolvedTool{
 			Tool: tool, ServerID: stored.Id, ServerLabel: stored.Name, ServerURL: toolServer.URL,
 			Policy: mcp.ToolPolicySnapshot{Allowed: true},
-		}}}},
-		requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{},
+		}}}}, selectedIndex: map[string]int{},
 	}
 
 	var providerCalls atomic.Int32

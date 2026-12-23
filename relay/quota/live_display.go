@@ -36,7 +36,7 @@ func ResolveLiveDisplaySchedule(name string, configs map[string]model.ModelConfi
 	var cfg adaptor.ModelConfig
 	var err error
 	if at != nil {
-		tariff, cfg, err = resolveLiveSchedule(name, configs, provider, *at)
+		tariff, cfg, err = ResolveLiveTariff(name, configs, provider, *at)
 	} else {
 		tariff, cfg, err = resolveLiveScheduleWith(name, configs, provider, func(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (adaptor.ModelConfig, bool) {
 			cfg, ok := pricing.ResolveUnwindowedModelConfig(name, configs, provider)
@@ -61,6 +61,6 @@ func ResolveLiveDisplaySchedule(name string, configs map[string]model.ModelConfi
 // output are the receipt's total counts in both directions. Returns: the
 // input and output rates and the upper-bound basis when it supplies output.
 func (s LiveDisplaySchedule) TextPrices(input, output int) (float64, float64, string) {
-	in, completion, basis := liveTextRates(s.Authored, s.BaseTextOutput, input, output)
+	in, completion, basis := liveTextRates(pricing.ResolveEffectivePricingForUsageFromConfig(input, output, s.Authored), s.BaseTextOutput)
 	return in, in * completion, basis
 }

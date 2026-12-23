@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestClaude431NativeImageReservation checks URL, file and nested images at both estimation sizes.
+// TestClaude431NativeImageReservation checks URL, file and nested images.
 func TestClaude431NativeImageReservation(t *testing.T) {
 	for _, wire := range []string{"claude-sonnet-5-5", "my-deployment"} {
 		for _, blocks := range []string{
@@ -21,9 +21,7 @@ func TestClaude431NativeImageReservation(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(`{"model":"`+wire+`","messages":[{"role":"user","content":[]}],"max_tokens":64}`), &plain))
 			request.CompatibilityModel = "claude-sonnet-5-5"
 			plain.CompatibilityModel = "claude-sonnet-5-5"
-			for _, size := range []int{0, fastTokenEstimateThreshold + 100} {
-				require.Equal(t, 4784, requireClaudePromptEstimate(t, context.Background(), &request, size)-requireClaudePromptEstimate(t, context.Background(), &plain, size))
-			}
+			require.Equal(t, 4784, requireClaudePromptTokens(t, context.Background(), &request)-requireClaudePromptTokens(t, context.Background(), &plain))
 		}
 	}
 }

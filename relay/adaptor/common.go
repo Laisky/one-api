@@ -273,6 +273,7 @@ func DoRequestHelper(a Adaptor, c *gin.Context, meta *meta.Meta, requestBody io.
 
 	// Optionally: Record when request is forwarded to upstream (non-standard event)
 	tracing.RecordTraceTimestamp(c, model.TimestampRequestForwarded)
+	earlierWork := c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded)
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
 
 	var redirectPolicy func(*http.Request, []*http.Request) error
@@ -281,6 +282,10 @@ func DoRequestHelper(a Adaptor, c *gin.Context, meta *meta.Meta, requestBody io.
 	}
 	resp, err := doRequestWithRedirectPolicy(c, req, redirectPolicy)
 	if err != nil {
+		if RequestNotSent(c) {
+			// Nothing reached the provider, so only earlier work can have cost anything.
+			c.Set(ctxkey.UpstreamRequestPossiblyForwarded, earlierWork)
+		}
 		// Return error without logging - let the calling ErrorWrapper function handle logging
 		// This prevents duplicate logging when the ErrorWrapper function handles the error
 		return nil, identity.Tag(
@@ -327,6 +332,8 @@ func doRequestWithRedirectPolicy(c *gin.Context, req *http.Request, redirectPoli
 	req, transportObservation := observeTransportRequest(req, httpClient.Transport)
 	resp, err := httpClient.Do(req)
 	transportObservation.complete(gmw.GetLogger(c), req.Context(), resp, err)
+	RecordRequestDelivery(c, err != nil && transportObservation.notSent(err))
+	c.Set(providerAnsweredKey, err == nil && resp != nil && resp.StatusCode/100 == 2)
 	if err != nil {
 		return nil, errors.Wrap(SanitizeRequestURLError(err), "perform upstream request")
 	}

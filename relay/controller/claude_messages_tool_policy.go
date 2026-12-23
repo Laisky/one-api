@@ -3,7 +3,6 @@ package controller
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -32,13 +32,6 @@ import (
 // receipt settles the actual invocation count and refunds the rest.
 const claudeServerToolDefaultReservedUses = int64(10)
 
-// claudeCapabilityRootFields are the root fields of a Claude Messages body that
-// can opt into provider-executed capabilities.
-var claudeCapabilityRootFields = []string{"tools", "mcp_servers", "container"}
-
-// claudeToolPolicyFields are the tool-object fields admission classifies.
-var claudeToolPolicyFields = []string{"type", "max_uses"}
-
 // resetClaudeToolAttemptState clears tool counters a previous attempt may have
 // left on a reused gin context, so only this attempt's receipts are billed.
 // Parameters: c is the request context. Returns: nothing.
@@ -50,23 +43,31 @@ func resetClaudeToolAttemptState(c *gin.Context) {
 	c.Set(ctxkey.DeepSeekConservativeToolAllowance, nil)
 }
 
-// admitClaudeMessagesTools applies the shared built-in tool policy to the raw
-// Claude Messages body before any reservation or upstream dispatch. The raw body
-// is inspected because native passthrough forwards it verbatim. Server tools,
-// the MCP connector (mcp_servers / mcp_toolset) and code-execution containers
-// must be whitelisted and priced for the selected channel; ordinary custom and
-// client-executed tools pass unchanged; unknown typed tools fail closed unless
-// the channel explicitly prices that exact type. On success it records the
-// conservative paid-tool allowance for the reservation. Parameters: c is the
-// request context, meta the mapped metadata, and plan the resolved MCP route. Returns: a 400 error
-// when a capability is not admitted.
+// admitClaudeMessagesTools applies the shared built-in tool policy to the raw Claude
+// Messages body, which native passthrough forwards verbatim, before any reservation or
+// upstream dispatch. Server tools, the MCP connector and code-execution containers must be
+// whitelisted and priced for the selected channel; custom and client-executed tools pass
+// unchanged; an unknown typed tool is refused unless the channel prices that exact type.
+// The paid-tool allowance for the reservation is recorded in c. Parameters: plan is the
+// resolved MCP route. Returns: a 400 error when a capability is not admitted.
 func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMCPRoutePlan) *relaymodel.ErrorWithStatusCode {
 	resetClaudeToolAttemptState(c)
 	raw, err := common.GetRequestBody(c)
 	if err != nil {
 		return openai.ErrorWrapper(errors.Wrap(err, "read Claude request for tool admission"), "invalid_claude_messages_request", http.StatusBadRequest)
 	}
-	uses, unknown, err := collectClaudeServerCapabilities(raw)
+	var uses map[string]int64
+	var unknown []string
+	declared, err := readClaudeDeclarations(raw)
+	if err == nil {
+		err = refuseConvertedInlineTools(c, declared.tools, plan)
+	}
+	if err == nil {
+		uses, unknown, err = collectClaudeServerCapabilities(declared)
+	}
+	if err == nil {
+		unknown, err = admitClaudeAdvisorTools(declared.tools, uses, unknown, claudeAdvisorServed(c, meta, plan))
+	}
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_claude_messages_request", http.StatusBadRequest)
 	}
@@ -83,13 +84,29 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	if err := validateHeliumHostedSearch(meta, uses["web_search"] > 0 && !localSearch); err != nil {
 		return wrapConvertRequestError(err)
 	}
+	google, googleErr := admitClaudeGoogleTools(c, meta, plan, raw, uses)
+	if googleErr != nil {
+		return openai.ErrorWrapper(googleErr, builtinToolAdmissionErrorCode(googleErr), http.StatusBadRequest)
+	}
+	allowance, apiErr := priceClaudeTools(c, meta, attemptChannel(c), relay.GetAdaptor(meta.APIType), uses, unknown)
+	if apiErr != nil {
+		return apiErr
+	}
+	c.Set(ctxkey.ClaudeToolAllowanceQuota, helper.SaturatingAdd(allowance, google))
+	return nil
+}
+
+// priceClaudeTools applies the shared tool policy to classified Claude capabilities.
+// Parameters: c is the request context; meta, channel and provider the policy sources;
+// uses the reservation bound of each capability and unknown the types among them that
+// the gateway does not know. Returns: the paid allowance to reserve, or a 400 error
+// naming the first capability that the channel neither allows nor prices.
+func priceClaudeTools(c *gin.Context, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor, uses map[string]int64, unknown []string) (int64, *relaymodel.ErrorWithStatusCode) {
 	requested := make(map[string]struct{}, len(uses))
 	for name := range uses {
 		requested[name] = struct{}{}
 	}
-	provider := relay.GetAdaptor(meta.APIType)
 	ctx := gmw.Ctx(c)
-	channel := claudeChannelRecord(c)
 	quotes, err := tooling.BuiltinToolQuotes(ctx, meta.ActualModelName, meta, channel, provider, requested)
 	if err != nil {
 		for _, name := range unknown {
@@ -98,7 +115,7 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 				break
 			}
 		}
-		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
+		return 0, openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
 
 	tooling.RecordConservativeDeepSeekTools(c, meta, quotes, uses)
@@ -106,19 +123,18 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	// separate conservative allowance, including converted hosted tools.
 	// Keep other independently priced Claude server capabilities additive.
 	allowance := claudeOtherToolAllowance(meta, quotes, uses)
-	c.Set(ctxkey.ClaudeToolAllowanceQuota, allowance)
 	lg := gmw.GetLogger(c)
 	lg.Debug("admitted Claude provider tools",
 		zap.Any("tool_uses", uses),
 		zap.Int64("tool_allowance_quota", allowance),
 	)
-	return nil
+	return allowance, nil
 }
 
 // claudeDiscoverySupported checks the selected execution route, not its tariff.
 func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
 	if plan.request == nil {
-		return c.GetBool(ctxkey.ClaudeDirectPassthrough) || plan.toolSearch != nil
+		return c.GetBool(ctxkey.ClaudeDirectPassthrough) || plan.native != nil
 	}
 	if _, local := plan.names[tooling.BuiltinToolSearch]; !local {
 		return false
@@ -133,49 +149,36 @@ func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
 	return true
 }
 
-// collectClaudeServerCapabilities classifies every capability requested by a
-// raw Claude Messages body. Parameters: raw is the request JSON. Returns: the
-// reservation use bound per canonical capability, the unknown tool types, or a
-// validation error for malformed tool declarations.
-func collectClaudeServerCapabilities(raw []byte) (map[string]int64, []string, error) {
-	fields, err := scanExactJSONFields(raw, claudeCapabilityRootFields)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "Claude request")
-	}
+// collectClaudeServerCapabilities classifies every capability that a Messages request
+// declares. Returns: the reservation bound of uses per canonical capability, the unknown
+// tool types among them, or a validation error for a malformed tool declaration.
+func collectClaudeServerCapabilities(declared claudeDeclarations) (map[string]int64, []string, error) {
 	uses := make(map[string]int64)
 	var unknown []string
-	if hasJSONValue(fields["tools"]) {
-		var rawTools []json.RawMessage
-		if err := json.Unmarshal(fields["tools"], &rawTools); err != nil {
-			return nil, nil, errors.Wrap(err, "tools must be an array of objects")
+	for _, declaration := range declared.tools {
+		tool, err := scanExactJSONFields(declaration.definition, []string{"type", "max_uses"})
+		if err != nil {
+			return nil, nil, errors.Wrap(err, declaration.where)
 		}
-		for i, rawTool := range rawTools {
-			tool, err := scanExactJSONFields(rawTool, claudeToolPolicyFields)
-			if err != nil {
-				return nil, nil, errors.Wrapf(err, "tools[%d]", i)
+		toolType := ""
+		if hasJSONValue(tool["type"]) {
+			if err := json.Unmarshal(tool["type"], &toolType); err != nil {
+				return nil, nil, errors.Wrapf(err, "%s.type must be a string", declaration.where)
 			}
-			toolType := ""
-			if value, ok := tool["type"]; ok && hasJSONValue(value) {
-				if err := json.Unmarshal(value, &toolType); err != nil {
-					return nil, nil, errors.Wrapf(err, "tools[%d].type must be a string", i)
-				}
-			}
-			kind, canonical := tooling.ClassifyClaudeTool(toolType)
-			switch kind {
-			case tooling.ClaudeToolCustom, tooling.ClaudeToolClient:
-				continue
-			case tooling.ClaudeToolUnknown:
-				unknown = append(unknown, canonical)
-			case tooling.ClaudeToolServer:
-				// Server tools reserve their declared uses below.
-			}
-			uses[canonical] = saturatingQuotaAdd(uses[canonical], claudeToolUseBound(tool["max_uses"]))
 		}
+		kind, canonical := tooling.ClassifyClaudeTool(toolType)
+		if kind == tooling.ClaudeToolCustom || kind == tooling.ClaudeToolClient {
+			continue
+		}
+		if kind == tooling.ClaudeToolUnknown {
+			unknown = append(unknown, canonical)
+		}
+		uses[canonical] = helper.SaturatingAdd(uses[canonical], claudeToolUseBound(tool["max_uses"]))
 	}
-	if hasJSONValue(fields["mcp_servers"]) && !bytes.Equal(bytes.TrimSpace(fields["mcp_servers"]), []byte("[]")) {
+	if hasJSONValue(declared.mcpServers) && !bytes.Equal(bytes.TrimSpace(declared.mcpServers), []byte("[]")) {
 		uses[tooling.BuiltinMCPConnector] = max(uses[tooling.BuiltinMCPConnector], claudeServerToolDefaultReservedUses)
 	}
-	if hasJSONValue(fields["container"]) {
+	if hasJSONValue(declared.container) {
 		uses[tooling.BuiltinCodeExecution] = max(uses[tooling.BuiltinCodeExecution], claudeServerToolDefaultReservedUses)
 	}
 	return uses, unknown, nil
@@ -268,14 +271,6 @@ func hasJSONValue(raw json.RawMessage) bool {
 	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }
 
-// saturatingQuotaAdd adds two non-negative quota amounts without overflowing.
-func saturatingQuotaAdd(a, b int64) int64 {
-	if b > 0 && a > math.MaxInt64-b {
-		return math.MaxInt64
-	}
-	return a + b
-}
-
 // claudeOtherToolAllowance reserves all independently priced Claude-native
 // capabilities. When the actual upstream is DeepSeek, Search/Fetch are already
 // accounted for by the shared conservative tool allowance; excluding ONLY
@@ -288,7 +283,7 @@ func claudeOtherToolAllowance(meta *metalib.Meta, quotes map[string]int64, uses 
 		if deepSeek && (name == tooling.BuiltinWebSearch || name == tooling.BuiltinWebFetch) && quotes[name] > 0 {
 			continue
 		}
-		allowance = saturatingQuotaAdd(allowance, tooling.SaturatingToolAllowance(quotes[name], count))
+		allowance = helper.SaturatingAdd(allowance, tooling.SaturatingToolAllowance(quotes[name], count))
 	}
 	return allowance
 }
@@ -297,8 +292,8 @@ func claudeOtherToolAllowance(meta *metalib.Meta, quotes map[string]int64, uses 
 // reservations with the token quote. Raw DeepSeek Search/Fetch declarations
 // are excluded from the Claude part above to prevent overlapping charges.
 func withClaudeToolAllowance(c *gin.Context, quote int64) int64 {
-	toolQuota := saturatingQuotaAdd(c.GetInt64(ctxkey.ClaudeToolAllowanceQuota), tooling.ConservativeDeepSeekToolQuota(c))
-	return saturatingQuotaAdd(quote, toolQuota)
+	toolQuota := helper.SaturatingAdd(c.GetInt64(ctxkey.ClaudeToolAllowanceQuota), tooling.ConservativeDeepSeekToolQuota(c))
+	return helper.SaturatingAdd(quote, toolQuota)
 }
 
 // admitConvertedClaudeBuiltins re-applies the shared Chat or Responses
@@ -314,17 +309,20 @@ func admitConvertedClaudeBuiltins(c *gin.Context, meta *metalib.Meta, converted 
 	var err error
 	switch request := converted.(type) {
 	case *relaymodel.GeneralOpenAIRequest:
-		err = tooling.ValidateChatBuiltinTools(c, request, meta, claudeChannelRecord(c), provider)
+		err = tooling.ValidateChatBuiltinTools(c, request, meta, attemptChannel(c), provider)
 	case *openai.ResponseAPIRequest:
 		requested := tooling.CollectResponseBuiltins(request)
 		var quotes map[string]int64
-		quotes, err = tooling.BuiltinToolQuotes(gmw.Ctx(c), request.Model, meta, claudeChannelRecord(c), provider, requested)
+		quotes, err = tooling.BuiltinToolQuotes(gmw.Ctx(c), request.Model, meta, attemptChannel(c), provider, requested)
 		if err == nil {
 			tooling.RecordConservativeDeepSeekTools(c, meta, quotes, nil)
 		}
 	}
 	if err != nil {
 		return openai.ErrorWrapper(errors.Wrap(err, "converted Claude request"), builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
+	}
+	if err := refuseDroppedClaudeTools(c, meta, converted); err != nil {
+		return wrapConvertRequestError(err)
 	}
 	return nil
 }
@@ -343,7 +341,9 @@ func applyClaudeServerToolCharges(c *gin.Context, usage **relaymodel.Usage, meta
 	if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
 		existing, _ = raw.(*model.ToolUsageSummary)
 	}
-	tooling.ApplyBuiltinToolCharges(c, usage, meta, claudeChannelRecord(c), provider)
+	channel := attemptChannel(c)
+	dropTokenBilledAdvisorCalls(c, channel)
+	tooling.ApplyBuiltinToolCharges(c, usage, meta, channel, provider)
 	raw, ok := c.Get(ctxkey.ToolInvocationSummary)
 	if !ok {
 		return
@@ -353,22 +353,12 @@ func applyClaudeServerToolCharges(c *gin.Context, usage **relaymodel.Usage, meta
 	}
 }
 
-// claudeChannelRecord returns the selected channel record, or nil when absent.
-func claudeChannelRecord(c *gin.Context) *model.Channel {
-	if value, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := value.(*model.Channel); ok {
-			return channel
-		}
-	}
-	return nil
-}
-
 // admitMCPConvertedChatBuiltins checks the final Chat request selected by the
 // MCP planner. This cannot be skipped for native Claude passthrough: the MCP
 // branch executes an internal Chat round even when the initial conversion
 // had marked the Claude request as native.
 func admitMCPConvertedChatBuiltins(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest, provider adaptor.Adaptor) *relaymodel.ErrorWithStatusCode {
-	if err := tooling.ValidateChatBuiltinTools(c, request, meta, claudeChannelRecord(c), provider); err != nil {
+	if err := tooling.ValidateChatBuiltinTools(c, request, meta, attemptChannel(c), provider); err != nil {
 		return openai.ErrorWrapper(errors.Wrap(err, "MCP Chat request"), builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
 	return nil

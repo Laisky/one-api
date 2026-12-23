@@ -1,0 +1,415 @@
+{"answer/filtered":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"content_filter\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"content_filter\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/length_stop":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"length\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/no_content":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/no_output":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"content_filter\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null},\"finish_reason\":\"\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/no_output_tokens":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"total_tokens\":11}}","usage":"{\"prompt_tokens\":11,\"total_tokens\":11}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"total_tokens\":11}}","usage":"{\"prompt_tokens\":11,\"total_tokens\":11}"}},
+{"families":["gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":0,\"total_tokens\":11}}","usage":"{\"prompt_tokens\":11,\"total_tokens\":11}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":0,\"totalTokens\":11}}","usage":"{\"prompt_tokens\":11,\"total_tokens\":11}"}}],
+"answer/no_receipt":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3,\"total_tokens\":12}}","usage":"{\"prompt_tokens\":9,\"completion_tokens\":3,\"total_tokens\":12}","estimate":"aws_converse_usage_missing_or_partial"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3,\"total_tokens\":12}}","usage":"{\"prompt_tokens\":9,\"completion_tokens\":3,\"total_tokens\":12}","estimate":"aws_converse_usage_missing_or_partial"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":9,\"outputTokens\":3,\"totalTokens\":12}}","usage":"{\"prompt_tokens\":9,\"completion_tokens\":3,\"total_tokens\":12}","estimate":"aws_converse_usage_missing_or_partial"}}],
+"answer/no_stop":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/odd_total":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":30}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":30}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":30}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":30}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":30}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":30}"}}],
+"answer/only_tool_use":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["palmyra-x5"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\"},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/partial_receipt":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}","estimate":"aws_converse_usage_missing_or_partial"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}","estimate":"aws_converse_usage_missing_or_partial"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":3,\"totalTokens\":14}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}","estimate":"aws_converse_usage_missing_or_partial"}}],
+"answer/reasoning_first":[
+{"families":["command-r-plus"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["qwen3-32b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\",\"reasoning_content\":\"thinking\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"thinkingone\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"reasoningContent\":{\"reasoningText\":\"thinking\"}},{\"text\":\"one\"}]},\"finish_reason\":\"length\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/several_blocks":[
+{"families":["command-r-plus"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"onetwo\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["qwen3-32b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"onetwo\",\"reasoning_content\":\"thinking\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"two\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"onethinkingtwo\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"},{\"reasoningContent\":{\"reasoningText\":\"thinking\"}},{\"text\":\"two\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/text":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/tool_calls_stop":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/tool_use":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"calling\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"calling\"},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["palmyra-x5"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"calling\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"calling\"},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"calling\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"calling\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"answer/unknown_stop":[
+{"families":["command-r-plus","qwen3-32b","gpt-oss-120b"],"exchange":{"answer":"{\"id\":\"*\",\"object\":\"chat.completion\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"guardrail_intervened\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"guardrail_intervened\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"one\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"inputTokens\":11,\"outputTokens\":7,\"totalTokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["mistral-large-2402"],"exchange":{"answer":"{\"id\":\"*\",\"model\":MODEL,\"object\":\"chat.completion\",*,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"one\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"path":[
+{"families":["command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus"],"exchange":{"path":"/model/cohere.command-r-plus-v1:0/converse"}},
+{"families":["qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b"],"exchange":{"path":"/model/qwen.qwen3-32b-v1:0/converse"}},
+{"families":["llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k"],"exchange":{"path":"/model/meta.llama3-3-70b-instruct-v1:0/converse"}},
+{"families":["palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5"],"exchange":{"path":"/model/writer.palmyra-x5-v1:0/converse"}},
+{"families":["gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b"],"exchange":{"path":"/model/openai.gpt-oss-120b-1:0/converse"}},
+{"families":["deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1"],"exchange":{"path":"/model/deepseek.v3-v1:0/converse"}},
+{"families":["mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402"],"exchange":{"path":"/model/mistral.mistral-large-2402-v1:0/converse"}}],
+"refusal/reasoning":[
+{"families":["claude-3-haiku-20240307"],"exchange":"Unsupported parameter 'reasoning_effort': Reasoning effort is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/claude"],"exchange":"Unsupported parameter 'reasoning_effort': Reasoning effort is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'reasoning_effort': Reasoning effort is not supported by this model"}],
+"refusal/refused_controls":[
+{"families":["claude-3-haiku-20240307"],"exchange":"Unsupported parameters for model 'MODEL':\n- functions: Functions (deprecated OpenAI feature) are not supported by this model. Use 'tools' instead\n- function_call: Function call (deprecated OpenAI feature) is not supported by this model. Use 'tool_choice' instead\n- logprobs: Log probabilities are not supported by this model\n- top_logprobs: Top log probabilities are not supported by this model\n- logit_bias: Logit bias is not supported by this model\n- modalities: Modalities are not supported by this model\n- audio: Audio input/output is not supported by this model\n- web_search_options: Web search is not supported by this model\n- service_tier: Service tier is not supported by this model\n- prediction: Prediction is not supported by this model"},
+{"families":["claude-fable-5-2"],"exchange":"Unsupported parameters for model 'MODEL':\n- functions: Functions (deprecated OpenAI feature) are not supported by this model. Use 'tools' instead\n- function_call: Function call (deprecated OpenAI feature) is not supported by this model. Use 'tool_choice' instead\n- logprobs: Log probabilities are not supported by this model\n- top_logprobs: Top log probabilities are not supported by this model\n- logit_bias: Logit bias is not supported by this model\n- modalities: Modalities are not supported by this model\n- audio: Audio input/output is not supported by this model\n- web_search_options: Web search is not supported by this model\n- service_tier: Service tier is not supported by this model\n- prediction: Prediction is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/claude"],"exchange":"Unsupported parameters for model 'MODEL':\n- functions: Functions (deprecated OpenAI feature) are not supported by this model. Use 'tools' instead\n- function_call: Function call (deprecated OpenAI feature) is not supported by this model. Use 'tool_choice' instead\n- logprobs: Log probabilities are not supported by this model\n- top_logprobs: Top log probabilities are not supported by this model\n- logit_bias: Logit bias is not supported by this model\n- modalities: Modalities are not supported by this model\n- audio: Audio input/output is not supported by this model\n- web_search_options: Web search is not supported by this model\n- service_tier: Service tier is not supported by this model\n- prediction: Prediction is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameters for model 'MODEL':\n- parallel_tool_calls: Parallel tool calls are not supported by this model\n- functions: Functions (deprecated OpenAI feature) are not supported by this model. Use 'tools' instead\n- function_call: Function call (deprecated OpenAI feature) is not supported by this model. Use 'tool_choice' instead\n- logprobs: Log probabilities are not supported by this model\n- top_logprobs: Top log probabilities are not supported by this model\n- logit_bias: Logit bias is not supported by this model\n- response_format: Response format is not supported by this model\n- modalities: Modalities are not supported by this model\n- audio: Audio input/output is not supported by this model\n- web_search_options: Web search is not supported by this model\n- thinking: Extended thinking is not supported by this model\n- service_tier: Service tier is not supported by this model\n- prediction: Prediction is not supported by this model"}],
+"refusal/sampling":[
+{"families":["claude-3-haiku-20240307"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["claude-fable-5-2"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/claude"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}],
+"refusal/stop_blank_strings":[
+{"families":["claude-3-haiku-20240307"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["claude-fable-5-2"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/claude"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}],
+"refusal/stop_empty_string":[
+{"families":["claude-3-haiku-20240307"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["claude-fable-5-2"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/claude"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}],
+"refusal/stop_string":[
+{"families":["claude-3-haiku-20240307"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["claude-fable-5-2"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/claude"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}],
+"refusal/stop_strings":[
+{"families":["claude-3-haiku-20240307"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["claude-fable-5-2"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/claude"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"},
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}],
+"refusal/tool_choice_any":[
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}],
+"refusal/tool_choice_auto":[
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}],
+"refusal/tool_choice_named":[
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}],
+"refusal/tool_choice_other":[
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}],
+"refusal/tool_choice_without_tools":[
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'tool_choice': Tool choice is not supported by this model"}],
+"refusal/tool_history":[
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'tools': Tool calling is not supported by this model"}],
+"refusal/tool_object_arguments":[
+{"families":["arn:aws:bedrock:us-east-1:1:inference-profile/cohere"],"exchange":"Unsupported parameter 'tools': Tool calling is not supported by this model"}],
+"request/empty_turns":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"},{"content":[{"text":"Go"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"},{"content":[{"text":""}],
+"role":"assistant"},{"content":[{"text":""}],
+"role":"user"},{"content":[{"text":"Go"}],
+"role":"user"}]}}}],
+"request/negative_limit":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":-5},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"request/no_messages":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048}}}},
+{"families":["gpt-oss-120b","deepseek-v3.1"],"exchange":{"status":500,"error":"empty messages"}}],
+"request/parts":[
+{"families":["command-r-plus","qwen3-32b","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"What is this?Answer."}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"What is this?"},{"image":{"format":"png","source":{"bytes":"iVBORw0KGgo="}}},{"text":"Answer."}],
+"role":"user"}]}}}],
+"request/plain":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"request/reasoning":[
+{"families":["command-r-plus","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameter 'reasoning_effort': Reasoning effort is not supported by this model"}},
+{"families":["qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"additionalModelRequestFields":{"reasoning_config":"high"},"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"request/refused_controls":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameters for model 'MODEL':\n- parallel_tool_calls: Parallel tool calls are not supported by this model\n- functions: Functions (deprecated OpenAI feature) are not supported by this model. Use 'tools' instead\n- function_call: Function call (deprecated OpenAI feature) is not supported by this model. Use 'tool_choice' instead\n- logprobs: Log probabilities are not supported by this model\n- top_logprobs: Top log probabilities are not supported by this model\n- logit_bias: Logit bias is not supported by this model\n- response_format: Response format is not supported by this model\n- modalities: Modalities are not supported by this model\n- audio: Audio input/output is not supported by this model\n- web_search_options: Web search is not supported by this model\n- thinking: Extended thinking is not supported by this model\n- service_tier: Service tier is not supported by this model\n- prediction: Prediction is not supported by this model"}}],
+"request/sampling":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":256,"stopSequences":["END","","","STOP"],"temperature":0.5,"topP":0.25},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"system":[{"text":"Be brief."},{"text":""}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"request":{"inferenceConfig":{"maxTokens":256,"stopSequences":["END","STOP"],"temperature":0.5,"topP":0.25},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"system":[{"text":"Be brief."},{"text":""}]}}},
+{"families":["gpt-oss-120b"],"exchange":{"status":400,"error":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}},
+{"families":["mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":256,"temperature":0.5,"topP":0.25},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"system":[{"text":"Be brief."},{"text":""}]}}}],
+"request/stop_blank_strings":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":[""]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["gpt-oss-120b"],"exchange":{"status":400,"error":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}}],
+"request/stop_empty_string":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":[""]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["gpt-oss-120b"],"exchange":{"status":400,"error":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}}],
+"request/stop_string":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":77,"stopSequences":["END"]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["gpt-oss-120b"],"exchange":{"status":400,"error":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}},
+{"families":["mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":77},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"request/stop_strings":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":["END","","STOP"]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":["END","STOP"]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["gpt-oss-120b"],"exchange":{"status":400,"error":"Unsupported parameter 'stop': Stop parameter is not supported by this model"}},
+{"families":["mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"request/tool_broken_arguments":[
+{"families":["command-r-plus"],"exchange":{"status":500,"error":"convert to converse request: convert messages for Cohere request: unmarshal tool call arguments for tool get_weather: unexpected end of JSON input"}},
+{"families":["qwen3-32b"],"exchange":{"status":500,"error":"convert to converse request: convert messages for Qwen request: unmarshal tool call arguments for tool get_weather: unexpected end of JSON input"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"text":""}],
+"role":"assistant"}]}}}],
+"request/tool_choice_any":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"any":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}}],
+"request/tool_choice_auto":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"auto":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}}],
+"request/tool_choice_named":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"tool":{"name":"get_weather"}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}}],
+"request/tool_choice_other":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameters for model 'MODEL':\n- tools: Tool calling is not supported by this model\n- tool_choice: Tool choice is not supported by this model"}}],
+"request/tool_choice_without_tools":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameter 'tool_choice': Tool choice is not supported by this model"}}],
+"request/tool_history":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"text":"Let me look."},{"toolUse":{"input":{"city":"Paris"},"name":"get_weather","toolUseId":"call_1"}}],
+"role":"assistant"},{"content":[{"toolResult":{"content":[{"text":"sunny"}],
+"status":"success","toolUseId":"call_1"}}],
+"role":"user"},{"content":[{"text":"no id"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"auto":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameter 'tools': Tool calling is not supported by this model"}}],
+"request/tool_history_without_tools":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"toolUse":{"input":{"city":"Paris"},"name":"get_weather","toolUseId":"call_1"}}],
+"role":"assistant"},{"content":[{"toolResult":{"content":[{"text":""}],
+"status":"success","toolUseId":"call_1"}}],
+"role":"user"},{"content":[{"text":"Thanks"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"text":""}],
+"role":"assistant"},{"content":[{"text":"Thanks"}],
+"role":"user"}]}}}],
+"request/tool_object_arguments":[
+{"families":["command-r-plus"],"exchange":{"status":500,"error":"convert to converse request: convert messages for Cohere request: unmarshal tool call arguments for tool get_weather: unexpected end of JSON input"}},
+{"families":["qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"toolUse":{"input":{"city":"Paris"},"name":"get_weather","toolUseId":"call_1"}}],
+"role":"assistant"},{"content":[{"toolResult":{"content":[{"text":"sunny"}],
+"status":"success","toolUseId":"call_1"}}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"auto":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"status":400,"error":"Unsupported parameter 'tools': Tool calling is not supported by this model"}}],
+"stream/empty_receipt":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\n","usage":"{\"prompt_tokens\":9,\"completion_tokens\":1,\"total_tokens\":10}","estimate":"aws_stream_usage_missing_or_partial","status":502,"error":"missing or invalid AWS stream usage counters"}}],
+"stream/empty_stop":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{}}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["palmyra-x5"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/filtered":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"content_filter\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/invalid_receipt":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\n","usage":"{\"prompt_tokens\":9,\"completion_tokens\":1,\"total_tokens\":10}","estimate":"aws_stream_usage_missing_or_partial","status":502,"error":"inconsistent AWS stream usage counters"}}],
+"stream/late_message_start":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/no_message_start":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/no_receipt":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\n","usage":"{\"prompt_tokens\":9,\"completion_tokens\":1,\"total_tokens\":10}","estimate":"aws_stream_usage_missing_or_partial","status":502,"error":"incomplete AWS response stream"}}],
+"stream/no_stop":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}","status":502,"error":"incomplete AWS response stream"}}],
+"stream/output_after_receipt":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" two\"}}]}\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":8,\"total_tokens\":19}","estimate":"aws_stream_usage_missing_or_partial","status":502,"error":"incomplete AWS response stream"}}],
+"stream/reasoning":[
+{"families":["command-r-plus","llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["qwen3-32b","gpt-oss-120b","deepseek-v3.1"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"thinking\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/receipt_before_stop":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/text":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" two\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/tool_use":[
+{"families":["command-r-plus","llama3-3-70b-128k","gpt-oss-120b"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["qwen3-32b"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"},\"index\":1}]}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"city\\\":\"},\"index\":1}]}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"\\\"Paris\\\"}\"},\"index\":1}]}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_use\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["palmyra-x5"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream/unknown_stop":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"guardrail_intervened\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}},
+{"families":["deepseek-v3.1","mistral-large-2402"],"exchange":{"answer":"data: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"one\"}}]}\n\ndata: {\"id\":\"*\",\"object\":\"chat.completion.chunk\",*,\"model\":MODEL,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\ndata: [DONE]\n\n","usage":"{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}"}}],
+"stream_path":[
+{"families":["command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus","command-r-plus"],"exchange":{"path":"/model/cohere.command-r-plus-v1:0/converse-stream"}},
+{"families":["qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b","qwen3-32b"],"exchange":{"path":"/model/qwen.qwen3-32b-v1:0/converse-stream"}},
+{"families":["llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k","llama3-3-70b-128k"],"exchange":{"path":"/model/meta.llama3-3-70b-instruct-v1:0/converse-stream"}},
+{"families":["palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5","palmyra-x5"],"exchange":{"path":"/model/writer.palmyra-x5-v1:0/converse-stream"}},
+{"families":["gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b","gpt-oss-120b"],"exchange":{"path":"/model/openai.gpt-oss-120b-1:0/converse-stream"}},
+{"families":["deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1","deepseek-v3.1"],"exchange":{"path":"/model/deepseek.v3-v1:0/converse-stream"}},
+{"families":["mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402","mistral-large-2402"],"exchange":{"path":"/model/mistral.mistral-large-2402-v1:0/converse-stream"}}],
+"stream_request/empty_turns":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"},{"content":[{"text":"Go"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"},{"content":[{"text":""}],
+"role":"assistant"},{"content":[{"text":""}],
+"role":"user"},{"content":[{"text":"Go"}],
+"role":"user"}]}}}],
+"stream_request/negative_limit":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":-5},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/no_messages":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048}}}},
+{"families":["gpt-oss-120b","deepseek-v3.1"],"exchange":{"status":500,"error":"empty messages"}}],
+"stream_request/parts":[
+{"families":["command-r-plus","qwen3-32b","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"What is this?Answer."}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"What is this?"},{"image":{"format":"png","source":{"bytes":"iVBORw0KGgo="}}},{"text":"Answer."}],
+"role":"user"}]}}}],
+"stream_request/plain":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/reasoning":[
+{"families":["qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"additionalModelRequestFields":{"reasoning_config":"high"},"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/sampling":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":256,"stopSequences":["END","","","STOP"],"temperature":0.5,"topP":0.25},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"system":[{"text":"Be brief."},{"text":""}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"request":{"inferenceConfig":{"maxTokens":256,"stopSequences":["END","STOP"],"temperature":0.5,"topP":0.25},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"system":[{"text":"Be brief."},{"text":""}]}}},
+{"families":["mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":256,"temperature":0.5,"topP":0.25},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"system":[{"text":"Be brief."},{"text":""}]}}}],
+"stream_request/stop_blank_strings":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":[""]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/stop_empty_string":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":[""]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/stop_string":[
+{"families":["command-r-plus","qwen3-32b","llama3-3-70b-128k","palmyra-x5","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":77,"stopSequences":["END"]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":77},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/stop_strings":[
+{"families":["command-r-plus","qwen3-32b","deepseek-v3.1"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":["END","","STOP"]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048,"stopSequences":["END","STOP"]},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}},
+{"families":["mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/tool_broken_arguments":[
+{"families":["command-r-plus"],"exchange":{"status":500,"error":"convert to converse request: convert messages for Cohere stream request: unmarshal tool call arguments for tool get_weather: unexpected end of JSON input"}},
+{"families":["qwen3-32b"],"exchange":{"status":500,"error":"convert to converse request: convert messages for Qwen stream request: unmarshal tool call arguments for tool get_weather: unexpected end of JSON input"}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"text":""}],
+"role":"assistant"}]}}}],
+"stream_request/tool_choice_any":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"any":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}}],
+"stream_request/tool_choice_auto":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"auto":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}}],
+"stream_request/tool_choice_named":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"tool":{"name":"get_weather"}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}}],
+"stream_request/tool_choice_other":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}],
+"toolConfig":{"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}}],
+"stream_request/tool_choice_without_tools":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Hi"}],
+"role":"user"}]}}}],
+"stream_request/tool_history":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"text":"Let me look."},{"toolUse":{"input":{"city":"Paris"},"name":"get_weather","toolUseId":"call_1"}}],
+"role":"assistant"},{"content":[{"toolResult":{"content":[{"text":"sunny"}],
+"status":"success","toolUseId":"call_1"}}],
+"role":"user"},{"content":[{"text":"no id"}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"auto":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}}],
+"stream_request/tool_history_without_tools":[
+{"families":["command-r-plus","qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"toolUse":{"input":{"city":"Paris"},"name":"get_weather","toolUseId":"call_1"}}],
+"role":"assistant"},{"content":[{"toolResult":{"content":[{"text":""}],
+"status":"success","toolUseId":"call_1"}}],
+"role":"user"},{"content":[{"text":"Thanks"}],
+"role":"user"}]}}},
+{"families":["llama3-3-70b-128k","palmyra-x5","gpt-oss-120b","deepseek-v3.1","mistral-large-2402"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"text":""}],
+"role":"assistant"},{"content":[{"text":"Thanks"}],
+"role":"user"}]}}}],
+"stream_request/tool_object_arguments":[
+{"families":["command-r-plus"],"exchange":{"status":500,"error":"convert to converse request: convert messages for Cohere stream request: unmarshal tool call arguments for tool get_weather: unexpected end of JSON input"}},
+{"families":["qwen3-32b"],"exchange":{"request":{"inferenceConfig":{"maxTokens":2048},"messages":[{"content":[{"text":"Weather?"}],
+"role":"user"},{"content":[{"toolUse":{"input":{"city":"Paris"},"name":"get_weather","toolUseId":"call_1"}}],
+"role":"assistant"},{"content":[{"toolResult":{"content":[{"text":"sunny"}],
+"status":"success","toolUseId":"call_1"}}],
+"role":"user"}],
+"toolConfig":{"toolChoice":{"auto":{}},"tools":[{"toolSpec":{"description":"Get the weather","inputSchema":{"json":{"properties":{"city":{"type":"string"}},"type":"object"}},"name":"get_weather"}}]}}}}]}

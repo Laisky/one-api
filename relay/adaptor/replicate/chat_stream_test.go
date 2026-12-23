@@ -52,7 +52,7 @@ func TestChatStreamHandler_EmitsChatCompletionChunks(t *testing.T) {
 
 	c, rec := newReplicateStreamCtx(t)
 
-	text, err := chatStreamHandler(c, srv.URL)
+	text, err := chatStreamHandler(c, srv.URL, ChatMetrics{})
 	require.NoError(t, err)
 	require.Equal(t, "Hello world", text)
 
@@ -77,7 +77,7 @@ func TestChatStreamHandler_RoutesThroughRewriter(t *testing.T) {
 	rw := &streambridgetest.Recorder{}
 	c.Set(ctxkey.ResponseStreamRewriteHandler, rw)
 
-	text, err := chatStreamHandler(c, srv.URL)
+	text, err := chatStreamHandler(c, srv.URL, ChatMetrics{})
 	require.NoError(t, err)
 	require.Equal(t, "foobarbaz", text)
 

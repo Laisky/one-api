@@ -38,6 +38,12 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
+	if err := adaptor.RefuseFunctionTools(request, "AIProxy library"); err != nil {
+		return nil, errors.Wrap(err, "convert tools")
+	}
+	if err := adaptor.RefuseMedia(request, "AIProxy library"); err != nil {
+		return nil, errors.Wrap(err, "convert messages")
+	}
 	aiProxyLibraryRequest := ConvertRequest(*request)
 	aiProxyLibraryRequest.LibraryId = a.meta.Config.LibraryID
 	return aiProxyLibraryRequest, nil
@@ -72,10 +78,10 @@ func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Read
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
 	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (*model.Usage, *model.ErrorWithStatusCode) {
 		if meta.IsStream {
-			respErr, streamUsage := StreamHandler(c, resp)
+			respErr, streamUsage := StreamHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
 			return streamUsage, respErr
 		}
-		respErr, textUsage := Handler(c, resp)
+		respErr, textUsage := Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 		return textUsage, respErr
 	})
 }

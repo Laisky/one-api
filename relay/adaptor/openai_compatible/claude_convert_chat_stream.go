@@ -42,6 +42,7 @@ type claudeChatStreamTranslator struct {
 	toolOrder    []*claudeChatTool
 	lastToolKey  string
 	stopReason   string
+	refusal      bool
 	finishSeen   bool
 	anonymousSeq int
 }
@@ -101,6 +102,10 @@ func (t *claudeChatStreamTranslator) consume(chunk *ChatCompletionsStreamRespons
 			}
 		} else if text := choice.Delta.StringContent(); text != "" {
 			t.em.TextDelta(t.ensureBlock(claudeBlockText), text)
+		}
+		if choice.Delta.Refusal != "" {
+			t.refusal = true
+			t.em.TextDelta(t.ensureBlock(claudeBlockText), string(choice.Delta.Refusal))
 		}
 		if len(choice.Delta.ToolCalls) > 0 {
 			// Restore sanitized tool names before they reach the client.
@@ -205,5 +210,5 @@ func (t *claudeChatStreamTranslator) flushPendingTools() {
 
 // finalStopReason returns the Claude stop_reason for the finished message.
 func (t *claudeChatStreamTranslator) finalStopReason() string {
-	return FinalizeClaudeStopReason(t.stopReason, t.em.HasToolUse())
+	return ClaudeStopReasonOfRefusal(FinalizeClaudeStopReason(t.stopReason, t.em.HasToolUse()), t.refusal)
 }

@@ -221,12 +221,20 @@ func processPreConsume(ctx context.Context, _ *gin.Context, token *model.Token, 
 	}
 
 	if err = model.CreateTokenTransaction(ctx, transaction); err != nil {
-		_ = model.PostConsumeTokenQuota(ctx, token.Id, -preQuota)
+		lg := gmw.GetLogger(ctx)
+		if refundErr := model.PostConsumeTokenQuota(ctx, token.Id, -preQuota); refundErr != nil {
+			lg.Error("failed to refund aborted external pre-consume",
+				zap.Int("token_id", token.Id), zap.Int64("quota", preQuota),
+				zap.String("transaction_id", transactionID), zap.Error(refundErr))
+		}
 		if logEntry.Id > 0 {
-			_ = model.UpdateConsumeLogByID(ctx, logEntry.Id, map[string]any{
+			if logErr := model.UpdateConsumeLogByID(ctx, logEntry.Id, map[string]any{
 				"quota":   0,
 				"content": fmt.Sprintf("External (%s) pre-consume aborted (transaction %s)", req.AddReason, transactionID),
-			})
+			}); logErr != nil {
+				lg.Error("failed to void consume log of aborted external pre-consume",
+					zap.Int("log_id", logEntry.Id), zap.String("transaction_id", transactionID), zap.Error(logErr))
+			}
 		}
 		return nil, nil, errors.Wrap(err, "create token transaction")
 	}

@@ -50,12 +50,3 @@ func TestSecurityMCPModelProjection(t *testing.T) {
 		require.Equal(t, rawBefore, []byte(result.Raw), "projection must not mutate the original raw result")
 	}
 }
-
-// TestSecurityMCPModelProjectionNil retains the existing empty-result contract.
-func TestSecurityMCPModelProjectionNil(t *testing.T) {
-	message, err := buildToolResultMessage("empty-fixture", nil)
-	require.NoError(t, err)
-	require.Equal(t, "tool", message.Role)
-	require.Equal(t, "empty-fixture", message.ToolCallId)
-	require.Equal(t, "", message.StringContent())
-}

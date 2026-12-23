@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -180,25 +179,14 @@ func TestPostConsumeResponseAPIQuota_PreservesOriginAndTargetModelNames(t *testi
 		logChan <- detail
 	}
 
-	quota := postConsumeResponseAPIQuota(
-		context.Background(),
-		&relaymodel.Usage{PromptTokens: 12, CompletionTokens: 6},
-		&metalib.Meta{
-			TokenId:         1,
-			UserId:          2,
-			ChannelId:       3,
-			TokenName:       "test-token",
-			OriginModelName: "alias-model",
-			ActualModelName: "gpt-4o-mini",
-		},
-		&openai.ResponseAPIRequest{Model: "gpt-4o-mini"},
-		0,
-		1,
-		nil,
-		1,
-		nil,
-		nil,
-	)
+	quota := postConsumeResponseAPIQuota(context.Background(), &relaymodel.Usage{PromptTokens: 12, CompletionTokens: 6}, &metalib.Meta{
+		TokenId:         1,
+		UserId:          2,
+		ChannelId:       3,
+		TokenName:       "test-token",
+		OriginModelName: "alias-model",
+		ActualModelName: "gpt-4o-mini",
+	}, "gpt-4o-mini", 0, attemptPrices{modelRatio: 1, groupRatio: 1})
 
 	require.Positive(t, quota)
 

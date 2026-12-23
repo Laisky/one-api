@@ -127,7 +127,7 @@ type legacyClaudeFixture struct {
 	// settlement bills; otherwise usage is estimated by the adaptor.
 	receiptUsage bool
 	// reservationOnly reports a provider that returns no usage at all, so
-	// settlement retains the admission reservation.
+	// settlement charges at least the admission reservation.
 	reservationOnly bool
 	// noChatStreamControl, when set, explains why the Chat Completions
 	// controller cannot relay this provider's stream for the billing control.
@@ -141,7 +141,7 @@ type legacyClaudeFixture struct {
 var legacyClaudeTariff = model.ModelConfigLocal{Ratio: 2, CompletionRatio: 3}
 
 // legacyClaudeRequest returns the client endpoint and body for protocol.
-// Parameters: protocol is chat or messages, modelName the client model, and
+// Parameters: protocol is chat, messages or responses, modelName the client model, and
 // stream selects SSE. Returns: the path and JSON body.
 func legacyClaudeRequest(protocol, modelName string, stream bool) (string, string) {
 	streamField := ""
@@ -151,6 +151,9 @@ func legacyClaudeRequest(protocol, modelName string, stream bool) (string, strin
 	body := `{"model":"` + modelName + `","messages":[{"role":"user","content":"Say ack"}],"max_tokens":64` + streamField + `}`
 	if protocol == "messages" {
 		return "/v1/messages", body
+	}
+	if protocol == "responses" {
+		return "/v1/responses", `{"model":"` + modelName + `","input":"Say ack","max_output_tokens":64` + streamField + `}`
 	}
 	return "/v1/chat/completions", body
 }
@@ -190,9 +193,12 @@ func runLegacyClaudeFixture(t *testing.T, fx legacyClaudeFixture, protocol strin
 	clearNativeSettledLedger(t, requestID)
 
 	var apiErr *relaymodel.ErrorWithStatusCode
-	if protocol == "messages" {
+	switch protocol {
+	case "messages":
 		apiErr = RelayClaudeMessagesHelper(c)
-	} else {
+	case "responses":
+		apiErr = RelayResponseAPIHelper(c)
+	default:
 		apiErr = RelayTextHelper(c)
 	}
 	drainCriticalTasks(t)

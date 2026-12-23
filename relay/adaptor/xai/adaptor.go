@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -17,27 +19,38 @@ import (
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// ResponseAPIInputTokensDetails models the nested usage block returned by the OpenAI Response API.
-// The schema is not stable yet (especially for web-search fields), so we keep a map of additional
-// properties while still projecting the common fields into strong types.
-type ResponseAPIInputTokensDetails struct {
-	CachedTokens int `json:"cached_tokens,omitempty"`
-	AudioTokens  int `json:"audio_tokens,omitempty"`
-	TextTokens   int `json:"text_tokens,omitempty"`
-	ImageTokens  int `json:"image_tokens,omitempty"`
-	WebSearch    any `json:"web_search,omitempty"`
-	additional   map[string]any
+// usageCount is a token counter of a Responses usage block.
+type usageCount int
+
+// UnmarshalJSON reads a counter. A value that is no number counts as zero, so that one odd
+// member does not cost the whole receipt. Parameters: data is the JSON value. Returns: an
+// error when data is no valid JSON value.
+func (n *usageCount) UnmarshalJSON(data []byte) error {
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return errors.Wrap(err, "unmarshal xai token counter")
+	}
+	number, _ := value.(float64)
+	*n = usageCount(number)
+	return nil
 }
 
-// ResponseAPIOutputTokensDetails models the completion-side usage details returned by the Response API.
+// ResponseAPIInputTokensDetails holds the input counters of a Responses usage block.
+type ResponseAPIInputTokensDetails struct {
+	CachedTokens usageCount `json:"cached_tokens"`
+	AudioTokens  usageCount `json:"audio_tokens"`
+	TextTokens   usageCount `json:"text_tokens"`
+	ImageTokens  usageCount `json:"image_tokens"`
+}
+
+// ResponseAPIOutputTokensDetails holds the output counters of a Responses usage block.
 type ResponseAPIOutputTokensDetails struct {
-	ReasoningTokens          int `json:"reasoning_tokens,omitempty"`
-	AudioTokens              int `json:"audio_tokens,omitempty"`
-	AcceptedPredictionTokens int `json:"accepted_prediction_tokens,omitempty"`
-	RejectedPredictionTokens int `json:"rejected_prediction_tokens,omitempty"`
-	TextTokens               int `json:"text_tokens,omitempty"`
-	CachedTokens             int `json:"cached_tokens,omitempty"`
-	additional               map[string]any
+	ReasoningTokens          usageCount `json:"reasoning_tokens"`
+	AudioTokens              usageCount `json:"audio_tokens"`
+	AcceptedPredictionTokens usageCount `json:"accepted_prediction_tokens"`
+	RejectedPredictionTokens usageCount `json:"rejected_prediction_tokens"`
+	TextTokens               usageCount `json:"text_tokens"`
+	CachedTokens             usageCount `json:"cached_tokens"`
 }
 
 // ResponseAPIUsage represents the token usage information structure for x.AI Response API responses.
@@ -78,6 +91,8 @@ type ImageResponse struct {
 }
 
 // ToModelUsage converts ResponseAPIUsage to the standard model.Usage format.
+// xAI documents responses whose reasoning tokens are only part of total_tokens;
+// they are added to the output, because reasoning costs the output price.
 // Returns nil if the ResponseAPIUsage instance is nil.
 func (r *ResponseAPIUsage) ToModelUsage() *model.Usage {
 	if r == nil {
@@ -91,7 +106,19 @@ func (r *ResponseAPIUsage) ToModelUsage() *model.Usage {
 	}
 	usage.PromptTokensDetails = r.InputTokensDetails.toModel()
 	usage.CompletionTokensDetails = r.OutputTokensDetails.toModel()
+	usage.RestateFromTotal()
 	return usage
+}
+
+// restatedBody returns the provider's JSON for the client with r's counters in
+// OpenAI semantics. Parameters: raw is the Responses object or event that carried r.
+// Returns: raw itself when xAI already counts reasoning inside output_tokens.
+func (r *ResponseAPIUsage) restatedBody(raw []byte) []byte {
+	usage := r.ToModelUsage()
+	if usage == nil || (usage.PromptTokens == r.InputTokens && usage.CompletionTokens == r.OutputTokens) {
+		return raw
+	}
+	return model.RewriteUsageCounters(raw, usage)
 }
 
 // toModel converts ResponseAPIInputTokensDetails to model.UsagePromptTokensDetails.
@@ -99,14 +126,12 @@ func (d *ResponseAPIInputTokensDetails) toModel() *model.UsagePromptTokensDetail
 	if d == nil {
 		return nil
 	}
-
-	details := &model.UsagePromptTokensDetails{
-		CachedTokens: d.CachedTokens,
-		AudioTokens:  d.AudioTokens,
-		TextTokens:   d.TextTokens,
-		ImageTokens:  d.ImageTokens,
+	return &model.UsagePromptTokensDetails{
+		CachedTokens: int(d.CachedTokens),
+		AudioTokens:  int(d.AudioTokens),
+		TextTokens:   int(d.TextTokens),
+		ImageTokens:  int(d.ImageTokens),
 	}
-	return details
 }
 
 // toModel converts ResponseAPIOutputTokensDetails to model.UsageCompletionTokensDetails.
@@ -114,143 +139,32 @@ func (d *ResponseAPIOutputTokensDetails) toModel() *model.UsageCompletionTokensD
 	if d == nil {
 		return nil
 	}
-
 	return &model.UsageCompletionTokensDetails{
-		ReasoningTokens:          d.ReasoningTokens,
-		AudioTokens:              d.AudioTokens,
-		AcceptedPredictionTokens: d.AcceptedPredictionTokens,
-		RejectedPredictionTokens: d.RejectedPredictionTokens,
-		TextTokens:               d.TextTokens,
-		CachedTokens:             d.CachedTokens,
+		ReasoningTokens:          int(d.ReasoningTokens),
+		AudioTokens:              int(d.AudioTokens),
+		AcceptedPredictionTokens: int(d.AcceptedPredictionTokens),
+		RejectedPredictionTokens: int(d.RejectedPredictionTokens),
+		TextTokens:               int(d.TextTokens),
+		CachedTokens:             int(d.CachedTokens),
 	}
-}
-
-// UnmarshalJSON customizes JSON unmarshaling for ResponseAPIInputTokensDetails.
-func (d *ResponseAPIInputTokensDetails) UnmarshalJSON(data []byte) error {
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return errors.Wrap(err, "unmarshal xai input tokens details")
-	}
-
-	// Reset existing values so the struct can be reused.
-	*d = ResponseAPIInputTokensDetails{}
-	if len(raw) == 0 {
-		return nil
-	}
-
-	additional := make(map[string]any)
-	for key, value := range raw {
-		switch key {
-		case "cached_tokens":
-			if v, ok := value.(float64); ok {
-				d.CachedTokens = int(v)
-			}
-		case "audio_tokens":
-			if v, ok := value.(float64); ok {
-				d.AudioTokens = int(v)
-			}
-		case "text_tokens":
-			if v, ok := value.(float64); ok {
-				d.TextTokens = int(v)
-			}
-		case "image_tokens":
-			if v, ok := value.(float64); ok {
-				d.ImageTokens = int(v)
-			}
-		case "web_search":
-			d.WebSearch = value
-		default:
-			additional[key] = value
-		}
-	}
-
-	if len(additional) > 0 {
-		d.additional = additional
-	}
-
-	return nil
-}
-
-// UnmarshalJSON customizes JSON unmarshaling for ResponseAPIOutputTokensDetails.
-func (d *ResponseAPIOutputTokensDetails) UnmarshalJSON(data []byte) error {
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return errors.Wrap(err, "unmarshal xai output tokens details")
-	}
-
-	*d = ResponseAPIOutputTokensDetails{}
-	if len(raw) == 0 {
-		return nil
-	}
-
-	additional := make(map[string]any)
-	for key, value := range raw {
-		switch key {
-		case "reasoning_tokens":
-			if v, ok := value.(float64); ok {
-				d.ReasoningTokens = int(v)
-			}
-		case "audio_tokens":
-			if v, ok := value.(float64); ok {
-				d.AudioTokens = int(v)
-			}
-		case "accepted_prediction_tokens":
-			if v, ok := value.(float64); ok {
-				d.AcceptedPredictionTokens = int(v)
-			}
-		case "rejected_prediction_tokens":
-			if v, ok := value.(float64); ok {
-				d.RejectedPredictionTokens = int(v)
-			}
-		case "text_tokens":
-			if v, ok := value.(float64); ok {
-				d.TextTokens = int(v)
-			}
-		case "cached_tokens":
-			if v, ok := value.(float64); ok {
-				d.CachedTokens = int(v)
-			}
-		default:
-			additional[key] = value
-		}
-	}
-
-	if len(additional) > 0 {
-		d.additional = additional
-	}
-
-	return nil
 }
 
 // Init initializes the x.AI adaptor with the provided metadata.
 // Currently, no initialization is required for x.AI.
 func (a *Adaptor) Init(meta *meta.Meta) {}
 
-// GetRequestURL constructs the appropriate API endpoint URL based on the request path and mode.
-// It handles routing for Chat Completions, Claude Messages, Response API, and other x.AI endpoints.
-// Returns the full URL with base URL and path, or an error if URL construction fails.
+// GetRequestURL builds the URL of a request. xAI serves the OpenAI paths, except that a
+// Claude Messages request was converted to Chat and that video jobs have their own path.
+// Parameters: meta is the attempt metadata. Returns: the URL; the error is always nil.
 func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
-	// Handle Claude Messages requests - convert to OpenAI Chat Completions endpoint
-	requestPath := meta.RequestURLPath
-	if idx := strings.Index(requestPath, "?"); idx >= 0 {
-		requestPath = requestPath[:idx]
+	path := meta.RequestURLPath
+	bare, _, _ := strings.Cut(path, "?")
+	if bare == "/v1/messages" {
+		path = "/v1/chat/completions"
+	} else if bare == "/v1/videos" && meta.Mode == relaymode.Videos {
+		path = "/v1/videos/generations" + strings.TrimPrefix(path, bare)
 	}
-	if requestPath == "/v1/messages" {
-		// Claude Messages requests should use OpenAI's chat completions endpoint
-		chatCompletionsPath := "/v1/chat/completions"
-		return openai_compatible.GetFullRequestURL(meta.BaseURL, chatCompletionsPath, meta.ChannelType), nil
-	}
-	if requestPath == "/v1/responses" {
-		// XAI supports Response API natively - preserve query parameters
-		return openai_compatible.GetFullRequestURL(meta.BaseURL, meta.RequestURLPath, meta.ChannelType), nil
-	}
-
-	if meta.Mode == relaymode.Videos && requestPath == "/v1/videos" {
-		return openai_compatible.GetFullRequestURL(meta.BaseURL, "/v1/videos/generations"+strings.TrimPrefix(meta.RequestURLPath, requestPath), meta.ChannelType), nil
-	}
-
-	// XAI uses OpenAI-compatible API endpoints
-	return openai_compatible.GetFullRequestURL(meta.BaseURL, meta.RequestURLPath, meta.ChannelType), nil
+	return openai_compatible.GetFullRequestURL(meta.BaseURL, path, meta.ChannelType), nil
 }
 
 // SetupRequestHeader configures the HTTP request headers for X.AI API calls.
@@ -265,33 +179,28 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 // It preserves only model-supported reasoning and sampling parameters.
 // Returns the modified request or an error if conversion fails.
 func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
-	// XAI is OpenAI-compatible, so we can pass the request through with minimal changes.
-	// Use the catalog as the source of truth instead of maintaining a second model allowlist.
-	config, knownModel := ModelRatios[request.Model]
 	// Shared catalog policy: forward only a listed effort (trimmed and
 	// lowercased to the catalog's canonical spelling); unknown models, models
 	// without a vocabulary and unlisted values omit it for xAI's default.
 	request.ReasoningEffort = adaptor.SupportedReasoningEffort(ModelRatios, request.Model, request.ReasoningEffort)
 
+	parameters := ModelRatios[request.Model].SupportedSamplingParameters
+	refuses := func(name string) bool {
+		return len(parameters) > 0 && !slices.Contains(parameters, name)
+	}
 	// Retired aliases retain their historical compatibility filtering even when
 	// their copied metadata advertises a wider sampling set than the redirect target.
 	legacyPenaltyRestricted := isLegacyPenaltyRestrictedModel(request.Model)
-	if knownModel && len(config.SupportedSamplingParameters) > 0 {
-		if request.PresencePenalty != nil &&
-			(legacyPenaltyRestricted || !supportsStringValue(config.SupportedSamplingParameters, "presence_penalty")) {
-			request.PresencePenalty = nil
-		}
-		if request.FrequencyPenalty != nil &&
-			(legacyPenaltyRestricted || !supportsStringValue(config.SupportedSamplingParameters, "frequency_penalty")) {
-			request.FrequencyPenalty = nil
-		}
-		if request.Stop != nil && !supportsStringValue(config.SupportedSamplingParameters, "stop") {
-			request.Stop = nil
-		}
-	} else if legacyPenaltyRestricted {
+	if legacyPenaltyRestricted || refuses("presence_penalty") {
 		request.PresencePenalty = nil
+	}
+	if legacyPenaltyRestricted || refuses("frequency_penalty") {
 		request.FrequencyPenalty = nil
 	}
+	if refuses("stop") {
+		request.Stop = nil
+	}
+	openai_compatible.RequestHiddenStreamUsage(c, request)
 	return request, nil
 }
 
@@ -300,11 +209,6 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 // parameters that the selected Imagine model does not accept.
 // Returns the modified request or an error if conversion fails.
 func (a *Adaptor) ConvertImageRequest(c *gin.Context, request *model.ImageRequest) (any, error) {
-	// Ensure we're using the correct model name for the legacy xAI image model.
-	if request.Model == "grok-2-image" {
-		request.Model = "grok-2-image"
-	}
-
 	// xAI's Imagine API exposes 1k and 2k resolution values instead of
 	// OpenAI's pixel-size field. Preserve an explicitly supplied resolution.
 	if request.Resolution == "" && strings.HasPrefix(request.Model, "grok-imagine-image") {
@@ -344,7 +248,7 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, request *model.ImageReques
 // Returns the converted request or an error if conversion fails.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
 	// Use the shared OpenAI-compatible Claude Messages conversion
-	return openai_compatible.ConvertClaudeRequest(c, request)
+	return openai_compatible.ConvertClaudeRequestWithUsage(c, request)
 }
 
 // DoRequest sends the HTTP request to the x.AI API endpoint.
@@ -411,6 +315,13 @@ func (a *Adaptor) handleResponseAPIResponse(c *gin.Context, resp *http.Response,
 		// Non-fatal; continue without usage
 	} else if responseAPIResp.Usage != nil {
 		usage = responseAPIResp.Usage.ToModelUsage()
+		responseBody = responseAPIResp.Usage.restatedBody(responseBody)
+	}
+	if usage == nil || usage.PromptTokens <= 0 || usage.CompletionTokens <= 0 {
+		// Without both counts the answer is measured here and labeled.
+		usage = model.ParseResponseUsage(responseBody, meta.PromptTokens, func(text string) int {
+			return openai_compatible.CountTokenText(text, meta.ActualModelName)
+		})
 	}
 
 	// Copy response to client
@@ -422,9 +333,11 @@ func (a *Adaptor) handleResponseAPIResponse(c *gin.Context, resp *http.Response,
 	if resp.Header.Get("Content-Type") == "" {
 		c.Writer.Header().Set("Content-Type", "application/json")
 	}
+	c.Writer.Header().Set("Content-Length", strconv.Itoa(len(responseBody)))
 	c.Writer.WriteHeader(resp.StatusCode)
 	if _, writeErr := c.Writer.Write(responseBody); writeErr != nil {
-		return nil, openai_compatible.ErrorWrapper(writeErr, "write_response_body_failed", http.StatusInternalServerError)
+		// The provider finished and charges for its work, whoever received it.
+		return usage, openai_compatible.ErrorWrapper(writeErr, "write_response_body_failed", http.StatusInternalServerError)
 	}
 
 	return usage, nil
@@ -456,26 +369,11 @@ func (a *Adaptor) handleImageResponse(c *gin.Context, resp *http.Response) (usag
 		return nil, openai_compatible.ErrorWrapper(errors.Wrap(parseErr, "parse xai image response"), "parse_response_failed", http.StatusInternalServerError)
 	}
 
-	// Convert to OpenAI format. Pre-size to a non-nil empty slice so the wire-level
-	// JSON always emits `"data":[]` instead of `null` for empty/error upstream payloads.
-	imageDataList := make([]ImageData, 0, len(xaiResponse.Data))
-	for _, xaiData := range xaiResponse.Data {
-		imageData := ImageData{
-			URL:           xaiData.URL,
-			B64Json:       xaiData.B64Json,
-			RevisedPrompt: xaiData.RevisedPrompt,
-		}
-		imageDataList = append(imageDataList, imageData)
-	}
-
-	// Create OpenAI-compatible response
-	openaiResponse := &ImageResponse{
+	c.JSON(http.StatusOK, &ImageResponse{
 		Created: helper.GetTimestamp(),
-		Data:    imageDataList,
-	}
-
-	// Return the response as JSON
-	c.JSON(http.StatusOK, openaiResponse)
+		// Never nil, so that an answer without images says "data":[] and not null.
+		Data: append([]ImageData{}, xaiResponse.Data...),
+	})
 
 	// Per-image billing is handled by the controller; no token usage to return.
 	return usage, nil

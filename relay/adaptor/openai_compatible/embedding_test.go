@@ -281,3 +281,17 @@ func (e *errorReader) Read(p []byte) (n int, err error) {
 func (e *errorReader) Close() error {
 	return nil
 }
+
+// TestEmbeddingHandlerPassesBase64Vectors checks that vectors the client asked for as base64
+// reach it unchanged and are billed.
+func TestEmbeddingHandlerPassesBase64Vectors(t *testing.T) {
+	t.Parallel()
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	body := `{"object":"list","data":[{"object":"embedding","index":0,"embedding":"AACAPwAAAEA="}],"model":"m","usage":{"prompt_tokens":2}}`
+	failure, usage := EmbeddingHandler(c, &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader([]byte(body)))})
+	require.Nil(t, failure)
+	require.Equal(t, 2, usage.TotalTokens)
+	require.Equal(t, "application/json", w.Header().Get("Content-Type"))
+	require.Equal(t, body, w.Body.String())
+}

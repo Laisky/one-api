@@ -87,7 +87,11 @@ For every request, one-api builds an internal tool registry and routes tool call
 
 1. **Multi-round loop**: Continue until the model completes or the tool round limit is reached.
 
-This registry is preserved across retries, ensuring idempotency and consistent billing. When MCP tools are executed, one-api switches to a non-streaming tool loop to guarantee tool execution ordering.
+This registry is preserved across retries, ensuring idempotency and consistent billing. When MCP tools are executed, every provider round is buffered to guarantee tool execution ordering. A client that asked for a stream gets the final answer as the events of its format (Chat Completions, Responses or Claude Messages), after the last round and without keepalive events in between.
+
+When the provider answers a round with an error, the client gets that error with its HTTP status. An error in the first round is settled like that of a request without gateway tools: a refusal is refunded in full (see "Refunds" in the billing manual). An error in a later round leaves the earlier rounds and tool calls charged.
+
+On a channel that has the Responses API, the rounds of a Responses request use that API too. Other channels run them as Chat Completions.
 
 ![](https://s3.laisky.com/uploads/2026/01/one-mcp-3.png)
 
@@ -269,7 +273,7 @@ The `/mcp` endpoint exposes a Streamable HTTP MCP server backed by one-api’s c
 - Prefer explicit tool definitions with complete input schemas so one-api can compute signatures accurately.
 - Keep tool parameters consistent with the published schema to avoid validation errors upstream.
 - Review logs for tool usage and costs to confirm billing behavior.
-- Expect streaming responses to be downgraded to non-streaming when MCP tools are executed.
+- Expect a streamed answer to arrive at once, after the last round, when MCP tools are executed. Set client timeouts for the whole loop.
 - Do not rely on `previous_response_id` or `store` continuation when an MCP request forces Chat Completions fallback; send complete replayable `input` for portable multi-turn context.
 
 ### OpenAI Response API (cURL)

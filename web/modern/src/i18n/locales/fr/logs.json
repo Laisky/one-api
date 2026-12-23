@@ -11,6 +11,7 @@
     },
     "description": "Afficher et rechercher les journaux d'utilisation de l'API",
     "details": {
+      "cache_write_12h": "Jetons écriture cache 12h",
       "cache_write_1h": "Jetons écriture cache 1h",
       "cache_write_5m": "Jetons écriture cache 5m",
       "channel": "Canal",
@@ -49,6 +50,7 @@
       "no_tracing": "Les données de traçage ne sont pas disponibles pour cette entrée de journal.",
       "not_retained_locally": "Les données de traçage ne sont pas conservées localement. Elles ont peut-être été échantillonnées ou envoyées vers un service d’observabilité externe.",
       "origin_model": "Modèle demandé",
+      "processing_multiplier": "Multiplicateur de prix",
       "prompt_tokens_cached": "Jetons d'invite (mis en cache)",
       "prompt_tokens_input": "Jetons d'invite (entrée)",
       "quota": "Dépense",
@@ -58,6 +60,7 @@
       "request_info": "Informations sur la requête",
       "request_size": "Taille de la requête",
       "select_hint": "Sélectionnez une entrée de journal pour voir tous les détails.",
+      "service_tier": "Niveau de traitement facturé",
       "stream": "Flux",
       "summary": "Résumé",
       "system_reset": "Réinitialisation système",
@@ -154,11 +157,14 @@
     },
     "title": "Journaux",
     "tooltip": {
+      "cache_write_12h": "Écriture cache (12h) : {{value}}",
       "cache_write_1h": "Écriture cache (1h) : {{value}}",
       "cache_write_5m": "Écriture cache (5m) : {{value}}",
       "cached_tokens": "Mis en cache : {{value}}",
       "input_tokens": "Entrée : {{value}}",
-      "output_tokens": "Sortie : {{value}}"
+      "output_tokens": "Sortie : {{value}}",
+      "processing_multiplier": "Multiplicateur de prix : {{value}}x",
+      "service_tier": "Niveau de traitement : {{value}}"
     },
     "types": {
       "all": "Tous",

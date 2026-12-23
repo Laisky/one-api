@@ -18,7 +18,7 @@ remains authoritative. There is no image-generation price.
 `deepseek-v4-pro` currently serves **DeepSeek-V4-Pro-0813**, with text input only
 and the same context/output limits. The September 14 Pro-to-Flash migration was canceled; Pro remains a separate model with Pro prices.
 
-The provider announced discontinuation of `deepseek-chat` and `deepseek-reasoner` for July 24, 2026. They remain excluded from the default catalog. Existing user channel mappings and generic compatibility paths are unchanged; this update neither rewrites legacy identifiers nor silently enables thinking for legacy chat requests. No paid upstream probe of legacy names was made.
+The provider announced discontinuation of `deepseek-chat` and `deepseek-reasoner` for July 24, 2026. They remain excluded from the default catalog. Existing user channel mappings and generic compatibility paths are unchanged; this update neither rewrites legacy identifiers nor silently enables thinking for legacy chat requests. On 2026-12-22 the API still answered both names as `deepseek-flash` (`deepseek-chat` without, `deepseek-reasoner` with thinking), so a channel that still uses one of them is charged the Flash price. Move such channels to `deepseek-flash`: DeepSeek can end the names at any time.
 
 ## Current token prices
 

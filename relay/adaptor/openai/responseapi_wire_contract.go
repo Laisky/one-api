@@ -33,7 +33,9 @@ var responseStreamEventRequiredFields = map[string][]string{
 	"response.content_part.done":             {"item_id", "output_index", "content_index"},
 	"response.output_text.delta":             {"item_id", "output_index", "content_index", "delta", "logprobs"},
 	"response.output_text.done":              {"item_id", "output_index", "content_index", "text", "logprobs"},
+	"response.output_text.annotation.added":  {"item_id", "output_index", "content_index", "annotation_index"},
 	"response.refusal.delta":                 {"item_id", "output_index", "content_index", "delta"},
+	"response.refusal.done":                  {"item_id", "output_index", "content_index", "refusal"},
 	"response.reasoning_summary_part.added":  {"item_id", "output_index", "summary_index"},
 	"response.reasoning_summary_part.done":   {"item_id", "output_index", "summary_index"},
 	"response.reasoning_summary_text.delta":  {"item_id", "output_index", "summary_index", "delta"},
@@ -81,12 +83,16 @@ func (e ResponseAPIStreamEvent) zeroRequiredField(field string) (string, bool) {
 		return "0", e.ContentIndex == 0
 	case "summary_index":
 		return "0", e.SummaryIndex == 0
+	case "annotation_index":
+		return "0", e.AnnotationIndex == 0
 	case "item_id":
 		return `""`, e.ItemId == ""
 	case "delta":
 		return `""`, len(e.Delta) == 0
 	case "text":
 		return `""`, e.Text == ""
+	case "refusal":
+		return `""`, e.Refusal == ""
 	case "arguments":
 		return `""`, e.Arguments == ""
 	case "input":
@@ -100,7 +106,7 @@ func (e ResponseAPIStreamEvent) zeroRequiredField(field string) (string, bool) {
 
 // MarshalJSON serializes a content part with the fields its type requires:
 // output_text always carries text, annotations and logprobs; text-bearing
-// summary, reasoning and input parts always carry text. It returns the JSON
+// summary, reasoning and input parts always carry text, and refusals their refusal. It returns the JSON
 // object or a wrapped encoding error.
 func (c OutputContent) MarshalJSON() ([]byte, error) {
 	type wire OutputContent
@@ -123,6 +129,10 @@ func (c OutputContent) MarshalJSON() ([]byte, error) {
 	case "summary_text", "reasoning_text", "input_text", "text":
 		if c.Text == "" {
 			extras = append(extras, wireField{"text", `""`})
+		}
+	case "refusal":
+		if c.Refusal == "" {
+			extras = append(extras, wireField{"refusal", `""`})
 		}
 	}
 	return appendWireFields(data, extras), nil

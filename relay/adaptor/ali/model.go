@@ -1,14 +1,11 @@
 package ali
 
 import (
+	"encoding/json"
+
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
-
-type Message struct {
-	Content string `json:"content"`
-	Role    string `json:"role"`
-}
 
 type Input struct {
 	//Prompt   string       `json:"prompt"`
@@ -16,15 +13,25 @@ type Input struct {
 }
 
 type Parameters struct {
-	TopP              *float64     `json:"top_p,omitempty"`
-	TopK              *int         `json:"top_k,omitempty"`
-	Seed              uint64       `json:"seed,omitempty"`
-	EnableSearch      bool         `json:"enable_search,omitempty"`
-	IncrementalOutput bool         `json:"incremental_output,omitempty"`
-	MaxTokens         int          `json:"max_tokens,omitempty"`
-	Temperature       *float64     `json:"temperature,omitempty"`
-	ResultFormat      string       `json:"result_format,omitempty"`
-	Tools             []model.Tool `json:"tools,omitempty"`
+	TopP         *float64 `json:"top_p,omitempty"`
+	TopK         *int     `json:"top_k,omitempty"`
+	Seed         uint64   `json:"seed,omitempty"`
+	EnableSearch bool     `json:"enable_search,omitempty"`
+	// SearchOptions sets how the search runs, as the caller wrote it.
+	SearchOptions     json.RawMessage `json:"search_options,omitempty"`
+	IncrementalOutput bool            `json:"incremental_output,omitempty"`
+	MaxTokens         int             `json:"max_tokens,omitempty"`
+	Temperature       *float64        `json:"temperature,omitempty"`
+	ResultFormat      string          `json:"result_format,omitempty"`
+	Tools             []model.Tool    `json:"tools,omitempty"`
+	// ToolChoice is a word or a named function; the default is auto.
+	ToolChoice        any                   `json:"tool_choice,omitempty"`
+	ParallelToolCalls *bool                 `json:"parallel_tool_calls,omitempty"`
+	PresencePenalty   *float64              `json:"presence_penalty,omitempty"`
+	Stop              []string              `json:"stop,omitempty"`
+	ResponseFormat    *model.ResponseFormat `json:"response_format,omitempty"`
+	EnableThinking    *bool                 `json:"enable_thinking,omitempty"`
+	ThinkingBudget    int                   `json:"thinking_budget,omitempty"`
 }
 
 type ChatRequest struct {
@@ -71,39 +78,6 @@ type TaskResponse struct {
 		} `json:"task_metrics"`
 	} `json:"output"`
 	Usage Usage `json:"usage"`
-}
-
-type Header struct {
-	Action       string `json:"action,omitempty"`
-	Streaming    string `json:"streaming,omitempty"`
-	TaskID       string `json:"task_id,omitempty"`
-	Event        string `json:"event,omitempty"`
-	ErrorCode    string `json:"error_code,omitempty"`
-	ErrorMessage string `json:"error_message,omitempty"`
-	Attributes   any    `json:"attributes,omitempty"`
-}
-
-type Payload struct {
-	Model      string `json:"model,omitempty"`
-	Task       string `json:"task,omitempty"`
-	TaskGroup  string `json:"task_group,omitempty"`
-	Function   string `json:"function,omitempty"`
-	Parameters struct {
-		SampleRate int     `json:"sample_rate,omitempty"`
-		Rate       float64 `json:"rate,omitempty"`
-		Format     string  `json:"format,omitempty"`
-	} `json:"parameters"`
-	Input struct {
-		Text string `json:"text,omitempty"`
-	} `json:"input"`
-	Usage struct {
-		Characters int `json:"characters,omitempty"`
-	} `json:"usage"`
-}
-
-type WSSMessage struct {
-	Header  Header  `json:"header"`
-	Payload Payload `json:"payload"`
 }
 
 type EmbeddingRequest struct {

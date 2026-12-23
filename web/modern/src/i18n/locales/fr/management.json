@@ -207,6 +207,10 @@
           "label": "Completions"
         },
         "custom_url_badge": "URL personnalisée",
+        "decisions": {
+          "description": "L'API Decisions répond à un maximum de 400 questions sur une même entrée avec des choix notés. Elle est transmise à OpenAI sans modification, ne prend pas en charge le streaming et ne facture que les tokens d'entrée.",
+          "label": "Decisions"
+        },
         "default_badge": "défaut",
         "edit_endpoint": "Voir la documentation et modifier l'URL du point de terminaison",
         "embeddings": {
@@ -223,6 +227,10 @@
           "label": "Génération d'images"
         },
         "label": "Points de terminaison pris en charge",
+        "live": {
+          "description": "L'API GPT-Live fournit des sessions vocales à faible latence sur /v1/live/sessions : un WebSocket (GET ; le modèle est choisi dans le premier message session.start) ou la création de sessions WebRTC (POST avec une offre SDP). Les sessions WebRTC sont mesurées et contrôlées via un sideband côté serveur ; SIP et les endpoints de contrôle de session sont refusés.",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "Description",
           "example": "Exemple cURL",
@@ -241,8 +249,12 @@
           "label": "OCR / Analyse de mise en page"
         },
         "realtime": {
-          "description": "L'API Realtime permet une communication bidirectionnelle à faible latence via WebSocket. Elle est idéale pour les assistants vocaux et les applications interactives en temps réel.",
+          "description": "L'API Realtime permet une communication bidirectionnelle à faible latence via WebSocket et, sur les canaux OpenAI et Azure, via des appels WebRTC ou SIP. Elle est idéale pour les assistants vocaux et les applications interactives en temps réel.",
           "label": "API Realtime"
+        },
+        "realtime_translation": {
+          "description": "L'API de traduction Realtime transforme la parole en direct en parole et en texte traduits via WebSocket. Elle est facturée à la durée audio. Les appels WebRTC et les client secrets sont refusés, car leur audio ne peut pas être mesuré.",
+          "label": "Traduction Realtime"
         },
         "rerank": {
           "description": "L'API Rerank réordonne une liste de documents selon leur pertinence par rapport à une requête. Utile pour améliorer les résultats de recherche et les systèmes RAG.",
@@ -328,6 +340,20 @@
         "label": "Clé API",
         "placeholder": "Saisissez votre clé API"
       },
+      "live_webhook": {
+        "copy_url": "Copier l'URL du webhook",
+        "description": "Les tickets Instant Connect (POST /v1/live/connections) sont refusés tant qu'un webhook OpenAI signé n'a pas atteint cette passerelle, car seul le webhook signale les sessions qu'ils démarrent. Les autres sessions GPT-Live n'en ont pas besoin.",
+        "heading": "GPT-Live Instant Connect (facultatif)",
+        "keep_secret": "Conserver le secret",
+        "remove_secret": "Supprimer le secret",
+        "removing_note": "Le secret enregistré est supprimé à l'enregistrement. Les sessions démarrées avec des tickets encore valides ne pourront alors plus être facturées ; attendez donc leur expiration.",
+        "secret_help": "Le secret qu'OpenAI affiche une seule fois à la création du webhook (whsec_...). Il est stocké en écriture seule. Un nouveau secret doit être confirmé par un nouvel événement de test.",
+        "secret_label": "Secret de signature du webhook",
+        "secret_stored_placeholder": "Un secret est enregistré ; laissez vide pour le conserver",
+        "url_after_create": "Créez d'abord le canal, puis rouvrez-le pour obtenir l'URL de son webhook.",
+        "url_help": "Dans le projet OpenAI de cette clé API, créez un webhook avec cette URL pour l'événement live.transport.connected. Enregistrez ici son secret de signature, puis envoyez un événement de test depuis le tableau de bord OpenAI.",
+        "url_label": "URL du webhook"
+      },
       "loading": "Chargement du canal...",
       "mcp": {
         "blacklist_add": "Ajouter",
@@ -337,7 +363,7 @@
       },
       "model_configs": {
         "format_error": "Impossible de formater model_configs : {{error}}",
-        "help": "Paramètres unifiés par modèle. Champs : ratio (multiplicateur de prix d'entrée), completion_ratio (multiplicateur de sortie), max_tokens (limite).",
+        "help": "Paramètres unifiés par modèle. Champs : ratio (multiplicateur de prix d'entrée), completion_ratio (multiplicateur de sortie), max_tokens (limite), cache_write_5m_ratio, cache_write_1h_ratio et cache_write_12h_ratio (prix d'écriture du cache), service_tiers (multiplicateurs des niveaux de traitement tels que priority, flex, ultrafast ou speed:fast).",
         "invalid": "Format de configurations de modèle invalide",
         "invalid_short": "✗ Configuration invalide",
         "label": "Configurations de modèle (JSON)",
@@ -549,6 +575,11 @@
         "invalid_json_title": "JSON invalide",
         "mapping_keys_not_supported": "Ces clés de mappage ne figurent pas dans les Modèles Pris en Charge ; les requêtes vers ces alias seront rejetées : {{models}}",
         "mapping_targets_not_recognized": "Ces cibles de mappage ne sont pas reconnues comme modèles de ce canal : {{entries}}",
+        "model_configs_field_boolean": "Modèle « {{model}} » : {{field}} doit être true ou false",
+        "model_configs_field_non_negative": "Modèle « {{model}} » : {{field}} doit être un nombre positif ou nul",
+        "model_configs_field_object": "Modèle « {{model}} » : {{field}} doit être un objet",
+        "model_configs_field_positive": "Modèle « {{model}} » : {{field}} doit être un nombre strictement positif",
+        "model_configs_field_time": "Modèle « {{model}} » : {{field}} doit être une date et heure telle que 2027-03-01T08:00:00Z",
         "model_configs_message": "Les configurations de modèle sont invalides.",
         "model_configs_title": "Configurations invalides",
         "model_configs_unrecognized_keys": "Le modèle « {{model}} » ne contient aucune clé de configuration reconnue (inconnues : {{keys}})",

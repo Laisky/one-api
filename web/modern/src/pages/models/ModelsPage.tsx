@@ -9,6 +9,7 @@ import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
+import { hasNonTokenPricing } from './duration-pricing';
 import { currentDisplayTariff } from './effective-tariff';
 import { usePricingMinute } from './use-time-window-snapshot';
 import { ModelDisplayData, ModelPricingModal } from './ModelPricingModal';
@@ -231,31 +232,6 @@ export function ModelsPage() {
   };
 
   /**
-   * True when the model carries pricing that isn't priced per input/output token —
-   * e.g. flat per-call, per-processed-page, per-image, per-second, or per-document-page billing.
-   * Used to distinguish "truly free" from "non-token billed" when token-price columns
-   * would otherwise show $0 → "Free".
-   */
-  const hasNonTokenPricing = (data: ModelDisplayData): boolean => {
-    if (data.per_call_pricing && ((data.per_call_pricing.usd_per_thousand_calls ?? 0) > 0 || (data.per_call_pricing.usd_per_call ?? 0) > 0))
-      return true;
-    if (data.per_page_pricing && ((data.per_page_pricing.usd_per_thousand_pages ?? 0) > 0 || (data.per_page_pricing.usd_per_page ?? 0) > 0))
-      return true;
-    if ((data.image_price ?? 0) > 0) return true;
-    if (data.image_pricing && (data.image_pricing.price_per_image_usd ?? 0) > 0) return true;
-    if (data.video_pricing && (data.video_pricing.per_second_usd ?? 0) > 0) return true;
-    if (data.audio_pricing && (data.audio_pricing.usd_per_second ?? 0) > 0) return true;
-    if (data.embedding_pricing) {
-      const e = data.embedding_pricing;
-      if ((e.usd_per_image ?? 0) > 0) return true;
-      if ((e.usd_per_audio_second ?? 0) > 0) return true;
-      if ((e.usd_per_video_frame ?? 0) > 0) return true;
-      if ((e.usd_per_document_page ?? 0) > 0) return true;
-    }
-    return false;
-  };
-
-  /**
    * Render a per-token price cell. A zero price means "Free" only when the model
    * has no non-token billing surface; otherwise "Free" would be a lie (the model
    * IS charged, just not by token) so we render an em dash to defer to the
@@ -326,6 +302,8 @@ export function ModelsPage() {
       data.per_page_pricing ||
       (data.cache_write_5m_price && data.cache_write_5m_price > 0) ||
       (data.cache_write_1h_price && data.cache_write_1h_price > 0) ||
+      (data.cache_write_12h_price && data.cache_write_12h_price > 0) ||
+      data.service_tiers?.length ||
       (data.cached_input_price !== undefined && data.cached_input_price !== data.input_price)
     );
   };
@@ -357,6 +335,11 @@ export function ModelsPage() {
       {data.tiers && data.tiers.length > 0 && (
         <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
           {tr('labels.tiered', 'Tiered')}
+        </Badge>
+      )}
+      {data.service_tiers && data.service_tiers.length > 0 && (
+        <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+          {tr('labels.processing_tiers', 'Processing Tiers')}
         </Badge>
       )}
       {data.embedding_pricing && (

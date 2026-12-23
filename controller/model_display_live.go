@@ -31,7 +31,7 @@ func (dc modelDisplayContext) applyLiveDisplayPrices(actual string, override *mo
 	out.LivePricingUnavailable = false
 	out.InputPrice, out.OutputPrice = dc.convert(input), dc.convert(output)
 	out.CachedInputPrice = out.InputPrice
-	out.CacheWrite5mPrice, out.CacheWrite1hPrice = 0, 0
+	out.CacheWrite5mPrice, out.CacheWrite1hPrice, out.CacheWrite12hPrice = 0, 0, 0
 	out.TextOutputUpperBoundBasis = basis
 	out.Tiers = nil
 	for _, tier := range prices.Authored.Tiers {
@@ -52,7 +52,7 @@ func (dc modelDisplayContext) applyLiveDisplayPrices(actual string, override *mo
 // unsupported preview. Parameters: out is its tariff display. Returns: none.
 func markLivePricingUnavailable(out *ModelDisplayTariff) {
 	out.InputPrice, out.OutputPrice, out.CachedInputPrice = 0, 0, 0
-	out.CacheWrite5mPrice, out.CacheWrite1hPrice = 0, 0
+	out.CacheWrite5mPrice, out.CacheWrite1hPrice, out.CacheWrite12hPrice = 0, 0, 0
 	out.TextOutputUpperBoundBasis, out.Tiers = "", nil
 	out.LivePricingUnavailable = true
 }

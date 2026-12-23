@@ -13,6 +13,9 @@ type Usage struct {
 	// BillingEstimateReason is server-only evidence that usage was conservatively
 	// estimated rather than measured. Clients cannot supply it through JSON.
 	BillingEstimateReason string `json:"-"`
+	// OutputEstimate says how CompletionTokens was counted when the provider did
+	// not report it. Settlement adds the reasoning such a count can have missed.
+	OutputEstimate OutputEstimate `json:"-"`
 	// CandidateImageTokens is an authoritative upstream count of generated IMAGE
 	// candidate tokens. It remains private so public completion and total usage
 	// continue to represent the unmodified provider receipt.
@@ -27,6 +30,16 @@ type Usage struct {
 	BillingEstimateQuotaFloor int64 `json:"-"`
 	// Realtime is server-only accounting evidence; clients cannot inject it via JSON.
 	Realtime *realtime.Ledger `json:"-"`
+	// RealtimeUnsettled counts the responses without final usage of a Realtime session
+	// that keeps no ledger; nil when the session was not followed.
+	RealtimeUnsettled *realtime.Unsettled `json:"-"`
+	// Unattributed counts the tokens without a modality of a usage that sums several
+	// receipts, whose totals and breakdowns no longer show them. It is nil when the
+	// usage is one receipt.
+	Unattributed *UnattributedTokens `json:"-"`
+	// SpokenReplyText counts the output text of the receipts with spoken output in a
+	// usage that sums several receipts. It is nil when the usage is one receipt.
+	SpokenReplyText *int `json:"-"`
 	// PromptCache is the producer's declaration of whether PromptTokens counts
 	// the cache buckets. Adaptors that parse a wire format whose semantics are
 	// fixed set it; readers then never guess from the model name. It is
@@ -59,6 +72,12 @@ type Usage struct {
 	// provider-specific prompt-cache usage fields before normalization.
 	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens,omitempty"`
 	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens,omitempty"`
+	// PromptAudioSeconds is the duration of the prompt's recordings, which Mistral
+	// reports because it sells them by the minute.
+	PromptAudioSeconds AudioSeconds `json:"prompt_audio_seconds,omitempty"`
+	// AudioSecondsMissing counts the receipts of a usage that sums several receipts
+	// whose PromptAudioSeconds the provider did not state.
+	AudioSecondsMissing int `json:"-"`
 	// PromptTokensDetails may be empty for some models
 	PromptTokensDetails *UsagePromptTokensDetails `json:"prompt_tokens_details,omitempty"`
 	// CompletionTokensDetails may be empty for some models
@@ -71,6 +90,22 @@ type Usage struct {
 	// or merged receipts that disagree. A tariff restricted to particular tiers
 	// must then treat the receipt as unpriced instead of assuming Standard.
 	ServiceTierUnverified bool `json:"-"`
+	// Speed and InferenceGeo are Anthropic's reported inference speed ("fast")
+	// and processing location ("us"). Both change the price of every token
+	// category, and a workspace default can apply them without any request
+	// field, so settlement reads the receipt. They are settlement inputs only.
+	Speed        string `json:"-"`
+	InferenceGeo string `json:"-"`
+	// SettlementReceipts, when set, partitions every billed token of the request
+	// by the model, speed and location that processed it, and settlement prices
+	// these parts instead of the counters below. The counters stay what the
+	// provider reported for the answer, so clients never see work of other
+	// models merged into them. Treat the slice as immutable once assigned.
+	SettlementReceipts []UsageReceipt `json:"-"`
+
+	// Answering states which other models can have done the work, nil when only the
+	// requested one can. Settlement then charges the price that applies.
+	Answering *AnsweringModels `json:"-"`
 
 	// -------------------------------------
 	// Custom fields
@@ -94,6 +129,10 @@ type Usage struct {
 	// clients), and settlement honors it only for adaptors that implement
 	// adaptor.ReportedCostBillingPolicy.
 	UpstreamCostUSD float64 `json:"-"`
+	// UnreportedCostQuota is the quota owed for work that UpstreamCostUSD does not
+	// include: tools the gateway ran, and tool rounds whose cost the provider did
+	// not report. A charge based on the reported cost adds it.
+	UnreportedCostQuota int64 `json:"-"`
 }
 
 // NormalizeCachedTokens promotes top-level and DeepSeek provider-specific cache-hit

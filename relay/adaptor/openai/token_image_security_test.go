@@ -20,19 +20,19 @@ func TestImageDetailCannotDiscountUnchangedProviderInput(t *testing.T) {
 	t.Cleanup(func() { getImageSizeFn = previous })
 	for _, name := range []string{"gemini-2.5-flash", "gemini-3-pro-preview", "claude-sonnet-4", "claude-sonnet-5-5", "deepseek-v4-flash"} {
 		t.Run(name, func(t *testing.T) {
-			high, err := countImageTokens("fixture", "high", name)
+			high, err := CountImageTokens("fixture", "high", name)
 			require.NoError(t, err)
 			require.Positive(t, high)
 			for _, detail := range []string{"", "auto", "low"} {
-				actual, err := countImageTokens("fixture", detail, name)
+				actual, err := CountImageTokens("fixture", detail, name)
 				require.NoError(t, err)
 				require.Equal(t, high, actual, "a hint ignored by the provider must not discount its full image")
 			}
 		})
 	}
-	low, err := countImageTokens("fixture", "low", "gpt-4o")
+	low, err := CountImageTokens("fixture", "low", "gpt-4o")
 	require.NoError(t, err)
-	high, err := countImageTokens("fixture", "high", "gpt-4o")
+	high, err := CountImageTokens("fixture", "high", "gpt-4o")
 	require.NoError(t, err)
 	require.Less(t, low, high, "native OpenAI detail remains a supported processing control")
 }

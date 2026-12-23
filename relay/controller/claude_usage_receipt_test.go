@@ -85,7 +85,8 @@ func TestConvertedClaudeBodyUsageFallback(t *testing.T) {
 	require.Equal(t, "converted_claude_usage_missing_counters", missing.BillingEstimateReason)
 
 	unknown := convertedClaudeBodyUsage(lg, []byte(`not json`), "text/plain", 50, "gpt-4o")
-	require.Equal(t, &relaymodel.Usage{PromptTokens: 50, TotalTokens: 50, BillingEstimateReason: "converted_claude_usage_unknown_payload"}, unknown)
+	require.Equal(t, &relaymodel.Usage{PromptTokens: 50, TotalTokens: 50, BillingEstimateReason: "converted_claude_usage_unknown_payload",
+		OutputEstimate: relaymodel.OutputWithoutReasoning}, unknown)
 
 	stream := convertedClaudeBodyUsage(lg, []byte("event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"input_tokens\":9,\"output_tokens\":2}}\n\n"), "text/event-stream", 50, "gpt-4o")
 	require.Equal(t, 9, stream.PromptTokens)

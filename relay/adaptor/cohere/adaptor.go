@@ -1,8 +1,6 @@
 package cohere
 
 import (
-	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -12,7 +10,6 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
@@ -35,14 +32,19 @@ func (a *Adaptor) Init(meta *meta.Meta) {
 
 }
 
+// GetRequestURL returns the v2 endpoint of the relay mode. Chat uses v2 because the v1
+// API has neither reasoning models nor OpenAI-like tools. Parameters: meta has the mode
+// and the base URL, with or without a version suffix. Returns: the URL; the error is
+// always nil.
 func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
+	base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(meta.BaseURL, "/"), "/v2"), "/v1")
 	switch meta.Mode {
 	case relaymode.Embeddings:
-		return strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(meta.BaseURL, "/"), "/v2"), "/v1") + "/v2/embed", nil
+		return base + "/v2/embed", nil
 	case relaymode.Rerank:
-		return fmt.Sprintf("%s/v2/rerank", meta.BaseURL), nil
+		return base + "/v2/rerank", nil
 	default:
-		return fmt.Sprintf("%s/v1/chat", meta.BaseURL), nil
+		return base + "/v2/chat", nil
 	}
 }
 
@@ -59,7 +61,10 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	if relayMode == relaymode.Embeddings {
 		return convertEmbedRequest(c, request)
 	}
-	converted := ConvertRequest(*request)
+	converted, err := ConvertRequest(*request)
+	if err != nil {
+		return nil, errors.Wrap(err, "convert Cohere chat request")
+	}
 	logLegacyModelRewrite(c, request.Model, converted.Model)
 	return converted, nil
 }
@@ -69,7 +74,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 // the request-scoped logger (nil skips logging), requested is the mapped
 // gateway model and upstream is the model sent to Cohere. It returns nothing.
 func logLegacyModelRewrite(c *gin.Context, requested, upstream string) {
-	if c == nil || strings.TrimSuffix(requested, "-internet") == upstream {
+	if c == nil || requested == upstream {
 		return
 	}
 	lg := gmw.GetLogger(c)
@@ -86,148 +91,15 @@ func (a *Adaptor) ConvertRerankRequest(c *gin.Context, request *model.RerankRequ
 	return ConvertRerankRequest(*request)
 }
 
+// ConvertClaudeRequest converts a Claude Messages request with the shared Chat
+// conversion and then into Cohere's v2 form. Parameters: c is the request context and
+// request the Claude request. Returns: the provider request or a wrapped error.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	if request == nil {
-		return nil, errors.New("request is nil")
-	}
-
-	// Convert Claude Messages API request to OpenAI format first
-	openaiRequest := &model.GeneralOpenAIRequest{
-		Model:       request.Model,
-		MaxTokens:   request.MaxTokens,
-		Temperature: request.Temperature,
-		TopP:        request.TopP,
-		Stream:      request.Stream != nil && *request.Stream,
-		Stop:        request.StopSequences,
-	}
-
-	// Convert system prompt
-	if request.System != nil {
-		switch system := request.System.(type) {
-		case string:
-			if system != "" {
-				openaiRequest.Messages = append(openaiRequest.Messages, model.Message{
-					Role:    "system",
-					Content: system,
-				})
-			}
-		case []any:
-			// For structured system content, extract text parts
-			var systemParts []string
-			for _, block := range system {
-				if blockMap, ok := block.(map[string]any); ok {
-					if text, exists := blockMap["text"]; exists {
-						if textStr, ok := text.(string); ok {
-							systemParts = append(systemParts, textStr)
-						}
-					}
-				}
-			}
-			if len(systemParts) > 0 {
-				systemText := strings.Join(systemParts, "\n")
-				openaiRequest.Messages = append(openaiRequest.Messages, model.Message{
-					Role:    "system",
-					Content: systemText,
-				})
-			}
-		}
-	}
-
-	// Convert messages
-	for _, msg := range request.Messages {
-		openaiMessage := model.Message{
-			Role: msg.Role,
-		}
-
-		// Convert content based on type
-		switch content := msg.Content.(type) {
-		case string:
-			// Simple string content
-			openaiMessage.Content = content
-		case []any:
-			// Structured content blocks - convert to OpenAI format
-			var contentParts []model.MessageContent
-			for _, block := range content {
-				if blockMap, ok := block.(map[string]any); ok {
-					if blockType, exists := blockMap["type"]; exists {
-						switch blockType {
-						case "text":
-							if text, exists := blockMap["text"]; exists {
-								if textStr, ok := text.(string); ok {
-									contentParts = append(contentParts, model.MessageContent{
-										Type: "text",
-										Text: &textStr,
-									})
-								}
-							}
-						case "image":
-							if source, exists := blockMap["source"]; exists {
-								if sourceMap, ok := source.(map[string]any); ok {
-									imageURL := model.ImageURL{}
-									if mediaType, exists := sourceMap["media_type"]; exists {
-										if data, exists := sourceMap["data"]; exists {
-											if dataStr, ok := data.(string); ok {
-												// Convert to data URL format
-												imageURL.Url = fmt.Sprintf("data:%s;base64,%s", mediaType, dataStr)
-											}
-										}
-									}
-									contentParts = append(contentParts, model.MessageContent{
-										Type:     "image_url",
-										ImageURL: &imageURL,
-									})
-								}
-							}
-						}
-					}
-				}
-			}
-			if len(contentParts) > 0 {
-				openaiMessage.Content = contentParts
-			}
-		default:
-			// Fallback: convert to string
-			if contentBytes, err := json.Marshal(content); err == nil {
-				openaiMessage.Content = string(contentBytes)
-			}
-		}
-
-		openaiRequest.Messages = append(openaiRequest.Messages, openaiMessage)
-	}
-
-	// Convert tools
-	for _, tool := range request.Tools {
-		openaiTool := model.Tool{
-			Type: "function",
-			Function: &model.Function{
-				Name:        tool.Name,
-				Description: tool.Description,
-			},
-		}
-
-		// Convert input schema
-		if tool.InputSchema != nil {
-			if schemaMap, ok := tool.InputSchema.(map[string]any); ok {
-				openaiTool.Function.Parameters = schemaMap
-			}
-		}
-
-		openaiRequest.Tools = append(openaiRequest.Tools, openaiTool)
-	}
-
-	// Convert tool choice
-	if request.ToolChoice != nil {
-		openaiRequest.ToolChoice = request.ToolChoice
-	}
-
-	// Mark this as a Claude Messages conversion for response handling
-	c.Set(ctxkey.ClaudeMessagesConversion, true)
-	c.Set(ctxkey.OriginalClaudeRequest, request)
-
-	// Now convert using Cohere's existing logic
-	converted := ConvertRequest(*openaiRequest)
-	logLegacyModelRewrite(c, openaiRequest.Model, converted.Model)
-	return converted, nil
+	return openai_compatible.ConvertClaudeRequestThroughChat(c, request, func(chatRequest *model.GeneralOpenAIRequest) (any, error) {
+		chatRequest.Thinking = request.Thinking
+		chatRequest.TopK = request.TopK
+		return a.ConvertRequest(c, relaymode.ChatCompletions, chatRequest)
+	})
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Reader) (*http.Response, error) {
@@ -239,37 +111,23 @@ func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Read
 	return response, err
 }
 
-// DoResponse renders the provider answer for the client and returns the
-// billing usage. When the client called the Claude Messages API, the chat
-// output of doChatResponse is rendered as Claude Messages through the shared
-// bridge, keeping the usage unchanged. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
+// DoResponse renders the provider answer for the client, as Claude Messages when the client
+// called that API. Parameters: c is the request context, resp the provider answer and meta
+// the attempt. Returns: the usage to charge and any error.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
-	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (*model.Usage, *model.ErrorWithStatusCode) {
-		return a.doChatResponse(c, resp, meta)
-	})
-}
-
-// doChatResponse renders the provider answer as OpenAI chat output (or the
-// mode-specific output) on c.Writer. Parameters: c is the request context,
-// resp the upstream response, and meta the request meta. Returns: the billing
-// usage and any error.
-func (a *Adaptor) doChatResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
-	if meta.Mode == relaymode.Embeddings {
-		return embedResponse(c, resp, meta)
-	}
-	if meta.IsStream {
-		err, usage = StreamHandler(c, resp)
-	} else {
-		switch meta.Mode {
-		case relaymode.Rerank:
+	return openai_compatible.RenderChatHandlerAsClaude(c, meta, func() (usage *model.Usage, err *model.ErrorWithStatusCode) {
+		switch {
+		case meta.Mode == relaymode.Embeddings:
+			return embedResponse(c, resp, meta)
+		case meta.IsStream:
+			err, usage = StreamHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
+		case meta.Mode == relaymode.Rerank:
 			err, usage = RerankHandler(c, resp, meta)
 		default:
 			err, usage = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
 		}
-	}
-	return
+		return usage, err
+	})
 }
 
 func (a *Adaptor) GetModelList() []string {

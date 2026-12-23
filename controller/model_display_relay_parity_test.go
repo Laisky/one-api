@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -282,12 +283,13 @@ func chatCompletionReceipt(model string, u displayTokenUsage) string {
 
 // chatParityCase builds a Chat Completions case on an OpenAI-compatible
 // channel. Parameters: models, mapping and configs describe the channel,
-// clientModel the requested model and u the provider receipt. Returns: the case.
+// clientModel the requested model and u the provider receipt. The provider names the
+// model it was sent, which is the mapped one, never an alias. Returns: the case.
 func chatParityCase(channelType int, models string, mapping map[string]string, configs map[string]dbmodel.ModelConfigLocal, clientModel string, u displayTokenUsage) displayParityCase {
 	return displayParityCase{channelType: channelType, models: models, mapping: mapping, configs: configs, clientModel: clientModel,
 		path: "/v1/chat/completions", upstreamPath: "/v1/chat/completions",
 		body:    `{"model":"` + clientModel + `","max_tokens":64,"messages":[{"role":"user","content":"display parity"}]}`,
-		respond: jsonUpstream(chatCompletionReceipt(clientModel, u))}
+		respond: jsonUpstream(chatCompletionReceipt(cmp.Or(mapping[clientModel], clientModel), u))}
 }
 
 // TestModelsDisplayAliasPricingMatchesRelayCharge pins the model_mapping

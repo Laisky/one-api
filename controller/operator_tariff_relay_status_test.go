@@ -147,6 +147,14 @@ func testRelayMissingOperatorTariff(t *testing.T, protocol string) {
 		require.Len(t, processed, 2)
 		require.Equal(t, http.StatusInternalServerError, recorder.Code)
 		require.Contains(t, recorder.Body.String(), `"code":"do_request_failed"`)
+		require.Contains(t, recorder.Body.String(), "the connection to the provider failed before it answered")
+		require.Contains(t, recorder.Body.String(), "operator-tariff-transport-"+protocol, "the client can quote the request ID")
+		for _, detail := range []string{"http://", "https://", "dial tcp", "(id: 933"} {
+			require.NotContains(t, recorder.Body.String(), detail, "the client must not learn the provider's address or the channel")
+		}
+		for _, attempt := range processed {
+			require.ErrorContains(t, attempt.Err.Error.RawError, "dial tcp: connection refused", "the operator's log keeps the cause")
+		}
 	})
 
 	t.Run("local_refusals_do_not_consume_retry_budget", func(t *testing.T) {

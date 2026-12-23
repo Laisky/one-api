@@ -48,3 +48,18 @@ func TestGetByPathVoiceClone(t *testing.T) {
 	require.Equal(t, VoiceClone, GetByPath("/api/paas/v4/voice_clone"), "expected VoiceClone for /api/paas/v4/voice_clone")
 	require.Equal(t, "voice_clone", String(VoiceClone), "expected voice_clone mode string")
 }
+
+// TestGetByPathLive verifies that every GPT-Live path resolves to the Live
+// relay mode while look-alike prefixes do not. Parameters: t is the test handle.
+func TestGetByPathLive(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, Live, GetByPath("/v1/live"), "expected Live for the bare prefix")
+	require.Equal(t, Live, GetByPath("/v1/live/sessions"), "expected Live for the WebSocket transport")
+	require.Equal(t, Live, GetByPath("/v1/live/sessions/sess_123/accept"), "expected Live for session control paths")
+	require.Equal(t, Live, GetByPath("/v1/live/connections"), "expected Live for connection paths")
+	require.Equal(t, Unknown, GetByPath("/v1/livestream"), "look-alike prefix must not resolve to Live")
+	require.Equal(t, Realtime, GetByPath("/v1/realtime"), "Realtime mapping must stay unchanged")
+	require.Equal(t, "live", String(Live), "expected live mode string")
+	require.Greater(t, Live, MuAsyncVideos, "Live must be appended so existing mode values do not shift")
+}

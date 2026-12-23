@@ -162,8 +162,7 @@ func TestAWSClaudeInvokeSettlesUserAndTokenExactlyOnce(t *testing.T) {
 			markResponseSettlement(c, usage, responseErr)
 			markBillingReconciled(c)
 			bctx := detachForBilling(c)
-			charged := postConsumeClaudeMessagesQuotaWithTraceID(bctx, "req_aws_settlement_"+scenario.name, "",
-				usage, m, &request, cfg.Ratio, reservation, 0, cfg.Ratio, nil, 1, nil, nil)
+			charged := postConsumeClaudeMessagesQuota(bctx, usage, m, &request, reservation, 0, attemptPrices{modelRatio: cfg.Ratio, groupRatio: 1})
 			drainCriticalTasks(t)
 			want := int64(math.Ceil(21*cfg.Ratio + 50*cfg.Ratio*cfg.CompletionRatio +
 				1000*cfg.CachedInputRatio + 100*cfg.CacheWrite5mRatio + 200*cfg.CacheWrite1hRatio))

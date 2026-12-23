@@ -59,7 +59,14 @@ var (
 // - https://platform.claude.com/docs/en/models/opus-5-5/migration-guide
 // - https://platform.claude.com/docs/en/models/sonnet-5-5/overview
 // - https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide
-var ModelRatios = map[string]adaptor.ModelConfig{
+//
+// Claude 5.6 sources (verified 2026-12-21):
+// - https://platform.claude.com/docs/en/models/opus-5-6/overview
+// - https://platform.claude.com/docs/en/models/opus-5-6/migration-guide
+// - https://platform.claude.com/docs/en/models/sonnet-5-6/overview
+// - https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide
+// - https://platform.claude.com/docs/en/build-with-claude/fast-mode
+var ModelRatios = withProcessingTariffs(map[string]adaptor.ModelConfig{
 	"claude-opus-4-0": {
 		Ratio: 15 * ratio.MilliTokensUsd, CompletionRatio: 5.0,
 		CachedInputRatio: 1.5 * ratio.MilliTokensUsd, CacheWrite5mRatio: 18.75 * ratio.MilliTokensUsd, CacheWrite1hRatio: 30 * ratio.MilliTokensUsd,
@@ -103,7 +110,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		InputModalities: claudeVisionInputs, OutputModalities: claudeTextOutputs,
 		SupportedFeatures: claudeFeaturesWithReasoning, SupportedSamplingParameters: claudeSamplingParams,
 		MaxReasoningTokens: 60000,
-		Description:        "Claude Opus 4.5 (alias for claude-opus-4-5-20251101).",
+		Description:        "Claude Opus 4.5 (alias for claude-opus-4-5-20251101; deprecated 2026-11-23 on the first-party API, retires 2027-01-22; migrate to claude-opus-5-6).",
 	},
 	"claude-opus-4-5-20251101": {
 		Ratio: 5 * ratio.MilliTokensUsd, CompletionRatio: 25.0 / 5,
@@ -112,7 +119,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		InputModalities: claudeVisionInputs, OutputModalities: claudeTextOutputs,
 		SupportedFeatures: claudeFeaturesWithReasoning, SupportedSamplingParameters: claudeSamplingParams,
 		MaxReasoningTokens: 60000,
-		Description:        "Claude Opus 4.5 frontier model with extended thinking.",
+		Description:        "Claude Opus 4.5 frontier model with extended thinking (deprecated 2026-11-23 on the first-party API, retires 2027-01-22; migrate to claude-opus-5-6).",
 	},
 	"claude-opus-4-6": {
 		Ratio: 5 * ratio.MilliTokensUsd, CompletionRatio: 25.0 / 5,
@@ -365,7 +372,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedFeatures: claudeFeaturesWithReasoning, SupportedSamplingParameters: claudeAdaptiveOnlySamplingParams,
 		SupportedReasoningEfforts: []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:    "high",
-		Description:               "Claude Fable 5.2: 1M context, 128K output, always-on adaptive thinking (high default). Standard $8/$40 input/output, $0.20 cache reads, $10/$16 5m/1h cache writes per million tokens. Fast mode and Batch premiums/discounts are excluded.",
+		Description:               "Claude Fable 5.2: 1M context, 128K output, always-on adaptive thinking (high default). Standard $8/$40 input/output, $0.20 cache reads, $10/$16 5m/1h cache writes per million tokens. Fast mode (speed \"fast\") costs 2x and US-only inference 1.1x every token rate.",
 	},
 	"claude-mythos-5-2": {
 		Ratio: 8 * ratio.MilliTokensUsd, CompletionRatio: 5,
@@ -376,7 +383,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedFeatures: claudeFeaturesWithReasoning, SupportedSamplingParameters: claudeAdaptiveOnlySamplingParams,
 		SupportedReasoningEfforts: []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:    "high",
-		Description:               "Claude Mythos 5.2 for verified organizations only. 1M context, 128K output, always-on adaptive thinking (high default). Standard $8/$40 input/output, $0.20 cache reads, $10/$16 5m/1h cache writes per million tokens. Discovery does not grant access.",
+		Description:               "Claude Mythos 5.2 for verified organizations only. 1M context, 128K output, always-on adaptive thinking (high default). Standard $8/$40 input/output, $0.20 cache reads, $10/$16 5m/1h cache writes per million tokens. Fast mode (speed \"fast\") costs 2x and US-only inference 1.1x every token rate. Discovery does not grant access.",
 	},
 	"claude-haiku-5-5": {
 		Ratio:             0.1 * ratio.MilliTokensUsd,
@@ -419,7 +426,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: claudeAdaptiveOnlySamplingParams,
 		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
 		DefaultReasoningEffort:      "medium",
-		Description:                 "Claude Opus 5.5 for agentic coding and knowledge work with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Standard input/output pricing is $4/$20 per million tokens; cache reads are $0.20 per million tokens (5% of input pricing).",
+		Description:                 "Claude Opus 5.5 for agentic coding and knowledge work with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium). Standard input/output pricing is $4/$20 per million tokens; cache reads are $0.20 per million tokens (5% of input pricing). Fast mode (speed \"fast\") costs 2x and US-only inference 1.1x every token rate.",
 	},
 	"claude-sonnet-5-5": {
 		Ratio:             2 * ratio.MilliTokensUsd,
@@ -438,4 +445,38 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		DefaultReasoningEffort:      "high",
 		Description:                 "Claude Sonnet 5.5 with 1M-token context and 128K output. Adaptive thinking defaults to high effort. Forced tool choice is not supported. Standard input/output pricing is $2/$10 per million tokens; cache reads cost $0.10, 5-minute writes $2.50, and 1-hour writes $4 per million tokens.",
 	},
-}
+	"claude-opus-5-6": {
+		Ratio:             4 * ratio.MilliTokensUsd,
+		CompletionRatio:   5,
+		CachedInputRatio:  0.2 * ratio.MilliTokensUsd,
+		CacheWrite5mRatio: 5 * ratio.MilliTokensUsd,
+		CacheWrite1hRatio: 8 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		// Batch max_tokens above 128K is rejected; the 300K output beta does not apply.
+		MaxOutputTokens:             128000,
+		InputModalities:             claudeVisionInputs,
+		OutputModalities:            claudeTextOutputs,
+		SupportedFeatures:           claudeFeaturesWithReasoning,
+		SupportedSamplingParameters: claudeAdaptiveOnlySamplingParams,
+		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
+		DefaultReasoningEffort:      "medium",
+		Description:                 "Claude Opus 5.6 (released 2026-12-21) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium); thinking cannot be disabled. Standard input/output pricing is $4/$20 per million tokens with no long-context tier; cache reads $0.20, 5-minute writes $5, and 1-hour writes $8. Forced tool choice, assistant prefill, and sampling controls are rejected; fast mode is not offered on the Claude API; Vertex AI serves it. US-only inference costs 1.1x every token rate. Requires 30-day data retention unless the organization has zero data retention.",
+	},
+	"claude-sonnet-5-6": {
+		Ratio:             2 * ratio.MilliTokensUsd,
+		CompletionRatio:   5,
+		CachedInputRatio:  0.1 * ratio.MilliTokensUsd,
+		CacheWrite5mRatio: 2.5 * ratio.MilliTokensUsd,
+		CacheWrite1hRatio: 4 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		// The 300K output Batch beta is unavailable for this model.
+		MaxOutputTokens:             128000,
+		InputModalities:             claudeVisionInputs,
+		OutputModalities:            claudeTextOutputs,
+		SupportedFeatures:           claudeFeaturesWithReasoning,
+		SupportedSamplingParameters: claudeAdaptiveOnlySamplingParams,
+		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"},
+		DefaultReasoningEffort:      "medium",
+		Description:                 "Claude Sonnet 5.6 (released 2026-12-21) with 1M-token context, 128K output, and always-on adaptive thinking (default effort: medium, down from high on Sonnet 5.5); thinking cannot be disabled and between_tools is rejected. Standard input/output pricing is $2/$10 per million tokens; cache reads $0.10, 5-minute writes $2.50, and 1-hour writes $4. Forced tool choice, assistant prefill, and sampling controls are rejected. No fast mode or Priority Tier.",
+	},
+})

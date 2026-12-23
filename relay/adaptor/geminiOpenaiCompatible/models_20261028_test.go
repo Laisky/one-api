@@ -73,7 +73,7 @@ func TestGeminiOctober28NanoBanana21Routing(t *testing.T) {
 	require.Nil(t, GetModelModalities("gemini-3.1-flash-image"), "numeric Gemini 2.5+ omits this field for backward compatibility")
 	require.Nil(t, GetModelModalities("gemini-4-argon"))
 
-	require.NotContains(t, geminiWebSearchModels, GeminiNanoBanana21Model)
+	require.NotContains(t, ModelRatios[GeminiNanoBanana21Model].SupportedFeatures, "web_search")
 	require.Empty(t, GeminiToolingDefaultsForModel(GeminiNanoBanana21Model).Pricing)
 	require.InDelta(t, 0.035, GeminiToolingDefaultsForModel("gemini-2.5-flash").Pricing["web_search"].UsdPerCall, 1e-12)
 }
@@ -103,9 +103,9 @@ func TestGeminiOctober28LifecycleMetadata(t *testing.T) {
 	for _, tc := range []struct {
 		id, date, replacement string
 	}{
-		{"gemini-3.1-flash-tts-preview", "November 17, 2026", "gemini-3.8-flash-lite-tts"},
-		{"gemini-2.5-flash-preview-tts", "November 17, 2026", "gemini-3.8-flash-lite-tts"},
-		{"gemini-2.5-pro-preview-tts", "November 17, 2026", "gemini-3.8-flash-tts"},
+		{"gemini-3.1-flash-tts-preview", "January 30, 2027", "gemini-3.8-flash-lite-tts"},
+		{"gemini-2.5-flash-preview-tts", "January 30, 2027", "gemini-3.8-flash-lite-tts"},
+		{"gemini-2.5-pro-preview-tts", "January 30, 2027", "gemini-3.8-flash-tts"},
 		{"gemini-3.1-flash-live-preview", "November 17, 2026", "gemini-3.8-live"},
 		{"gemini-2.5-flash-native-audio-preview-12-2025", "November 17, 2026", "gemini-3.8-live"},
 		{"gemini-2.5-flash-image", "March 15, 2027", "gemini-3.1-flash-lite-image"},

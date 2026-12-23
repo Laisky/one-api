@@ -186,3 +186,73 @@ test(`${theme}: installed semver copies are patched and preserve normal range se
     assert.equal(semver.maxSatisfying(['1.2.0', '1.4.2', '2.0.0'], '^1.2.0'), '1.4.2');
   }
 });
+
+// parse5Copies returns every installed parse5 the theme's consumers load, labelled by consumer.
+function parse5Copies() {
+  const copies = [['jsdom', consumerRequire('jsdom')('parse5')]];
+  if (theme === 'modern') {
+    // Both render untrusted Markdown in the shipped bundle.
+    copies.push(['hast-util-raw', consumerRequire('rehype-raw', 'hast-util-raw')('parse5')]);
+    copies.push(['hast-util-from-html', consumerRequire('rehype-katex', 'hast-util-from-html-isomorphic', 'hast-util-from-html')('parse5')]);
+  }
+  return copies;
+}
+
+test(`${theme}: parse5 replaces consecutive low surrogates instead of throwing (GHSA-wp8c-jm64-5g84)`, () => {
+  for (const [consumer, { parseFragment, serialize }] of parse5Copies()) {
+    for (const input of ['\uDC00\uDC00', '<p title="\uDC00\uDC00">\uDC00\uDC00</p>']) {
+      assert.doesNotThrow(() => serialize(parseFragment(input)), `${consumer}: lone surrogates must not crash the parser`);
+    }
+    assert.equal(serialize(parseFragment('<p>\u{1F600}</p>')), '<p>\u{1F600}</p>', `${consumer}: valid pairs are preserved`);
+  }
+});
+
+// The modern Markdown plugin paths previously resolved parse5 7 independently
+// of jsdom's already-patched parser. Test what each real consumer loads.
+if (theme === 'modern') {
+  test('modern: Markdown parsers accept lone low surrogates without throwing (GHSA-wp8c-jm64-5g84)', async () => {
+    const { pathToFileURL } = require('node:url');
+    const parsers = [
+      ['rehype-raw', consumerRequire('rehype-raw', 'hast-util-raw')],
+      ['rehype-katex', consumerRequire('rehype-katex', 'hast-util-from-html-isomorphic', 'hast-util-from-html')],
+    ];
+    for (const [consumer, load] of parsers) {
+      const { parse, parseFragment, serialize } = await import(pathToFileURL(load.resolve('parse5')).href);
+      const isolated = '\uDC00\uDC00';
+      const validPair = '\uD83D\uDE03';
+      const markup = '<span title="' + isolated + '">before ' + validPair + ' after</span>';
+      for (const parseHTML of [parse, parseFragment]) {
+        const tree = parseHTML(markup);
+        const output = serialize(tree);
+        assert.ok(output.includes('before ' + validPair + ' after'), consumer + ': valid Unicode and HTML must survive parsing');
+        assert.ok(output.includes('title="' + isolated + '"'), consumer + ': invalid standalone units must not crash or corrupt adjacent valid content');
+      }
+    }
+  });
+}
+
+// recharts loads es-toolkit's compat functions. Three template options were compiled into
+// the source of the generated function, so that text from them ran as code.
+if (theme === 'modern') {
+  test('modern: es-toolkit template options never become code (GHSA-mc5p-3gj7-h877)', () => {
+    const { template } = consumerRequire('recharts')('es-toolkit/compat');
+    const attack = 'globalThis.advisoryExecuted = true';
+    const run = options => {
+      delete globalThis.advisoryExecuted;
+      try {
+        template('ok', options)({});
+      } catch {
+        // Refusing the option is as good as ignoring it.
+      }
+      const executed = globalThis.advisoryExecuted === true;
+      delete globalThis.advisoryExecuted;
+      return executed;
+    };
+    assert.equal(run({ variable: `a = (${attack})` }), false, 'the variable option ran as code');
+    assert.equal(run({ imports: { [`a = (${attack})`]: undefined } }), false, 'an imports key ran as code');
+    for (const lineEnd of ['\n', '\r', '\u2028', '\u2029']) {
+      assert.equal(run({ sourceURL: `x${lineEnd}${attack};` }), false, 'the sourceURL option ran as code');
+    }
+    assert.equal(template('<%= data.user %>', { variable: 'data' })({ user: 'fred' }), 'fred');
+  });
+}

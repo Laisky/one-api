@@ -1,0 +1,1692 @@
+{
+ "chat": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"b4b1c3b6-3313-40bd-ab75-089f7a195011\",\"object\":\"chat.completion\",\"created\":1797985968,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"reasoning_content\":\"We need need answer exactly Hi.\"},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":35,\"completion_tokens\":9,\"total_tokens\":44,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":7,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":0,\"prompt_cache_miss_tokens\":35},\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"reasoning\":\"We need need answer exactly Hi.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":35,\"completion_tokens\":9,\"total_tokens\":44,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":7,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"b4b1c3b6-3313-40bd-ab75-089f7a195011\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   }
+  ]
+ },
+ "chat_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_tokens": 800
+    },
+    "status": 400,
+    "type": "application/json",
+    "lines": [
+     "{\"error\":{\"message\":\"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed glm-tape-missing. (request_id: 6de7cbdd-d28d-4042-a1ae-0b3c513cc101)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 400,
+    "lines": [
+     "{\"error\":{\"message\":\"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed glm-tape-missing. (request_id: 6de7cbdd-d28d-4042-a1ae-0b3c513cc101) (id1)\",\"type\":\"invalid_request_error\",\"param\":\"\",\"code\":\"invalid_request_error\"}}"
+    ]
+   }
+  ]
+ },
+ "chat_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\"We\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" need\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" answer\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" exactly\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" Hi\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\".\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"deadfd73-f462-4095-8947-c2b57cfb65f4\",\"object\":\"chat.completion.chunk\",\"created\":1797985969,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":35,\"completion_tokens\":8,\"total_tokens\":43,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":6,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":0,\"prompt_cache_miss_tokens\":35}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"We\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" need\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" answer\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" exactly\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" Hi\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\".\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":35,\"completion_tokens\":8,\"total_tokens\":43,\"prompt_cache_miss_tokens\":35,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":6,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_00_ET_S5yfH9vWUY8Qz0hYnPdE6757\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Paris\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0df8795a-0ac7-4750-a719-60efcbc41517\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":307,\"completion_tokens\":39,\"total_tokens\":346,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":179}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_00_ET_S5yfH9vWUY8Qz0hYnPdE6757",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         },
+         "index": 0
+        }
+       ],
+       "reasoning_content": ""
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_00_ET_S5yfH9vWUY8Qz0hYnPdE6757"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"The\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" weather\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" in\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Paris\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" is\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" with\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" a\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" temperature\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" of\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"°\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"C\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"a23835a7-d46e-417d-8b4b-d84de45df970\",\"object\":\"chat.completion.chunk\",\"created\":1797985970,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":368,\"completion_tokens\":16,\"total_tokens\":384,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":240}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"city\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"\\\"\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\": \\\"\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"Paris\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"\\\"\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"}\"},\"index\":0}]},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":307,\"completion_tokens\":39,\"total_tokens\":346,\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":179,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"The\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" weather\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" in\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Paris\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" is\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" with\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" a\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" temperature\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" of\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"°\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"C\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":368,\"completion_tokens\":16,\"total_tokens\":384,\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":240,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"cf52ca5a-bc80-4bdd-8c98-bb57440ac9bb\",\"object\":\"chat.completion\",\"created\":1797985971,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\",\"tool_calls\":[{\"index\":0,\"id\":\"call_00_ET_CUdzBHMxAGnobC8PtuLM9903\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":307,\"completion_tokens\":39,\"total_tokens\":346,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":179},\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_00_ET_CUdzBHMxAGnobC8PtuLM9903",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         },
+         "index": 0
+        }
+       ],
+       "reasoning_content": ""
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_00_ET_CUdzBHMxAGnobC8PtuLM9903"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"9c448af4-104d-487f-ba8c-fdf20813c25b\",\"object\":\"chat.completion\",\"created\":1797985972,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's 21°C and clear in Paris.\",\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":368,\"completion_tokens\":12,\"total_tokens\":380,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":240},\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"id1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"},\"index\":0}],\"reasoning_content\":\"\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":307,\"completion_tokens\":39,\"total_tokens\":346,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"cf52ca5a-bc80-4bdd-8c98-bb57440ac9bb\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It's 21°C and clear in Paris.\",\"reasoning_content\":\"\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":368,\"completion_tokens\":12,\"total_tokens\":380,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0,\"text_tokens\":0,\"cached_tokens\":0}},\"id\":\"9c448af4-104d-487f-ba8c-fdf20813c25b\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   }
+  ]
+ },
+ "messages": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_completion_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"095125bf-7777-48f5-8dd7-05692e585191\",\"object\":\"chat.completion\",\"created\":1797985972,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"reasoning_content\":\"The user wants exactly \\\"Hi\\\".\"},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":35,\"completion_tokens\":9,\"total_tokens\":44,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":7,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":0,\"prompt_cache_miss_tokens\":35},\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"095125bf-7777-48f5-8dd7-05692e585191\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"The user wants exactly \\\"Hi\\\".\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"Hi\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":35,\"output_tokens\":9}}"
+    ]
+   }
+  ]
+ },
+ "messages_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_completion_tokens": 800
+    },
+    "status": 400,
+    "type": "application/json",
+    "lines": [
+     "{\"error\":{\"message\":\"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed glm-tape-missing. (request_id: d4c97754-e3e3-4457-a178-fbc6d7efd7f8)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 400,
+    "lines": [
+     "{\"error\":{\"message\":\"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed glm-tape-missing. (request_id: d4c97754-e3e3-4457-a178-fbc6d7efd7f8) (id1)\",\"type\":\"invalid_request_error\",\"param\":\"\",\"code\":\"invalid_request_error\"}}"
+    ]
+   }
+  ]
+ },
+ "messages_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\"We\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" need\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" need\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" answer\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" exactly\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\" Hi\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"reasoning_content\":\".\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"8f3ed9bc-10e6-4728-9e98-94d67474afa0\",\"object\":\"chat.completion.chunk\",\"created\":1797985973,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":35,\"completion_tokens\":9,\"total_tokens\":44,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":7,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":0,\"prompt_cache_miss_tokens\":35}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"deepseek-flash\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":12,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"signature\":\"\",\"thinking\":\"\",\"type\":\"thinking\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\"We\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" need\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" need\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" answer\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" exactly\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\" Hi\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"thinking\":\".\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":1,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"Hi\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":1,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":35,\"output_tokens\":9}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_00_ET_2sCk6PCe6nb86ItYq7Q69333\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Paris\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"9639c530-65dd-4cb9-9a77-48d163cf4ea4\",\"object\":\"chat.completion.chunk\",\"created\":1797985974,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":307,\"completion_tokens\":39,\"total_tokens\":346,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":179}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_00_ET_2sCk6PCe6nb86ItYq7Q69333",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_00_ET_2sCk6PCe6nb86ItYq7Q69333"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_completion_tokens": 800,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"It\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"'s\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"21\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"°\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"C\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" clear\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" in\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Paris\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n",
+     "\n",
+     "data: {\"id\":\"0c32cb59-ee94-45a5-ba79-94091a0fcab7\",\"object\":\"chat.completion.chunk\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":368,\"completion_tokens\":12,\"total_tokens\":380,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":240}}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"deepseek-flash\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":67,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"id\":\"id2\",\"input\":{},\"name\":\"get_weather\",\"type\":\"tool_use\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"partial_json\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":179,\"output_tokens\":39,\"cache_read_input_tokens\":128}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"deepseek-flash\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":163,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"It\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"'s\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" \",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"21\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"°\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"C\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" and\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" clear\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" in\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" Paris\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\".\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":240,\"output_tokens\":12,\"cache_read_input_tokens\":128}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_completion_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"e92bcda5-6e23-41ca-ad3a-2f3b9ed0fd99\",\"object\":\"chat.completion\",\"created\":1797985975,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"We need need call weather Paris. Then answer one short sentence.\",\"tool_calls\":[{\"index\":0,\"id\":\"call_00_YUUcsjSmveZi7InXduBS5452\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":307,\"completion_tokens\":52,\"total_tokens\":359,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":13,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":179},\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "call_00_YUUcsjSmveZi7InXduBS5452",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        }
+       ],
+       "reasoning_content": "We need need call weather Paris. Then answer one short sentence."
+      },
+      {
+       "role": "tool",
+       "content": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "tool_call_id": "call_00_YUUcsjSmveZi7InXduBS5452"
+      }
+     ],
+     "model": "deepseek-flash",
+     "max_completion_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "description": "Returns the weather of a city",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"83456b13-d55e-477b-9c07-6f4264fa4225\",\"object\":\"chat.completion\",\"created\":1797985976,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"It is currently 21°C and clear in Paris.\",\"reasoning_content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":381,\"completion_tokens\":13,\"total_tokens\":394,\"prompt_tokens_details\":{\"cached_tokens\":128},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"prompt_cache_hit_tokens\":128,\"prompt_cache_miss_tokens\":253},\"system_fingerprint\":\"73542ed2c8053d571c85d712aa4ac397\"}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"e92bcda5-6e23-41ca-ad3a-2f3b9ed0fd99\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"We need need call weather Paris. Then answer one short sentence.\",\"signature\":\"\"},{\"type\":\"tool_use\",\"id\":\"id1\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"}}],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":179,\"output_tokens\":52,\"cache_read_input_tokens\":128}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"83456b13-d55e-477b-9c07-6f4264fa4225\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"text\",\"text\":\"It is currently 21°C and clear in Paris.\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":253,\"output_tokens\":13,\"cache_read_input_tokens\":128}}"
+    ]
+   }
+  ]
+ },
+ "responses": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/responses",
+    "request": {
+     "model": "deepseek-flash",
+     "input": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "max_output_tokens": 800
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"b4421559-f91c-4b36-b7ba-7f33ac89dfc1\",\"object\":\"response\",\"created_at\":1797985977,\"status\":\"completed\",\"background\":false,\"completed_at\":1797985977,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"76569a5a-fbd9-408f-9d24-c5ff004bff68\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants exactly \\\"Hi\\\".\"}],\"summary\":[],\"encrypted_content\":\"b4421559-f91c-4b36-b7ba-7f33ac89dfc1-0\"},{\"type\":\"message\",\"id\":\"b3fead48-9af5-4ce5-8b7f-f0c2b207063e\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":35,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":7,\"safety_tokens\":0},\"total_tokens\":44},\"user\":null,\"metadata\":{}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"b4421559-f91c-4b36-b7ba-7f33ac89dfc1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"background\":false,\"completed_at\":0,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"76569a5a-fbd9-408f-9d24-c5ff004bff68\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants exactly \\\"Hi\\\".\"}],\"summary\":[],\"encrypted_content\":\"b4421559-f91c-4b36-b7ba-7f33ac89dfc1-0\"},{\"type\":\"message\",\"id\":\"b3fead48-9af5-4ce5-8b7f-f0c2b207063e\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":35,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":7,\"safety_tokens\":0},\"total_tokens\":44},\"user\":null,\"metadata\":{}}"
+    ]
+   }
+  ]
+ },
+ "responses_error": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "request": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "Hi"
+      }
+     ],
+     "model": "glm-tape-missing",
+     "max_tokens": 800
+    },
+    "status": 400,
+    "type": "application/json",
+    "lines": [
+     "{\"error\":{\"message\":\"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed glm-tape-missing. (request_id: 4d6c45af-be60-4170-9206-3932315e433b)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 400,
+    "lines": [
+     "{\"error\":{\"message\":\"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed glm-tape-missing. (request_id: 4d6c45af-be60-4170-9206-3932315e433b) (id1)\",\"type\":\"invalid_request_error\",\"param\":\"\",\"code\":\"invalid_request_error\"}}"
+    ]
+   }
+  ]
+ },
+ "responses_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/responses",
+    "request": {
+     "model": "deepseek-flash",
+     "input": [
+      {
+       "role": "user",
+       "content": "Reply with exactly: Hi"
+      }
+     ],
+     "max_output_tokens": 800,
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b\",\"object\":\"response\",\"created_at\":1797985978,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b\",\"object\":\"response\",\"created_at\":1797985978,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b-0\"},\"output_index\":0,\"sequence_number\":2}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"We\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":4}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" need\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":5}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" answer\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":6}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":7}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":8}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"Hi\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":9}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"\\\".\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":10}\n",
+     "\n",
+     "event: response.reasoning_text.done\n",
+     "data: {\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":11,\"text\":\"We need answer exactly \\\"Hi\\\".\"}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"Hi\\\".\"},\"sequence_number\":12}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"Hi\\\".\"}],\"summary\":[],\"encrypted_content\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b-0\"},\"output_index\":0,\"sequence_number\":13}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":14}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":15}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"Hi\",\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":16}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":17,\"text\":\"Hi\"}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"},\"sequence_number\":18}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":19}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b\",\"object\":\"response\",\"created_at\":1797985978,\"status\":\"completed\",\"background\":false,\"completed_at\":1797985978,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"Hi\\\".\"}],\"summary\":[],\"encrypted_content\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b-0\"},{\"type\":\"message\",\"id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":35,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":7,\"safety_tokens\":0},\"total_tokens\":44},\"user\":null,\"metadata\":{}},\"sequence_number\":20}\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b-0\"},\"output_index\":0,\"sequence_number\":2}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"We\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":4}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" need\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":5}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" answer\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":6}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":7}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":8}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"Hi\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":9}\n",
+     "\n",
+     "event: response.reasoning_text.delta\n",
+     "data: {\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"\\\".\",\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":10}\n",
+     "\n",
+     "event: response.reasoning_text.done\n",
+     "data: {\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"sequence_number\":11,\"text\":\"We need answer exactly \\\"Hi\\\".\"}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"Hi\\\".\"},\"sequence_number\":12}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"Hi\\\".\"}],\"summary\":[],\"encrypted_content\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b-0\"},\"output_index\":0,\"sequence_number\":13}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":14}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":15}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"Hi\",\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":16}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":17,\"text\":\"Hi\"}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"},\"sequence_number\":18}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":19}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"background\":false,\"completed_at\":0,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"d0b2c59b-2c9c-49fc-b454-e64a41819c7e\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"Hi\\\".\"}],\"summary\":[],\"encrypted_content\":\"94f302fd-c0f7-4984-89f3-fa27cc748f0b-0\"},{\"type\":\"message\",\"id\":\"2568fd15-0ab9-4218-9b22-926a39a68951\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Hi\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":35,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":9,\"output_tokens_details\":{\"reasoning_tokens\":7,\"safety_tokens\":0},\"total_tokens\":44},\"user\":null,\"metadata\":{}},\"sequence_number\":20}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/responses",
+    "request": {
+     "model": "deepseek-flash",
+     "input": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "max_output_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ],
+     "stream": true
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"faa201d9-6a92-4813-9dbc-61a13ee7ba7a\",\"object\":\"response\",\"created_at\":1797985978,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"faa201d9-6a92-4813-9dbc-61a13ee7ba7a\",\"object\":\"response\",\"created_at\":1797985978,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"status\":\"in_progress\",\"arguments\":\"\",\"call_id\":\"call_00_ET_cVu2NPOekkP2V2KeilkE8660\",\"name\":\"get_weather\"},\"output_index\":0,\"sequence_number\":2}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":3}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"city\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":4}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":5}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\": \\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":6}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"Paris\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":7}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":8}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"}\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":9}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"type\":\"response.function_call_arguments.done\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":10}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"call_id\":\"call_00_ET_cVu2NPOekkP2V2KeilkE8660\",\"name\":\"get_weather\"},\"output_index\":0,\"sequence_number\":11}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"faa201d9-6a92-4813-9dbc-61a13ee7ba7a\",\"object\":\"response\",\"created_at\":1797985978,\"status\":\"completed\",\"background\":false,\"completed_at\":1797985978,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"function_call\",\"id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"call_id\":\"call_00_ET_cVu2NPOekkP2V2KeilkE8660\",\"name\":\"get_weather\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":307,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":39,\"output_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"total_tokens\":346},\"user\":null,\"metadata\":{}},\"sequence_number\":12}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/responses",
+    "request": {
+     "input": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "arguments": "{\"city\": \"Paris\"}",
+       "call_id": "call_00_ET_cVu2NPOekkP2V2KeilkE8660",
+       "id": "638fd7fc-a471-47dd-a1c2-eff8a220fd74",
+       "name": "get_weather",
+       "status": "completed",
+       "type": "function_call"
+      },
+      {
+       "call_id": "call_00_ET_cVu2NPOekkP2V2KeilkE8660",
+       "output": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "type": "function_call_output"
+      }
+     ],
+     "max_output_tokens": 800,
+     "model": "deepseek-flash",
+     "stream": true,
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "name": "get_weather",
+       "parameters": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "type": "function"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"9bd70478-ae0c-42bd-b643-181bffeb55dd\",\"object\":\"response\",\"created_at\":1797985979,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"9bd70478-ae0c-42bd-b643-181bffeb55dd\",\"object\":\"response\",\"created_at\":1797985979,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":0,\"sequence_number\":2}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":3}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"The\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":4}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" weather\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":5}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" in\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":6}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Paris\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":7}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" is\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":8}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" clear\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":9}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" with\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":10}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" a\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":11}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" temperature\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":12}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" of\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":13}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" \",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":14}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"21\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":15}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"°\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":16}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"C\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":17}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":18}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":19,\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"},\"sequence_number\":20}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":0,\"sequence_number\":21}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"9bd70478-ae0c-42bd-b643-181bffeb55dd\",\"object\":\"response\",\"created_at\":1797985979,\"status\":\"completed\",\"background\":false,\"completed_at\":1797985979,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"message\",\"id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":368,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":16,\"output_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"total_tokens\":384},\"user\":null,\"metadata\":{}},\"sequence_number\":22}\n",
+     "\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"faa201d9-6a92-4813-9dbc-61a13ee7ba7a\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"faa201d9-6a92-4813-9dbc-61a13ee7ba7a\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"status\":\"in_progress\",\"arguments\":\"\",\"call_id\":\"id1\",\"name\":\"get_weather\"},\"output_index\":0,\"sequence_number\":2}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":3}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"city\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":4}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":5}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\": \\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":6}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"Paris\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":7}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":8}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"}\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":9}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"type\":\"response.function_call_arguments.done\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"item_id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"output_index\":0,\"sequence_number\":10}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"call_id\":\"id1\",\"name\":\"get_weather\"},\"output_index\":0,\"sequence_number\":11}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"faa201d9-6a92-4813-9dbc-61a13ee7ba7a\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"background\":false,\"completed_at\":0,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"function_call\",\"id\":\"638fd7fc-a471-47dd-a1c2-eff8a220fd74\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"call_id\":\"id1\",\"name\":\"get_weather\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":307,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":39,\"output_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"total_tokens\":346},\"user\":null,\"metadata\":{}},\"sequence_number\":12}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"9bd70478-ae0c-42bd-b643-181bffeb55dd\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n",
+     "\n",
+     "event: response.in_progress\n",
+     "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"9bd70478-ae0c-42bd-b643-181bffeb55dd\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":0,\"sequence_number\":2}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":3}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"The\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":4}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" weather\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":5}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" in\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":6}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Paris\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":7}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" is\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":8}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" clear\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":9}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" with\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":10}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" a\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":11}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" temperature\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":12}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" of\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":13}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" \",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":14}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"21\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":15}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"°\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":16}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"C\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":17}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":18}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"logprobs\":[],\"output_index\":0,\"sequence_number\":19,\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"},\"sequence_number\":20}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":0,\"sequence_number\":21}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"9bd70478-ae0c-42bd-b643-181bffeb55dd\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"background\":false,\"completed_at\":0,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"message\",\"id\":\"7d3f041a-001b-466d-bf7b-8bf31d1e849b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The weather in Paris is clear with a temperature of 21°C.\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":368,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":16,\"output_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"total_tokens\":384},\"user\":null,\"metadata\":{}},\"sequence_number\":22}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/responses",
+    "request": {
+     "model": "deepseek-flash",
+     "input": [
+      {
+       "role": "user",
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+      }
+     ],
+     "max_output_tokens": 800,
+     "tools": [
+      {
+       "type": "function",
+       "name": "get_weather",
+       "description": "Returns the weather of a city",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"500cc923-a719-4454-b8c5-304138be4fba\",\"object\":\"response\",\"created_at\":1797985979,\"status\":\"completed\",\"background\":false,\"completed_at\":1797985980,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"50575245-c656-4d60-bdd8-ff4de363caac\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants the weather in Paris. Call get_weather with city Paris.\"}],\"summary\":[],\"encrypted_content\":\"500cc923-a719-4454-b8c5-304138be4fba-0\"},{\"type\":\"function_call\",\"id\":\"10d643c9-5378-4a35-b9bf-175a40331bd1\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"call_id\":\"call_00_94jpeQT7Azxr8mmkEQTl1873\",\"name\":\"get_weather\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":307,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":55,\"output_tokens_details\":{\"reasoning_tokens\":16,\"safety_tokens\":0},\"total_tokens\":362},\"user\":null,\"metadata\":{}}"
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/responses",
+    "request": {
+     "input": [
+      {
+       "content": "What is the weather in Paris? Use the tool, then answer in one short sentence.",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "text": "The user wants the weather in Paris. Call get_weather with city Paris.",
+         "type": "reasoning_text"
+        }
+       ],
+       "encrypted_content": "500cc923-a719-4454-b8c5-304138be4fba-0",
+       "id": "50575245-c656-4d60-bdd8-ff4de363caac",
+       "status": "completed",
+       "summary": [],
+       "type": "reasoning"
+      },
+      {
+       "arguments": "{\"city\": \"Paris\"}",
+       "call_id": "call_00_94jpeQT7Azxr8mmkEQTl1873",
+       "id": "10d643c9-5378-4a35-b9bf-175a40331bd1",
+       "name": "get_weather",
+       "status": "completed",
+       "type": "function_call"
+      },
+      {
+       "call_id": "call_00_94jpeQT7Azxr8mmkEQTl1873",
+       "output": "{\"celsius\":21,\"sky\":\"clear\"}",
+       "type": "function_call_output"
+      }
+     ],
+     "max_output_tokens": 800,
+     "model": "deepseek-flash",
+     "tools": [
+      {
+       "description": "Returns the weather of a city",
+       "name": "get_weather",
+       "parameters": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "type": "function"
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json",
+    "lines": [
+     "{\"id\":\"1d3b1ada-2752-48b5-8fef-5b3100002b27\",\"object\":\"response\",\"created_at\":1797985980,\"status\":\"completed\",\"background\":false,\"completed_at\":1797985980,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"message\",\"id\":\"1a1c8ecc-b352-45d6-ba15-773268bb5b2b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"It's currently 21°C and clear in Paris.\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":384,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":13,\"output_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"total_tokens\":397},\"user\":null,\"metadata\":{}}"
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"500cc923-a719-4454-b8c5-304138be4fba\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"background\":false,\"completed_at\":0,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"50575245-c656-4d60-bdd8-ff4de363caac\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants the weather in Paris. Call get_weather with city Paris.\"}],\"summary\":[],\"encrypted_content\":\"500cc923-a719-4454-b8c5-304138be4fba-0\"},{\"type\":\"function_call\",\"id\":\"10d643c9-5378-4a35-b9bf-175a40331bd1\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\": \\\"Paris\\\"}\",\"call_id\":\"id1\",\"name\":\"get_weather\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":307,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":55,\"output_tokens_details\":{\"reasoning_tokens\":16,\"safety_tokens\":0},\"total_tokens\":362},\"user\":null,\"metadata\":{}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"1d3b1ada-2752-48b5-8fef-5b3100002b27\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"background\":false,\"completed_at\":0,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":800,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"message\",\"id\":\"1a1c8ecc-b352-45d6-ba15-773268bb5b2b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"It's currently 21°C and clear in Paris.\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":384,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":13,\"output_tokens_details\":{\"reasoning_tokens\":0,\"safety_tokens\":0},\"total_tokens\":397},\"user\":null,\"metadata\":{}}"
+    ]
+   }
+  ]
+ }
+}

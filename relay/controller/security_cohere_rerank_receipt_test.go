@@ -172,17 +172,16 @@ func TestSecurityCohereRerankReceiptLedger(t *testing.T) {
 // exactly once with estimate provenance. No status creates measured usage.
 func TestSecurityCohereRerankProviderErrors(t *testing.T) {
 	for _, tc := range []struct {
-		status    int
-		charge    int64
-		retryable bool
+		status int
+		charge int64
 	}{
-		{status: http.StatusUnauthorized, retryable: true},
-		{status: http.StatusForbidden, retryable: true},
-		{status: http.StatusTooManyRequests, retryable: true},
-		{status: http.StatusBadRequest, retryable: true},
-		{status: http.StatusPaymentRequired, retryable: true},
-		{status: http.StatusNotFound, retryable: true},
-		{status: 499, charge: 13000},
+		{status: http.StatusUnauthorized},
+		{status: http.StatusForbidden},
+		{status: http.StatusTooManyRequests},
+		{status: http.StatusBadRequest},
+		{status: http.StatusPaymentRequired},
+		{status: http.StatusNotFound},
+		{status: 499, charge: 13000}, // the relay does not retry it, see shouldRetry
 		{status: http.StatusInternalServerError, charge: 13000},
 	} {
 		t.Run(fmt.Sprintf("status_%d", tc.status), func(t *testing.T) {
@@ -207,6 +206,8 @@ func TestSecurityCohereRerankProviderErrors(t *testing.T) {
 			c := cohereAdmissionContext(ch, server.URL, id, "rerank-v3.5", 100, nil, 1)
 			c.Set(ctxkey.Channel, channeltype.Cohere)
 			apiErr := RelayRerankHelper(c)
+			retryable := BillingAllowsRetry(c)
+			SettleTerminalRetainedReservation(c) // no other channel answers
 			drainCriticalTasks(t)
 
 			require.NotNil(t, apiErr, "a provider error must not be reported as success")
@@ -219,11 +220,11 @@ func TestSecurityCohereRerankProviderErrors(t *testing.T) {
 			encoded, err := json.Marshal(entry.Metadata)
 			require.NoError(t, err)
 			if tc.charge > 0 {
-				require.Contains(t, string(encoded), "uncertain_upstream_admission_upstream_http_error")
+				require.Contains(t, string(encoded), "retained_reservation_upstream_http_error")
 			} else {
 				require.NotContains(t, string(encoded), "billing_estimated")
 			}
-			require.Equal(t, tc.retryable, BillingAllowsRetry(c), "only a released hold may be retried")
+			require.True(t, retryable, "another channel may answer after a failure")
 		})
 	}
 }

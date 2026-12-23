@@ -1,6 +1,11 @@
 package azure
 
-import "github.com/Laisky/one-api/relay/adaptor/openai"
+import (
+	"maps"
+	"slices"
+
+	"github.com/Laisky/one-api/relay/adaptor/openai"
+)
 
 // This file records the model catalog available through the Azure AI Foundry
 // channel. The channel exposes two upstream surfaces on one resource, and this
@@ -39,6 +44,11 @@ import "github.com/Laisky/one-api/relay/adaptor/openai"
 // First-party pricing applies to Foundry standard/global usage; regional/data-zone
 // or negotiated prices require channel overrides. Legacy entries are retained.
 var FoundryClaudeModels = []string{
+	// Verified 2026-12-21: GA. Opus 5.6 is "Hosted on Anthropic" only (Global
+	// Standard, 30-day data retention); Sonnet 5.6 is served by both hostings.
+	// https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/claude-models
+	"claude-opus-5-6",
+	"claude-sonnet-5-6",
 	// Verified 2026-10-12: GA on both Foundry hosting versions.
 	"claude-haiku-5-5",
 	// Generally available; Sonnet 5.5 is Global Standard at launch.
@@ -63,6 +73,19 @@ var FoundryClaudeModels = []string{
 
 	"claude-fable-5-2",
 	"claude-mythos-5-2",
+}
+
+// FoundryFastClaudeModels maps each fast-speed Claude deployment model to the
+// model it accelerates. Foundry sells fast mode as separate deployments that take
+// no speed field, instead of the request control of the Claude API, at twice every
+// token rate of the standard model.
+//
+// Source (verified 2026-12-22):
+// https://platform.claude.com/docs/en/build-with-claude/fast-mode#feature-availability
+var FoundryFastClaudeModels = map[string]string{
+	"claude-opus-5-5-fast":   "claude-opus-5-5",
+	"claude-fable-5-2-fast":  "claude-fable-5-2",
+	"claude-mythos-5-2-fast": "claude-mythos-5-2",
 }
 
 // FoundryPartnerModels documents the other model families "sold directly by Azure"
@@ -100,8 +123,8 @@ var ModelList = buildAzureModelList()
 // It takes no arguments and preserves historical Azure membership.
 func buildAzureModelList() []string {
 	inherited := openai.InheritedModelList()
-	models := make([]string, 0, len(inherited)+len(FoundryClaudeModels))
+	models := make([]string, 0, len(inherited)+len(FoundryClaudeModels)+len(FoundryFastClaudeModels))
 	models = append(models, inherited...)
 	models = append(models, FoundryClaudeModels...)
-	return models
+	return append(models, slices.Sorted(maps.Keys(FoundryFastClaudeModels))...)
 }

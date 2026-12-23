@@ -313,18 +313,21 @@ func TestRenderChatHandlerAsClaudeStreamCompletionRule(t *testing.T) {
 		require.NotNil(t, err)
 		require.Same(t, receipt, usage, "a provider-reported output count is never discarded")
 	})
-	t.Run("chat clients ignore interruption reports", func(t *testing.T) {
+	t.Run("chat clients get an error instead of the end of the stream", func(t *testing.T) {
 		t.Parallel()
 		c, w, m := bridgeTestContext(t, true, false)
 		_, err := RenderChatHandlerAsClaude(c, m, func() (*relaymodel.Usage, *relaymodel.ErrorWithStatusCode) {
 			streamChatChunks(c, []string{"partial"}, false)
 			MarkStreamInterrupted(c)
-			FinalizeStreamWithBridge(c, nil)
-			return &relaymodel.Usage{}, nil
+			usage := &relaymodel.Usage{CompletionTokens: 1}
+			FinalizeStreamWithBridge(c, usage)
+			require.Equal(t, StreamInterruptedReason, usage.BillingEstimateReason)
+			return usage, nil
 		})
 		require.Nil(t, err)
 		require.Contains(t, w.Body.String(), "chat.completion.chunk")
-		require.Contains(t, w.Body.String(), "data: [DONE]")
+		require.Equal(t, 1, strings.Count(w.Body.String(), `data: {"error":{`))
+		require.NotContains(t, w.Body.String(), "[DONE]")
 	})
 }
 
@@ -411,9 +414,15 @@ func TestConvertClaudeToolsAndSystemToChat(t *testing.T) {
 	tools := ConvertClaudeToolsToChat([]relaymodel.ClaudeTool{
 		{Name: "lookup"},
 		{Name: "search", InputSchema: map[string]any{"type": "object"}},
-		{Type: "web_search_20250305", Name: "web_search"},
+		{Type: "web_search_20250305", Name: "web_search", MaxUses: new(int64(3)), AllowedDomains: []string{"example.com"}, UserLocation: &relaymodel.UserLocation{Type: "approximate", City: new("Paris")}},
+		{Type: "bash_20250124", Name: "bash"},
+		{Type: "custom", Name: "typed"},
 	})
-	require.Len(t, tools, 3)
+	require.Len(t, tools, 5)
+	require.Equal(t, relaymodel.Tool{Type: "web_search", DeclaredType: "web_search_20250305", MaxUses: new(int64(3)), Filters: &relaymodel.WebSearchFilters{AllowedDomains: []string{"example.com"}},
+		UserLocation: &relaymodel.UserLocation{Type: "approximate", City: new("Paris")}}, tools[2], "the search keeps its settings under the name other formats use")
+	require.Equal(t, relaymodel.Tool{Type: "bash_20250124", DeclaredType: "bash_20250124"}, tools[3])
+	require.Equal(t, "typed", tools[4].Function.Name, "a custom tool without a schema stays a function")
 	require.Equal(t, map[string]any{}, tools[0].Function.Parameters)
 	require.Equal(t, map[string]any{"type": "object"}, tools[1].Function.Parameters)
 	require.Nil(t, tools[2].Function)
@@ -426,4 +435,41 @@ func TestConvertClaudeToolsAndSystemToChat(t *testing.T) {
 		map[string]any{"type": "image"},
 		map[string]any{"type": "text", "text": "b"},
 	}))
+}
+
+// TestConvertClaudeRequestThroughChatKeepsTools checks what a provider conversion gets
+// from the shared one: a forced tool stays a tool and never becomes a response format
+// that the provider may not know, and every thinking block of a message survives.
+func TestConvertClaudeRequestThroughChatKeepsTools(t *testing.T) {
+	t.Parallel()
+	c, _, _ := bridgeTestContext(t, false, false)
+	schema := map[string]any{"type": "object", "properties": map[string]any{"answer": map[string]any{"type": "string"}}, "required": []any{"answer"}, "additionalProperties": false}
+	request := &relaymodel.ClaudeRequest{
+		Model: "legacy-model", MaxTokens: 64,
+		Messages: []relaymodel.ClaudeMessage{
+			{Role: "user", Content: "q"},
+			{Role: "assistant", Content: []any{
+				map[string]any{"type": "thinking", "thinking": "first", "signature": "s1"},
+				map[string]any{"type": "thinking", "thinking": "second", "signature": "s2"},
+				map[string]any{"type": "text", "text": "a"},
+			}},
+			{Role: "user", Content: "again"},
+		},
+		Tools:      []relaymodel.ClaudeTool{{Name: "structured_answer", Description: "Return the structured answer", InputSchema: schema}},
+		ToolChoice: map[string]any{"type": "tool", "name": "structured_answer"},
+	}
+	require.NotNil(t, structuredToolSchema(request), "the fixture must be a request that the direct conversion promotes")
+
+	var chat *relaymodel.GeneralOpenAIRequest
+	_, err := ConvertClaudeRequestThroughChat(c, request, func(converted *relaymodel.GeneralOpenAIRequest) (any, error) {
+		chat = converted
+		return converted, nil
+	})
+	require.NoError(t, err)
+	require.Nil(t, chat.ResponseFormat)
+	require.Len(t, chat.Tools, 1)
+	require.Equal(t, "structured_answer", chat.Tools[0].Function.Name)
+	require.NotNil(t, chat.ToolChoice)
+	require.NotNil(t, chat.Messages[1].Thinking)
+	require.Equal(t, "first\nsecond", *chat.Messages[1].Thinking)
 }

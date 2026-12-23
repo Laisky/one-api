@@ -32,8 +32,16 @@ var ModelRatios = adaptor.JoinModelCatalogs(
 // ModelList retains the existing channel discovery interface.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
-// AlibailianToolingDefaults retains this provider's separately metered tool defaults.
-var AlibailianToolingDefaults = adaptor.ChannelToolConfig{}
+// AlibailianToolingDefaults holds the CNY prices of enable_search by search strategy: 3
+// per 1,000 calls for turbo and 4 for max and the agent strategies.
+// Source checked 2026-12-21: https://help.aliyun.com/zh/model-studio/web-search
+var AlibailianToolingDefaults = adaptor.ChannelToolConfig{
+	Pricing: map[string]adaptor.ToolPricingConfig{
+		"web_search_turbo": {UsdPerCall: 0.003 / float64(ratio.ExchangeRateRmb)},
+		"web_search_max":   {UsdPerCall: 0.004 / float64(ratio.ExchangeRateRmb)},
+		"web_search_agent": {UsdPerCall: 0.004 / float64(ratio.ExchangeRateRmb)},
+	},
+}
 
 // nativeRate converts a CNY per-million input-unit price into billing ratios.
 // It accepts the published amount and returns the existing float64 calculation,

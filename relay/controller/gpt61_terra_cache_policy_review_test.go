@@ -33,18 +33,23 @@ func TestGPT61TerraRejectsUnpricedCacheLifetimeVariants(t *testing.T) {
 	}
 }
 
-// TestGPT61TerraCacheLifetimePolicyAcrossPublishedModels proves that the
-// billing admission protection applies to other GPT-6 and GPT-5.6 models
-// with the same unmetered 12h cache-write category, without altering tiers.
-func TestGPT61TerraCacheLifetimePolicyAcrossPublishedModels(t *testing.T) {
-	for _, modelName := range []string{"gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol", "gpt-5.6-sol"} {
-		t.Run(modelName, func(t *testing.T) {
-			raw := []byte(`{"model":"` + modelName + `","input":"hello","prompt_cache_options":{"ttl":"12h"}}`)
+// TestCacheLifetimePolicyAcrossPublishedModels proves that every published model
+// with a 12-hour cache-write price accepts that lifetime, and that a lifetime
+// without a price is refused on all of them.
+func TestCacheLifetimePolicyAcrossPublishedModels(t *testing.T) {
+	for _, modelName := range []string{"gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-5.6-sol", "gpt-6.3-astra"} {
+		for ttl, priced := range map[string]bool{"30m": true, "12h": true, "24h": false} {
+			raw := []byte(`{"model":"` + modelName + `","input":"hello","prompt_cache_options":{"ttl":"` + ttl + `"}}`)
 			var typed openai.ResponseAPIRequest
 			require.NoError(t, json.Unmarshal(raw, &typed))
-			_, _, _, err := normalizeResponseAPIRawBody(raw, &typed, channeltype.OpenAI)
-			require.Error(t, err, "native OpenAI 12h tariff must never use the 30m quota rate")
-		})
+			wire, _, _, err := normalizeResponseAPIRawBody(raw, &typed, channeltype.OpenAI)
+			if !priced {
+				require.Error(t, err, "%s must not run a %s write without a price", modelName, ttl)
+				continue
+			}
+			require.NoError(t, err, "%s %s", modelName, ttl)
+			require.Contains(t, string(wire), `"prompt_cache_options":{"ttl":"`+ttl+`"}`, modelName)
+		}
 	}
 }
 

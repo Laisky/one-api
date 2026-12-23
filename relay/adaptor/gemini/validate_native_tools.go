@@ -14,6 +14,17 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
+// Refusals that more than one check of the Nano Banana 2.1 contract reports.
+const (
+	nanoBananaFunctionRefusal = "function calling is not supported by Gemini Nano Banana 2.1"
+	nanoBananaSearchRefusal   = "web_search is not supported by the native Gemini Nano Banana 2.1 adaptor"
+	nanoBananaContentRefusal  = "input content type is not supported by the native Gemini Nano Banana 2.1 adaptor"
+	nanoBananaImageRefusal    = "input image content is invalid for Gemini Nano Banana 2.1"
+)
+
+// nanoBananaImageLimit is the most reference images one request may carry.
+const nanoBananaImageLimit = 14
+
 // ValidateNativeToolSupport fails closed when Gemini's native REST adaptor
 // cannot represent a requested tool. Parameters: c may provide the mapped
 // upstream model, and request contains the client tool requirements. Returns
@@ -22,7 +33,7 @@ func ValidateNativeToolSupport(c *gin.Context, request *model.GeneralOpenAIReque
 	if request == nil {
 		return errors.New("gemini request is nil")
 	}
-	modelName := nativeEffectiveModel(c, request.Model)
+	modelName := EffectiveModel(c, request.Model)
 	if _, err := nativeImageThinkingLevel(modelName, request.ReasoningEffort); err != nil {
 		return errors.Wrap(err, "validation failed")
 	}
@@ -41,85 +52,97 @@ func ValidateNativeToolSupport(c *gin.Context, request *model.GeneralOpenAIReque
 	}
 	images := 0
 	for _, message := range request.Messages {
-		if len(message.ToolCalls) > 0 || message.ToolCallId != "" || strings.EqualFold(message.Role, "tool") {
-			return errors.New("function calling history is not supported by Gemini Nano Banana 2.1")
+		count, err := countNanoBananaImages(message)
+		if err != nil {
+			return errors.WithStack(err)
 		}
-		// Check the raw type tags before ParseContent, because the shared
-		// decoder intentionally omits unknown part types. Validation must not
-		// silently accept discarded input or parse malformed audio first.
-		switch message.Content.(type) {
-		case nil, string, []any, []model.MessageContent:
-		default:
-			return errors.New("input content type is not supported by the native Gemini Nano Banana 2.1 adaptor")
-		}
-		if parts, ok := message.Content.([]any); ok {
-			for _, raw := range parts {
-				part, ok := raw.(map[string]any)
-				if !ok {
-					return errors.New("input content type is not supported by the native Gemini Nano Banana 2.1 adaptor")
+		images += count
+	}
+	if images > nanoBananaImageLimit {
+		return errors.Errorf("Gemini Nano Banana 2.1 supports at most %d reference images per request", nanoBananaImageLimit)
+	}
+	return validateNanoBananaOutput(request)
+}
+
+// countNanoBananaImages checks one message against the inputs Nano Banana 2.1
+// accepts: text and images, without function history.
+// Parameters: message is the client message. Returns its number of reference
+// images, or an error for input the model cannot use.
+func countNanoBananaImages(message model.Message) (int, error) {
+	if len(message.ToolCalls) > 0 || message.ToolCallId != "" || strings.EqualFold(message.Role, "tool") {
+		return 0, errors.New("function calling history is not supported by Gemini Nano Banana 2.1")
+	}
+	images := 0
+	switch content := message.Content.(type) {
+	case nil, string:
+	case []any:
+		// The raw parts are read because ParseContent omits part types it does
+		// not know: discarded input must be refused, not silently accepted.
+		for _, raw := range content {
+			part, _ := raw.(map[string]any)
+			typ, _ := part["type"].(string)
+			switch {
+			case strings.EqualFold(typ, model.ContentTypeText):
+				if _, ok := part["text"].(string); !ok {
+					return 0, errors.New("input text content is invalid for Gemini Nano Banana 2.1")
 				}
-				typ, _ := part["type"].(string)
-				switch {
-				case strings.EqualFold(typ, model.ContentTypeText):
-					if _, ok := part["text"].(string); !ok {
-						return errors.New("input text content is invalid for Gemini Nano Banana 2.1")
-					}
-				case typ == model.ContentTypeImageURL:
-					image, ok := part["image_url"].(map[string]any)
-					if !ok {
-						return errors.New("input image content is invalid for Gemini Nano Banana 2.1")
-					}
-					url, ok := image["url"].(string)
-					if !ok || strings.TrimSpace(url) == "" {
-						return errors.New("input image content is invalid for Gemini Nano Banana 2.1")
-					}
-				default:
-					return errors.New("input content type is not supported by the native Gemini Nano Banana 2.1 adaptor")
+			case typ == model.ContentTypeImageURL:
+				image, _ := part["image_url"].(map[string]any)
+				url, _ := image["url"].(string)
+				if strings.TrimSpace(url) == "" {
+					return 0, errors.New(nanoBananaImageRefusal)
 				}
+				images++
+			default:
+				return 0, errors.New(nanoBananaContentRefusal)
 			}
 		}
-		for _, part := range message.ParseContent() {
+	case []model.MessageContent:
+		for _, part := range content {
 			switch part.Type {
 			case model.ContentTypeText:
 			case model.ContentTypeImageURL:
 				if part.ImageURL == nil || strings.TrimSpace(part.ImageURL.Url) == "" {
-					return errors.New("input image content is invalid for Gemini Nano Banana 2.1")
+					return 0, errors.New(nanoBananaImageRefusal)
 				}
 				images++
 			default:
-				return errors.New("input content type is not supported by the native Gemini Nano Banana 2.1 adaptor")
+				return 0, errors.New(nanoBananaContentRefusal)
 			}
 		}
+	default:
+		return 0, errors.New(nanoBananaContentRefusal)
 	}
-	if images > 14 {
-		return errors.New("Gemini Nano Banana 2.1 supports at most 14 reference images per request")
-	}
+	return images, nil
+}
+
+// validateNanoBananaOutput refuses the tools and the answer formats that Nano
+// Banana 2.1 does not offer, instead of dropping them silently.
+// Parameters: request is the client request. Returns an error naming the first
+// unsupported control.
+func validateNanoBananaOutput(request *model.GeneralOpenAIRequest) error {
 	if request.WebSearchOptions != nil {
-		return errors.New("web_search is not supported by the native Gemini Nano Banana 2.1 adaptor")
+		return errors.New(nanoBananaSearchRefusal)
 	}
-	for _, tool := range request.Tools {
-		if builtinname.Normalize(tool.Type) == "web_search" ||
-			strings.EqualFold(strings.TrimSpace(tool.Type), "web_search") ||
-			strings.EqualFold(strings.TrimSpace(tool.Type), "web_search_preview") {
-			return errors.New("web_search is not supported by the native Gemini Nano Banana 2.1 adaptor")
-		}
-		// This upstream model does not offer function calling. Do not emit a
-		// function declaration that would be rejected or silently lost.
-		if tool.Function != nil || strings.EqualFold(tool.Type, "function") {
-			return errors.New("function calling is not supported by Gemini Nano Banana 2.1")
+	if len(request.Tools) > 0 {
+		tool := request.Tools[0]
+		switch {
+		case builtinname.Normalize(tool.Type) == "web_search":
+			return errors.New(nanoBananaSearchRefusal)
+		case tool.Function != nil || strings.EqualFold(tool.Type, "function"):
+			return errors.New(nanoBananaFunctionRefusal)
 		}
 		return errors.New("tool type is not supported by the native Gemini Nano Banana 2.1 adaptor")
 	}
-	if request.ResponseFormat != nil && (request.ResponseFormat.JsonSchema != nil || (request.ResponseFormat.Type != "" && !strings.EqualFold(request.ResponseFormat.Type, "text"))) {
+	if format := request.ResponseFormat; format != nil && (format.JsonSchema != nil || (format.Type != "" && !strings.EqualFold(format.Type, "text"))) {
 		return errors.New("structured output is not supported by Gemini Nano Banana 2.1")
 	}
 	if len(request.Functions) > 0 {
-		return errors.New("function calling is not supported by Gemini Nano Banana 2.1")
+		return errors.New(nanoBananaFunctionRefusal)
 	}
 	if request.FunctionCall != nil {
-		choice, ok := request.FunctionCall.(string)
-		if !ok || !strings.EqualFold(choice, "none") {
-			return errors.New("function calling is not supported by Gemini Nano Banana 2.1")
+		if choice, ok := request.FunctionCall.(string); !ok || !strings.EqualFold(choice, "none") {
+			return errors.New(nanoBananaFunctionRefusal)
 		}
 	}
 	return nil
@@ -158,8 +181,8 @@ func configureNanoBananaThinking(out *ChatRequest, request model.GeneralOpenAIRe
 	return nil
 }
 
-// nativeEffectiveModel resolves the mapped upstream model without modifying the request.
-func nativeEffectiveModel(c *gin.Context, modelName string) string {
+// EffectiveModel resolves the mapped upstream model without modifying the request.
+func EffectiveModel(c *gin.Context, modelName string) string {
 	if c != nil {
 		if raw, ok := c.Get(ctxkey.Meta); ok {
 			if m, ok := raw.(*meta.Meta); ok && m.ActualModelName != "" {
@@ -170,24 +193,16 @@ func nativeEffectiveModel(c *gin.Context, modelName string) string {
 	return modelName
 }
 
-// ConvertNativeRequest is the legacy no-error conversion entrypoint. New callers
-// must use ConvertNativeRequestChecked so validation errors reach the client.
-func ConvertNativeRequest(c *gin.Context, request model.GeneralOpenAIRequest) *ChatRequest {
-	converted, _ := ConvertNativeRequestChecked(c, request)
-	return converted
-}
-
 // ConvertNativeRequestChecked resolves mapped model contracts and preserves
 // conversion errors for all native Gemini and Vertex requests. The source
 // request is copied by value; its public model alias is never overwritten.
 func ConvertNativeRequestChecked(c *gin.Context, request model.GeneralOpenAIRequest) (*ChatRequest, error) {
-	request.Model = nativeEffectiveModel(c, request.Model)
-	isNanoBanana := geminiOpenaiCompatible.IsGeminiNanoBanana21Model(request.Model)
-	converted, err := convertRequest(requestContext(c), request, isNanoBanana)
+	request.Model = EffectiveModel(c, request.Model)
+	converted, err := convertRequest(requestContext(c), request)
 	if err != nil {
 		return nil, errors.Wrap(err, "convert native Gemini request")
 	}
-	if isNanoBanana {
+	if geminiOpenaiCompatible.IsGeminiNanoBanana21Model(request.Model) {
 		// A client no-tools constraint must not become an unsupported native
 		// function-calling configuration on Nano Banana 2.1.
 		converted.ToolConfig = nil

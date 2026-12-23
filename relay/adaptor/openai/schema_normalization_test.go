@@ -22,7 +22,7 @@ func TestNormalizeStructuredJSONSchema_RemovesNumericBounds(t *testing.T) {
 		},
 	}
 
-	normalized, changed := NormalizeStructuredJSONSchema(schema, channeltype.OpenAI)
+	normalized, changed := NormalizeStructuredJSONSchemaForModel(schema, channeltype.OpenAI, "")
 	require.True(t, changed, "expected schema normalization to report changes")
 
 	props, ok := normalized["properties"].(map[string]any)
@@ -47,7 +47,7 @@ func TestNormalizeStructuredJSONSchema_AzureAddsAdditionalProperties(t *testing.
 		},
 	}
 
-	normalized, changed := NormalizeStructuredJSONSchema(schema, channeltype.Azure)
+	normalized, changed := NormalizeStructuredJSONSchemaForModel(schema, channeltype.Azure, "")
 	require.True(t, changed, "expected azure normalization to set additionalProperties=false")
 
 	val, ok := normalized["additionalProperties"].(bool)
@@ -65,7 +65,7 @@ func TestNormalizeStructuredJSONSchema_NoChangeWhenClean(t *testing.T) {
 	}
 
 	copy := reflect.ValueOf(schema).Interface().(map[string]any)
-	normalized, changed := NormalizeStructuredJSONSchema(schema, channeltype.OpenAI)
+	normalized, changed := NormalizeStructuredJSONSchemaForModel(schema, channeltype.OpenAI, "")
 	require.False(t, changed, "expected no changes for already clean schema")
 	require.True(t, reflect.DeepEqual(normalized, copy), "schema should remain unchanged")
 }

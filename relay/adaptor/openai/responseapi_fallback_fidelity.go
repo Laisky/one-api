@@ -15,8 +15,10 @@ var ErrResponseFallbackNotRepresentable = errors.New("response input cannot be r
 // It retains the generic fidelity identity for callers that only need admission failure.
 var ErrResponseFallbackStateNotPortable = errors.Wrap(ErrResponseFallbackNotRepresentable, "state item is not portable")
 
-// ValidateResponseAPIFallbackFidelity rejects semantic loss before fallback work.
-// allowReferences permits owner-scoped resolution before hydration only. Reasoning
+// ValidateResponseAPIFallbackFidelityWithOptions rejects semantic loss before
+// fallback work. Parameters: input is the decoded Responses input, allowReferences
+// permits owner-scoped resolution before hydration only, and options are the
+// provider capabilities the converter will use. Reasoning
 // and thinking retain their existing sidecar degradation policy; this validation
 // does not promote opaque state into text or inspect function arguments. Function
 // and custom tool results are inspected only when they carry input_image parts:
@@ -27,7 +29,7 @@ var ErrResponseFallbackStateNotPortable = errors.Wrap(ErrResponseFallbackNotRepr
 // parts. It returns nil, or an error wrapping ErrResponseFallbackNotRepresentable
 // (ErrResponseFallbackStateNotPortable for unknown item kinds) that names the
 // rejected shape without quoting input content.
-func ValidateResponseAPIFallbackFidelity(input []any, allowReferences bool, nativeMedia ...bool) error {
+func ValidateResponseAPIFallbackFidelityWithOptions(input []any, allowReferences bool, options ResponseFallbackConversionOptions) error {
 	toolOutputImages := 0
 	for _, raw := range input {
 		item, ok := raw.(map[string]any)
@@ -56,7 +58,7 @@ func ValidateResponseAPIFallbackFidelity(input []any, allowReferences bool, nati
 				// Image-bearing outputs (Codex view_image and similar) are lowered
 				// as images, so they are validated like user-message content and
 				// bounded; every other output shape keeps its stringification.
-				images, err := validateResponseFallbackToolOutput(responseToolOutputValue(item))
+				images, err := validateResponseFallbackToolOutput(responseToolOutputValue(item), options.ClaudeContent)
 				if err != nil {
 					return err
 				}
@@ -86,7 +88,7 @@ func ValidateResponseAPIFallbackFidelity(input []any, allowReferences bool, nati
 				return errors.Wrap(ErrResponseFallbackNotRepresentable, "unresolved item reference")
 			}
 		case "", "message":
-			if err := validateResponseFallbackContent(item["content"], nativeMedia...); err != nil {
+			if err := validateResponseFallbackContent(item["content"], options); err != nil {
 				return err
 			}
 		default:
@@ -96,8 +98,9 @@ func ValidateResponseAPIFallbackFidelity(input []any, allowReferences bool, nati
 	return nil
 }
 
-// validateResponseFallbackContent accepts only content the converter represents.
-func validateResponseFallbackContent(raw any, nativeMedia ...bool) error {
+// validateResponseFallbackContent accepts only content the converter represents
+// with the given provider capabilities.
+func validateResponseFallbackContent(raw any, options ResponseFallbackConversionOptions) error {
 	switch content := raw.(type) {
 	case nil, string:
 		return nil
@@ -108,6 +111,11 @@ func validateResponseFallbackContent(raw any, nativeMedia ...bool) error {
 				return errors.Wrap(ErrResponseFallbackNotRepresentable, "unsupported content part")
 			}
 			kind, _ := part["type"].(string)
+			if options.ClaudeContent {
+				if _, err := model.DecodeCacheControl(part["cache_control"]); err != nil {
+					return errors.Wrap(ErrResponseFallbackNotRepresentable, "cache_control must be an object")
+				}
+			}
 			switch kind {
 			case "", "text", "input_text", "output_text":
 				// Missing text retains the historical empty assistant/tool-call form.
@@ -130,17 +138,23 @@ func validateResponseFallbackContent(raw any, nativeMedia ...bool) error {
 					return errors.Wrap(ErrResponseFallbackNotRepresentable, "unsupported image part")
 				}
 			case "input_file", "input_video", "video_url":
-				if len(nativeMedia) > 0 && nativeMedia[0] {
+				if options.NativeMedia || (options.ClaudeContent && kind == "input_file") {
 					if _, err := (model.Message{Content: []any{part}}).ParseContentChecked(); err != nil {
-						return errors.Wrap(ErrResponseFallbackNotRepresentable, "invalid native media part")
+						return errors.Wrap(ErrResponseFallbackNotRepresentable, "invalid media part")
 					}
 					continue
+				}
+				if options.ClaudeContent {
+					return errors.Wrap(ErrResponseFallbackNotRepresentable, "video is not supported by Claude models")
 				}
 				// The shared Chat content model uses a legacy flat file shape,
 				// not the nested Chat file protocol. Do not dispatch invalid
 				// wire data or infer a provider-uploaded file's type here.
 				return errors.Wrap(ErrResponseFallbackNotRepresentable, "file inputs require native Responses support")
 			case "input_audio":
+				if options.ClaudeContent {
+					return errors.Wrap(ErrResponseFallbackNotRepresentable, "input_audio is not supported by Claude models")
+				}
 				audio, ok := part["input_audio"].(map[string]any)
 				if !ok {
 					return errors.Wrap(ErrResponseFallbackNotRepresentable, "unsupported audio part")

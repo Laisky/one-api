@@ -216,10 +216,10 @@ func sameAbilityUpstream(before, after *Channel) bool {
 }
 
 // gatewayOnlyChannelConfigKeys are ChannelConfig JSON keys that configure one-api
-// itself (tool policy, endpoint advertisement), not which upstream account or
+// itself (tool policy, endpoint advertisement, webhook verification), not which upstream account or
 // endpoint is called. Every other key, including ones added later, counts as
 // upstream identity, so an unknown change errs toward restarting the cooldown.
-var gatewayOnlyChannelConfigKeys = []string{"tooling", "mcp_tool_blacklist", "supported_endpoints"}
+var gatewayOnlyChannelConfigKeys = []string{"tooling", "mcp_tool_blacklist", "supported_endpoints", channelLiveWebhookSecretKey}
 
 // sameUpstreamConfig reports whether two channel config JSON documents describe
 // the same upstream: they are equal after dropping gatewayOnlyChannelConfigKeys

@@ -47,7 +47,11 @@ func estimateClaudeCountTokens(c *gin.Context, request *ClaudeMessagesRequest, r
 // Return values:
 //   - error: the first unsupported input, or nil.
 func validateClaudeCountTokensLocalInput(request *ClaudeMessagesRequest, raw []byte) error {
-	uses, unknown, err := collectClaudeServerCapabilities(raw)
+	declared, err := readClaudeDeclarations(raw)
+	if err != nil {
+		return errors.Wrap(err, "invalid tool declaration")
+	}
+	uses, unknown, err := collectClaudeServerCapabilities(declared)
 	if err != nil {
 		return errors.Wrap(err, "invalid tool declaration")
 	}

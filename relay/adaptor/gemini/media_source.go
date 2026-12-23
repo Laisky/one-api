@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"cmp"
 	"encoding/base64"
 	stderrors "errors"
 	"io"
@@ -53,64 +54,89 @@ func prepareNativeMediaSource(source nativeMediaSource) (Part, string, int64, er
 	if (source.URI == "") == (source.Data == "") {
 		return Part{}, "", 0, errors.WithStack(errMediaSourceCount)
 	}
-	mediaType, err := normalizeNativeMIME(source.MIMEType)
+	mediaType, err := source.expandDataURI()
 	if err != nil {
 		return Part{}, "", 0, err
 	}
-	data := source.Data
-	uri := source.URI
-	if strings.HasPrefix(data, "data:") {
-		uri, data = data, ""
-	}
-	if strings.HasPrefix(uri, "data:") {
-		header, payload, ok := strings.Cut(strings.TrimPrefix(uri, "data:"), ",")
-		if !ok || !strings.HasSuffix(header, ";base64") {
-			return Part{}, "", 0, errors.WithStack(errMediaDataURINotBase64)
-		}
-		declaredType, err := normalizeNativeMIME(strings.TrimSuffix(header, ";base64"))
-		if err != nil || declaredType == "" {
-			return Part{}, "", 0, errors.WithStack(errMediaDataURIMIMEInvalid)
-		}
-		if mediaType != "" && mediaType != declaredType {
-			return Part{}, "", 0, errors.WithStack(errMediaMIMEConflict)
-		}
-		mediaType, data, uri = declaredType, payload, ""
-	}
 	if mediaType == "" {
-		name := source.Filename
-		if name == "" && uri != "" {
-			if u, err := url.Parse(uri); err == nil {
-				name = u.Path
-			}
-		}
-		mediaType = nativeMIMEFromFilename(name)
+		mediaType = nativeMIMEFromFilename(source.name())
 	}
 	kind := nativeMIMEKind(mediaType)
 	if kind == "" || (source.Kind != "" && source.Kind != kind) {
 		return Part{}, "", 0, errors.WithStack(errMediaMIMEUnsupported)
 	}
-	if uri != "" {
-		if err := validatePublicMediaURI(uri); err != nil {
+	if source.URI != "" {
+		if err := validatePublicMediaURI(source.URI); err != nil {
 			return Part{}, "", 0, err
 		}
-		return Part{FileData: &FileData{MimeType: mediaType, FileURI: uri}}, kind, 0, nil
+		return Part{FileData: &FileData{MimeType: mediaType, FileURI: source.URI}}, kind, 0, nil
 	}
+	size, err := inlineMediaSize(mediaType, source.Data)
+	if err != nil {
+		return Part{}, "", 0, err
+	}
+	return Part{InlineData: &InlineData{MimeType: mediaType, Data: source.Data}}, kind, size, nil
+}
+
+// expandDataURI replaces a data URI, which either field may hold, by its base64
+// payload. It returns the normalized MIME type that the caller or the data URI
+// declares, empty when neither does, or an error when the two disagree.
+func (s *nativeMediaSource) expandDataURI() (string, error) {
+	mediaType, err := normalizeNativeMIME(s.MIMEType)
+	if err != nil {
+		return "", err
+	}
+	encoded, ok := strings.CutPrefix(cmp.Or(s.URI, s.Data), "data:")
+	if !ok {
+		return mediaType, nil
+	}
+	header, payload, hasPayload := strings.Cut(encoded, ",")
+	declared, isBase64 := strings.CutSuffix(header, ";base64")
+	if !hasPayload || !isBase64 {
+		return "", errors.WithStack(errMediaDataURINotBase64)
+	}
+	declaredType, err := normalizeNativeMIME(declared)
+	if err != nil || declaredType == "" {
+		return "", errors.WithStack(errMediaDataURIMIMEInvalid)
+	}
+	if mediaType != "" && mediaType != declaredType {
+		return "", errors.WithStack(errMediaMIMEConflict)
+	}
+	s.URI, s.Data = "", payload
+	return declaredType, nil
+}
+
+// name returns the filename that may tell the MIME type: the declared one, or
+// the path of a reference.
+func (s nativeMediaSource) name() string {
+	if s.Filename == "" && s.URI != "" {
+		if u, err := url.Parse(s.URI); err == nil {
+			return u.Path
+		}
+	}
+	return s.Filename
+}
+
+// inlineMediaSize validates a base64 payload without keeping its bytes.
+// Parameters: mediaType selects the limit, and data is the payload. Returns the
+// decoded byte count, or an error for an invalid, empty or oversized payload.
+func inlineMediaSize(mediaType, data string) (int64, error) {
 	limit := nativeInlineMediaLimit
 	if mediaType == "application/pdf" {
 		limit = 50_000_000
 	}
 	if int64(len(data)) > (limit+2)/3*4 {
-		return Part{}, "", 0, errors.WithStack(errInlineMediaTooLargeUseReference)
+		return 0, errors.WithStack(errInlineMediaTooLargeUseReference)
 	}
 	decoder := base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(data))
 	n, err := io.Copy(io.Discard, io.LimitReader(decoder, limit+1))
 	if err != nil || n == 0 {
-		return Part{}, "", 0, errors.WithStack(errMediaDataInvalidBase64)
+		return 0, errors.WithStack(errMediaDataInvalidBase64)
 	}
 	if n > limit {
-		return Part{}, "", 0, errors.WithStack(errInlineMediaTooLarge)
+		return 0, errors.WithStack(errInlineMediaTooLarge)
 	}
-	return Part{InlineData: &InlineData{MimeType: mediaType, Data: data}}, kind, n, nil
+	return n, nil
 }
 
 // normalizeNativeMIME normalizes an explicit type without accepting parameters.
@@ -147,54 +173,38 @@ func nativeMIMEKind(typ string) string {
 	}
 }
 
-// nativeMIMEFromFilename uses a deterministic allowlist, not an OS MIME registry.
+// nativeMIMEByExtension is a deterministic allowlist, not an OS MIME registry.
+var nativeMIMEByExtension = map[string]string{
+	".mp4":  "video/mp4",
+	".mpeg": "video/mpeg",
+	".mpg":  "video/mpeg",
+	".mov":  "video/quicktime",
+	".avi":  "video/x-msvideo",
+	".flv":  "video/x-flv",
+	".webm": "video/webm",
+	".wmv":  "video/x-ms-wmv",
+	".3gp":  "video/3gpp",
+	".pdf":  "application/pdf",
+	".wav":  "audio/wav",
+	".mp3":  "audio/mpeg",
+	".m4a":  "audio/mp4",
+	".aac":  "audio/aac",
+	".flac": "audio/flac",
+	".ogg":  "audio/ogg",
+	".aif":  "audio/aiff",
+	".aiff": "audio/aiff",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".webp": "image/webp",
+	".heic": "image/heic",
+	".heif": "image/heif",
+}
+
+// nativeMIMEFromFilename returns the allowlisted MIME type of a filename or URL
+// path, or an empty string for an unknown extension.
 func nativeMIMEFromFilename(name string) string {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".mp4":
-		return "video/mp4"
-	case ".mpeg", ".mpg":
-		return "video/mpeg"
-	case ".mov":
-		return "video/quicktime"
-	case ".avi":
-		return "video/x-msvideo"
-	case ".flv":
-		return "video/x-flv"
-	case ".webm":
-		return "video/webm"
-	case ".wmv":
-		return "video/x-ms-wmv"
-	case ".3gp":
-		return "video/3gpp"
-	case ".pdf":
-		return "application/pdf"
-	case ".wav":
-		return "audio/wav"
-	case ".mp3":
-		return "audio/mpeg"
-	case ".m4a":
-		return "audio/mp4"
-	case ".aac":
-		return "audio/aac"
-	case ".flac":
-		return "audio/flac"
-	case ".ogg":
-		return "audio/ogg"
-	case ".aif", ".aiff":
-		return "audio/aiff"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".png":
-		return "image/png"
-	case ".webp":
-		return "image/webp"
-	case ".heic":
-		return "image/heic"
-	case ".heif":
-		return "image/heif"
-	default:
-		return ""
-	}
+	return nativeMIMEByExtension[strings.ToLower(path.Ext(name))]
 }
 
 // validatePublicMediaURI accepts only credential-free public HTTPS references.

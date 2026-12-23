@@ -135,7 +135,7 @@ func runLiveSetupGuardScenario(ctx context.Context, logger glog.Logger, wsBase s
 			"generationConfig": map[string]any{"responseModalities": []string{"TEXT"}},
 		}}},
 		{"unsupported_field", map[string]any{"setup": map[string]any{
-			"model": "models/" + opts.model, "sessionResumption": map[string]any{},
+			"model": "models/" + opts.model, "undocumentedField": map[string]any{},
 		}}},
 		{"not_setup_first", map[string]any{"realtimeInput": map[string]any{"text": opts.prompt}}},
 	}

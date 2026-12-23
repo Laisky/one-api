@@ -147,7 +147,7 @@ func TestPR421NativePricingDisplay(t *testing.T) {
 // TestPR421FreePerCallWindowJSON verifies that zero survives the actual overlay
 // response type, so a free dated tariff can be distinguished from no override.
 func TestPR421FreePerCallWindowJSON(t *testing.T) {
-	result := buildTimeWindowOverlayDisplayWithBase(adaptorpkg.ModelConfig{PerCall: &adaptorpkg.PerCallPricingConfig{}}, 0, 0, func(v float64) float64 { return v })
+	result := buildTimeWindowOverlayDisplay(adaptorpkg.ModelConfig{PerCall: &adaptorpkg.PerCallPricingConfig{}}, adaptorpkg.ModelConfig{}, 0, func(v float64) float64 { return v })
 	body, err := json.Marshal(result)
 	require.NoError(t, err)
 	var fields map[string]json.RawMessage

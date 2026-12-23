@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -26,11 +27,14 @@ type UserRequestCost struct {
 	UserID      int     `json:"-"`
 	UserUUID    *string `json:"user_uuid" gorm:"type:char(36);column:user_uuid;index"`
 	// Enforce uniqueness to avoid duplicate rows for the same request
-	RequestID string  `json:"request_id" gorm:"size:32;uniqueIndex"` // size must match RequestIDMaxLen
-	Quota     int64   `json:"quota"`
-	CostUSD   float64 `json:"cost_usd" gorm:"-"`
-	CreatedAt int64   `json:"created_at" gorm:"bigint;autoCreateTime:milli"`
-	UpdatedAt int64   `json:"updated_at" gorm:"bigint;autoUpdateTime:milli"`
+	RequestID string `json:"request_id" gorm:"size:32;uniqueIndex"` // size must match RequestIDMaxLen
+	Quota     int64  `json:"quota"`
+	// CarriedQuota is the part of Quota that earlier attempts of the request were
+	// charged for; a later attempt adds its own cost to it.
+	CarriedQuota int64   `json:"-" gorm:"not null;default:0"`
+	CostUSD      float64 `json:"cost_usd" gorm:"-"`
+	CreatedAt    int64   `json:"created_at" gorm:"bigint;autoCreateTime:milli"`
+	UpdatedAt    int64   `json:"updated_at" gorm:"bigint;autoUpdateTime:milli"`
 }
 
 // NewUserRequestCost create a new UserRequestCost
@@ -58,8 +62,11 @@ func (docu *UserRequestCost) Insert() error {
 	return errors.Wrap(err, "failed to insert UserRequestCost")
 }
 
-// UpdateUserRequestCostQuotaByRequestID updates the quota for an existing request-cost record by request_id.
-// If the record does not exist, it will create a new one with the provided userID and quota.
+// UpdateUserRequestCostQuotaByRequestID records quota as the cost of the current attempt
+// of a request. The stored cost is that amount plus what CarryUserRequestCost kept from
+// earlier attempts, so repeating the call changes nothing. Parameters: userID owns the
+// request, requestID identifies it and quota is the attempt's cost. A missing record is
+// created. It returns a wrapped error when the cost was not stored.
 func UpdateUserRequestCostQuotaByRequestID(userID int, requestID string, quota int64) error {
 	if requestID == "" {
 		return errors.New("request id is empty")
@@ -77,7 +84,7 @@ func UpdateUserRequestCostQuotaByRequestID(userID int, requestID string, quota i
 	tx := DB.Model(&UserRequestCost{}).
 		Where("request_id = ?", requestID).
 		Updates(map[string]any{
-			"quota":     quota,
+			"quota":     gorm.Expr("carried_quota + ?", quota),
 			"revision":  gorm.Expr("revision + 1"),
 			"user_uuid": userUUID,
 		})
@@ -96,16 +103,31 @@ func UpdateUserRequestCostQuotaByRequestID(userID int, requestID string, quota i
 		RequestID:   requestID,
 		Quota:       quota,
 	}
-	if err := DB.Create(docu).Error; err == nil {
+	createErr := DB.Create(docu).Error
+	if createErr == nil {
 		return nil
 	}
 	// If create failed (possibly due to unique race), retry update once
-	if err2 := DB.Model(&UserRequestCost{}).
+	retry := DB.Model(&UserRequestCost{}).
 		Where("request_id = ?", requestID).
-		Updates(map[string]any{"quota": quota, "revision": gorm.Expr("revision + 1")}).Error; err2 != nil {
-		return errors.Wrap(err2, "failed to update UserRequestCost quota after create race")
+		Updates(map[string]any{"quota": gorm.Expr("carried_quota + ?", quota), "revision": gorm.Expr("revision + 1")})
+	if retry.Error != nil {
+		return errors.Wrap(errors.Join(createErr, retry.Error), "failed to update UserRequestCost quota after create race")
+	}
+	if retry.RowsAffected == 0 {
+		return errors.Wrap(createErr, "failed to create UserRequestCost")
 	}
 	return nil
+}
+
+// CarryUserRequestCost keeps the cost recorded for requestID so far when a later attempt
+// of the same request records its own. Repeating the call changes nothing. Parameters:
+// ctx bounds the write and requestID identifies the request. It returns a wrapped
+// database error; a request without a record has nothing to keep.
+func CarryUserRequestCost(ctx context.Context, requestID string) error {
+	return errors.Wrap(DB.WithContext(ctx).Model(&UserRequestCost{}).Where("request_id = ?", requestID).
+		Updates(map[string]any{"carried_quota": gorm.Expr("quota"), "revision": gorm.Expr("revision + 1")}).Error,
+		"carry request cost to the next attempt")
 }
 
 // lookupUserUUIDIfAvailable returns a user's UUID when the users table and row are available.

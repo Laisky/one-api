@@ -38,6 +38,22 @@ func newLiveToolCoverage(blocking map[string]bool) *liveToolCoverage {
 	return &liveToolCoverage{blocking: blocking}
 }
 
+// redeclare applies a tool update of the caller. Parameters: blocking lists the functions
+// that the new declarations make the provider wait for. Returns: none. A function that
+// was not blocking before is never assumed to be, because a running call may still follow
+// the old declaration.
+func (c *liveToolCoverage) redeclare(blocking map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kept := make(map[string]bool, len(blocking))
+	for name := range c.blocking {
+		if blocking[name] {
+			kept[name] = true
+		}
+	}
+	c.blocking = kept
+}
+
 // currentTurn returns the sequence assigned to calls of the open turn.
 // Parameters: none. Returns: the turn sequence.
 func (c *liveToolCoverage) currentTurn() int64 {

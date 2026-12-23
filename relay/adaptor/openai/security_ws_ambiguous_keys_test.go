@@ -3,7 +3,6 @@ package openai
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -86,19 +85,6 @@ func TestSecurityWSModelGuardsRejectAmbiguousKeys(t *testing.T) {
 		t.Run("response-create/"+name, func(t *testing.T) {
 			out, err := enforceResponseCreateModel([]byte(frame), "gpt-4o-mini", "gpt-4o-mini")
 			require.ErrorIs(t, err, ErrModelSwitchDenied, "forwarded=%s", out)
-		})
-	}
-
-	meta := &rmeta.Meta{OriginModelName: "gpt-4o-realtime-preview", ActualModelName: "gpt-4o-realtime-preview"}
-	for name, body := range map[string]string{
-		"exact-duplicate": `{"model":"gpt-realtime-2","model":"gpt-4o-realtime-preview"}`,
-		"case-folded":     `{"model":"gpt-4o-realtime-preview","Model":"gpt-realtime-2"}`,
-	} {
-		t.Run("realtime-sessions/"+name, func(t *testing.T) {
-			out, bizErr := enforceRealtimeSessionsBodyModel([]byte(body), meta)
-			require.NotNil(t, bizErr, "forwarded=%s", out)
-			require.Equal(t, http.StatusBadRequest, bizErr.StatusCode)
-			require.Nil(t, out)
 		})
 	}
 

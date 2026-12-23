@@ -1,16 +1,19 @@
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { formatTierThreshold } from './tier-threshold';
+import { formatCompactNumber } from '@/lib/number-format';
 import { AudioTariffDetails } from './AudioTariffDetails';
 import { CurrentTariffNotice } from './CurrentTariffNotice';
+import { isDurationOnlyTariff } from './duration-pricing';
+import { DurationRateCells } from './DurationRateCells';
 import { applyDisplayTariff, selectEffectiveTariff } from './effective-tariff';
 import type { ModelDisplayData } from './ModelPricingModal';
 import { ModelPricingWindows } from './ModelPricingWindows';
 import { PerPagePricingSection } from './PerPagePricing';
-import { formatUsd, formatUsdRaw, type TrFn } from './pricing-format';
-import { PriceCell, PriceGrid, PricingSection } from './PricingPrimitives';
+import { ModelProcessingTiers, RegionalProcessing } from './ModelProcessingTiers';
+import { formatUsdRaw, type TrFn } from './pricing-format';
+import { PriceCell, PriceGrid, PricingSection, SimpleMultiplierTable } from './PricingPrimitives';
+import { TierPriceTable } from './TierPriceTable';
 import { useTimeWindowSnapshot } from './use-time-window-snapshot';
-import { TierEmbeddingPrices } from './TierEmbeddingPrices';
 
 /**
  * PricingContent renders the pricing sections and model metadata of one model.
@@ -38,9 +41,8 @@ export function PricingContent({
   const hasCache =
     (data.cached_input_price !== undefined && data.cached_input_price !== data.input_price) ||
     (data.cache_write_5m_price !== undefined && data.cache_write_5m_price > 0) ||
-    (data.cache_write_1h_price !== undefined && data.cache_write_1h_price > 0);
-  const hasTierCacheWrite5m = data.tiers?.some((tier) => (tier.cache_write_5m_price ?? 0) > 0);
-  const hasTierCacheWrite1h = data.tiers?.some((tier) => (tier.cache_write_1h_price ?? 0) > 0);
+    (data.cache_write_1h_price !== undefined && data.cache_write_1h_price > 0) ||
+    (data.cache_write_12h_price !== undefined && data.cache_write_12h_price > 0);
   const hasMetadata =
     (data.description && data.description.trim().length > 0) ||
     (data.context_length !== undefined && data.context_length > 0) ||
@@ -55,9 +57,6 @@ export function PricingContent({
     (data.supported_features && data.supported_features.length > 0) ||
     (data.supported_sampling_parameters && data.supported_sampling_parameters.length > 0) ||
     (data.supported_reasoning_efforts && data.supported_reasoning_efforts.length > 0);
-  const tiersHaveCacheRead = Boolean(data.tiers?.some((t) => t.cached_input_price && t.cached_input_price > 0));
-  // Tiers can reprice embedding modalities above their thresholds; each row then carries its complete block.
-  const tiersHaveEmbedding = Boolean(data.tiers?.some((t) => t.embedding_pricing));
 
   return (
     <div className="space-y-5">
@@ -164,8 +163,8 @@ export function PricingContent({
 
       <CurrentTariffNotice selection={tariffSelection} tr={tr} />
 
-      {/* Text token pricing — hidden for flat per-call and per-page billing models */}
-      {!data.per_call_pricing && !data.per_page_pricing && (
+      {/* Text token pricing — hidden for flat per-call, per-page and duration-only billing models */}
+      {!data.per_call_pricing && !data.per_page_pricing && !isDurationOnlyTariff(data) && (
         <PricingSection title={tr('text_tokens', 'Text Token Pricing')} icon="text">
           <PriceGrid>
             <PriceCell label={tr('input', 'Input')} sublabel={tr('per_1m', 'per 1M tokens')} value={data.input_price} tr={tr} />
@@ -232,6 +231,14 @@ export function PricingContent({
                 tr={tr}
               />
             )}
+            {data.cache_write_12h_price !== undefined && data.cache_write_12h_price > 0 && (
+              <PriceCell
+                label={tr('cache_write_12h', '12-hour Cache Write')}
+                sublabel={tr('per_1m', 'per 1M tokens')}
+                value={data.cache_write_12h_price}
+                tr={tr}
+              />
+            )}
           </PriceGrid>
         </PricingSection>
       )}
@@ -248,82 +255,18 @@ export function PricingContent({
       {/* Tiered pricing */}
       {data.tiers && data.tiers.length > 0 && (
         <PricingSection title={tr('tiered_pricing', 'Tiered Pricing')} icon="tiers">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-muted-foreground">
-                  <th className="text-left py-2 pr-3 font-medium">{tr('tier_threshold', 'Threshold')}</th>
-                  <th className="text-left py-2 px-3 font-medium">{tr('input', 'Input')}</th>
-                  <th className="text-left py-2 px-3 font-medium">{tr('output', 'Output')}</th>
-                  {tiersHaveCacheRead && <th className="text-left py-2 pl-3 font-medium">{tr('cached_read', 'Cache Read')}</th>}
-                  {hasTierCacheWrite5m && <th className="text-left py-2 px-3 font-medium">{tr('cache_write_5m', '5-min Cache Write')}</th>}
-                  {hasTierCacheWrite1h && <th className="text-left py-2 px-3 font-medium">{tr('cache_write_1h', '1-hour Cache Write')}</th>}
-                  {tiersHaveEmbedding && <th className="text-left py-2 pl-3 font-medium">{tr('tier_embedding', 'Embedding')}</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {/* Base tier */}
-                <tr className="border-b border-dashed">
-                  <td className="py-2 pr-3">
-                    <Badge variant="secondary" className="text-xs">
-                      {tr('base_tier', 'Base')}
-                    </Badge>
-                  </td>
-                  <td className="py-2 px-3 font-mono text-sm">{formatUsd(data.input_price)}</td>
-                  <td className="py-2 px-3 font-mono text-sm">{formatUsd(data.output_price)}</td>
-                  {tiersHaveCacheRead && (
-                    <td className="py-2 pl-3 font-mono text-sm">{formatUsd(data.cached_input_price ?? data.input_price)}</td>
-                  )}
-                  {hasTierCacheWrite5m && (
-                    <td className="py-2 px-3 font-mono">
-                      {data.cache_write_5m_price === undefined ? '-' : formatUsd(data.cache_write_5m_price)}
-                    </td>
-                  )}
-                  {hasTierCacheWrite1h && (
-                    <td className="py-2 px-3 font-mono">
-                      {data.cache_write_1h_price === undefined ? '-' : formatUsd(data.cache_write_1h_price)}
-                    </td>
-                  )}
-                  {tiersHaveEmbedding && (
-                    <td className="py-2 pl-3 font-mono text-sm">
-                      <TierEmbeddingPrices pricing={data.embedding_pricing} reference={data.embedding_pricing} tr={tr} />
-                    </td>
-                  )}
-                </tr>
-                {data.tiers.map((tier, i) => (
-                  <tr key={i} className="border-b border-dashed last:border-0">
-                    <td className="py-2 pr-3">
-                      <Badge variant="outline" className="text-xs">
-                        {formatTierThreshold(tier, tr('input', 'Input'), tr('output', 'Output'))}
-                      </Badge>
-                    </td>
-                    <td className="py-2 px-3 font-mono text-sm">{formatUsd(tier.input_price)}</td>
-                    <td className="py-2 px-3 font-mono text-sm">{formatUsd(tier.output_price)}</td>
-                    {tiersHaveCacheRead && (
-                      <td className="py-2 pl-3 font-mono text-sm">{tier.cached_input_price ? formatUsd(tier.cached_input_price) : '-'}</td>
-                    )}
-                    {hasTierCacheWrite5m && (
-                      <td className="py-2 px-3 font-mono">
-                        {tier.cache_write_5m_price === undefined ? '-' : formatUsd(tier.cache_write_5m_price)}
-                      </td>
-                    )}
-                    {hasTierCacheWrite1h && (
-                      <td className="py-2 px-3 font-mono">
-                        {tier.cache_write_1h_price === undefined ? '-' : formatUsd(tier.cache_write_1h_price)}
-                      </td>
-                    )}
-                    {tiersHaveEmbedding && (
-                      <td className="py-2 pl-3 font-mono text-sm">
-                        <TierEmbeddingPrices pricing={tier.embedding_pricing} reference={data.embedding_pricing} tr={tr} />
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TierPriceTable base={data} tiers={data.tiers} caption={tr('tiered_pricing', 'Tiered Pricing')} tr={tr} />
         </PricingSection>
       )}
+
+      <ModelProcessingTiers tiers={data.service_tiers} tr={tr} locale={locale} />
+
+      {/* Location facts belong to the channel and model, so a window tariff that omits them keeps the server's top-level ones. */}
+      <RegionalProcessing
+        residencyMultiplier={data.residency_multiplier ?? source.residency_multiplier}
+        geoMultipliers={data.geo_multipliers ?? source.geo_multipliers}
+        tr={tr}
+      />
 
       {/* Image pricing */}
       {data.image_pricing && (
@@ -447,21 +390,13 @@ export function PricingContent({
         <PricingSection title={tr('audio_pricing', 'Audio Pricing')} icon="audio">
           <PriceGrid>
             <AudioTariffDetails pricing={data.audio_pricing} />
-            {data.audio_pricing.usd_per_second !== undefined && data.audio_pricing.usd_per_second > 0 && (
-              <PriceCell
-                label={tr('base_rate', 'Base Rate')}
-                sublabel={tr('per_second', 'per second')}
-                value={data.audio_pricing.usd_per_second}
-                tr={tr}
-                raw
-              />
-            )}
+            <DurationRateCells pricing={data.audio_pricing} tr={tr} />
             {data.audio_pricing.prompt_token_ratio !== undefined && data.audio_pricing.prompt_token_ratio > 0 && (
               <div className="rounded-lg border bg-muted/30 p-3">
                 <div className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
                   {tr('prompt_ratio', 'Prompt Ratio')}
                 </div>
-                <div className="mt-1 text-lg font-semibold tabular-nums">{fmtNum(data.audio_pricing.prompt_token_ratio)}x</div>
+                <div className="mt-1 text-lg font-semibold tabular-nums">{formatCompactNumber(data.audio_pricing.prompt_token_ratio)}x</div>
               </div>
             )}
             {data.audio_pricing.completion_token_ratio !== undefined && data.audio_pricing.completion_token_ratio > 0 && (
@@ -469,7 +404,9 @@ export function PricingContent({
                 <div className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
                   {tr('completion_ratio', 'Completion Ratio')}
                 </div>
-                <div className="mt-1 text-lg font-semibold tabular-nums">{fmtNum(data.audio_pricing.completion_token_ratio)}x</div>
+                <div className="mt-1 text-lg font-semibold tabular-nums">
+                  {formatCompactNumber(data.audio_pricing.completion_token_ratio)}x
+                </div>
               </div>
             )}
           </PriceGrid>
@@ -477,12 +414,12 @@ export function PricingContent({
             <div className="mt-2 flex flex-wrap gap-2">
               {data.audio_pricing.prompt_tokens_per_second !== undefined && data.audio_pricing.prompt_tokens_per_second > 0 && (
                 <Badge variant="outline" className="text-xs">
-                  {tr('prompt_tps', 'Prompt')}: {fmtNum(data.audio_pricing.prompt_tokens_per_second)} tok/s
+                  {tr('prompt_tps', 'Prompt')}: {formatCompactNumber(data.audio_pricing.prompt_tokens_per_second)} tok/s
                 </Badge>
               )}
               {data.audio_pricing.completion_tokens_per_second !== undefined && data.audio_pricing.completion_tokens_per_second > 0 && (
                 <Badge variant="outline" className="text-xs">
-                  {tr('completion_tps', 'Completion')}: {fmtNum(data.audio_pricing.completion_tokens_per_second)} tok/s
+                  {tr('completion_tps', 'Completion')}: {formatCompactNumber(data.audio_pricing.completion_tokens_per_second)} tok/s
                 </Badge>
               )}
             </div>
@@ -630,8 +567,8 @@ function MultiplierMatrix({
                   <td key={s} className="text-center py-2 px-2 font-mono text-sm">
                     {multiplier !== undefined ? (
                       <div>
-                        <div>{price !== undefined ? formatUsdRaw(price) : `${fmtNum(multiplier)}x`}</div>
-                        {multiplier !== 1 && <div className="text-[10px] text-muted-foreground">{fmtNum(multiplier)}x</div>}
+                        <div>{price !== undefined ? formatUsdRaw(price) : `${formatCompactNumber(multiplier)}x`}</div>
+                        {multiplier !== 1 && <div className="text-[10px] text-muted-foreground">{formatCompactNumber(multiplier)}x</div>}
                       </div>
                     ) : (
                       <span className="text-muted-foreground">-</span>
@@ -647,52 +584,7 @@ function MultiplierMatrix({
   );
 }
 
-function SimpleMultiplierTable({
-  data,
-  basePrice,
-  label,
-  tr,
-  unit: _unit,
-}: {
-  data: Record<string, number>;
-  basePrice?: number;
-  label: string;
-  tr: TrFn;
-  unit?: string;
-}) {
-  const entries = Object.entries(data).sort(([, a], [, b]) => a - b);
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-muted-foreground">
-            <th className="text-left py-1.5 pr-3 font-medium">{label}</th>
-            <th className="text-right py-1.5 px-3 font-medium">{tr('multiplier', 'Multiplier')}</th>
-            {basePrice !== undefined && basePrice > 0 && <th className="text-right py-1.5 pl-3 font-medium">{tr('price', 'Price')}</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map(([key, multiplier]) => (
-            <tr key={key} className="border-b border-dashed last:border-0">
-              <td className="py-1.5 pr-3 font-mono text-xs">{key}</td>
-              <td className="text-right py-1.5 px-3 font-mono text-sm">{fmtNum(multiplier)}x</td>
-              {basePrice !== undefined && basePrice > 0 && (
-                <td className="text-right py-1.5 pl-3 font-mono text-sm">{formatUsdRaw(basePrice * multiplier)}</td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 // ---- Formatting helpers ----
-
-/** Round any number to at most 4 decimal places, stripping trailing zeros. */
-function fmtNum(n: number): string {
-  return parseFloat(n.toFixed(4)).toString();
-}
 
 function formatTokenCountFull(count: number): string {
   return count.toLocaleString();

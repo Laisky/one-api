@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,4 +50,33 @@ func TestUpdateUserRequestCostQuotaByRequestID_AllowsZeroQuotaRecords(t *testing
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), cost.Quota)
 	assert.Equal(t, userID, cost.UserID)
+}
+
+// TestCarryUserRequestCostKeepsEarlierAttempts verifies that the cost of a charged
+// attempt survives the provisional, repeated and zero writes of the attempt after it.
+func TestCarryUserRequestCostKeepsEarlierAttempts(t *testing.T) {
+	originalDB, originalUsingSQLite := DB, common.UsingSQLite.Load()
+	DB = setupCostTestDB(t)
+	common.UsingSQLite.Store(true)
+	t.Cleanup(func() {
+		DB = originalDB
+		common.UsingSQLite.Store(originalUsingSQLite)
+	})
+	requireCost := func(want int64) {
+		t.Helper()
+		cost, err := GetCostByRequestId("carried-request")
+		require.NoError(t, err)
+		require.Equal(t, want, cost.Quota)
+	}
+
+	require.NoError(t, CarryUserRequestCost(context.Background(), "carried-request"), "nothing is recorded yet")
+	require.NoError(t, UpdateUserRequestCostQuotaByRequestID(7, "carried-request", 100))
+	for range 2 { // a repeated call must not add the cost again
+		require.NoError(t, CarryUserRequestCost(context.Background(), "carried-request"))
+		requireCost(100)
+	}
+	for _, next := range []int64{40, 15, 15, 0} {
+		require.NoError(t, UpdateUserRequestCostQuotaByRequestID(7, "carried-request", next))
+		requireCost(100 + next)
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -64,6 +65,9 @@ type ResponseFallbackToolCatalog struct {
 	byFlat             map[string]ResponseFallbackToolBinding
 	byIdentity         map[responseToolIdentity]string
 	tools              []model.Tool
+	// toolsets are the declared tools without a name of their own, whose members Claude
+	// calls within the family that their type begins with.
+	toolsets []string
 	// discovery caches the decoded discovery items of the request input the
 	// catalog was built from, so history lowering need not decode them again.
 	discovery         []ResponseToolSearchInputItem
@@ -181,7 +185,8 @@ func (c *ResponseFallbackToolCatalog) SearchFlatName() string {
 
 // addTools flattens one catalog. allowSearch admits a client tool_search
 // definition at this catalog's root. Hosted or gateway-managed root tools keep
-// their historical fallback behavior and are not added here.
+// their historical fallback behavior and are not added here, except the tools that
+// Anthropic defines.
 func (c *ResponseFallbackToolCatalog) addTools(tools []ResponseAPITool, allowSearch bool) error {
 	for _, tool := range tools {
 		switch strings.ToLower(strings.TrimSpace(tool.Type)) {
@@ -197,23 +202,66 @@ func (c *ResponseFallbackToolCatalog) addTools(tools []ResponseAPITool, allowSea
 			if !allowSearch || !strings.EqualFold(strings.TrimSpace(tool.Execution), "client") {
 				return errors.Wrap(ErrResponseFallbackNotRepresentable, "only a root client-executed tool_search can be emulated")
 			}
-			if err := c.register(responseToolIdentity{search: true}, ResponseFallbackToolSearch, responseSearchToolToChat(tool, c.preserveJSONSchema)); err != nil {
+			search := responseSearchToolToChat(tool, c.preserveJSONSchema)
+			search.CacheControl = tool.CacheControl
+			if err := c.register(responseToolIdentity{search: true}, ResponseFallbackToolSearch, search); err != nil {
 				return err
 			}
 		default:
 			// web_search, mcp and other hosted tools retain their existing
 			// fallback handling outside the local catalog.
+			if err := c.addClaudeTool(tool); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// addNamespace flattens every function/custom child of one namespace group.
+// addClaudeTool adds a tool whose type Anthropic defines, as a Chat request declares it,
+// so that a Claude upstream gets the caller's definition and every other one refuses the
+// tool by its type. Hosted web searches have a conversion of their own. Parameters: tool
+// is the Responses tool; every other type is ignored. Returns: an error for a definition
+// that cannot be decoded or that exceeds the size of the catalog.
+func (c *ResponseFallbackToolCatalog) addClaudeTool(tool ResponseAPITool) error {
+	if len(tool.ClaudeDefinition) == 0 || !LowersToTypedTool(tool.Type) {
+		return nil
+	}
+	if len(c.tools) >= MaxResponseFallbackTools {
+		return errors.Wrapf(ErrResponseFallbackNotRepresentable, "fallback tool catalog exceeds %d definitions", MaxResponseFallbackTools)
+	}
+	var typed model.Tool
+	if err := json.Unmarshal(tool.ClaudeDefinition, &typed); err != nil {
+		return errors.Wrapf(err, "decode tool %q", tool.Type)
+	}
+	c.tools = append(c.tools, typed)
+	if family, _, ok := strings.Cut(strings.ToLower(strings.TrimSpace(tool.Type)), "_toolset_"); ok {
+		c.toolsets = append(c.toolsets, family)
+	}
+	return nil
+}
+
+// isToolsetCall reports whether a replayed call names a member of a declared toolset.
+// Parameters: namespace and name are those of the call. Returns: false for a function
+// that the request declares in a namespace of the same name.
+func (c *ResponseFallbackToolCatalog) isToolsetCall(namespace, name string) bool {
+	if c == nil || !slices.Contains(c.toolsets, namespace) {
+		return false
+	}
+	_, declared := c.byIdentity[responseToolIdentity{namespace: canonicalResponseNamespace(namespace), name: name}]
+	return !declared
+}
+
+// addNamespace flattens every function/custom child of one namespace group. A cache
+// breakpoint on the group ends the cached prefix after its last child.
 func (c *ResponseFallbackToolCatalog) addNamespace(group ResponseAPITool) error {
 	if !validResponseToolIdentifier(group.Name) || len(group.Tools) == 0 || len(group.Tools) > MaxResponseNamespaceTools {
 		return errors.Wrap(ErrResponseFallbackNotRepresentable, "namespace requires a valid name and 1 to 1024 tools")
 	}
-	for _, child := range group.Tools {
+	for index, child := range group.Tools {
+		if index == len(group.Tools)-1 && len(child.CacheControl) == 0 {
+			child.CacheControl = group.CacheControl
+		}
 		switch strings.ToLower(strings.TrimSpace(child.Type)) {
 		case "function", "custom":
 			if len(child.Tools) > 0 {
@@ -261,6 +309,7 @@ func (c *ResponseFallbackToolCatalog) addCallable(namespace, namespaceDescriptio
 	if chatTool == nil {
 		return nil
 	}
+	chatTool.CacheControl, chatTool.DeferLoading = tool.CacheControl, tool.DeferLoading
 	if namespaceDescription = strings.TrimSpace(namespaceDescription); namespaceDescription != "" {
 		chatTool.Function.Description = strings.TrimSpace("[" + namespaceDescription + "] " + chatTool.Function.Description)
 	}

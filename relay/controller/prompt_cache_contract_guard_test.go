@@ -51,5 +51,5 @@ func TestAdmissionOptionsComeFromPromptCacheContract(t *testing.T) {
 		})
 	}
 	require.Greater(t, checked, 50, "the check must scan the controller package")
-	require.Empty(t, violations, "build quota admission options through promptCacheContract.admissionOptions")
+	require.Empty(t, violations, "build quota admission options through promptCacheContract.quoteOptions")
 }

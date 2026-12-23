@@ -224,12 +224,13 @@ func TestSecurityResponseNormalizedBodyStripsBackground(t *testing.T) {
 // TestSecurityResponseNonTerminalReplyRetainsReservation proves an unexpected
 // queued or in-progress provider reply never synthesizes prompt-only usage that
 // releases the hold, and never commits a continuation binding for unfinished
-// work. A completed reply without usage keeps its existing reconciliation.
+// work. A completed reply without usage keeps the hold too, because only its text can
+// be counted, but it is a finished response that can be continued.
 func TestSecurityResponseNonTerminalReplyRetainsReservation(t *testing.T) {
 	for _, tc := range []struct {
 		status   string
-		retained bool
-	}{{"queued", true}, {"in_progress", true}, {"completed", false}} {
+		finished bool
+	}{{"queued", false}, {"in_progress", false}, {"completed", true}} {
 		t.Run(tc.status, func(t *testing.T) {
 			securityAdmissionSetup(t, 1_000_000)
 			store := enableStateForTest(t)
@@ -266,13 +267,12 @@ func TestSecurityResponseNonTerminalReplyRetainsReservation(t *testing.T) {
 
 			_, getErr := store.GetResponse(context.Background(), state.OwnerScope{UserID: fallbackUserID, TokenID: fallbackTokenID}, responseID)
 			t.Logf("status=%s settled_total=%d settled_delta=%d binding_committed=%v", tc.status, settled.TotalQuota, settled.QuotaDelta, getErr == nil)
-			if tc.retained {
-				require.Zero(t, settled.QuotaDelta, "a non-terminal reply must retain the full reservation")
-				require.Equal(t, true, settled.Metadata["billing_estimated"])
+			require.Zero(t, settled.QuotaDelta, "a reply without usage must retain the full reservation")
+			require.Equal(t, true, settled.Metadata["billing_estimated"])
+			if !tc.finished {
 				require.Error(t, getErr, "a non-terminal response must not become a continuation binding")
 				return
 			}
-			require.Negative(t, settled.QuotaDelta, "control: a completed reply still reconciles below the max_output hold")
 			require.NoError(t, getErr, "control: a completed response is still committed")
 		})
 	}

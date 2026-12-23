@@ -19,6 +19,10 @@ func TestIsModelsOnlySupportedByChatCompletionAPI(t *testing.T) {
 		{"o1-mini", false, "o1-mini should support Response API"},
 		{"", false, "Empty model should support Response API"},
 		{"unknown-model", false, "Unknown model should support Response API"},
+		{"gpt-audio", true, "gpt-audio is a Chat Completions model"},
+		{"gpt-audio-1.5", true, "gpt-audio-1.5 is a Chat Completions model"},
+		{"gpt-audio-mini", true, "gpt-audio-mini is a Chat Completions model"},
+		{"gpt-4o-audio-preview", true, "gpt-4o-audio-preview is a Chat Completions model"},
 	}
 
 	for _, tc := range testCases {

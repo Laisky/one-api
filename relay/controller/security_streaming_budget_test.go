@@ -51,13 +51,43 @@ func TestSecurityStreamFundsEveryObservation(t *testing.T) {
 			require.Equal(t, 35, usage.CompletionTokens)
 			// Enforcement errors must not erase the already-observed failing delta.
 			meta := &metalib.Meta{UserId: fallbackUserID, TokenId: fallbackTokenID, ChannelId: fallbackChannelID, ActualModelName: "gpt-4", OriginModelName: "gpt-4"}
-			quota := postConsumeQuota(context.Background(), usage, meta, &relaymodel.GeneralOpenAIRequest{Model: "gpt-4"}, 1, 0, charged, 1, nil, 1, false, map[string]model.ModelConfigLocal{"gpt-4": {Ratio: 1, CompletionRatio: 1}}, nil)
+			quota := postConsumeQuota(context.Background(), usage, meta, &relaymodel.GeneralOpenAIRequest{Model: "gpt-4"}, 0, charged, false, attemptPrices{modelRatio: 1, groupRatio: 1, configs: map[string]model.ModelConfigLocal{"gpt-4": {Ratio: 1, CompletionRatio: 1}}})
 			require.EqualValues(t, 35, quota)
 			require.Equal(t, balance-35, reloadUserQuota(t))
 			var token model.Token
 			require.NoError(t, model.DB.First(&token, fallbackTokenID).Error)
 			require.EqualValues(t, -15, token.RemainQuota)
 		})
+	}
+}
+
+// TestStreamDebitsEveryTokenBeyondTheReservation streams single tokens and pairs through a
+// reservation of 1000 quota and a balance of 300, at one quota per token: the debits equal the
+// excess after every observation, and the first token without funds ends the stream. A receipt
+// in the middle replaces the estimate at once. Parameter t reports failures.
+func TestStreamDebitsEveryTokenBeyondTheReservation(t *testing.T) {
+	const reserved, balance = 1000, 300
+	for _, step := range []int{1, 2} {
+		for _, receiptAt := range []int{0, 600} {
+			t.Run(fmt.Sprintf("step %d, receipt at %d", step, receiptAt), func(t *testing.T) {
+				xaiVideoSetup(t, balance, false)
+				tracker := streaming.NewQuotaTracker(streaming.QuotaTrackerParams{UserID: fallbackUserID, TokenID: fallbackTokenID, ModelName: "gpt-4", ModelRatio: 1, GroupRatio: 1,
+					PreConsumedQuota: reserved, ChannelModelConfigs: map[string]model.ModelConfigLocal{"gpt-4": {Ratio: 1, CompletionRatio: 1}}})
+				spent := 0
+				for spent < reserved+balance {
+					spent += step
+					require.NoError(t, tracker.RecordCompletionTokens(step))
+					if spent == receiptAt {
+						spent = 1100
+						tracker.UpdateFinalUsage(&relaymodel.Usage{PromptTokens: 700, CompletionTokens: 400, TotalTokens: 1100})
+						require.NoError(t, tracker.CheckAffordability())
+					}
+					require.EqualValues(t, max(spent-reserved, 0), tracker.ChargedQuota())
+				}
+				require.ErrorIs(t, tracker.RecordCompletionTokens(1), streaming.ErrQuotaExceeded)
+				require.EqualValues(t, balance, tracker.ChargedQuota())
+			})
+		}
 	}
 }
 

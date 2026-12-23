@@ -201,8 +201,9 @@ func TestAzureUnifiedChannelServesLegacyTTSAndSpeech(t *testing.T) {
 // TestAzureSpeechTransportOutcome separates a transport failure before the
 // request reached Azure Speech, which may be retried, from one after the
 // request was fully written, whose billable outcome is unknown and must never
-// be replayed. Both refund the reservation. The faults are real transport
-// faults: a closed listener and a connection hijacked and closed by the server.
+// be replayed. The first refunds the reservation and the second publishes it. The
+// faults are real transport faults: a closed listener and a connection hijacked and
+// closed by the server.
 func TestAzureSpeechTransportOutcome(t *testing.T) {
 	body := `{"model":"alias","input":"hello","voice":"alloy","response_format":"wav"}`
 
@@ -214,15 +215,18 @@ func TestAzureSpeechTransportOutcome(t *testing.T) {
 			require.NoError(t, err)
 			_ = conn.Close()
 		})
-		c, _, _ := azureRouteRequest(t, azure.SpeechOpenAIVoices, "/v1/audio/speech", body, srv.URL, speechAzureConfig(srv.URL), speechTariff)
+		c, _, id := azureRouteRequest(t, azure.SpeechOpenAIVoices, "/v1/audio/speech", body, srv.URL, speechAzureConfig(srv.URL), speechTariff)
 		err := RelayAudioHelper(c, relaymode.AudioSpeech)
+		drainCriticalTasks(t)
+		SettleTerminalRetainedReservation(c)
 		drainCriticalTasks(t)
 		require.NotNil(t, err)
 		require.Equal(t, http.StatusBadGateway, err.StatusCode)
 		require.Equal(t, "azure_speech_outcome_unknown", err.Code)
 		require.True(t, c.GetBool(ctxkey.AudioOutcomeAmbiguous))
 		require.EqualValues(t, 1, calls.Load())
-		require.Equal(t, int64(1000), reloadUserQuota(t), "the reservation is refunded")
+		require.Equal(t, int64(975), reloadUserQuota(t), "5 characters at $10 per million")
+		require.EqualValues(t, 25, requestCostQuota(t, id))
 	})
 
 	t.Run("failure before the request was written is retryable", func(t *testing.T) {

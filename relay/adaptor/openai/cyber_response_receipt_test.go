@@ -43,10 +43,11 @@ func TestGPT6CyberProviderReceiptPreservation(t *testing.T) {
 						response.Header.Set("Content-Type", "application/json")
 					}
 					usage, apiErr := (&Adaptor{ChannelType: channeltype.OpenAI}).DoResponse(c, response, info)
-					if failed && !stream && mode != relaymode.ClaudeMessages {
+					if failed && !stream {
 						require.NotNil(t, apiErr, "paid error receipts must retain their original error")
+						require.Equal(t, "work failed after usage", apiErr.Message)
 					}
-					if mode == relaymode.ClaudeMessages && !stream {
+					if mode == relaymode.ClaudeMessages && !stream && !failed {
 						require.Nil(t, usage, "the controller must still write the converted Claude body")
 						stored, ok := c.Get(ctxkey.ConvertedResponseUsage)
 						require.True(t, ok)
@@ -59,7 +60,7 @@ func TestGPT6CyberProviderReceiptPreservation(t *testing.T) {
 					require.Equal(t, 10, usage.CompletionTokens)
 					require.Equal(t, 1000, usage.CacheWrite5mTokens)
 					require.Equal(t, 1000, usage.CacheWrite12hTokens)
-					if mode == relaymode.ClaudeMessages {
+					if mode == relaymode.ClaudeMessages && (stream || !failed) {
 						stored, ok := c.Get(ctxkey.ConvertedResponseUsage)
 						require.True(t, ok)
 						receipt, ok := stored.(*model.Usage)

@@ -22,6 +22,10 @@ import (
 // - https://ai.google.dev/gemini-api/docs/latest-model
 // - https://ai.google.dev/gemini-api/docs/models/gemini-3.8-live
 // - https://ai.google.dev/gemini-api/docs/models/gemini-3.8-live-extended-thinking
+// - https://aistudio.google.com/docs/models/gemini-live-1
+// - https://aistudio.google.com/docs/models/gemini-4-live
+// - https://aistudio.google.com/docs/models/gemini-4-live-translate
+// - https://aistudio.google.com/docs/models/gemini-transcribe-live-1
 // - https://ai.google.dev/gemini-api/docs/deprecations
 // - https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash-tts
 // - https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash-lite-tts

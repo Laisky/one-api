@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,21 +53,21 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 		chatCheck func(t *testing.T, raw string)
 	}{
 		{
-			// Baidu reports cumulative usage per chunk: 11 input and 2 output
-			// tokens settle at 11*2 + 2*6.
-			name: "baidu read error", fixture: "baidu", truncate: true, charge: 34,
+			// Baidu reports cumulative usage per chunk. The counts of a broken
+			// stream are not final, so the reservation stays charged: 9*2 + 64*6.
+			name: "baidu read error", fixture: "baidu", truncate: true, charge: 402,
 			stream: "data: {\"id\":\"as-1\",\"result\":\"ack\",\"is_end\":false,\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":2,\"total_tokens\":13}}\n\n",
 		},
 		{
-			// Coze reports no usage; the adaptor counts the delivered text
-			// against the 9-token prompt estimate: 9*2 + 1*6.
-			name: "coze read error", fixture: "coze", truncate: true, charge: 24,
+			// Coze reports no usage, so the count of the delivered text is an
+			// estimate and the reservation stays charged: 9*2 + 64*6.
+			name: "coze read error", fixture: "coze", truncate: true, charge: 402,
 			stream: "data:{\"event\":\"message\",\"message\":{\"role\":\"assistant\",\"type\":\"answer\",\"content\":\"ack\",\"content_type\":\"text\"},\"is_finish\":false,\"index\":0,\"conversation_id\":\"c1\"}\n\n",
 		},
 		{
-			// A clean EOF before Cohere's stream-end event.
-			name: "cohere eof before stream-end", fixture: "cohere", truncate: false,
-			stream: "{\"is_finished\":false,\"event_type\":\"text-generation\",\"text\":\"ack\"}\n",
+			// A clean EOF before Cohere's message-end event.
+			name: "cohere eof before message-end", fixture: "cohere", truncate: false,
+			stream: cohereEvent("content-delta", `{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"ack"}}}}`),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,10 +92,20 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 			require.Equal(t, claude.charge, claude.consume, "the consume log must record the charge")
 			require.Equal(t, claude.charge, claude.costQuota, "the request cost must reconcile to the charge")
 
-			// Control: the Chat Completions output of the same interruption is unchanged.
+			// A Chat client gets one error chunk instead of the end of a whole answer.
 			chat := runLegacyClaudeFixture(t, fx, "chat", true)
-			require.Nil(t, chat.apiErr, "control: the chat handler keeps swallowing the interruption")
-			require.Contains(t, chat.writer.Body.String(), "data: [DONE]", "control: Chat clients still get [DONE]")
+			require.Nil(t, chat.apiErr, "the stream has told the client")
+			require.Equal(t, 1, strings.Count(chat.writer.Body.String(), `data: {"error":{`))
+			require.NotContains(t, chat.writer.Body.String(), "[DONE]")
+			require.GreaterOrEqual(t, chat.charge, int64(402), "the reservation stays charged")
+
+			// A Responses client must not get the cut answer as a completed one either.
+			responses := runLegacyClaudeFixture(t, fx, "responses", true)
+			raw := responses.writer.Body.String()
+			require.Contains(t, raw, "event: response.failed")
+			require.Contains(t, raw, "upstream_stream_incomplete")
+			require.NotContains(t, raw, "response.completed")
+			require.Positive(t, responses.charge, "delivered work stays billed")
 		})
 	}
 }
@@ -102,15 +113,15 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 // TestLegacyClaudeStreamJSONErrorBody answers a Claude Messages stream
 // request with a 200 JSON error body, which parses into no stream chunk. The
 // client must not receive an empty but well-formed message, the controller
-// must get an error result, and the provider estimate must not be settled as
-// a successful request.
+// must get an error result that repeats the provider's reason, and the provider
+// estimate must not be settled as a successful request.
 func TestLegacyClaudeStreamJSONErrorBody(t *testing.T) {
 	for _, tc := range []struct {
-		fixture, body string
+		fixture, body, reason string
 	}{
-		{fixture: "baidu", body: `{"error_code":336003,"error_msg":"invalid argument"}`},
-		{fixture: "coze", body: `{"code":4000,"msg":"bot not found"}`},
-		{fixture: "aiproxy_library", body: `{"success":false,"errCode":1001,"message":"library not found"}`},
+		{fixture: "baidu", body: `{"error_code":336003,"error_msg":"invalid argument"}`, reason: "invalid argument"},
+		{fixture: "coze", body: `{"code":4000,"msg":"bot not found"}`, reason: "bot not found"},
+		{fixture: "aiproxy_library", body: `{"success":false,"errCode":1001,"message":"library not found"}`, reason: "library not found"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			fx := legacyClaudeFixtureNamed(t, tc.fixture)
@@ -124,16 +135,10 @@ func TestLegacyClaudeStreamJSONErrorBody(t *testing.T) {
 			}
 			claude := runLegacyClaudeFixture(t, fx, "messages", true)
 			require.NotNil(t, claude.apiErr, "a JSON error body must not be reported as success")
-			require.Equal(t, "upstream_stream_incomplete", claude.apiErr.Error.Code)
-			raw := claude.writer.Body.String()
-			require.NotContains(t, raw, "message_stop", "no fake completed message")
-			require.NotContains(t, raw, "message_delta", "no fake stop reason")
-			require.NotContains(t, raw, "content_block", "no fabricated content")
-			if events := parseClaudeSSE(t, raw); len(events) > 0 {
-				// AIProxy renders a synthetic closing chunk even for an error body,
-				// so its Claude stream opens; it must then end in an error event.
-				require.Equal(t, "error", events[len(events)-1].Event, "an opened stream must end with a Claude error event: %s", raw)
-			}
+			require.Equal(t, http.StatusBadGateway, claude.apiErr.StatusCode)
+			require.Equal(t, tc.reason, claude.apiErr.Error.Message)
+			require.True(t, claude.apiErr.FromUpstream, "a stated failure is no paid work")
+			require.Empty(t, claude.writer.Body.String(), "the stream must not open, so that the client can get an error status")
 			require.Zero(t, claude.consume, "no consume log may settle a failed request as success")
 			t.Logf("charge=%d log=%d cost=%d", claude.charge, claude.logQuota, claude.costQuota)
 		})
