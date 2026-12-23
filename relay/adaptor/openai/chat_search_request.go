@@ -147,17 +147,5 @@ func IsHostedWebSearch(toolType string) bool {
 // ask only when there is none. Parameters: choice is the Chat tool_choice. Returns:
 // false for modes and for other tools.
 func ChoosesHostedWebSearch(choice any) bool {
-	fields, ok := choice.(map[string]any)
-	if !ok {
-		return false
-	}
-	name := stringFromAny(fields["type"])
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "", "tool", "function":
-		name = stringFromAny(fields["name"])
-		if function, ok := fields["function"].(map[string]any); ok && name == "" {
-			name = stringFromAny(function["name"])
-		}
-	}
-	return IsHostedWebSearch(name)
+	return IsHostedWebSearch(chosenToolName(choice))
 }

@@ -27,11 +27,8 @@ func (a *Adaptor) GetChannelName() string {
 	return channelName
 }
 
-// SetChannelType binds this adaptor instance to a channel type so the pricing
-// methods answer for that channel. It implements adaptor.ChannelTypeAware.
-//
-// Parameters:
-//   - channelType: the channel type from relay/channeltype.
+// SetChannelType implements adaptor.ChannelTypeAware: the pricing methods answer for
+// channelType, a relay/channeltype value.
 func (a *Adaptor) SetChannelType(channelType int) {
 	a.ChannelType = channelType
 }
@@ -43,27 +40,16 @@ func (a *Adaptor) UsesNativeOpenAIPricing() bool {
 	return a.ChannelType == 0 || a.ChannelType == channeltype.OpenAI
 }
 
-// pricingTable returns the pricing map for the channel this adaptor instance serves.
-//
-// This adaptor backs every entry in CompatibleChannels, not just OpenAI, so all
-// four pricing methods must key off a.ChannelType. Only channeltype.OpenAI
-// selects native OpenAI's first-party table with its dated schedules; an unset
-// ChannelType selects the shared catalog (see GetCompatibleChannelPricing). The
-// global fallback catalog never reads this table: see GetGlobalFallbackModelPricing.
-//
-// Return values:
-//   - map[string]adaptor.ModelConfig: the channel's audited pricing.
+// pricingTable returns the prices of the channel this adaptor instance serves, which is
+// not always OpenAI (see GetCompatibleChannelPricing).
 func (a *Adaptor) pricingTable() map[string]adaptor.ModelConfig {
 	return GetCompatibleChannelPricing(a.ChannelType)
 }
 
-// GetGlobalFallbackModelPricing returns the catalog this adaptor contributes to
-// the global fallback layer, implementing adaptor.GlobalPricingContributor. For
-// native OpenAI that is the shared tariff catalog, excluding unqualified tariffs and first-party
-// dated schedules (nativeModelRatios): a provider that prices an OpenAI model
-// only through the global layer has no evidence that OpenAI's own price
-// changes apply to it. A compatible channel type contributes its own table.
-// It takes no parameters and returns shared read-only catalog data.
+// GetGlobalFallbackModelPricing implements adaptor.GlobalPricingContributor. OpenAI
+// contributes its shared catalog without first-party schedules, because a provider priced
+// only through the global layer has no evidence that OpenAI's own price changes apply to
+// it. It returns shared read-only data.
 func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig {
 	if a.UsesNativeOpenAIPricing() {
 		return sharedModelRatios
@@ -71,14 +57,10 @@ func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig
 	return a.pricingTable()
 }
 
-// RequiresOperatorTariff marks the launch IDs in sharedCatalogOperatorTariffIDs
-// (GPT-6.3 Astra, GPT-6.2 Cyber) as operator-priced on every channel type that
-// inherits the shared catalog. Those types no longer resolve a tariff for these
-// IDs, so without this policy they would bill the generic default ratio. Legacy
-// shared pricing stays unchanged and dedicated adaptors enforce their own tariff
-// policies. A model router such as "auto" has no price on any channel type. Parameters:
-// modelName is the requested or mapped model ID. Returns: true when only an operator
-// price can bill modelName on this channel.
+// RequiresOperatorTariff reports whether only an operator price can bill a model on this
+// channel: a launch model missing from the shared catalog this channel type inherits,
+// which would otherwise bill the generic default ratio, or a model router such as "auto",
+// which has no price anywhere. Parameters: modelName is the requested or mapped model ID.
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
 	return adaptor.UnpricedModelRouter(a, modelName) ||
 		(isSharedCatalogOperatorTariffModel(modelName) && inheritsSharedCatalog(a.ChannelType))

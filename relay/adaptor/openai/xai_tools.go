@@ -121,7 +121,10 @@ func xaiResponsesRequest(c *gin.Context, request *model.GeneralOpenAIRequest) (*
 		_, own := XAIServerTool(tool.Type)
 		return own
 	})
-	tools, searches := request.Tools, false
+	tools := request.Tools
+	if request.WebSearchOptions != nil && !slices.ContainsFunc(tools, func(tool model.Tool) bool { return IsHostedWebSearch(tool.Type) }) {
+		tools = append(slices.Clip(tools), model.Tool{Type: webSearchToolType})
+	}
 	for _, tool := range tools {
 		kind, own := XAIServerTool(tool.Type)
 		if !own || (kind != webSearchToolType && len(tool.Raw) == 0) {
@@ -131,15 +134,7 @@ func xaiResponsesRequest(c *gin.Context, request *model.GeneralOpenAIRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		searches = searches || kind == webSearchToolType
 		converted.Tools = append(converted.Tools, ResponseAPITool{Type: kind, ProviderDefinition: definition})
-	}
-	if request.WebSearchOptions != nil && !searches {
-		definition, err := xaiToolDefinition(webSearchToolType, model.Tool{}, request.WebSearchOptions)
-		if err != nil {
-			return nil, err
-		}
-		converted.Tools = append(converted.Tools, ResponseAPITool{Type: webSearchToolType, ProviderDefinition: definition})
 	}
 	return converted, nil
 }

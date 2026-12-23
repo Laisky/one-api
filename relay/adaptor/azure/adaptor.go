@@ -179,7 +179,7 @@ func (a *Adaptor) GetModelRatio(modelName string) float64 {
 		// No Foundry tariff exists; dispatch requires an operator channel price.
 		return a.DefaultPricingMethods.GetModelRatio(modelName)
 	}
-	if base, fast := foundryFastBase(modelName); fast {
+	if base, fast := FoundryFastClaudeModels[modelName]; fast {
 		return a.claude.GetModelRatio(base) * anthropic.FastSpeedTariff()[adaptor.InferenceSpeedFast].Multiplier
 	}
 	if meta.IsClaudeModelName(modelName) {
@@ -193,7 +193,7 @@ func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
 		// No Foundry tariff exists; dispatch requires an operator channel price.
 		return a.DefaultPricingMethods.GetCompletionRatio(modelName)
 	}
-	if base, fast := foundryFastBase(modelName); fast {
+	if base, fast := FoundryFastClaudeModels[modelName]; fast {
 		return a.claude.GetCompletionRatio(base)
 	}
 	if meta.IsClaudeModelName(modelName) {

@@ -278,38 +278,46 @@ func validateChatAudioInput(channel int, name string, messages []model.Message) 
 		return nil
 	}
 	for _, message := range messages {
-		switch content := message.Content.(type) {
-		case []model.MessageContent:
-			for _, part := range content {
-				if part.Type != model.ContentTypeInputAudio {
-					continue
-				}
-				if part.InputAudio == nil {
-					return chatAudioIncomplete()
-				}
-				if _, err := chatAudioDataURL(part.InputAudio.Data, part.InputAudio.Format); err != nil {
-					return errors.Wrap(err, "validate Chat input_audio")
-				}
+		for _, recording := range chatRecordings(message.Content) {
+			if recording == nil {
+				return chatAudioIncomplete()
 			}
-		case []any:
-			for _, raw := range content {
-				part, ok := raw.(map[string]any)
-				if !ok || part["type"] != model.ContentTypeInputAudio {
-					continue
-				}
-				audio, ok := part["input_audio"].(map[string]any)
-				if !ok {
-					return chatAudioIncomplete()
-				}
-				data, _ := audio["data"].(string)
-				format, _ := audio["format"].(string)
-				if _, err := chatAudioDataURL(data, format); err != nil {
-					return errors.Wrap(err, "validate Chat input_audio")
-				}
+			if _, err := chatAudioDataURL(recording); err != nil {
+				return errors.Wrap(err, "validate Chat input_audio")
 			}
 		}
 	}
 	return nil
+}
+
+// chatRecordings returns the input_audio payloads of a Chat message, nil for one that is
+// missing or no object. Parameters: content is the message content, typed or as decoded
+// from JSON.
+func chatRecordings(content any) []*model.InputAudio {
+	var recordings []*model.InputAudio
+	switch content := content.(type) {
+	case []model.MessageContent:
+		for _, part := range content {
+			if part.Type == model.ContentTypeInputAudio {
+				recordings = append(recordings, part.InputAudio)
+			}
+		}
+	case []any:
+		for _, raw := range content {
+			part, _ := raw.(map[string]any)
+			if part["type"] != model.ContentTypeInputAudio {
+				continue
+			}
+			var recording *model.InputAudio
+			if audio, ok := part["input_audio"].(map[string]any); ok {
+				recording = &model.InputAudio{}
+				recording.Data, _ = audio["data"].(string)
+				recording.Format, _ = audio["format"].(string)
+			}
+			recordings = append(recordings, recording)
+		}
+	}
+	return recordings
 }
 
 // chatAudioIncomplete returns the client error for a Chat recording without its
@@ -319,19 +327,19 @@ func chatAudioIncomplete() error {
 }
 
 // chatAudioDataURL converts a Chat Completions recording to the data URL that
-// Responses accepts. Parameters: data is base64 audio and format its Chat format
-// name. Returns: the URL, or a client error for a missing payload or a format
-// that Responses cannot express.
-func chatAudioDataURL(data, format string) (string, error) {
-	if strings.TrimSpace(data) == "" || strings.TrimSpace(format) == "" {
+// Responses accepts. Parameters: recording is the Chat payload. Returns: the URL, or a
+// client error for missing data or a format that Responses cannot express.
+func chatAudioDataURL(recording *model.InputAudio) (string, error) {
+	data, format := strings.TrimSpace(recording.Data), strings.TrimSpace(recording.Format)
+	if data == "" || format == "" {
 		return "", chatAudioIncomplete()
 	}
-	mediaType, ok := chatAudioMediaTypes[strings.ToLower(strings.TrimSpace(format))]
+	mediaType, ok := chatAudioMediaTypes[strings.ToLower(format)]
 	if !ok {
 		return "", adaptor.UnbillableRequestControl(errors.New(
 			"input_audio format is not supported for this model; use wav, mp3, m4a, webm or ogg"))
 	}
-	return "data:" + mediaType + ";base64," + strings.TrimSpace(data), nil
+	return "data:" + mediaType + ";base64," + data, nil
 }
 
 // lowerChatAudioInput rewrites converted Chat recordings to the Responses
@@ -364,7 +372,7 @@ func lowerChatAudioInput(name string, input ResponseAPIInput) error {
 			if err := json.Unmarshal(raw, &recording); err != nil {
 				return errors.Wrap(err, "decode Chat input_audio")
 			}
-			audioURL, err := chatAudioDataURL(recording.Data, recording.Format)
+			audioURL, err := chatAudioDataURL(&recording)
 			if err != nil {
 				return errors.Wrap(err, "convert Chat input_audio")
 			}

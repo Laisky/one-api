@@ -1,6 +1,8 @@
 package openai
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -148,14 +150,15 @@ func TestGlobalFallbackPricingExcludesNativeSolSchedule(t *testing.T) {
 			require.Equal(t, ModelRatios[name].Ratio, shared.Ratio, name)
 		}
 	}
-	for name := range sharedCatalogOperatorTariffIDs {
+	operatorPriced := slices.Concat(operatorTariffOnlyIDs, slices.Collect(maps.Keys(industryModelRatios)))
+	for _, name := range operatorPriced {
 		require.NotContains(t, native.GetGlobalFallbackModelPricing(), name)
 		require.Contains(t, native.GetDefaultModelPricing(), name)
 	}
 	for name := range liveModelRatios {
 		require.NotContains(t, native.GetGlobalFallbackModelPricing(), name, "GPT-Live is served only by native OpenAI channels")
 	}
-	require.Len(t, native.GetGlobalFallbackModelPricing(), len(ModelRatios)-len(sharedCatalogOperatorTariffIDs)-len(liveModelRatios),
+	require.Len(t, native.GetGlobalFallbackModelPricing(), len(ModelRatios)-len(operatorPriced)-len(liveModelRatios),
 		"only the operator-priced launch tariffs and the native-only GPT-Live models are excluded")
 	groq := &Adaptor{ChannelType: channeltype.Groq}
 	require.Equal(t, len(groq.GetDefaultModelPricing()), len(groq.GetGlobalFallbackModelPricing()))

@@ -87,12 +87,24 @@ func (request *ResponseAPIRequest) limitToolCalls(uses *int64) {
 // type, as {"type":"web_search"} does. Parameters: choice is the Chat tool_choice.
 // Returns: false for function choices and modes.
 func choosesHostedSearch(choice any) bool {
-	fields, ok := choice.(map[string]any)
-	if !ok {
-		return false
+	fields, _ := choice.(map[string]any)
+	return IsHostedWebSearch(stringFromAny(fields["type"]))
+}
+
+// chosenToolName returns the tool that a tool_choice names: its type, or the name
+// beside a type that only says that some tool is chosen. Parameters: choice is the Chat
+// tool_choice. Returns: "" for modes.
+func chosenToolName(choice any) string {
+	fields, _ := choice.(map[string]any)
+	name := stringFromAny(fields["type"])
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "tool", "function":
+		name = stringFromAny(fields["name"])
+		if function, ok := fields["function"].(map[string]any); ok && name == "" {
+			name = stringFromAny(function["name"])
+		}
 	}
-	_, ok = hostedSearchType(stringFromAny(fields["type"]))
-	return ok
+	return name
 }
 
 // forcedSearchChoice converts a tool_choice that names the hosted web search, as
@@ -102,19 +114,8 @@ func choosesHostedSearch(choice any) bool {
 // tools the converted tools. Returns: the choice and true, or false when choice
 // does not name a declared hosted search.
 func forcedSearchChoice(choice any, tools []ResponseAPITool) (any, bool) {
-	fields, ok := choice.(map[string]any)
-	if !ok {
-		return nil, false
-	}
-	name := stringFromAny(fields["type"])
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "", "tool", "function":
-		name = stringFromAny(fields["name"])
-		if function, ok := fields["function"].(map[string]any); ok && name == "" {
-			name = stringFromAny(function["name"])
-		}
-	}
-	if _, ok := hostedSearchType(name); !ok {
+	name := chosenToolName(choice)
+	if !IsHostedWebSearch(name) {
 		return nil, false
 	}
 	search := ""
