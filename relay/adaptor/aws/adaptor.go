@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
@@ -104,18 +105,11 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
-	// Check if this model supports Claude Messages API (v1/messages)
-	// Only Claude models should use this endpoint; other models should use v1/chat/completions
 	if !IsClaudeModel(request.Model) {
 		return nil, errors.Errorf("model '%s' does not support the v1/messages endpoint. Please use v1/chat/completions instead", request.Model)
 	}
-	// AWS Bedrock supports Claude Messages natively. Do not convert payload.
-	// Just set context for billing/routing and mark direct pass-through.
-	sub := GetAdaptor(request.Model)
-	if sub == nil {
-		return nil, errors.New("adaptor not found for model: " + request.Model)
-	}
-	a.awsAdapter = sub
+	// Bedrock takes Claude Messages natively, so the client's payload passes through.
+	a.awsAdapter = claudeProvider.adapter
 	c.Set(ctxkey.ClaudeMessagesNative, true)
 	c.Set(ctxkey.ClaudeDirectPassthrough, true)
 	c.Set(ctxkey.OriginalClaudeRequest, request)
@@ -163,32 +157,26 @@ func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Read
 	return nil, nil
 }
 
-// GetDefaultModelPricing returns the AWS Bedrock pricing and metadata table.
-// The canonical map lives in models.go to keep this file under the codebase
-// length budget. Callers receive a fresh shallow copy so mutations do not
-// affect the shared table.
+// GetDefaultModelPricing returns a copy of the AWS Bedrock pricing and metadata table.
 func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
-	out := make(map[string]adaptor.ModelConfig, len(awsBedrockModelPricing))
-	for k, v := range awsBedrockModelPricing {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(awsBedrockModelPricing)
 }
 
+// GetModelRatio returns the input price of a model, Claude's for an unknown one.
+// Parameters: modelName is the public model name. Returns: the ratio.
 func (a *Adaptor) GetModelRatio(modelName string) float64 {
-	pricing := a.GetDefaultModelPricing()
-	if price, exists := pricing[modelName]; exists {
+	if price, exists := awsBedrockModelPricing[modelName]; exists {
 		return price.Ratio
 	}
-	// Default AWS pricing (Claude-like)
-	return 3 * ratio.MilliTokensUsd // Default USD pricing in internal quota units
+	return 3 * ratio.MilliTokensUsd
 }
 
+// GetCompletionRatio returns the output price of a model relative to its input price,
+// Claude's for an unknown one. Parameters: modelName is the public model name. Returns:
+// the ratio.
 func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
-	pricing := a.GetDefaultModelPricing()
-	if price, exists := pricing[modelName]; exists {
+	if price, exists := awsBedrockModelPricing[modelName]; exists {
 		return price.CompletionRatio
 	}
-	// Default completion ratio for AWS
 	return 5.0
 }

@@ -4,7 +4,6 @@ package aws
 import (
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
@@ -25,9 +24,8 @@ func AwsModelID(requestModel string) (string, error) {
 // AwsClaudeModelTransArn returns the channel's explicit inference profile ARN
 // for the requested model, or an empty string when no override is configured.
 // Relayed requests use the profile resolved with their metadata, so the target
-// that is priced is the target that is invoked. The client parameter is retained
-// for compatibility and is never invoked.
-func AwsClaudeModelTransArn(c *gin.Context, _ *bedrockruntime.Client) string {
+// that is priced is the target that is invoked.
+func AwsClaudeModelTransArn(c *gin.Context) string {
 	if stored, _ := c.Get(ctxkey.Meta); stored != nil {
 		if m, ok := stored.(*meta.Meta); ok && m != nil && m.ChannelType == channeltype.AwsClaude {
 			return meta.GetByContext(c).InferenceProfile

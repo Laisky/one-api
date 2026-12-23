@@ -154,7 +154,7 @@ func resolveClaudeInvokeModel(c *gin.Context, client *bedrockruntime.Client) (st
 	if client == nil {
 		return "", errors.New("AWS Bedrock client is not initialized")
 	}
-	if target := strings.TrimSpace(AwsClaudeModelTransArn(c, client)); target != "" {
+	if target := strings.TrimSpace(AwsClaudeModelTransArn(c)); target != "" {
 		return target, nil
 	}
 	modelID, err := AwsModelID(c.GetString(ctxkey.RequestModel))

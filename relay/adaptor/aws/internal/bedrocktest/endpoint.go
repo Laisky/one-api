@@ -62,8 +62,6 @@ type Outcome struct {
 	Path, Request string
 	// PaidCalls counts the inference calls that reached the endpoint.
 	PaidCalls int
-	// CountCalls counts the CountTokens calls that reached the endpoint.
-	CountCalls int
 	// MarkedAtDispatch reports whether the forwarding marker was already set when
 	// the first paid call arrived.
 	MarkedAtDispatch bool
@@ -78,8 +76,7 @@ type Outcome struct {
 // keeps the SDK's default retry policy (three attempts, without the waits), so an
 // adapter that does not opt out of it replays paid work visibly. Parameters: t is
 // the test, target the adapter request and reply the endpoint's answer to every
-// inference call; CountTokens calls are rejected the way Bedrock rejects them for
-// a model without token counting. Returns: the observed outcome.
+// call. Returns: the observed outcome.
 func Run(t *testing.T, target Target, reply http.HandlerFunc) Outcome {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -90,16 +87,11 @@ func Run(t *testing.T, target Target, reply http.HandlerFunc) Outcome {
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx)
 	c.Writer = &clientWriter{ResponseWriter: c.Writer, failOn: target.ClientFailsOn, cancelOn: target.CancelOn, cancel: cancel}
 
-	var paid, count atomic.Int32
+	var paid atomic.Int32
 	var marked atomic.Bool
 	var path, sent atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if strings.HasSuffix(r.URL.Path, "/count-tokens") {
-			count.Add(1)
-			Reject(http.StatusBadRequest, "ValidationException")(w, r)
-			return
-		}
 		if paid.Add(1) == 1 {
 			marked.Store(c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded))
 		}
@@ -127,7 +119,7 @@ func Run(t *testing.T, target Target, reply http.HandlerFunc) Outcome {
 	usage, failure := adapter.DoResponse(c, client, meta)
 	lastPath, _ := path.Load().(string)
 	lastRequest, _ := sent.Load().(string)
-	return Outcome{Usage: usage, Failure: failure, Path: lastPath, Request: lastRequest, PaidCalls: int(paid.Load()), CountCalls: int(count.Load()),
+	return Outcome{Usage: usage, Failure: failure, Path: lastPath, Request: lastRequest, PaidCalls: int(paid.Load()),
 		MarkedAtDispatch: marked.Load(), Forwarded: c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded), Body: recorder.Body.String()}
 }
 
@@ -176,14 +168,11 @@ func Reject(status int, code string) http.HandlerFunc {
 // byte. Parameters: the handler arguments are unused.
 func Reset(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
 
-// JSON answers a buffered call with body. Parameters: body is the raw payload and
-// headers are alternating header names and values. Returns: the handler.
-func JSON(body string, headers ...string) http.HandlerFunc {
+// JSON answers a buffered call. Parameters: body is the raw payload. Returns: the
+// handler.
+func JSON(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		for i := 0; i+1 < len(headers); i += 2 {
-			w.Header().Set(headers[i], headers[i+1])
-		}
 		_, _ = io.WriteString(w, body)
 	}
 }
@@ -235,12 +224,6 @@ func Event(t *testing.T, kind string, payload any) []byte {
 // message.
 func Exception(t *testing.T, kind string) []byte {
 	return encode(t, "exception", ":exception-type", kind, map[string]string{"message": "synthetic " + kind})
-}
-
-// Chunk encodes one InvokeModelWithResponseStream chunk. Parameters: t is the test
-// and body the model's own JSON. Returns: the encoded message.
-func Chunk(t *testing.T, body string) []byte {
-	return Event(t, "chunk", map[string][]byte{"bytes": []byte(body)})
 }
 
 // encode builds one event-stream message. Parameters: t is the test, message the

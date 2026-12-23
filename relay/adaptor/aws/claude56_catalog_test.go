@@ -30,8 +30,8 @@ func TestClaude56BedrockCatalogAndProfiles(t *testing.T) {
 		input, output, read, five, hour float64
 		geo                             []string
 	}{
-		{"claude-opus-5-6", "anthropic.claude-opus-5-6", 4, 20, .2, 5, 8, []string{"global", "us"}},
-		{"claude-sonnet-5-6", "anthropic.claude-sonnet-5-6", 2, 10, .1, 2.5, 4, []string{"global", "us"}},
+		{"claude-opus-5-6", "anthropic.claude-opus-5-6", 4, 20, .2, 5, 8, []string{"us"}},
+		{"claude-sonnet-5-6", "anthropic.claude-sonnet-5-6", 2, 10, .1, 2.5, 4, []string{"us"}},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()

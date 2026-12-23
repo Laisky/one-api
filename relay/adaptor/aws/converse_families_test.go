@@ -234,10 +234,12 @@ func TestConverseFamilies(t *testing.T) {
 			}
 		}
 	}
-	raw, err := json.MarshalIndent(got, "", " ")
+	raw, err := json.Marshal(got)
 	require.NoError(t, err)
 	if *updateConverseFamilies {
-		require.NoError(t, os.WriteFile(golden, append(raw, '\n'), 0o644))
+		// One line for each behaviour.
+		lines := strings.NewReplacer(`:[{"families"`, ":[\n{\"families\"", `},{"families"`, "},\n{\"families\"", `}],"`, "}],\n\"").Replace(string(raw))
+		require.NoError(t, os.WriteFile(golden, []byte(lines+"\n"), 0o644))
 	}
 	expected, err := os.ReadFile(golden)
 	require.NoError(t, err)

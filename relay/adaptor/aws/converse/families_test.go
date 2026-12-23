@@ -36,14 +36,14 @@ func TestPaidCallContract(t *testing.T) {
 			},
 		}
 		t.Run(model, func(t *testing.T) {
-			bedrocktest.RequireFailureContract(t, target)
+			requireFailureContract(t, target)
 			if family.receiptOnly {
 				target.Stream = true
-				bedrocktest.RequireBrokenStreams(t, target, bedrocktest.Event(t, "messageStart", map[string]any{"role": "assistant"}),
-					bedrocktest.Event(t, "contentBlockDelta", map[string]any{"contentBlockIndex": 0, "delta": map[string]any{"text": bedrocktest.Answer}}))
+				requireBrokenStreams(t, target, bedrocktest.Event(t, "messageStart", map[string]any{"role": "assistant"}),
+					bedrocktest.Event(t, "contentBlockDelta", map[string]any{"contentBlockIndex": 0, "delta": map[string]any{"text": providerText}}))
 				return
 			}
-			bedrocktest.RequireConverseContract(t, target)
+			requireConverseContract(t, target)
 		})
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -58,12 +57,10 @@ func Handler(c *gin.Context, client *bedrockruntime.Client, modelName string) (r
 	if err != nil {
 		return invokeError(err), nil
 	}
-	started := time.Now()
 	utils.MarkInvocation(c)
 	response, err := client.InvokeModel(gmw.Ctx(c), &bedrockruntime.InvokeModelInput{
 		ModelId: aws.String(target), Accept: aws.String("application/json"), ContentType: aws.String("application/json"), Body: body,
 	})
-	utils.UpdateRegionHealthMetrics(client.Options().Region, err == nil, time.Since(started), err)
 	if err != nil {
 		return utils.InvocationError(c, err), nil
 	}
