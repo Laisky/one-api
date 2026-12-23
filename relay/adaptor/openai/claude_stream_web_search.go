@@ -9,6 +9,8 @@ import (
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
+
+	commonsse "github.com/Laisky/one-api/common/sse"
 )
 
 // maxWebSearchCounterLine bounds the bytes buffered for one SSE line. Longer
@@ -25,8 +27,7 @@ type webSearchStreamCounter struct {
 	mu       sync.Mutex
 	recorded bool
 	body     io.ReadCloser
-	pending  []byte
-	skipping bool
+	lines    commonsse.LineSplitter
 	seen     map[string]struct{}
 	count    int
 }
@@ -34,7 +35,7 @@ type webSearchStreamCounter struct {
 // newWebSearchStreamCounter wraps body. Parameters: body is the upstream stream.
 // Returns: a pass-through reader that counts web search calls.
 func newWebSearchStreamCounter(body io.ReadCloser) *webSearchStreamCounter {
-	return &webSearchStreamCounter{body: body, seen: make(map[string]struct{})}
+	return &webSearchStreamCounter{body: body, lines: commonsse.LineSplitter{Limit: maxWebSearchCounterLine}, seen: make(map[string]struct{})}
 }
 
 // Read forwards upstream bytes unchanged and scans each completed line.
@@ -43,7 +44,7 @@ func (w *webSearchStreamCounter) Read(p []byte) (int, error) {
 	if n > 0 {
 		w.mu.Lock()
 		if !w.recorded {
-			w.scan(p[:n])
+			w.lines.Each(p[:n], w.observeLine)
 		}
 		w.mu.Unlock()
 	}
@@ -53,27 +54,6 @@ func (w *webSearchStreamCounter) Read(p []byte) (int, error) {
 // Close closes the wrapped upstream body.
 func (w *webSearchStreamCounter) Close() error {
 	return w.body.Close()
-}
-
-// scan splits chunk into lines, carrying a bounded partial line forward.
-func (w *webSearchStreamCounter) scan(chunk []byte) {
-	for len(chunk) > 0 {
-		newline := bytes.IndexByte(chunk, '\n')
-		if newline < 0 {
-			if !w.skipping {
-				w.pending = append(w.pending, chunk...)
-				if len(w.pending) > maxWebSearchCounterLine {
-					w.pending, w.skipping = nil, true
-				}
-			}
-			return
-		}
-		if !w.skipping {
-			w.observeLine(append(w.pending, chunk[:newline]...))
-		}
-		w.pending, w.skipping = w.pending[:0], false
-		chunk = chunk[newline+1:]
-	}
 }
 
 // observeLine counts web_search_call items in one Responses SSE data line,

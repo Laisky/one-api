@@ -3,7 +3,6 @@ package openai_compatible
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 
 	"github.com/Laisky/errors/v2"
 
@@ -67,12 +66,8 @@ func NextStreamReceiptCompleteness(previous, complete bool, chunk *ChatCompletio
 }
 
 // DecodeStreamReceipt is decodeStreamReceipt for native chat streams, which do not label a
-// partial receipt. Parameters: reader yields the data of one event. Returns are the same.
-func DecodeStreamReceipt(reader io.Reader, chunk *ChatCompletionsStreamResponse) (bool, error) {
-	payload, err := io.ReadAll(reader)
-	if err != nil {
-		return false, errors.Wrap(err, "read stream chunk")
-	}
+// partial receipt. Parameters and returns are the same.
+func DecodeStreamReceipt(payload []byte, chunk *ChatCompletionsStreamResponse) (bool, error) {
 	complete, err := decodeStreamReceipt(payload, chunk)
 	if err == nil && !complete && chunk.Usage != nil {
 		chunk.Usage.BillingEstimateReason = ""

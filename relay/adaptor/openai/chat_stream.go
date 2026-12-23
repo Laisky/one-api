@@ -177,12 +177,20 @@ func (s *chatStream) frame(relayMode int, large io.Reader, data string) {
 
 // chatFrame meters and forwards one Chat Completions chunk. Parameters are those of frame.
 func (s *chatStream) chatFrame(large io.Reader, data string) {
-	payload := large
+	var (
+		payload  []byte
+		chunk    openai_compatible.ChatCompletionsStreamResponse
+		complete bool
+		err      error
+	)
 	if large == nil {
-		payload = strings.NewReader(data[dataPrefixLength:])
+		payload = []byte(data[dataPrefixLength:])
+	} else if payload, err = io.ReadAll(large); err != nil {
+		err = errors.Wrap(err, "read stream chunk")
 	}
-	var chunk openai_compatible.ChatCompletionsStreamResponse
-	complete, err := openai_compatible.DecodeStreamReceipt(payload, &chunk)
+	if err == nil {
+		complete, err = openai_compatible.DecodeStreamReceipt(payload, &chunk)
+	}
 	if err != nil && large != nil {
 		s.lg.Error("unmarshalling oversized stream data", zap.Error(logger.RedactJSONErrorValue(err)))
 		return
@@ -199,7 +207,7 @@ func (s *chatStream) chatFrame(large io.Reader, data string) {
 	if len(chunk.Choices) == 0 && chunk.Usage == nil {
 		// Azure sends such chunks, and a provider's error event looks like one.
 		if large == nil {
-			s.reported = cmp.Or(openai_compatible.ReportedFailure([]byte(data[dataPrefixLength:])), s.reported)
+			s.reported = cmp.Or(openai_compatible.ReportedFailure(payload), s.reported)
 		}
 		return
 	}
@@ -213,7 +221,7 @@ func (s *chatStream) chatFrame(large io.Reader, data string) {
 		s.usage = chunk.Usage
 	}
 	if chunk.UsageRestated && large == nil {
-		data = dataPrefix + string(model.RewriteUsageCounters([]byte(data[dataPrefixLength:]), s.usage))
+		data = dataPrefix + string(model.RewriteUsageCounters(payload, s.usage))
 	}
 	if s.tracker != nil {
 		if err := openai_compatible.ObserveStreamChunk(s.c, &chunk, CountTokenText); err != nil {
