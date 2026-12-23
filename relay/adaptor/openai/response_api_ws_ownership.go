@@ -254,23 +254,11 @@ func (s *responseWSSessionOwnership) authorize(ctx context.Context, meta *rmeta.
 	if local {
 		return outbound, nil
 	}
-	if meta == nil || !state.Enabled() || state.Store() == nil {
-		return nil, errors.Wrap(errPreviousResponseNotFound, "responses are not stored")
+	bound, err := boundUpstreamResponse(ctx, meta, id)
+	if err != nil {
+		return nil, err
 	}
-	owner := state.OwnerScope{UserID: meta.UserId, TokenID: meta.TokenId}
-	if !owner.Valid() {
-		return nil, errors.Wrap(errPreviousResponseNotFound, "the request has no owner")
-	}
-	binding, err := state.Store().GetResponseBinding(ctx, owner, id)
-	switch {
-	case errors.Is(err, state.ErrNotFound):
-		return nil, errors.Wrap(errPreviousResponseNotFound, "the caller has no such response")
-	case err != nil:
-		return nil, errors.Wrapf(errPreviousResponseUnread, "look up the response: %v", err)
-	case binding == nil || binding.ChannelID != meta.ChannelId || binding.APIType != meta.APIType || binding.UpstreamResponseID == "":
-		return nil, errors.Wrap(errPreviousResponseNotFound, "this channel does not hold the response")
-	}
-	encoded, err := json.Marshal(binding.UpstreamResponseID)
+	encoded, err := json.Marshal(bound)
 	if err != nil {
 		return nil, errors.Wrap(err, "encode bound response identifier")
 	}
@@ -280,4 +268,27 @@ func (s *responseWSSessionOwnership) authorize(ctx context.Context, meta *rmeta.
 		return nil, errors.Wrap(err, "encode authorized response frame")
 	}
 	return rewritten, nil
+}
+
+// boundUpstreamResponse finds the provider's name of a stored response. Parameters: meta is
+// the attempt metadata, whose owner and channel must hold the response; id is the caller's
+// name of it. Returns: the provider's identifier, or an error that refuses the turn.
+func boundUpstreamResponse(ctx context.Context, meta *rmeta.Meta, id string) (string, error) {
+	if meta == nil || !state.Enabled() || state.Store() == nil {
+		return "", errors.Wrap(errPreviousResponseNotFound, "responses are not stored")
+	}
+	owner := state.OwnerScope{UserID: meta.UserId, TokenID: meta.TokenId}
+	if !owner.Valid() {
+		return "", errors.Wrap(errPreviousResponseNotFound, "the request has no owner")
+	}
+	binding, err := state.Store().GetResponseBinding(ctx, owner, id)
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return "", errors.Wrap(errPreviousResponseNotFound, "the caller has no such response")
+	case err != nil:
+		return "", errors.Wrapf(errPreviousResponseUnread, "look up the response: %v", err)
+	case binding == nil || binding.ChannelID != meta.ChannelId || binding.APIType != meta.APIType || binding.UpstreamResponseID == "":
+		return "", errors.Wrap(errPreviousResponseNotFound, "this channel does not hold the response")
+	}
+	return binding.UpstreamResponseID, nil
 }

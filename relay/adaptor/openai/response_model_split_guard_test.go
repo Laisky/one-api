@@ -103,22 +103,25 @@ func TestToolCallIDConversion_RoundTrip(t *testing.T) {
 func TestResponseAPIInputTokensDetails_WebSearchInvocationCount(t *testing.T) {
 	cases := []struct {
 		name string
-		raw  any
+		raw  string
 		want int
 	}{
-		{"nil", nil, 0},
-		{"int", 3, 3},
-		{"string", " 2 ", 2},
-		{"float", 2.2, 2},
-		{"array sums", []any{1, 2}, 3},
-		{"array fallback len", []any{"x", "y"}, 2},
-		{"map request_count", map[string]any{"request_count": "4"}, 4},
-		{"map nested", map[string]any{"web": map[string]any{"count": 5}}, 5},
+		{"nil", `null`, 0},
+		{"int", `3`, 3},
+		{"negative", `-3`, 0},
+		{"string", `" 2 "`, 2},
+		{"text", `"x"`, 0},
+		{"float", `2.2`, 2},
+		{"array sums", `[1,2]`, 3},
+		{"array fallback len", `["x","y"]`, 2},
+		{"map request_count", `{"request_count":"4"}`, 4},
+		{"map nested", `{"web":{"count":5}}`, 5},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &ResponseAPIInputTokensDetails{WebSearch: tc.raw}
+			var d ResponseAPIInputTokensDetails
+			require.NoError(t, json.Unmarshal([]byte(`{"web_search":`+tc.raw+`}`), &d))
 			require.Equal(t, tc.want, d.WebSearchInvocationCount())
 		})
 	}

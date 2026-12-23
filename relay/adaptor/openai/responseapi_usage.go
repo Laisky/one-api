@@ -61,42 +61,45 @@ func (d *ResponseAPIInputTokensDetails) UnmarshalJSON(data []byte) error {
 
 	// Reset existing values so the struct can be reused.
 	*d = ResponseAPIInputTokensDetails{}
-	if len(raw) == 0 {
-		return nil
-	}
-
-	additional := make(map[string]any)
-	for key, value := range raw {
-		switch key {
-		case "cached_tokens":
-			d.CachedTokens = coerceNonNegativeInt(value)
-		case "audio_tokens":
-			d.AudioTokens = coerceNonNegativeInt(value)
-		case "text_tokens":
-			d.TextTokens = coerceNonNegativeInt(value)
-		case "image_tokens":
-			d.ImageTokens = coerceNonNegativeInt(value)
-		case "cache_write_tokens":
-			d.CacheWriteTokens = coerceNonNegativeInt(value)
-		case "cache_write_tokens_details":
-			if detail, ok := value.(map[string]any); ok {
-				d.CacheWriteTokensDetails = &model.UsageCacheWriteTokensDetails{
-					TTL30mTokens: coerceNonNegativeInt(detail["ttl_30m_tokens"]),
-					TTL12hTokens: coerceNonNegativeInt(detail["ttl_12h_tokens"]),
-				}
-			}
-		case "web_search":
-			d.WebSearch = value
-		default:
-			additional[key] = value
+	takeCounters(raw, map[string]*int{
+		"cached_tokens":      &d.CachedTokens,
+		"audio_tokens":       &d.AudioTokens,
+		"text_tokens":        &d.TextTokens,
+		"image_tokens":       &d.ImageTokens,
+		"cache_write_tokens": &d.CacheWriteTokens,
+	})
+	if detail, ok := raw["cache_write_tokens_details"].(map[string]any); ok {
+		d.CacheWriteTokensDetails = &model.UsageCacheWriteTokensDetails{
+			TTL30mTokens: coerceNonNegativeInt(detail["ttl_30m_tokens"]),
+			TTL12hTokens: coerceNonNegativeInt(detail["ttl_12h_tokens"]),
 		}
 	}
-
-	if len(additional) > 0 {
-		d.additional = additional
+	d.WebSearch = raw["web_search"]
+	delete(raw, "cache_write_tokens_details")
+	delete(raw, "web_search")
+	if len(raw) > 0 {
+		d.additional = raw
 	}
-
 	return nil
+}
+
+// takeCounters moves token counters out of a decoded details object. Parameters: raw is the
+// object, which keeps only the other members; counters holds the target of each member.
+func takeCounters(raw map[string]any, counters map[string]*int) {
+	for name, counter := range counters {
+		*counter = coerceNonNegativeInt(raw[name])
+		delete(raw, name)
+	}
+}
+
+// addCounters adds the counters that are not zero to a details object. Parameters: raw is
+// changed in place; counters holds the value of each member.
+func addCounters(raw map[string]any, counters map[string]int) {
+	for name, count := range counters {
+		if count != 0 {
+			raw[name] = count
+		}
+	}
 }
 
 // MarshalJSON serializes input token details and always includes the required cached and cache-write token counts.
@@ -105,15 +108,11 @@ func (d ResponseAPIInputTokensDetails) MarshalJSON() ([]byte, error) {
 	raw := make(map[string]any, len(d.additional)+6)
 	maps.Copy(raw, d.additional)
 	raw["cached_tokens"] = d.CachedTokens
-	if d.AudioTokens != 0 {
-		raw["audio_tokens"] = d.AudioTokens
-	}
-	if d.TextTokens != 0 {
-		raw["text_tokens"] = d.TextTokens
-	}
-	if d.ImageTokens != 0 {
-		raw["image_tokens"] = d.ImageTokens
-	}
+	addCounters(raw, map[string]int{
+		"audio_tokens": d.AudioTokens,
+		"text_tokens":  d.TextTokens,
+		"image_tokens": d.ImageTokens,
+	})
 	if d.WebSearch != nil {
 		raw["web_search"] = d.WebSearch
 	}
@@ -136,7 +135,7 @@ func (d ResponseAPIInputTokensDetails) MarshalJSON() ([]byte, error) {
 // so this helper defensively inspects several possible representations (numeric counters, strings,
 // or nested structures containing request entries).
 func (d *ResponseAPIInputTokensDetails) WebSearchInvocationCount() int {
-	if d == nil || d.WebSearch == nil {
+	if d == nil {
 		return 0
 	}
 	return extractWebSearchInvocationCount(d.WebSearch)
@@ -151,34 +150,17 @@ func (d *ResponseAPIOutputTokensDetails) UnmarshalJSON(data []byte) error {
 	}
 
 	*d = ResponseAPIOutputTokensDetails{}
-	if len(raw) == 0 {
-		return nil
+	takeCounters(raw, map[string]*int{
+		"reasoning_tokens":           &d.ReasoningTokens,
+		"audio_tokens":               &d.AudioTokens,
+		"accepted_prediction_tokens": &d.AcceptedPredictionTokens,
+		"rejected_prediction_tokens": &d.RejectedPredictionTokens,
+		"text_tokens":                &d.TextTokens,
+		"cached_tokens":              &d.CachedTokens,
+	})
+	if len(raw) > 0 {
+		d.additional = raw
 	}
-
-	additional := make(map[string]any)
-	for key, value := range raw {
-		switch key {
-		case "reasoning_tokens":
-			d.ReasoningTokens = coerceNonNegativeInt(value)
-		case "audio_tokens":
-			d.AudioTokens = coerceNonNegativeInt(value)
-		case "accepted_prediction_tokens":
-			d.AcceptedPredictionTokens = coerceNonNegativeInt(value)
-		case "rejected_prediction_tokens":
-			d.RejectedPredictionTokens = coerceNonNegativeInt(value)
-		case "text_tokens":
-			d.TextTokens = coerceNonNegativeInt(value)
-		case "cached_tokens":
-			d.CachedTokens = coerceNonNegativeInt(value)
-		default:
-			additional[key] = value
-		}
-	}
-
-	if len(additional) > 0 {
-		d.additional = additional
-	}
-
 	return nil
 }
 
@@ -188,21 +170,13 @@ func (d ResponseAPIOutputTokensDetails) MarshalJSON() ([]byte, error) {
 	raw := make(map[string]any, len(d.additional)+6)
 	maps.Copy(raw, d.additional)
 	raw["reasoning_tokens"] = d.ReasoningTokens
-	if d.AudioTokens != 0 {
-		raw["audio_tokens"] = d.AudioTokens
-	}
-	if d.AcceptedPredictionTokens != 0 {
-		raw["accepted_prediction_tokens"] = d.AcceptedPredictionTokens
-	}
-	if d.RejectedPredictionTokens != 0 {
-		raw["rejected_prediction_tokens"] = d.RejectedPredictionTokens
-	}
-	if d.TextTokens != 0 {
-		raw["text_tokens"] = d.TextTokens
-	}
-	if d.CachedTokens != 0 {
-		raw["cached_tokens"] = d.CachedTokens
-	}
+	addCounters(raw, map[string]int{
+		"audio_tokens":               d.AudioTokens,
+		"accepted_prediction_tokens": d.AcceptedPredictionTokens,
+		"rejected_prediction_tokens": d.RejectedPredictionTokens,
+		"text_tokens":                d.TextTokens,
+		"cached_tokens":              d.CachedTokens,
+	})
 
 	data, err := json.Marshal(raw)
 	if err != nil {
@@ -216,57 +190,18 @@ func (d ResponseAPIOutputTokensDetails) MarshalJSON() ([]byte, error) {
 // nested maps, or arrays), so we need to support all forms without failing hard on unknown data.
 func extractWebSearchInvocationCount(raw any) int {
 	switch v := raw.(type) {
-	case nil:
-		return 0
-	case int:
-		if v > 0 {
-			return v
-		}
-	case int32:
-		if v > 0 {
-			return int(v)
-		}
-	case int64:
-		if v > 0 {
-			return int(v)
-		}
-	case float32:
-		if v > 0 {
-			return int(math.Round(float64(v)))
-		}
-	case float64:
-		if v > 0 {
-			return int(math.Round(v))
-		}
-	case json.Number:
-		if f, err := v.Float64(); err == nil {
-			return extractWebSearchInvocationCount(f)
-		}
-	case string:
-		trimmed := strings.TrimSpace(v)
-		if trimmed == "" {
-			return 0
-		}
-		if f, err := strconv.ParseFloat(trimmed, 64); err == nil {
-			return extractWebSearchInvocationCount(f)
-		}
 	case []any:
 		total := 0
 		for _, item := range v {
-			if count := extractWebSearchInvocationCount(item); count > 0 {
-				total += count
-			}
+			total += max(extractWebSearchInvocationCount(item), 0)
 		}
-		if total > 0 {
-			return total
-		}
-		if len(v) > 0 {
+		if total == 0 {
 			return len(v)
 		}
+		return total
 	case map[string]any:
 		// Prefer well-known counter keys first to avoid double counting.
-		candidates := []string{"requests", "request_count", "count", "total_requests", "queries", "query_count", "calls", "invocations"}
-		for _, key := range candidates {
+		for _, key := range []string{"requests", "request_count", "count", "total_requests", "queries", "query_count", "calls", "invocations"} {
 			for actualKey, value := range v {
 				if strings.EqualFold(actualKey, key) {
 					if count := extractWebSearchInvocationCount(value); count > 0 {
@@ -281,8 +216,13 @@ func extractWebSearchInvocationCount(raw any) int {
 				return count
 			}
 		}
+		return 0
+	default:
+		if count := decodedNumber(raw); count > 0 {
+			return int(math.Round(count))
+		}
+		return 0
 	}
-	return 0
 }
 
 // toModel converts input token details to the canonical prompt details, or nil
@@ -359,83 +299,24 @@ func newResponseAPIOutputTokensDetailsFromModel(details *model.UsageCompletionTo
 	}
 }
 
+// decodedNumber reads a number that a provider wrote as a JSON number or inside a string.
+// Parameters: value is a value of a decoded JSON document. Returns: 0 for anything else.
+func decodedNumber(value any) float64 {
+	switch v := value.(type) {
+	case float64:
+		return v
+	case string:
+		if number, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+			return number
+		}
+	}
+	return 0
+}
+
 // coerceNonNegativeInt reads a JSON-decoded counter as a non-negative int,
 // returning 0 for missing, negative or non-numeric values.
 func coerceNonNegativeInt(value any) int {
-	const maxInt = int(^uint(0) >> 1)
-
-	switch v := value.(type) {
-	case nil:
-		return 0
-	case int:
-		if v < 0 {
-			return 0
-		}
-		return v
-	case int8:
-		if v < 0 {
-			return 0
-		}
-		return int(v)
-	case int16:
-		if v < 0 {
-			return 0
-		}
-		return int(v)
-	case int32:
-		if v < 0 {
-			return 0
-		}
-		return int(v)
-	case int64:
-		if v < 0 {
-			return 0
-		}
-		return int(v)
-	case uint:
-		return int(v)
-	case uint8:
-		return int(v)
-	case uint16:
-		return int(v)
-	case uint32:
-		return int(v)
-	case uint64:
-		if v > uint64(maxInt) {
-			return maxInt
-		}
-		return int(v)
-	case float32:
-		if v < 0 {
-			return 0
-		}
-		return int(v)
-	case float64:
-		if v < 0 {
-			return 0
-		}
-		return int(v)
-	case json.Number:
-		if i, err := v.Int64(); err == nil {
-			if i < 0 {
-				return 0
-			}
-			return int(i)
-		}
-	case string:
-		s := strings.TrimSpace(v)
-		if s == "" {
-			return 0
-		}
-		if i, err := strconv.ParseFloat(s, 64); err == nil {
-			if i < 0 {
-				return 0
-			}
-			return int(i)
-		}
-	}
-
-	return 0
+	return int(max(decodedNumber(value), 0))
 }
 
 // ToModelUsage converts ResponseAPIUsage to model.Usage for compatibility. Tokens
