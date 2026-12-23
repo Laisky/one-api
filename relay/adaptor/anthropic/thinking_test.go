@@ -401,15 +401,12 @@ func TestSignatureFallbackMechanism(t *testing.T) {
 	require.GreaterOrEqual(t, len(claudeRequest.Messages), 2, "Expected at least 2 messages")
 
 	assistantMessage := claudeRequest.Messages[1]
-	require.NotEmpty(t, assistantMessage.Content, "Expected assistant message to have content")
+	require.Len(t, assistantMessage.Content, 1, "the answer is sent once")
 
 	// Should have text content with <think> prefix, not a thinking block
 	textContent := assistantMessage.Content[0]
 	require.Equal(t, "text", textContent.Type, "Expected text content")
-
-	expectedPrefix := fmt.Sprintf("<think>%s</think>\n\n", reasoningText)
-	require.True(t, strings.HasPrefix(textContent.Text, expectedPrefix), "Expected text to start with thinking prefix")
-	require.Contains(t, textContent.Text, "The answer is 42.", "Expected original response text to be preserved")
+	require.Equal(t, fmt.Sprintf("<think>%s</think>\n\nThe answer is 42.", reasoningText), textContent.Text)
 }
 
 func TestSignatureFallbackWithCachedSignature(t *testing.T) {

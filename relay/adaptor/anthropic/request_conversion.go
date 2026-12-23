@@ -353,7 +353,7 @@ func (h *historyConversion) turn(message model.Message, parts model.ClaudeMessag
 	}
 	contents = append(contents, calls...)
 	if message.Role == "assistant" && h.request.Thinking != nil && len(replay) == 0 && (!isText || text != "") {
-		contents = h.addReasoning(contents, messageReasoning(message, parts.Reasoning), text)
+		contents = h.addReasoning(contents, messageReasoning(message, parts.Reasoning))
 	}
 	contents = insertClaudeThinkingBlocks(contents, replay)
 	if len(contents) == 0 {
@@ -375,10 +375,9 @@ func messageReasoning(message model.Message, fallback string) string {
 }
 
 // addReasoning gives an answer back its reasoning: as a thinking block when its signature
-// is known, else as text. Parameters: contents are the blocks of the answer, reasoning its
-// reasoning, "" for none, and text the content of an answer with string content. Returns:
-// the new blocks.
-func (h *historyConversion) addReasoning(contents []Content, reasoning, text string) []Content {
+// is known, else as text before the first text block. Parameters: contents are the blocks
+// of the answer and reasoning its reasoning, "" for none. Returns: the new blocks.
+func (h *historyConversion) addReasoning(contents []Content, reasoning string) []Content {
 	if reasoning == "" {
 		return contents
 	}
@@ -387,10 +386,6 @@ func (h *historyConversion) addReasoning(contents []Content, reasoning, text str
 	}
 	h.unsigned = true
 	prefix := fmt.Sprintf("<think>%s</think>\n\n", reasoning)
-	if text != "" {
-		// The text follows once more in a block of its own.
-		return slices.Insert(contents, 0, Content{Type: "text", Text: prefix + text})
-	}
 	first := slices.IndexFunc(contents, func(block Content) bool { return block.Type == "text" })
 	if first < 0 {
 		return append(contents, Content{Type: "text", Text: prefix})
