@@ -117,15 +117,14 @@ func TestOpenAILiveLedgerBackendReceipts(t *testing.T) {
 		`{"type":"session.delegation.created","delegation":{"id":"del_2","target":"responses","response_id":"resp_2"}}`,
 		`{"type":"session.closed","usage":{"seconds":40,"active_seconds":40,"paused_seconds":0}}`,
 	)
-	call := OpenAILiveCall{ID: "resp_1", Model: "gpt-6-sol", MaxOutput: 9, ServiceTier: "priority"}
 	want := Record{Model: "gpt-6-sol", ServiceTier: "default", Tokens: Tokens{Input: 1200, Text: 1200, CachedText: 200, CacheWrite: 100,
 		CacheWriteLong: 200, Output: 300, OutputText: 300, ReasoningTokens: 100}}
-	require.Equal(t, []OpenAILiveCall{call}, progress[1].Started)
-	require.False(t, progress[2].Changed(), "a replayed notice must not fund the call twice")
-	require.Equal(t, OpenAILiveProgress{Records: []Record{want}, Finished: []string{"resp_1"}}, progress[3])
-	require.False(t, progress[4].Changed(), "a repeated receipt is billed once")
-	require.False(t, progress[5].Changed(), "a notice after the receipt is a replay")
-	require.False(t, progress[6].Changed(), "client delegation has no provider backend charge")
+	require.True(t, progress[1].Changed, "the start of a call must be funded")
+	require.False(t, progress[2].Changed, "a replayed notice must not fund the call twice")
+	require.Equal(t, OpenAILiveProgress{Changed: true}, progress[3])
+	require.False(t, progress[4].Changed, "a repeated receipt is billed once")
+	require.False(t, progress[5].Changed, "a notice after the receipt is a replay")
+	require.False(t, progress[6].Changed, "client delegation has no provider backend charge")
 	ledger, estimated := l.Final(testLiveEstimates())
 	require.True(t, estimated)
 	require.Equal(t, []Record{{Duration: true, Seconds: 40}, want, {Model: "gpt-6-sol", ServiceTier: "priority",
@@ -145,13 +144,14 @@ func TestOpenAILiveLedgerBackendOutcomes(t *testing.T) {
 		return l
 	}
 	l := started()
-	progress := observeAll(t, l, backendUsage("resp_a", `"model":"gpt-6-luna",`, 10, 5))
-	require.Equal(t, "gpt-6-luna", progress[0].Records[0].Model)
-	require.Equal(t, "priority", progress[0].Records[0].ServiceTier, "an unreported tier is billed as requested")
+	observeAll(t, l, backendUsage("resp_a", `"model":"gpt-6-luna",`, 10, 5))
+	require.Equal(t, "gpt-6-luna", l.state.Records[0].Model)
+	require.Equal(t, "priority", l.state.Records[0].ServiceTier, "an unreported tier is billed as requested")
 
 	l = started()
-	progress = observeAll(t, l, `{"type":"response.event","event":{"type":"response.failed","response":{"id":"resp_a"}}}`)
-	require.Equal(t, OpenAILiveProgress{Finished: []string{"resp_a"}}, progress[0], "a failure without usage releases its funding")
+	progress := observeAll(t, l, `{"type":"response.event","event":{"type":"response.failed","response":{"id":"resp_a"}}}`)
+	require.Equal(t, OpenAILiveProgress{Changed: true}, progress[0], "a failure without usage releases its funding")
+	require.Empty(t, l.Pending())
 	ledger, estimated := l.Final(testLiveEstimates())
 	require.Empty(t, ledger.Records)
 	require.False(t, estimated)
@@ -187,8 +187,9 @@ func TestOpenAILiveLedgerHostedTools(t *testing.T) {
 		l := NewOpenAILiveLedger()
 		l.SetBackend(OpenAILiveCall{Model: "gpt-6-sol"})
 		observeAll(t, l, `{"type":"session.delegation.created","delegation":{"id":"del_1","target":"responses","response_id":"resp_1"}}`)
-		all := observeAll(t, l, frames...)
-		return all[len(all)-1].Records[0]
+		observeAll(t, l, frames...)
+		require.Len(t, l.state.Records, 1)
+		return l.state.Records[0]
 	}
 	items := []string{item("ws_1", "web_search_call", `,"action":{"type":"search"}`), item("ws_1", "web_search_call", `,"action":{"type":"search"}`),
 		item("ws_2", "web_search_call", `,"action":{"type":"open_page"}`), item("ws_3", "web_search_call", ``), item("fs_1", "file_search_call", ``),
@@ -321,9 +322,9 @@ func TestOpenAILiveLedgerStateRoundTrip(t *testing.T) {
 		`{"type":"decision.event","event_id":"d1","event":{"decision":{"model":"gpt-6-luna","usage":{"input_tokens":4,"output_tokens":0}}}}`,
 		backendUsage("resp_2", "", 3, 1))
 	for i := range 4 {
-		require.False(t, progress[i].Changed(), "replayed frame %d is not billed twice after adoption", i)
+		require.False(t, progress[i].Changed, "replayed frame %d is not billed twice after adoption", i)
 	}
-	require.Equal(t, map[string]int64{"web_search": 1}, progress[4].Records[0].Tools)
+	require.Equal(t, map[string]int64{"web_search": 1}, restored.state.Records[1].Tools)
 
 	for _, invalid := range []string{`{`, `{"seconds":-1}`, `{"seconds":1,"paused":2}`, `{"records":[{"tokens":{"input_tokens":1}}]}`,
 		`{"unobserved":-1}`, `{"calls":{"resp_1":null}}`} {

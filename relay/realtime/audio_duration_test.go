@@ -224,7 +224,7 @@ func TestTranscriptionMeterRefusals(t *testing.T) {
 	frame := []byte(`{"type":"input_audio_buffer.append","audio":"` + base64.StdEncoding.EncodeToString(make([]byte, pcm16BytesPerSecond)) + `"}`)
 	require.NoError(t, m.ObserveClient(frame, fundAll))
 	require.ErrorIs(t, m.ObserveClient(frame, func([]Record) error { return refused }), refused)
-	require.Equal(t, 1.0, m.Records()[0].Seconds)
+	require.Equal(t, 1.0, m.recordsLocked()[0].Seconds)
 	require.ErrorIs(t, m.ObserveClient([]byte(`{`), fundAll), ErrInvalidUsage)
 	for range maxPendingUpdates {
 		require.NoError(t, m.ObserveClient([]byte(`{"type":"input_audio_buffer.commit"}`), fundAll))

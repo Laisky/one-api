@@ -66,8 +66,8 @@ func TestOpenAILiveLedgerManyDelegations(t *testing.T) {
 	l = restored(t, l)
 	last := maxLiveDelegations + 9
 	observeAll(t, l, liveTool("del_slow", "fs_1", "file_search_call"), liveTool(fmt.Sprintf("del_%d", last), "fs_2", "file_search_call"))
-	progress := observeAll(t, l, backendUsage("resp_slow", "", 1, 1))
-	require.Equal(t, map[string]int64{"file_search": 1}, progress[0].Records[0].Tools)
+	observeAll(t, l, backendUsage("resp_slow", "", 1, 1))
+	require.Equal(t, map[string]int64{"file_search": 1}, l.state.Records[len(l.state.Records)-1].Tools)
 	ledger, _ := l.Final(OpenAILiveEstimates{})
 	for _, record := range ledger.Records {
 		require.Empty(t, record.Estimate, "the replayed tool of a finished call is not charged again")

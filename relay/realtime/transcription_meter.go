@@ -2,7 +2,6 @@ package realtime
 
 import (
 	"encoding/json"
-	"math"
 	"strings"
 	"sync"
 
@@ -40,19 +39,6 @@ type TranscriptionMeter struct {
 	seenRecords   int
 }
 
-// transcriptionSession is the part of a session object that decides how audio is
-// measured, in its current nested and its earlier flat form.
-type transcriptionSession struct {
-	Format        json.RawMessage `json:"input_audio_format"`
-	TurnDetection json.RawMessage `json:"turn_detection"`
-	Audio         struct {
-		Input struct {
-			Format        json.RawMessage `json:"format"`
-			TurnDetection json.RawMessage `json:"turn_detection"`
-		} `json:"input"`
-	} `json:"audio"`
-}
-
 // NewTranscriptionMeter returns a meter for one session. Parameters: model is the
 // upstream transcription model bound to the session.
 func NewTranscriptionMeter(model string) *TranscriptionMeter {
@@ -72,9 +58,9 @@ func NewTranscriptionMeter(model string) *TranscriptionMeter {
 // ErrInvalidUsage error for an event that cannot be read or that commits too far ahead.
 func (m *TranscriptionMeter) ObserveClient(message []byte, fund func([]Record) error) error {
 	var event struct {
-		Type    string               `json:"type"`
-		Audio   string               `json:"audio"`
-		Session transcriptionSession `json:"session"`
+		Type    string       `json:"type"`
+		Audio   string       `json:"audio"`
+		Session sessionInput `json:"session"`
 	}
 	if err := json.Unmarshal(message, &event); err != nil {
 		return errors.Wrap(ErrInvalidUsage, "the event is not valid JSON")
@@ -100,11 +86,10 @@ func (m *TranscriptionMeter) ObserveClient(message []byte, fund func([]Record) e
 		m.open = 0
 	case "session.update", "transcription_session.update":
 		m.updates++
-		format, detection := event.Session.settings()
-		if rate := audioBytesPerSecond(format); rate > 0 {
+		if rate := audioBytesPerSecond(event.Session.format()); rate > 0 {
 			m.bytesPerSecond = min(m.bytesPerSecond, rate)
 		}
-		if string(detection) == "null" {
+		if string(event.Session.turnDetection()) == "null" {
 			m.segmented = false
 		}
 	}
@@ -115,9 +100,9 @@ func (m *TranscriptionMeter) ObserveClient(message []byte, fund func([]Record) e
 // message is the server frame and ledger the session's receipts. Returns: none.
 func (m *TranscriptionMeter) ObserveServer(message []byte, ledger *Ledger) {
 	var event struct {
-		Type    string               `json:"type"`
-		ItemID  string               `json:"item_id"`
-		Session transcriptionSession `json:"session"`
+		Type    string       `json:"type"`
+		ItemID  string       `json:"item_id"`
+		Session sessionInput `json:"session"`
 		Error   struct {
 			Code string `json:"code"`
 		} `json:"error"`
@@ -165,19 +150,17 @@ func (m *TranscriptionMeter) ObserveServer(message []byte, ledger *Ledger) {
 // confirmLocked applies the session the provider reports. Parameters: session is its
 // state and answered whether it answers a client update. Returns: none; the caller
 // holds m.mu.
-func (m *TranscriptionMeter) confirmLocked(session transcriptionSession, answered bool) {
+func (m *TranscriptionMeter) confirmLocked(session sessionInput, answered bool) {
 	if answered && m.updates > 0 {
 		m.updates--
 	}
-	format, detection := session.settings()
-	if rate := audioBytesPerSecond(format); rate > 0 {
-		if m.updates == 0 {
-			m.bytesPerSecond = rate
-		} else {
-			m.bytesPerSecond = min(m.bytesPerSecond, rate)
+	if rate := audioBytesPerSecond(session.format()); rate > 0 {
+		if m.updates > 0 {
+			rate = min(m.bytesPerSecond, rate)
 		}
+		m.bytesPerSecond = rate
 	}
-	if len(detection) > 0 {
+	if detection := session.turnDetection(); len(detection) > 0 {
 		m.segmented = string(detection) != "null"
 	}
 }
@@ -202,15 +185,9 @@ func (m *TranscriptionMeter) uncoveredLocked(gap bool) float64 {
 	return seconds
 }
 
-// Records returns the session so far for funding: received receipts plus all audio
-// that may still be billed. It takes no parameters; an idle session has no records.
-func (m *TranscriptionMeter) Records() []Record {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.recordsLocked()
-}
-
-// recordsLocked is Records for a caller that holds m.mu. It takes no parameters.
+// recordsLocked returns the session so far for funding: received receipts plus all audio
+// that may still be billed. It takes no parameters; an idle session has no records. The
+// caller holds m.mu.
 func (m *TranscriptionMeter) recordsLocked() []Record {
 	if seconds := m.receipted + max(m.uncoveredLocked(false), 0); seconds > 0 {
 		return []Record{{Duration: true, Seconds: seconds, Estimate: EstimateUnreceiptedAudio}}
@@ -225,51 +202,7 @@ func (m *TranscriptionMeter) Finish(ledger *Ledger) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	seconds := m.uncoveredLocked(ledger.unkeyedUsageGap || ledger.stopped)
-	if seconds <= 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
-		return
-	}
-	ledger.Records = append(ledger.Records, Record{Duration: true, Seconds: seconds, Estimate: EstimateUnreceiptedAudio})
-}
-
-// settings returns the raw input format and turn detection of a session, preferring
-// the nested form. It takes no parameters; an absent member is empty.
-func (s transcriptionSession) settings() (format, detection json.RawMessage) {
-	format, detection = s.Audio.Input.Format, s.Audio.Input.TurnDetection
-	if len(format) == 0 {
-		format = s.Format
-	}
-	if len(detection) == 0 {
-		detection = s.TurnDetection
-	}
-	return format, detection
-}
-
-// audioBytesPerSecond returns the data rate of a session's input format. Parameters:
-// raw is the format object ({"type":"audio/pcm","rate":24000}) or its earlier name
-// ("pcm16", "g711_ulaw", "g711_alaw"). Returns: bytes per second, or zero when the
-// format is absent or unknown.
-func audioBytesPerSecond(raw json.RawMessage) float64 {
-	var name string
-	var rate float64
-	if err := json.Unmarshal(raw, &name); err != nil {
-		var format struct {
-			Type string  `json:"type"`
-			Rate float64 `json:"rate"`
-		}
-		if err := json.Unmarshal(raw, &format); err != nil {
-			return 0
-		}
-		name, rate = format.Type, format.Rate
-	}
-	switch name {
-	case "audio/pcm", "pcm16":
-		if rate > 0 {
-			return 2 * rate
-		}
-		return pcm16BytesPerSecond
-	case "audio/pcmu", "audio/pcma", "g711_ulaw", "g711_alaw":
-		return g711BytesPerSecond
-	default:
-		return 0
+	if seconds > 0 && finite(seconds) {
+		ledger.Records = append(ledger.Records, Record{Duration: true, Seconds: seconds, Estimate: EstimateUnreceiptedAudio})
 	}
 }

@@ -146,7 +146,7 @@ func (e *liveEngine) Observe(message []byte) bool {
 	if !e.activated {
 		e.activateLocked()
 	}
-	if progress.Changed() {
+	if progress.Changed {
 		e.fundLocked(time.Now())
 		e.checkpointLocked()
 	}

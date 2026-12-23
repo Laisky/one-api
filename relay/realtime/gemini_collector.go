@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"cmp"
 	"encoding/json"
 
 	"github.com/Laisky/errors/v2"
@@ -45,6 +46,12 @@ func (g *GeminiLedger) Settled() bool {
 	return !g.finished && !g.active && !g.waiting && !g.inProgress && !g.invalid && !g.unanchored && g.pending == nil && !g.Ledger.HasUsageGap()
 }
 
+// DeclareTranscription tells the collector that the session's model only turns speech into
+// text. Such a session has no turns and never sends turnComplete: every usageMetadata is the
+// receipt of the audio since the previous one (observed with gemini-3.5-transcribe-live on
+// Vertex AI, 2026-12-22). Parameters: none. Returns: none. Call it before Observe.
+func (g *GeminiLedger) DeclareTranscription() { g.transcribes = true }
+
 // Observe accepts only a trusted upstream JSON frame. Parameters: message is the
 // frame. Returns: a classifiable error; valid earlier records remain billable.
 // Input/output transcription deltas are never separately tokenized or charged.
@@ -57,7 +64,7 @@ func (g *GeminiLedger) Observe(message []byte) error {
 	}
 	var event struct {
 		Usage   json.RawMessage `json:"usageMetadata"`
-		Content *struct {
+		Content struct {
 			Model       json.RawMessage `json:"modelTurn"`
 			Input       json.RawMessage `json:"inputTranscription"`
 			Interim     json.RawMessage `json:"interimInputTranscription"`
@@ -72,86 +79,94 @@ func (g *GeminiLedger) Observe(message []byte) error {
 	if err := json.Unmarshal(message, &event); err != nil {
 		return g.MarkIncomplete("invalid Gemini server event")
 	}
+	content := event.Content
 	if g.transcribes {
-		text := event.Content != nil && (event.Content.Input != nil || event.Content.Interim != nil)
-		return g.observeTranscript(event.Usage, text)
+		return g.observeTranscript(event.Usage, content.Input != nil || content.Interim != nil)
 	}
-	// A new model turn after a completed receipt starts a new deduplication
-	// scope. Equal token counts on two different turns are both chargeable.
-	modelWork := event.Tool != nil || (event.Content != nil && event.Content.Model != nil)
-	if modelWork && !g.active {
-		if g.unanchored {
-			g.pending, g.unanchored = nil, false
-			_ = g.MarkIncomplete("Gemini usage snapshot had no attributable turn")
-		}
-		if g.waiting {
-			_ = g.MarkIncomplete("Gemini turn ended without usage")
-			g.tools.miss()
-		}
-		g.tools.begin()
-		g.last, g.waiting = nil, false
-		g.active = true
+	if !g.active && (event.Tool != nil || content.Model != nil) {
+		g.beginTurn()
 	}
-	wasInProgress := g.inProgress
-	status := event.Status
-	if event.Content != nil && event.Content.Status != "" {
-		status = event.Content.Status
-	}
-	if status == "IN_PROGRESS" {
-		g.inProgress = true
-	}
-	if status == "IDLE" {
-		g.inProgress = false
-	}
-	if event.Content != nil && (event.Content.Input != nil || event.Content.Output != nil || event.Content.Interim != nil || event.Content.Interrupted) {
+	wasInProgress, status := g.inProgress, cmp.Or(content.Status, event.Status)
+	g.inProgress = status == "IN_PROGRESS" || wasInProgress && status != "IDLE"
+	if (content.Input != nil || content.Output != nil || content.Interim != nil || content.Interrupted) && g.last == nil && !g.waiting {
 		// Transcriptions can arrive out of order. They indicate work, but not a
 		// new charge or a turn boundary. The provider's TEXT receipt pays them.
 		// A turn that ended without usage stays waiting: activating here would
 		// let the next turn's receipt pass as the ended turn's late receipt.
-		if g.last == nil && !g.waiting {
-			g.active = true
-		}
+		g.active = true
 	}
 	g.tools.observe(message, !g.active)
 	// An independent IDLE event, without a second spoken turnComplete, also
 	// ends Extended Thinking background work. Repeated idle notifications do
 	// not create phantom turns. A later receipt can fill the waiting boundary.
-	terminal := (event.Content != nil && event.Content.Complete && !g.inProgress) ||
-		(status == "IDLE" && wasInProgress)
-	var observationErr error
+	terminal := content.Complete && !g.inProgress || status == "IDLE" && wasInProgress
+	// An invalid final receipt must reach the transport's stop-on-metering-error
+	// boundary, also when earlier valid usage is committed below.
+	var receiptErr error
 	if event.Usage != nil {
-		r, err := DecodeGeminiUsage(event.Usage)
+		record, err := DecodeGeminiUsage(event.Usage)
+		g.invalid = err != nil
 		if err != nil {
-			g.invalid = true
-			observationErr = g.Ledger.recordIssue(err)
+			receiptErr = g.Ledger.recordIssue(err)
 		} else {
-			g.invalid = false
 			if g.last != nil && !g.active && !g.waiting && !terminal {
 				// Do not globally deduplicate equal token counts. Stage the
 				// snapshot until a new turn boundary identifies its scope.
 				g.unanchored = true
 			}
-			if g.pending != nil && !geminiSnapshotExtends(g.pending.Tokens, r.Tokens) {
+			if g.pending != nil && !geminiSnapshotExtends(g.pending.Tokens, record.Tokens) {
 				return g.MarkIncomplete("Gemini usage regressed within a turn")
 			}
-			g.pending = &r
+			g.pending = &record
 			if g.waiting {
 				return g.commit()
 			}
 		}
 	}
-	if terminal {
-		if g.pending != nil {
-			if err := g.commit(); err != nil {
-				return err
-			}
-			// Committing earlier valid usage must not hide an invalid final
-			// receipt from the transport's stop-on-metering-error boundary.
-			return observationErr
-		}
-		g.waiting, g.active = true, false
+	if !terminal {
+		return receiptErr
 	}
-	return observationErr
+	if g.pending == nil {
+		g.waiting, g.active = true, false
+		return receiptErr
+	}
+	if err := g.commit(); err != nil {
+		return err
+	}
+	return receiptErr
+}
+
+// beginTurn starts a new deduplication scope, because equal token counts of two different
+// turns are both chargeable. It takes no parameters and returns nothing.
+func (g *GeminiLedger) beginTurn() {
+	if g.unanchored {
+		g.pending, g.unanchored = nil, false
+		_ = g.MarkIncomplete("Gemini usage snapshot had no attributable turn")
+	}
+	if g.waiting {
+		_ = g.MarkIncomplete("Gemini turn ended without usage")
+		g.tools.miss()
+	}
+	g.tools.begin()
+	g.last, g.waiting, g.active = nil, false, true
+}
+
+// observeTranscript records a frame of a session that only transcribes. Parameters: usage is
+// the frame's usageMetadata, nil without one, and text tells whether it has a transcript.
+// Returns: an error for a receipt that cannot be read, whose audio stays a usage gap, or at
+// the ledger's capacity. Every receipt is charged, also one that repeats the last counts.
+func (g *GeminiLedger) observeTranscript(usage json.RawMessage, text bool) error {
+	g.active = g.active || text
+	if usage == nil {
+		return nil
+	}
+	record, err := DecodeGeminiUsage(usage)
+	if err != nil {
+		_ = g.MarkIncomplete("Gemini transcript came with a rejected usage receipt")
+		return g.Ledger.recordIssue(err)
+	}
+	g.pending = &record
+	return g.commit()
 }
 
 // geminiSnapshotExtends checks cumulative refinements within one turn only.
@@ -165,12 +180,9 @@ func geminiSnapshotExtends(old, next Tokens) bool {
 		next.OutputVideo >= old.OutputVideo
 }
 
-// commit records the current turn once. Parameters: none. Returns: an error at
-// the ledger capacity; the final accepted receipt is retained before stopping.
+// commit records the pending receipt of the current turn once. Parameters: none. Returns: an
+// error at the ledger capacity; the final accepted receipt is retained before stopping.
 func (g *GeminiLedger) commit() error {
-	if g.pending == nil {
-		return nil
-	}
 	record := *g.pending
 	record.Tools = g.tools.uses(&g.tools.open, false).Counts()
 	if err := g.Ledger.appendRecord(record); err != nil {
@@ -193,10 +205,7 @@ func (g *GeminiLedger) commit() error {
 
 // MarkIncomplete records a payload-free reconciliation diagnostic. Parameters:
 // reason is an internal diagnostic, never provider text. Returns: the issue.
-func (g *GeminiLedger) MarkIncomplete(reason string) error {
-	g.Ledger.unkeyedUsageGap = true
-	return g.Ledger.issue(reason)
-}
+func (g *GeminiLedger) MarkIncomplete(reason string) error { return g.Ledger.gap(reason) }
 
 // Finish seals the collector after both socket pumps join. Parameters: pendingInput
 // reports client work sent after the last observed final turn. Returns: the

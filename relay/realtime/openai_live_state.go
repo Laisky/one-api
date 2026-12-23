@@ -2,8 +2,9 @@ package realtime
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 )
@@ -52,12 +53,7 @@ type openAILiveState struct {
 // always accepts.
 func (l *OpenAILiveLedger) ExportState() ([]byte, error) {
 	state := l.state
-	state.Seen = make([]string, 0, len(l.seen))
-	for key := range l.seen {
-		state.Seen = append(state.Seen, key)
-	}
-	sort.Strings(state.Seen)
-	state.Calls = l.calls
+	state.Seen, state.Calls = slices.Sorted(maps.Keys(l.seen)), l.calls
 	out, err := json.Marshal(state)
 	return out, errors.Wrap(err, "encode GPT-Live ledger state")
 }
@@ -75,13 +71,13 @@ func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 		return nil, errors.Wrap(err, "decode GPT-Live ledger state")
 	}
 	state := &l.state
-	if len(state.Seen)+len(state.Decisions) > maxLiveRestored || len(state.Records) > len(state.Seen) ||
-		len(state.Calls) > MaxPendingResponses || len(state.Recent) > maxLiveRecentEvents ||
-		len(state.Issues) > MaxIssues || len(state.Backend.Model) > MaxModelBytes ||
-		state.Unobserved < 0 || state.Unobserved > MaxPendingResponses || state.Carried < 0 ||
-		state.UnobservedDecisions < 0 || state.UnobservedDecisions > maxLiveUnobservedDecisions ||
-		state.LargestDecision < 0 || len(state.Delegations) > maxLiveDelegations {
-		return nil, errors.WithStack(ErrLedgerLimit)
+	if err := withinLimits([2]int64{state.Carried, math.MaxInt64}, [2]int64{state.LargestDecision, math.MaxInt64},
+		limit(len(state.Seen)+len(state.Decisions), maxLiveRestored), limit(len(state.Records), len(state.Seen)),
+		limit(len(state.Calls), MaxPendingResponses), limit(len(state.Recent), maxLiveRecentEvents),
+		limit(len(state.Issues), MaxIssues), limit(len(state.Backend.Model), MaxModelBytes),
+		limit(state.Unobserved, MaxPendingResponses), limit(state.UnobservedDecisions, maxLiveUnobservedDecisions),
+		limit(len(state.Delegations), maxLiveDelegations)); err != nil {
+		return nil, err
 	}
 	if err := l.validateWarmUps(); err != nil {
 		return nil, err
@@ -89,7 +85,7 @@ func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 	// Evidence of an older version lists none.
 	l.startBackend()
 	var input, output int64
-	for _, record := range append(append([]Record(nil), state.Records...), state.Decisions...) {
+	for _, record := range slices.Concat(state.Records, state.Decisions) {
 		if err := record.Tokens.Validate(); err != nil {
 			return nil, errors.Wrap(err, "restore GPT-Live record")
 		}
@@ -98,15 +94,11 @@ func RestoreOpenAILiveLedger(raw []byte) (*OpenAILiveLedger, error) {
 		}
 		input, output = input+record.Tokens.Input, output+record.Tokens.Output
 	}
-	if !validLiveSeconds(state.Seconds) || !validLiveSeconds(state.Paused) || state.Paused > state.Seconds {
+	if !finite(state.Seconds) || !finite(state.Paused) || state.Paused > state.Seconds {
 		return nil, errors.Wrap(ErrInvalidUsage, "restored GPT-Live usage is invalid")
 	}
-	for _, key := range state.Seen {
-		l.seen[key] = struct{}{}
-	}
-	for _, id := range state.Recent {
-		l.recent[id] = struct{}{}
-	}
+	insert(l.seen, state.Seen)
+	insert(l.recent, state.Recent)
 	for id, call := range state.Calls {
 		if call == nil {
 			return nil, errors.Wrap(ErrInvalidUsage, "restored GPT-Live call is empty")

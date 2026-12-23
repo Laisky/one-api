@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 )
@@ -28,108 +29,73 @@ type liveDelegation struct {
 }
 
 // link remembers the response a delegation streams, and drops the placeholder of a call
-// that was announced without it. Parameters: delegationID and responseID come from one
-// provider event; an empty or oversized delegation ID is not remembered. Returns: none.
+// that was announced without it. When the list is full, the oldest link of a finished call
+// makes room. Parameters: delegationID and responseID come from one provider event; an
+// empty or oversized delegation ID is not remembered. Returns: none.
 func (l *OpenAILiveLedger) link(delegationID, responseID string) {
-	if delegationID == "" || len(delegationID) > MaxIdentifierBytes {
+	if !validIdentifier(delegationID) {
 		return
 	}
 	delete(l.calls, liveUnidentified+delegationID)
-	links := l.state.Delegations
-	drop := -1
-	for i, known := range links {
-		if known.ID == delegationID {
-			drop = i
-			break
-		}
-		if _, pending := l.calls[known.Response]; !pending && drop < 0 && len(links) >= maxLiveDelegations {
-			drop = i
-		}
-	}
-	if drop < 0 && len(links) >= maxLiveDelegations {
-		drop = 0
+	links := &l.state.Delegations
+	drop := slices.IndexFunc(*links, func(known liveDelegation) bool { return known.ID == delegationID })
+	if drop < 0 && len(*links) >= maxLiveDelegations {
+		drop = max(0, slices.IndexFunc(*links, func(known liveDelegation) bool { return l.calls[known.Response] == nil }))
 	}
 	if drop >= 0 {
-		links = append(links[:drop:drop], links[drop+1:]...)
+		*links = slices.Delete(*links, drop, drop+1)
 	}
-	l.state.Delegations = append(links, liveDelegation{ID: delegationID, Response: responseID})
+	*links = append(*links, liveDelegation{ID: delegationID, Response: responseID})
 }
 
 // delegated returns the response a delegation currently streams, or empty. Parameters:
 // delegationID comes from a provider event.
 func (l *OpenAILiveLedger) delegated(delegationID string) string {
-	for i := len(l.state.Delegations) - 1; i >= 0; i-- {
-		if l.state.Delegations[i].ID == delegationID && delegationID != "" {
-			return l.state.Delegations[i].Response
+	for _, link := range l.state.Delegations {
+		if link.ID == delegationID {
+			return link.Response
 		}
 	}
 	return ""
 }
 
-// observeTool counts one finished hosted tool of a backend call. Parameters: progress
-// accumulates the frame's changes, delegationID and responseID name the call as far as
-// the provider stated it and raw is the output item. Returns: the updated progress and
-// an accounting error. A tool of an unknown call is still charged.
-func (l *OpenAILiveLedger) observeTool(progress OpenAILiveProgress, delegationID, responseID string, raw json.RawMessage) (OpenAILiveProgress, error) {
+// observeTool counts one finished hosted tool of a backend call. Parameters: delegationID
+// and responseID name the call as far as the provider stated it and raw is the output item.
+// Returns: an accounting error. A tool of an unknown call is still charged.
+func (l *OpenAILiveLedger) observeTool(delegationID, responseID string, raw json.RawMessage) error {
 	item, err := decodeLiveOutputItem(raw)
 	if err != nil {
-		return progress, l.issue("invalid GPT-Live backend output item")
+		return l.issue("invalid GPT-Live backend output item")
 	}
 	if item.billableTool() == "" {
-		return progress, nil
+		return nil
 	}
-	if responseID == "" || len(responseID) > MaxIdentifierBytes {
+	if !validIdentifier(responseID) {
 		responseID = l.delegated(delegationID)
 	}
 	if _, done := l.seen[responseID]; done {
-		return progress, nil
+		return nil
+	}
+	if responseID != "" && l.calls[responseID] == nil {
+		// The start of this call was not observed. It is pending like any other.
+		if err := l.startCall(delegationID, responseID, l.state.Backend); err != nil {
+			return err
+		}
 	}
 	call := l.calls[responseID]
-	if call == nil && responseID != "" {
-		// The start of this call was not observed. It is pending like any other.
-		if progress, err = l.startCall(progress, delegationID, responseID, l.state.Backend); err != nil {
-			return progress, err
+	if call == nil {
+		if l.state.Orphan == nil {
+			l.state.Orphan = &liveCallState{}
 		}
-		call = l.calls[responseID]
+		call = l.state.Orphan
 	}
-	if call != nil {
-		if !call.count(item) {
-			return progress, l.stop()
-		}
-		return progress, nil
+	if !call.count(item) {
+		return l.stop()
 	}
-	if l.state.Orphan == nil {
-		l.state.Orphan = &liveCallState{}
+	if call == l.state.Orphan {
+		return l.issue("GPT-Live hosted tool ran in an unidentified backend call")
 	}
-	if !l.state.Orphan.count(item) {
-		return progress, l.stop()
-	}
-	return progress, l.issue("GPT-Live hosted tool ran in an unidentified backend call")
-}
-
-// startUnidentified tracks a call that the provider announced without a usable response
-// ID, until an event of the same delegation names it. Parameters: progress accumulates the frame's changes, delegationID names the
-// delegation and settings are the backend settings in force. Returns: the updated
-// progress and an accounting error.
-func (l *OpenAILiveLedger) startUnidentified(progress OpenAILiveProgress, delegationID string, settings OpenAILiveCall) (OpenAILiveProgress, error) {
-	if delegationID == "" || len(delegationID) > MaxIdentifierBytes {
-		l.AddUnobservedCalls(1)
-		return progress, l.issue("GPT-Live backend call lacks a valid response ID")
-	}
-	if _, pending := l.calls[l.delegated(delegationID)]; pending {
-		return progress, nil
-	}
-	key := liveUnidentified + delegationID
-	if _, known := l.calls[key]; known {
-		return progress, nil
-	}
-	if len(l.calls) >= MaxPendingResponses {
-		return progress, l.stop()
-	}
-	settings.ID = key
-	l.calls[key] = &liveCallState{OpenAILiveCall: settings}
-	progress.Started = append(progress.Started, settings)
-	return progress, nil
+	return nil
 }
 
 // AddUnobservedCalls records backend work that may have run while the gateway
@@ -193,10 +159,10 @@ func (l *OpenAILiveLedger) assumedTools(observed map[string]int64) map[string]in
 // evaluation. Returns: the records, none of which reaches a long-context price that no
 // single evaluation would.
 func (l *OpenAILiveLedger) unobservedDecisions(input int64) []Record {
-	var out []Record
 	if input <= 0 {
 		return nil
 	}
+	var out []Record
 	batch := max(1, maxLiveDecisionInput/input)
 	for left := int64(l.state.UnobservedDecisions); left > 0; left -= batch {
 		// The input may have been written to the prompt cache, which costs the most.
@@ -219,12 +185,9 @@ func decodeLiveOutputItem(raw json.RawMessage) (liveOutputItem, error) {
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return liveOutputItem{}, errors.Wrap(err, "decode GPT-Live output item")
 	}
-	item := liveOutputItem{ID: wire.ID, Type: wire.Type}
 	var action struct {
 		Type string `json:"type"`
 	}
-	if len(wire.Action) > 0 && json.Unmarshal(wire.Action, &action) == nil {
-		item.Action = action.Type
-	}
-	return item, nil
+	_ = json.Unmarshal(wire.Action, &action)
+	return liveOutputItem{ID: wire.ID, Type: wire.Type, Action: action.Type}, nil
 }

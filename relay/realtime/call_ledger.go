@@ -3,6 +3,7 @@ package realtime
 import (
 	"encoding/json"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -259,13 +260,13 @@ func (l *CallLedger) confirm(message []byte, event callEvent, previous string) {
 			l.state.Unpriced = boundedDiagnostic(tool.Type)
 		}
 	}
-	var session struct {
+	// Decoded again, because one unexpected member empties the rest of event.
+	var raw struct {
 		Session json.RawMessage `json:"session"`
 	}
-	if json.Unmarshal(message, &session) == nil {
-		if detection, named := sessionTurnDetection(session.Session); named {
-			l.state.Silent, l.state.Manual = !detection.responds, !detection.enabled
-		}
+	_ = json.Unmarshal(message, &raw)
+	if detection, named := sessionTurnDetection(raw.Session); named {
+		l.state.Silent, l.state.Manual = !detection.responds, !detection.enabled
 	}
 }
 
@@ -445,14 +446,15 @@ func RestoreCallLedger(raw []byte, options CallOptions, start time.Time) (*CallL
 	if len(raw) == 0 {
 		return l, nil
 	}
-	state := callState{}
+	var state callState
 	if err := json.Unmarshal(raw, &state); err != nil {
 		return nil, errors.Wrap(err, "decode realtime call state")
 	}
-	if len(state.Records) > MaxRecords || len(state.Issues) > MaxIssues || len(state.Items) > MaxItems || len(state.Seen) > 2*MaxRecords ||
-		len(state.Responses) > MaxPendingResponses || len(state.Transcriptions) > MaxItems || len(state.Transcriber) > MaxModelBytes ||
-		state.Unobserved < 0 || state.Unobserved > maxUnobservedResponses || state.Carried < 0 {
-		return nil, errors.WithStack(ErrLedgerLimit)
+	if err := withinLimits([2]int64{state.Carried, math.MaxInt64}, limit(state.Unobserved, maxUnobservedResponses),
+		limit(len(state.Records), MaxRecords), limit(len(state.Issues), MaxIssues), limit(len(state.Items), MaxItems),
+		limit(len(state.Seen), 2*MaxRecords), limit(len(state.Responses), MaxPendingResponses),
+		limit(len(state.Transcriptions), MaxItems), limit(len(state.Transcriber), MaxModelBytes)); err != nil {
+		return nil, err
 	}
 	target := l.ledger
 	target.Issues, target.unkeyedUsageGap, target.stopped = state.Issues, state.Gap, state.Stopped
@@ -460,7 +462,7 @@ func RestoreCallLedger(raw []byte, options CallOptions, start time.Time) (*CallL
 		if err := record.Tokens.Validate(); err != nil {
 			return nil, errors.Wrap(err, "restore realtime call receipt")
 		}
-		if !validLiveSeconds(record.Seconds) {
+		if !finite(record.Seconds) {
 			return nil, errors.Wrap(ErrInvalidUsage, "restored realtime duration is invalid")
 		}
 		if err := target.appendRecord(record); err != nil {
@@ -470,12 +472,9 @@ func RestoreCallLedger(raw []byte, options CallOptions, start time.Time) (*CallL
 	target.transcriptionModel = state.Transcriber
 	maps.Copy(target.itemModels, state.Items)
 	maps.Copy(target.doubts, state.Doubts)
-	for set, keys := range map[*map[string]struct{}][]string{&target.seen: state.Seen, &target.pendingResponses: state.Responses,
-		&target.pendingTranscriptions: state.Transcriptions} {
-		for _, key := range keys {
-			(*set)[key] = struct{}{}
-		}
-	}
+	insert(target.seen, state.Seen)
+	insert(target.pendingResponses, state.Responses)
+	insert(target.pendingTranscriptions, state.Transcriptions)
 	// The ledger owns these now.
 	state.Records, state.Issues, state.Seen, state.Items, state.Doubts = nil, nil, nil, nil, nil
 	state.Responses, state.Transcriptions = nil, nil

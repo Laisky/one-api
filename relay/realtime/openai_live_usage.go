@@ -56,8 +56,8 @@ func decodeOpenAIResponsesUsage(usage *openAIResponsesUsage) (Tokens, error) {
 			t.CacheWriteLong = writes - t.CacheWrite
 		}
 	}
-	if d := usage.OutputDetails; d != nil && d.Reasoning > 0 {
-		t.ReasoningTokens = min(d.Reasoning, t.OutputText)
+	if d := usage.OutputDetails; d != nil {
+		t.ReasoningTokens = min(max(d.Reasoning, 0), t.OutputText)
 	}
 	return t, errors.Wrap(t.Validate(), "validate GPT-Live backend usage")
 }

@@ -8,6 +8,17 @@ import (
 	"github.com/Laisky/errors/v2"
 )
 
+// Sentinel errors let transport, settlement and tests distinguish recoverable
+// pricing ambiguity from missing evidence, invalid data and a required stop.
+var (
+	ErrInvalidUsage    = errors.New("invalid realtime usage")
+	ErrInvalidPrice    = errors.New("invalid realtime price")
+	ErrQuotaOverflow   = errors.New("realtime quota overflow")
+	ErrIncompleteUsage = errors.New("incomplete realtime usage")
+	ErrAmbiguousCache  = errors.New("mixed realtime cache lacks modality split")
+	ErrLedgerLimit     = errors.New("realtime billing ledger capacity reached")
+)
+
 // Tokens contains inclusive input/output counts. Cached tokens are subsets of
 // their respective input modalities, never additional input tokens.
 type Tokens struct {
@@ -96,130 +107,115 @@ type Rates struct {
 // negative debits. Explicit VIDEO output uses rates.OutputVideo when priced; otherwise it
 // is charged with the rest of the unallocated output.
 func Cost(record Record, rates Rates) (float64, error) {
-	values := []float64{rates.Text, rates.Audio, rates.Image, rates.CachedText,
+	for _, rate := range []float64{rates.Text, rates.Audio, rates.Image, rates.CachedText,
 		rates.CachedAudio, rates.CachedImage, rates.OutputText, rates.OutputAudio, rates.Second, rates.Video, rates.CachedVideo,
-		rates.OutputVideo, rates.PausedSecond, rates.VideoInputSecond, rates.CacheWrite, rates.CacheWriteLong}
-	for _, value := range values {
-		if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+		rates.OutputVideo, rates.PausedSecond, rates.VideoInputSecond, rates.CacheWrite, rates.CacheWriteLong} {
+		if !finite(rate) {
 			return 0, errors.WithStack(ErrInvalidPrice)
 		}
 	}
-	t := record.Tokens
 	var cost float64
 	if record.Duration {
-		for _, seconds := range []float64{record.Seconds, record.PausedSeconds, record.VideoSeconds} {
-			if seconds < 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
-				return 0, errors.Wrap(ErrInvalidUsage, "invalid realtime duration")
-			}
+		if !finite(record.Seconds) || !finite(record.PausedSeconds) || !finite(record.VideoSeconds) {
+			return 0, errors.Wrap(ErrInvalidUsage, "invalid realtime duration")
 		}
 		if record.VideoSeconds > record.Seconds {
 			return 0, errors.Wrap(ErrInvalidUsage, "realtime video duration exceeds active duration")
 		}
 		cost = record.Seconds*rates.Second + record.PausedSeconds*rates.PausedSecond + record.VideoSeconds*rates.VideoInputSecond
 	} else {
-		if err := t.Validate(); err != nil {
+		if err := record.Tokens.Validate(); err != nil {
 			return 0, err
 		}
-		t = maximumCostCacheAllocation(t, rates)
-		// Tokens the provider attributed to VIDEO get its rate; without one they are
-		// charged with the unattributed remainder and pricing flags the receipt.
-		var outputVideo int64
-		if rates.OutputVideo > 0 {
-			outputVideo = t.OutputVideo
-		}
-		write, writeLong := rates.CacheWrite, rates.CacheWriteLong
-		if write == 0 {
-			write = rates.Text
-		}
-		if writeLong == 0 {
-			writeLong = max(write, rates.Text)
-		}
-		cost = float64(t.Text-t.CachedText-t.CacheWrite-t.CacheWriteLong)*rates.Text + float64(t.CachedText)*rates.CachedText +
-			float64(t.CacheWrite)*write + float64(t.CacheWriteLong)*writeLong +
-			float64(t.Audio-t.CachedAudio)*rates.Audio + float64(t.CachedAudio)*rates.CachedAudio +
-			float64(t.Image-t.CachedImage)*rates.Image + float64(t.CachedImage)*rates.CachedImage +
-			float64(t.Video-t.CachedVideo)*rates.Video + float64(t.CachedVideo)*rates.CachedVideo +
-			float64(t.OutputText)*rates.OutputText + float64(t.OutputAudio)*rates.OutputAudio +
-			float64(outputVideo)*rates.OutputVideo +
-			float64(t.Unallocated)*dearestRate(rates.Text, rates.Audio, rates.Image, rates.Video) +
-			float64(t.OutputUnallocated-outputVideo)*dearestRate(rates.OutputText, rates.OutputAudio, rates.OutputVideo)
+		cost = tokenCost(maximumCostCacheAllocation(record.Tokens, rates), rates)
 	}
-	if math.IsNaN(cost) || math.IsInf(cost, 0) || cost >= float64(math.MaxInt64) {
+	if !finite(cost) || cost >= float64(math.MaxInt64) {
 		return 0, errors.Wrap(ErrQuotaOverflow, "realtime cost exceeds quota range")
 	}
 	return cost, nil
 }
 
-// dearestRate returns the highest rate among candidates. Parameters: candidates are
-// the modality rates a receipt could hide an unattributed token in; zero marks a
-// bucket without a price. Returns: that maximum, or zero when no candidate is
-// priced, so tokens the provider did not attribute are never charged below their
-// real price.
-func dearestRate(candidates ...float64) float64 {
-	dearest := 0.0
-	for _, rate := range candidates {
-		dearest = max(dearest, rate)
+// tokenCost returns the cost of validated tokens whose cache reads all have a modality.
+// Tokens without one cost the dearest rate that they could have, so they are never charged
+// below their real price.
+func tokenCost(t Tokens, rates Rates) float64 {
+	// Tokens the provider attributed to VIDEO get its rate; without one they are
+	// charged with the unattributed remainder and pricing flags the receipt.
+	var outputVideo int64
+	if rates.OutputVideo > 0 {
+		outputVideo = t.OutputVideo
 	}
-	return dearest
+	write, writeLong := rates.CacheWrite, rates.CacheWriteLong
+	if write == 0 {
+		write = rates.Text
+	}
+	if writeLong == 0 {
+		writeLong = max(write, rates.Text)
+	}
+	return float64(t.Text-t.CachedText-t.CacheWrite-t.CacheWriteLong)*rates.Text + float64(t.CachedText)*rates.CachedText +
+		float64(t.CacheWrite)*write + float64(t.CacheWriteLong)*writeLong +
+		float64(t.Audio-t.CachedAudio)*rates.Audio + float64(t.CachedAudio)*rates.CachedAudio +
+		float64(t.Image-t.CachedImage)*rates.Image + float64(t.CachedImage)*rates.CachedImage +
+		float64(t.Video-t.CachedVideo)*rates.Video + float64(t.CachedVideo)*rates.CachedVideo +
+		float64(t.OutputText)*rates.OutputText + float64(t.OutputAudio)*rates.OutputAudio +
+		float64(outputVideo)*rates.OutputVideo +
+		float64(t.Unallocated)*max(rates.Text, rates.Audio, rates.Image, rates.Video) +
+		float64(t.OutputUnallocated-outputVideo)*max(rates.OutputText, rates.OutputAudio, rates.OutputVideo)
 }
 
 // maximumCostCacheAllocation assigns the cached tokens of validated t whose modality
-// the provider did not report to the modalities where the cache saves least. This
-// solves the bounded four-bucket linear maximum: no split consistent with the receipt
-// costs more. Parameters: t is a validated receipt and rates its prices. Returns: t
-// with CachedUnallocated distributed.
+// the provider did not report to the modalities where the cache saves least, so no split
+// consistent with the receipt costs more. Validate guarantees enough capacity.
+// Parameters: t is a validated receipt and rates its prices. Returns: t with
+// CachedUnallocated distributed.
 func maximumCostCacheAllocation(t Tokens, rates Rates) Tokens {
-	remaining := t.CachedUnallocated
-	counts := [4]int64{t.Text - t.CacheWrite - t.CacheWriteLong, t.Audio, t.Image, t.Video}
-	cached := [4]int64{t.CachedText, t.CachedAudio, t.CachedImage, t.CachedVideo}
-	savings := [4]float64{rates.Text - rates.CachedText, rates.Audio - rates.CachedAudio, rates.Image - rates.CachedImage, rates.Video - rates.CachedVideo}
-	for remaining > 0 {
+	modalities := []struct {
+		count  int64
+		cached *int64
+		saving float64
+	}{
+		{t.Text - t.CacheWrite - t.CacheWriteLong, &t.CachedText, rates.Text - rates.CachedText},
+		{t.Audio, &t.CachedAudio, rates.Audio - rates.CachedAudio},
+		{t.Image, &t.CachedImage, rates.Image - rates.CachedImage},
+		{t.Video, &t.CachedVideo, rates.Video - rates.CachedVideo},
+	}
+	for t.CachedUnallocated > 0 {
 		least := -1
-		for i := range counts {
-			if counts[i] > cached[i] && (least < 0 || savings[i] < savings[least]) {
+		for i, m := range modalities {
+			if m.count > *m.cached && (least < 0 || m.saving < modalities[least].saving) {
 				least = i
 			}
 		}
-		// Validate guarantees enough capacity, including when a cache rate is
-		// higher than its ordinary rate; all reported cached tokens still count.
-		n := min(remaining, counts[least]-cached[least])
-		cached[least] += n
-		remaining -= n
+		n := min(t.CachedUnallocated, modalities[least].count-*modalities[least].cached)
+		*modalities[least].cached += n
+		t.CachedUnallocated -= n
 	}
-	t.CachedText, t.CachedAudio, t.CachedImage = cached[0], cached[1], cached[2]
-	t.CachedVideo = cached[3]
-	t.CachedUnallocated = 0
 	return t
 }
 
 // Validate verifies the disjoint token partitions of t and returns an error for
 // negative counts, overflow, or a cached subset exceeding its parent modality.
 func (t Tokens) Validate() error {
-	values := []int64{t.Input, t.Output, t.Text, t.Audio, t.Image, t.CachedText,
-		t.CachedAudio, t.CachedImage, t.CachedUnallocated, t.OutputText, t.OutputAudio, t.Video, t.CachedVideo,
-		t.ReasoningTokens, t.Unallocated, t.OutputUnallocated, t.OutputVideo, t.CacheWrite, t.CacheWriteLong}
-	for _, value := range values {
-		if value < 0 {
-			return errors.Wrap(ErrInvalidUsage, "negative realtime token count")
-		}
+	if min(t.Input, t.Output, t.Text, t.Audio, t.Image, t.CachedText, t.CachedAudio, t.CachedImage, t.CachedUnallocated,
+		t.OutputText, t.OutputAudio, t.Video, t.CachedVideo, t.ReasoningTokens, t.Unallocated, t.OutputUnallocated,
+		t.OutputVideo, t.CacheWrite, t.CacheWriteLong) < 0 {
+		return errors.Wrap(ErrInvalidUsage, "negative realtime token count")
 	}
-	if t.Text > t.Input || t.Audio > t.Input-t.Text || t.Image > t.Input-t.Text-t.Audio ||
-		t.Unallocated > t.Input-t.Text-t.Audio-t.Image || t.Video != t.Input-t.Text-t.Audio-t.Image-t.Unallocated {
+	if video, ok := remainder(t.Input, t.Text, t.Audio, t.Image, t.Unallocated); !ok || video != t.Video {
 		return errors.Wrap(ErrInvalidUsage, "inconsistent realtime input modalities")
 	}
-	if t.ReasoningTokens > t.OutputText || t.OutputText > t.Output ||
-		t.OutputUnallocated > t.Output-t.OutputText || t.OutputAudio != t.Output-t.OutputText-t.OutputUnallocated ||
-		t.OutputVideo > t.OutputUnallocated {
+	if audio, ok := remainder(t.Output, t.OutputText, t.OutputUnallocated); !ok || audio != t.OutputAudio ||
+		t.ReasoningTokens > t.OutputText || t.OutputVideo > t.OutputUnallocated {
 		return errors.Wrap(ErrInvalidUsage, "inconsistent realtime output modalities")
+	}
+	if _, ok := remainder(t.Text, t.CacheWrite, t.CacheWriteLong, t.CachedText); !ok {
+		return errors.Wrap(ErrInvalidUsage, "realtime cache writes exceed uncached text")
 	}
 	// Unallocated input has no modality, so a cached subset can never be assigned
 	// to it; keeping it outside the cache capacity preserves the guarantee that
 	// maximumCostCacheAllocation always finds a modality with spare capacity.
-	if t.CacheWrite > t.Text || t.CacheWriteLong > t.Text-t.CacheWrite || t.CachedText > t.Text-t.CacheWrite-t.CacheWriteLong {
-		return errors.Wrap(ErrInvalidUsage, "realtime cache writes exceed uncached text")
-	}
-	if t.CachedText > t.Text || t.CachedAudio > t.Audio || t.CachedImage > t.Image || t.CachedVideo > t.Video ||
-		t.CachedUnallocated > t.Input-t.Unallocated-t.CacheWrite-t.CacheWriteLong-t.CachedText-t.CachedAudio-t.CachedImage-t.CachedVideo {
+	if _, ok := remainder(t.Input-t.Unallocated, t.CacheWrite, t.CacheWriteLong, t.CachedText, t.CachedAudio, t.CachedImage,
+		t.CachedVideo, t.CachedUnallocated); !ok || t.CachedAudio > t.Audio || t.CachedImage > t.Image || t.CachedVideo > t.Video {
 		return errors.Wrap(ErrInvalidUsage, "realtime cache exceeds parent modality")
 	}
 	if t.Input > math.MaxInt64-t.Output {
@@ -233,11 +229,11 @@ func (t Tokens) Validate() error {
 // of an integer is normalized so an exact monetary boundary does not gain a
 // spurious quota unit. Results outside exact float integer precision are rejected.
 func RoundQuota(cost, group float64, tools int64) (int64, error) {
-	if cost < 0 || group < 0 || tools < 0 || math.IsNaN(cost) || math.IsNaN(group) || math.IsInf(cost, 0) || math.IsInf(group, 0) {
+	if !finite(cost) || !finite(group) || tools < 0 {
 		return 0, errors.Wrap(ErrInvalidUsage, "invalid realtime settlement amount")
 	}
 	value := cost * group
-	if math.IsNaN(value) || math.IsInf(value, 0) || value >= 1<<53 {
+	if value >= 1<<53 {
 		return 0, errors.Wrap(ErrQuotaOverflow, "realtime settlement exceeds exact quota range")
 	}
 	nearest := math.Round(value)

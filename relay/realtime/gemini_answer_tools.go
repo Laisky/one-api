@@ -49,19 +49,9 @@ func (a *GeminiAnswerTools) Observe(message []byte) {
 		a.hinted = a.hinted || answer.Usage.ToolPrompt > 0
 	}
 	for _, candidate := range answer.Candidates {
-		// A Live turn carries the same parts and metadata under other names.
-		content := make(map[string]json.RawMessage, 3)
-		for name, value := range map[string]json.RawMessage{"modelTurn": candidate.Content, "groundingMetadata": candidate.Grounding, "urlContextMetadata": candidate.URLs} {
-			if present(value) {
-				content[name] = value
-			}
-		}
-		encoded, err := json.Marshal(map[string]any{"serverContent": content})
-		if err != nil {
-			continue // raw messages of a decoded document always encode again
-		}
-		var event geminiToolEvent
-		if json.Unmarshal(encoded, &event) != nil || event.Content == nil {
+		var content geminiToolContent
+		if !decodeOptional(candidate.Content, &content.Model) || !decodeOptional(candidate.Grounding, &content.Grounding) ||
+			!decodeOptional(candidate.URLs, &content.URLs) {
 			continue
 		}
 		turn := a.candidates[candidate.Index]
@@ -69,8 +59,14 @@ func (a *GeminiAnswerTools) Observe(message []byte) {
 			turn = &geminiToolTurn{}
 			a.candidates[candidate.Index] = turn
 		}
-		a.meter.content(turn, event, a.meter.plan.Declared())
+		a.meter.content(turn, content, a.meter.plan.Declared())
 	}
+}
+
+// decodeOptional decodes raw into target, unless it is absent. It returns false when raw has
+// an unexpected type.
+func decodeOptional(raw json.RawMessage, target any) bool {
+	return len(raw) == 0 || json.Unmarshal(raw, target) == nil
 }
 
 // Uses returns the charged uses. It takes no parameters. Returns: the uses of declared
@@ -78,11 +74,11 @@ func (a *GeminiAnswerTools) Observe(message []byte) {
 // answer was observed at all.
 func (a *GeminiAnswerTools) Uses() (uses HostedUses, estimated, observed bool) {
 	for _, turn := range a.candidates {
-		if a.meter.plan.chargedPerPrompt() {
-			uses = uses.Max(a.meter.uses(turn, false))
-			continue
+		if used := a.meter.uses(turn, false); a.meter.plan.chargedPerPrompt() {
+			uses = uses.Max(used)
+		} else {
+			uses = uses.Add(used)
 		}
-		uses = uses.Add(a.meter.uses(turn, false))
 	}
 	if !a.receipted || a.hinted && uses.IsZero() {
 		uses, estimated = uses.Max(a.meter.plan.Paid()), true

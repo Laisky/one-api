@@ -86,6 +86,6 @@ func TestReviewLiveReceiptUsesPendingModel(t *testing.T) {
 	require.NoError(t, err)
 	l, err = RestoreOpenAILiveLedger(raw)
 	require.NoError(t, err)
-	progress := observeAll(t, l, `{"type":"response.event","event":{"type":"response.completed","response":{"id":"old","usage":{"input_tokens":1,"output_tokens":1}}}}`)
-	require.Equal(t, "gpt-6-sol", progress[0].Records[0].Model)
+	observeAll(t, l, `{"type":"response.event","event":{"type":"response.completed","response":{"id":"old","usage":{"input_tokens":1,"output_tokens":1}}}}`)
+	require.Equal(t, "gpt-6-sol", l.state.Records[len(l.state.Records)-1].Model)
 }

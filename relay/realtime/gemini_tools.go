@@ -46,7 +46,7 @@ func (q *geminiQueries) add(key string) {
 
 // merge adds the work of next that earlier does not contain. Parameters: next is newly
 // reported work and earlier the finished turn it may repeat. Returns: none.
-func (q *geminiQueries) merge(next, earlier geminiQueries) {
+func (q *geminiQueries) merge(next, earlier *geminiQueries) {
 	if next.used && !earlier.used {
 		q.used = true
 	}
@@ -65,34 +65,37 @@ func (q *geminiQueries) merge(next, earlier geminiQueries) {
 // count returns the reported units. Parameters: none.
 func (q *geminiQueries) count() int64 { return int64(len(q.seen)) + q.extra }
 
-// geminiToolTurn is the evidence of provider-run tools in one turn. hinted means that
-// the receipt counts tool tokens; worked that the turn produced anything.
+// geminiToolTurn is the evidence of provider-run tools in one turn, by canonical tool name.
+// hinted means that the receipt counts tool tokens; worked that the turn produced anything.
 type geminiToolTurn struct {
-	search, enterprise, maps, retrieval, code, urls geminiQueries
-	hinted, worked                                  bool
+	tools          map[string]*geminiQueries
+	hinted, worked bool
 }
 
-// web returns the evidence that web search queries belong to. Parameters: tool is the
-// name from GeminiToolPlan.webTool.
-func (t *geminiToolTurn) web(tool string) *geminiQueries {
-	switch tool {
-	case HostedEnterpriseSearch:
-		return &t.enterprise
-	case HostedMaps:
-		return &t.maps
+// tool returns the evidence of one tool, which add can extend. Parameters: name is its
+// canonical name.
+func (t *geminiToolTurn) tool(name string) *geminiQueries {
+	queries := t.tools[name]
+	if queries == nil {
+		if t.tools == nil {
+			t.tools = make(map[string]*geminiQueries)
+		}
+		queries = &geminiQueries{}
+		t.tools[name] = queries
 	}
-	return &t.search
+	return queries
 }
 
 // merge adds the evidence of next that earlier does not contain. Parameters: as
 // geminiQueries.merge. Returns: none.
 func (t *geminiToolTurn) merge(next, earlier *geminiToolTurn) {
-	t.search.merge(next.search, earlier.search)
-	t.enterprise.merge(next.enterprise, earlier.enterprise)
-	t.maps.merge(next.maps, earlier.maps)
-	t.retrieval.merge(next.retrieval, earlier.retrieval)
-	t.code.merge(next.code, earlier.code)
-	t.urls.merge(next.urls, earlier.urls)
+	for name, queries := range next.tools {
+		known := earlier.tools[name]
+		if known == nil {
+			known = &geminiQueries{}
+		}
+		t.tool(name).merge(queries, known)
+	}
 	t.hinted = t.hinted || next.hinted
 	t.worked = t.worked || next.worked
 }
@@ -108,49 +111,43 @@ type geminiToolMeter struct {
 	seq  int64
 }
 
-// geminiToolEvent is the part of a server frame that shows provider-run tools.
-type geminiToolEvent struct {
-	Usage *struct {
-		ToolPrompt int64 `json:"toolUsePromptTokenCount"`
-	} `json:"usageMetadata"`
-	Content *struct {
-		Output    json.RawMessage `json:"outputTranscription"`
-		Grounding *struct {
-			Web       []string        `json:"webSearchQueries"`
-			Image     []string        `json:"imageSearchQueries"`
-			Retrieval []string        `json:"retrievalQueries"`
-			Entry     json.RawMessage `json:"searchEntryPoint"`
-			Widget    string          `json:"googleMapsWidgetContextToken"`
-			Chunks    []struct {
-				Web       json.RawMessage `json:"web"`
-				Image     json.RawMessage `json:"image"`
-				Maps      json.RawMessage `json:"maps"`
-				Retrieved json.RawMessage `json:"retrievedContext"`
-			} `json:"groundingChunks"`
-		} `json:"groundingMetadata"`
-		URLs *struct {
-			Metadata []struct {
-				URL string `json:"retrievedUrl"`
-			} `json:"urlMetadata"`
-		} `json:"urlContextMetadata"`
-		Model *struct {
-			Parts []struct {
-				Code *struct {
-					ID   string `json:"id"`
-					Code string `json:"code"`
-				} `json:"executableCode"`
-				Call *struct {
-					ID   string `json:"id"`
-					Type string `json:"toolType"`
-					Args struct {
-						Queries []string `json:"queries"`
-						URLs    []string `json:"urls"`
-					} `json:"args"`
-				} `json:"toolCall"`
-			} `json:"parts"`
-		} `json:"modelTurn"`
-	} `json:"serverContent"`
-	Tool json.RawMessage `json:"toolCall"`
+// geminiToolContent is the part of a server frame's content that shows provider-run tools.
+type geminiToolContent struct {
+	Output    json.RawMessage `json:"outputTranscription"`
+	Grounding struct {
+		Web       []string        `json:"webSearchQueries"`
+		Image     []string        `json:"imageSearchQueries"`
+		Retrieval []string        `json:"retrievalQueries"`
+		Entry     json.RawMessage `json:"searchEntryPoint"`
+		Widget    string          `json:"googleMapsWidgetContextToken"`
+		Chunks    []struct {
+			Web       json.RawMessage `json:"web"`
+			Image     json.RawMessage `json:"image"`
+			Maps      json.RawMessage `json:"maps"`
+			Retrieved json.RawMessage `json:"retrievedContext"`
+		} `json:"groundingChunks"`
+	} `json:"groundingMetadata"`
+	URLs struct {
+		Metadata []struct {
+			URL string `json:"retrievedUrl"`
+		} `json:"urlMetadata"`
+	} `json:"urlContextMetadata"`
+	Model *struct {
+		Parts []struct {
+			Code *struct {
+				ID   string `json:"id"`
+				Code string `json:"code"`
+			} `json:"executableCode"`
+			Call struct {
+				ID   string `json:"id"`
+				Type string `json:"toolType"`
+				Args struct {
+					Queries []string `json:"queries"`
+					URLs    []string `json:"urls"`
+				} `json:"args"`
+			} `json:"toolCall"`
+		} `json:"parts"`
+	} `json:"modelTurn"`
 }
 
 // observe records the tool evidence of one validated server frame. Parameters: message
@@ -161,56 +158,56 @@ func (m *geminiToolMeter) observe(message []byte, late bool) {
 	if declared.IsZero() {
 		return
 	}
-	var event geminiToolEvent
+	var event struct {
+		Usage struct {
+			ToolPrompt int64 `json:"toolUsePromptTokenCount"`
+		} `json:"usageMetadata"`
+		Content geminiToolContent `json:"serverContent"`
+		Tool    json.RawMessage   `json:"toolCall"`
+	}
 	if json.Unmarshal(message, &event) != nil {
 		return // The caller has already validated the envelope.
 	}
-	turn := geminiToolTurn{worked: event.Tool != nil, hinted: event.Usage != nil && event.Usage.ToolPrompt > 0}
-	if event.Content != nil {
-		m.content(&turn, event, declared)
-	}
+	turn, earlier := geminiToolTurn{worked: event.Tool != nil, hinted: event.Usage.ToolPrompt > 0}, &geminiToolTurn{}
+	m.content(&turn, event.Content, declared)
 	if late {
-		m.open.merge(&turn, &m.last)
-		return
+		earlier = &m.last
 	}
-	m.open.merge(&turn, &geminiToolTurn{})
+	m.open.merge(&turn, earlier)
 }
 
-// content reads the evidence of serverContent into turn. Parameters: turn receives it,
-// event is the decoded frame and declared the tools of the session. Returns: none.
-func (m *geminiToolMeter) content(turn *geminiToolTurn, event geminiToolEvent, declared HostedUses) {
-	web := turn.web(m.plan.webTool())
-	turn.worked = turn.worked || event.Content.Model != nil || event.Content.Output != nil
-	if g := event.Content.Grounding; g != nil {
-		addQueries(web, "web:", g.Web)
-		addQueries(web, "image:", g.Image)
-		addQueries(&turn.retrieval, "", g.Retrieval)
-		if present(g.Entry) {
+// content reads the evidence of one frame into turn. Parameters: turn receives it, content is
+// the decoded frame and declared the tools of the session. Returns: none.
+func (m *geminiToolMeter) content(turn *geminiToolTurn, content geminiToolContent, declared HostedUses) {
+	web := turn.tool(m.plan.webTool())
+	turn.worked = turn.worked || content.Model != nil || content.Output != nil
+	grounding := content.Grounding
+	addQueries(web, "web:", grounding.Web)
+	addQueries(web, "image:", grounding.Image)
+	addQueries(turn.tool(HostedRetrieval), "", grounding.Retrieval)
+	if present(grounding.Entry) {
+		web.add("")
+	}
+	if grounding.Widget != "" {
+		turn.tool(HostedMaps).add("")
+	}
+	for _, chunk := range grounding.Chunks {
+		switch {
+		case present(chunk.Maps):
+			turn.tool(HostedMaps).add("")
+		case present(chunk.Retrieved):
+			turn.tool(HostedRetrieval).add("")
+		case present(chunk.Web), present(chunk.Image):
 			web.add("")
 		}
-		if g.Widget != "" {
-			turn.maps.add("")
-		}
-		for _, chunk := range g.Chunks {
-			switch {
-			case present(chunk.Maps):
-				turn.maps.add("")
-			case present(chunk.Retrieved):
-				turn.retrieval.add("")
-			case present(chunk.Web), present(chunk.Image):
-				web.add("")
-			}
-		}
 	}
-	if event.Content.URLs != nil {
-		for _, item := range event.Content.URLs.Metadata {
-			turn.urls.add("url:" + item.URL)
-		}
+	for _, item := range content.URLs.Metadata {
+		turn.tool(HostedURLContext).add("url:" + item.URL)
 	}
-	if event.Content.Model == nil {
+	if content.Model == nil {
 		return
 	}
-	for _, part := range event.Content.Model.Parts {
+	for _, part := range content.Model.Parts {
 		if part.Code != nil {
 			// Gemini 2.x shows its own searches as executed code.
 			if strings.Contains(part.Code.Code, "google_search") {
@@ -218,26 +215,23 @@ func (m *geminiToolMeter) content(turn *geminiToolTurn, event geminiToolEvent, d
 			}
 			if declared.Code > 0 {
 				m.seq++
-				turn.code.add(partKey(part.Code.ID, m.seq))
+				turn.tool(HostedCodeExecution).add(partKey(part.Code.ID, m.seq))
 			}
 		}
-		if part.Call == nil {
-			continue
-		}
-		switch part.Call.Type {
+		switch args := part.Call.Args; part.Call.Type {
 		case "GOOGLE_SEARCH_WEB":
 			web.add("")
-			addQueries(web, "web:", part.Call.Args.Queries)
+			addQueries(web, "web:", args.Queries)
 		case "GOOGLE_SEARCH_IMAGE":
 			web.add("")
-			addQueries(web, "image:", part.Call.Args.Queries)
+			addQueries(web, "image:", args.Queries)
 		case "GOOGLE_MAPS":
-			turn.maps.add("")
-			addQueries(&turn.maps, "maps:", part.Call.Args.Queries)
+			turn.tool(HostedMaps).add("")
+			addQueries(turn.tool(HostedMaps), "maps:", args.Queries)
 		case "FILE_SEARCH":
-			turn.retrieval.add("")
+			turn.tool(HostedRetrieval).add("")
 		case "URL_CONTEXT":
-			addQueries(&turn.urls, "url:", part.Call.Args.URLs)
+			addQueries(turn.tool(HostedURLContext), "url:", args.URLs)
 		}
 	}
 }
@@ -269,25 +263,30 @@ func present(raw json.RawMessage) bool { return len(raw) > 0 && string(raw) != "
 // missing reports that its receipt never came, so every tool with a price is assumed to
 // have run once. Returns: the uses.
 func (m *geminiToolMeter) uses(turn *geminiToolTurn, missing bool) HostedUses {
-	perPrompt := m.plan.chargedPerPrompt()
-	queries := func(q *geminiQueries, atLeast int64) int64 {
-		switch {
-		case !q.used:
-			return 0
-		case perPrompt:
-			return 1
-		}
-		return max(max(q.count(), 1)+GeminiUncitedQueries, atLeast)
-	}
-	result := HostedUses{Search: queries(&turn.search, 0), Enterprise: queries(&turn.enterprise, 0),
-		Maps: queries(&turn.maps, GeminiMapsQueries), Code: turn.code.count(), URL: turn.urls.count()}
-	if turn.retrieval.used {
-		result.Retrieval = 1 // Google charges retrieval by request.
+	var result HostedUses
+	for name, queries := range turn.tools {
+		result = result.Add(HostedUse(name, m.charged(name, queries)))
 	}
 	if missing || turn.hinted && result.IsZero() {
 		result = result.Max(m.plan.Paid())
 	}
 	return result
+}
+
+// charged returns the uses that Google bills for the evidence of one tool in one turn.
+// Parameters: name is the tool's canonical name and queries its evidence.
+func (m *geminiToolMeter) charged(name string, queries *geminiQueries) int64 {
+	switch {
+	case name == HostedCodeExecution || name == HostedURLContext:
+		return queries.count()
+	case !queries.used:
+		return 0
+	case name == HostedRetrieval || m.plan.chargedPerPrompt():
+		return 1 // Google charges retrieval by request.
+	case name == HostedMaps:
+		return max(queries.count()+GeminiUncitedQueries, GeminiMapsQueries)
+	}
+	return max(queries.count(), 1) + GeminiUncitedQueries
 }
 
 // take closes the turn that a receipt paid. Parameters: none. Returns: its uses.

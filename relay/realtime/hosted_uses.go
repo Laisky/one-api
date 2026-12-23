@@ -33,24 +33,33 @@ type HostedUses struct {
 	Search, Enterprise, Maps, Retrieval, Code, URL int64
 }
 
-// HostedUse returns n uses of one tool. Parameters: name is a canonical name and n the
-// number of uses. Returns: the count, zero for an unknown name.
-func HostedUse(name string, n int64) HostedUses {
+// counter returns the counter of one tool, or nil for an unknown name. Parameters: name is a
+// canonical name.
+func (u *HostedUses) counter(name string) *int64 {
 	switch name {
 	case HostedWebSearch:
-		return HostedUses{Search: n}
+		return &u.Search
 	case HostedEnterpriseSearch:
-		return HostedUses{Enterprise: n}
+		return &u.Enterprise
 	case HostedMaps:
-		return HostedUses{Maps: n}
+		return &u.Maps
 	case HostedRetrieval:
-		return HostedUses{Retrieval: n}
+		return &u.Retrieval
 	case HostedCodeExecution:
-		return HostedUses{Code: n}
+		return &u.Code
 	case HostedURLContext:
-		return HostedUses{URL: n}
+		return &u.URL
 	}
-	return HostedUses{}
+	return nil
+}
+
+// HostedUse returns n uses of one tool. Parameters: name is a canonical name and n the
+// number of uses. Returns: the count, zero for an unknown name.
+func HostedUse(name string, n int64) (uses HostedUses) {
+	if counter := uses.counter(name); counter != nil {
+		*counter = n
+	}
+	return uses
 }
 
 // combine applies one operation to every tool. Parameters: other is the second operand
@@ -87,13 +96,12 @@ func HostedUsesOf(counts map[string]int64) HostedUses {
 // Counts returns the used tools by canonical name. Parameters: none. Returns: nil when
 // no tool was used.
 func (u HostedUses) Counts() map[string]int64 {
-	var counts map[string]int64
-	for name, n := range map[string]int64{HostedWebSearch: u.Search, HostedEnterpriseSearch: u.Enterprise, HostedMaps: u.Maps,
-		HostedRetrieval: u.Retrieval, HostedCodeExecution: u.Code, HostedURLContext: u.URL} {
-		if n > 0 {
-			if counts == nil {
-				counts = make(map[string]int64)
-			}
+	if u.IsZero() {
+		return nil
+	}
+	counts := make(map[string]int64)
+	for _, name := range []string{HostedWebSearch, HostedEnterpriseSearch, HostedMaps, HostedRetrieval, HostedCodeExecution, HostedURLContext} {
+		if n := *u.counter(name); n > 0 {
 			counts[name] = n
 		}
 	}

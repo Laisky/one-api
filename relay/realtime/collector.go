@@ -3,6 +3,7 @@ package realtime
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/Laisky/errors/v2"
@@ -50,6 +51,10 @@ type wireUsage struct {
 	Seconds       *float64     `json:"seconds"`
 }
 
+type wireContent struct {
+	Type string `json:"type"`
+}
+
 type wireEvent struct {
 	Type         string          `json:"type"`
 	EventID      string          `json:"event_id"`
@@ -58,11 +63,9 @@ type wireEvent struct {
 	Usage        *wireUsage      `json:"usage"`
 	Session      json.RawMessage `json:"session"`
 	Item         struct {
-		ID      string `json:"id"`
-		Role    string `json:"role"`
-		Content []struct {
-			Type string `json:"type"`
-		} `json:"content"`
+		ID      string        `json:"id"`
+		Role    string        `json:"role"`
+		Content []wireContent `json:"content"`
 	} `json:"item"`
 	Response *struct {
 		ID    string     `json:"id"`
@@ -87,13 +90,14 @@ func (l *Ledger) Observe(message []byte) error {
 	}
 	var event wireEvent
 	if err := json.Unmarshal(message, &event); err != nil {
-		l.unkeyedUsageGap = true
-		return l.issue("invalid realtime server event")
+		return l.gap("invalid realtime server event")
 	}
-	if len(event.EventID) > MaxIdentifierBytes || len(event.ItemID) > MaxIdentifierBytes ||
-		len(event.Item.ID) > MaxIdentifierBytes || (event.Response != nil && len(event.Response.ID) > MaxIdentifierBytes) {
-		l.unkeyedUsageGap = true
-		_ = l.issue("realtime identity exceeds billing limit")
+	responseID := ""
+	if event.Response != nil {
+		responseID = event.Response.ID
+	}
+	if max(len(event.EventID), len(event.ItemID), len(event.Item.ID), len(responseID)) > MaxIdentifierBytes {
+		_ = l.gap("realtime identity exceeds billing limit")
 		return l.stop()
 	}
 	switch event.Type {
@@ -102,89 +106,91 @@ func (l *Ledger) Observe(message []byte) error {
 	case "input_audio_buffer.committed":
 		return l.bindItem(event.ItemID)
 	case "conversation.item.created", "conversation.item.added":
-		if event.Item.Role == "user" {
-			for _, content := range event.Item.Content {
-				if content.Type == "input_audio" {
-					return l.bindItem(event.Item.ID)
-				}
-			}
+		if event.Item.Role == "user" && slices.ContainsFunc(event.Item.Content, func(c wireContent) bool { return c.Type == "input_audio" }) {
+			return l.bindItem(event.Item.ID)
 		}
-		return nil
 	case "response.created":
-		if event.Response != nil && event.Response.ID != "" {
-			key := "response:" + event.Response.ID
-			if _, done := l.seen[key]; !done {
-				return l.trackResponse(key)
-			}
+		if key := "response:" + responseID; responseID != "" && !l.settled(key) {
+			return l.trackResponse(key)
 		}
-		return nil
 	case "conversation.item.input_audio_transcription.failed":
 		delete(l.pendingTranscriptions, event.ItemID)
-		return nil
 	case "response.done":
-		if event.Response == nil {
-			l.unkeyedUsageGap = true
-			return l.issue("response.done lacks response")
+		switch {
+		case event.Response == nil:
+			return l.gap("response.done lacks response")
+		case responseID != "":
+			return l.observeResponse("response:"+responseID, event.Response.Usage)
+		case event.EventID != "":
+			return l.observeResponse("event:"+event.EventID, event.Response.Usage)
 		}
-		key := "response:" + event.Response.ID
-		if event.Response.ID == "" {
-			key = "event:" + event.EventID
-		}
-		if event.Response.ID == "" && event.EventID == "" {
-			l.unkeyedUsageGap = true
-			return l.issue("response.done lacks identity")
-		}
-		if _, ok := l.seen[key]; ok {
-			return nil
-		}
-		record, err := decodeUsage(event.Response.Usage, false)
-		if err != nil && !errors.Is(err, ErrAmbiguousCache) {
-			_ = l.recordIssue(err)
-			if limitErr := l.trackResponse(key); limitErr != nil {
-				return limitErr
-			}
-			return err
-		}
-		return l.acceptRecord(record, key, l.pendingResponses, key, err)
+		return l.gap("response.done lacks identity")
 	case "conversation.item.input_audio_transcription.completed":
-		if event.ItemID == "" || event.ContentIndex == nil || *event.ContentIndex < 0 {
-			// Binding already tracks unfinished transcription. An unidentifiable
-			// replay must not reopen an item whose valid receipt was accepted.
-			if _, bound := l.itemModels[event.ItemID]; !bound {
-				l.unkeyedUsageGap = true
-			}
-			return l.recordIssue(errors.Wrap(ErrInvalidUsage, "transcription lacks item/content identity"))
-		}
-		key := "transcription:" + event.ItemID + ":" + strconv.FormatInt(*event.ContentIndex, 10)
-		if _, ok := l.seen[key]; ok {
-			return nil
-		}
-		model, bound := l.itemModels[event.ItemID]
-		other := l.doubts[event.ItemID]
-		if model == "" {
-			model, other = other, ""
-		}
-		if !bound || model == "" {
-			l.unkeyedUsageGap = true
-			return l.issue("transcription lacks acknowledged item model")
-		}
-		record, err := decodeUsage(event.Usage, true)
-		if err != nil && !errors.Is(err, ErrAmbiguousCache) {
-			// The item is already bounded by itemModels. A later valid receipt
-			// clears this gap without keeping an obsolete reservation floor.
-			l.pendingTranscriptions[event.ItemID] = struct{}{}
-			return l.recordIssue(err)
-		}
-		record.Model = model
-		if other != "" && l.dearer != nil {
-			record.Model = l.dearer(record, model, other)
-		}
-		return l.acceptRecord(record, key, l.pendingTranscriptions, event.ItemID, err)
-	default:
-		// Transcript/audio deltas, playback, truncation, deletion, rate limits,
-		// tool events and client-shaped frames are not billing receipts.
+		return l.observeTranscription(event)
+	}
+	// Transcript/audio deltas, playback, truncation, deletion, rate limits,
+	// tool events and client-shaped frames are not billing receipts.
+	return nil
+}
+
+// settled reports whether the receipt named key was already accepted.
+func (l *Ledger) settled(key string) bool {
+	_, ok := l.seen[key]
+	return ok
+}
+
+// observeResponse accepts the final usage of one response. Parameters: key identifies the
+// response and usage is its receipt, nil when it has none. Returns: an accounting error,
+// after which the response stays pending.
+func (l *Ledger) observeResponse(key string, usage *wireUsage) error {
+	if l.settled(key) {
 		return nil
 	}
+	record, err := decodeUsage(usage, false)
+	if err != nil && !errors.Is(err, ErrAmbiguousCache) {
+		_ = l.recordIssue(err)
+		if limitErr := l.trackResponse(key); limitErr != nil {
+			return limitErr
+		}
+		return err
+	}
+	return l.acceptRecord(record, key, l.pendingResponses, key, err)
+}
+
+// observeTranscription accepts the final usage of one transcribed content part under the
+// model that was in force when its item was bound. Parameters: event is the completed
+// transcription. Returns: an accounting error.
+func (l *Ledger) observeTranscription(event wireEvent) error {
+	model, bound := l.itemModels[event.ItemID]
+	if event.ItemID == "" || event.ContentIndex == nil || *event.ContentIndex < 0 {
+		// Binding already tracks unfinished transcription. An unidentifiable
+		// replay must not reopen an item whose valid receipt was accepted.
+		l.unkeyedUsageGap = l.unkeyedUsageGap || !bound
+		return l.recordIssue(errors.Wrap(ErrInvalidUsage, "transcription lacks item/content identity"))
+	}
+	key := "transcription:" + event.ItemID + ":" + strconv.FormatInt(*event.ContentIndex, 10)
+	if l.settled(key) {
+		return nil
+	}
+	other := l.doubts[event.ItemID]
+	if model == "" {
+		model, other = other, ""
+	}
+	if !bound || model == "" {
+		return l.gap("transcription lacks acknowledged item model")
+	}
+	record, err := decodeUsage(event.Usage, true)
+	if err != nil && !errors.Is(err, ErrAmbiguousCache) {
+		// The item is already bounded by itemModels. A later valid receipt
+		// clears this gap without keeping an obsolete reservation floor.
+		l.pendingTranscriptions[event.ItemID] = struct{}{}
+		return l.recordIssue(err)
+	}
+	record.Model = model
+	if other != "" && l.dearer != nil {
+		record.Model = l.dearer(record, model, other)
+	}
+	return l.acceptRecord(record, key, l.pendingTranscriptions, event.ItemID, err)
 }
 
 // acceptRecord stores record, updates deduplication and clears its pending key.
@@ -239,6 +245,12 @@ func (l *Ledger) Unsettled() Unsettled {
 	return result
 }
 
+// gap records a diagnostic about usage that no later receipt can identify.
+func (l *Ledger) gap(message string) error {
+	l.unkeyedUsageGap = true
+	return l.issue(message)
+}
+
 // issue records a bounded diagnostic under a classifiable sentinel error.
 func (l *Ledger) issue(message string) error {
 	return l.recordIssue(errors.Wrap(ErrIncompleteUsage, message))
@@ -274,39 +286,25 @@ func (l *Ledger) bindItem(id string) error {
 // updateSession reads GA nested or legacy flat transcription settings from a
 // server acknowledgement. An explicit null disables transcription.
 func (l *Ledger) updateSession(raw json.RawMessage) error {
-	var session struct {
-		Transcription json.RawMessage `json:"input_audio_transcription"`
-		Audio         struct {
-			Input struct {
-				Transcription json.RawMessage `json:"transcription"`
-			} `json:"input"`
-		} `json:"audio"`
-	}
+	var session sessionInput
 	if err := json.Unmarshal(raw, &session); err != nil {
 		return l.issue("invalid realtime session acknowledgement")
 	}
-	selected := session.Audio.Input.Transcription
-	if len(selected) == 0 {
-		selected = session.Transcription
-	}
+	selected := session.transcription()
 	if len(selected) == 0 {
 		return nil
 	}
-	var transcription *struct {
+	var transcription struct {
 		Model string `json:"model"`
 	}
 	if err := json.Unmarshal(selected, &transcription); err != nil {
 		return l.issue("invalid acknowledged transcription model")
 	}
-	if transcription != nil && len(transcription.Model) > MaxModelBytes {
-		l.unkeyedUsageGap = true
-		_ = l.issue("realtime transcription model exceeds billing limit")
+	if len(transcription.Model) > MaxModelBytes {
+		_ = l.gap("realtime transcription model exceeds billing limit")
 		return l.stop()
 	}
-	l.transcriptionModel = ""
-	if transcription != nil {
-		l.transcriptionModel = transcription.Model
-	}
+	l.transcriptionModel = transcription.Model
 	return nil
 }
 
@@ -332,79 +330,84 @@ func (l *Ledger) appendRecord(record Record) error {
 // Mixed cache totals survive as unallocated cache and ErrAmbiguousCache, allowing
 // conservative pricing without presenting an inferred split as authoritative.
 func decodeUsage(usage *wireUsage, transcription bool) (Record, error) {
+	incomplete := func(message string) (Record, error) { return Record{}, errors.Wrap(ErrIncompleteUsage, message) }
+	invalid := func(message string) (Record, error) { return Record{}, errors.Wrap(ErrInvalidUsage, message) }
 	if usage == nil {
-		return Record{}, errors.Wrap(ErrIncompleteUsage, "final realtime event lacks usage")
+		return incomplete("final realtime event lacks usage")
 	}
 	if usage.Type == "duration" {
-		if !transcription || usage.Seconds == nil || *usage.Seconds < 0 || math.IsNaN(*usage.Seconds) || math.IsInf(*usage.Seconds, 0) {
-			return Record{}, errors.Wrap(ErrInvalidUsage, "invalid realtime duration receipt")
+		if !transcription || usage.Seconds == nil || !finite(*usage.Seconds) {
+			return invalid("invalid realtime duration receipt")
 		}
 		return Record{Duration: true, Seconds: *usage.Seconds}, nil
 	}
 	if usage.Type != "" && usage.Type != "tokens" {
-		return Record{}, errors.Wrap(ErrInvalidUsage, "unsupported realtime usage type")
+		return invalid("unsupported realtime usage type")
 	}
 	if usage.Input == nil || usage.Output == nil {
-		return Record{}, errors.Wrap(ErrIncompleteUsage, "realtime usage lacks input/output counts")
+		return incomplete("realtime usage lacks input/output counts")
 	}
 	t := Tokens{Input: *usage.Input, Output: *usage.Output}
 	if t.Input < 0 || t.Output < 0 || t.Input > math.MaxInt64-t.Output {
-		return Record{}, errors.Wrap(ErrInvalidUsage, "invalid realtime aggregate token count")
+		return invalid("invalid realtime aggregate token count")
 	}
 	if usage.Total != nil && *usage.Total != t.Input+t.Output {
-		return Record{}, errors.Wrap(ErrInvalidUsage, "inconsistent realtime total tokens")
+		return invalid("inconsistent realtime total tokens")
 	}
-	if d := usage.InputDetails; d != nil {
-		if d.Text < 0 || d.Audio < 0 || d.Image < 0 || d.Text > t.Input || d.Audio > t.Input-d.Text || d.Image > t.Input-d.Text-d.Audio {
-			return Record{}, errors.Wrap(ErrInvalidUsage, "invalid realtime input detail")
-		}
-		t.Text, t.Audio, t.Image = d.Text, d.Audio, d.Image
+	var in, out wireDetails
+	if usage.InputDetails != nil {
+		in = *usage.InputDetails
 	}
-	t.Unallocated = t.Input - t.Text - t.Audio - t.Image
-	if d := usage.OutputDetails; d != nil {
-		if d.Text < 0 || d.Audio < 0 || d.Text > t.Output || d.Audio > t.Output-d.Text {
-			return Record{}, errors.Wrap(ErrInvalidUsage, "invalid realtime output detail")
-		}
-		t.OutputText, t.OutputAudio = d.Text, d.Audio
+	if usage.OutputDetails != nil {
+		out = *usage.OutputDetails
 	}
-	t.OutputUnallocated = t.Output - t.OutputText - t.OutputAudio
+	t.Text, t.Audio, t.Image, t.OutputText, t.OutputAudio = in.Text, in.Audio, in.Image, out.Text, out.Audio
+	var ok bool
+	if t.Unallocated, ok = remainder(t.Input, t.Text, t.Audio, t.Image); !ok {
+		return invalid("invalid realtime input detail")
+	}
+	if t.OutputUnallocated, ok = remainder(t.Output, t.OutputText, t.OutputAudio); !ok {
+		return invalid("invalid realtime output detail")
+	}
 	if transcription && t.Input > 0 && usage.InputDetails == nil {
-		return Record{}, errors.Wrap(ErrIncompleteUsage, "transcription token usage lacks audio/text split")
+		return incomplete("transcription token usage lacks audio/text split")
 	}
-	if d := usage.InputDetails; d != nil {
-		if d.Cached != nil && (*d.Cached < 0 || *d.Cached > t.Input) {
-			return Record{}, errors.Wrap(ErrInvalidUsage, "invalid realtime cache total")
-		}
-		if d.Split != nil {
-			t.CachedText, t.CachedAudio, t.CachedImage = d.Split.Text, d.Split.Audio, d.Split.Image
-			if err := t.Validate(); err != nil {
-				return Record{}, err
-			}
-			if d.Cached != nil && *d.Cached != t.CachedText+t.CachedAudio+t.CachedImage {
-				return Record{}, errors.Wrap(ErrInvalidUsage, "inconsistent realtime cache total")
-			}
-		} else if d.Cached != nil && *d.Cached != 0 {
-			// Cache reads among the tokens without a modality stay at full price.
-			cached := min(*d.Cached, t.Text+t.Audio+t.Image)
-			switch {
-			case cached == t.Text+t.Audio+t.Image:
-				t.CachedText, t.CachedAudio, t.CachedImage = t.Text, t.Audio, t.Image
-			case t.Text == t.Input:
-				t.CachedText = cached
-			case t.Audio == t.Input:
-				t.CachedAudio = cached
-			case t.Image == t.Input:
-				t.CachedImage = cached
-			default:
-				t.CachedUnallocated = cached
-			}
-		}
+	if in.Cached != nil && (*in.Cached < 0 || *in.Cached > t.Input) {
+		return invalid("invalid realtime cache total")
+	}
+	if in.Split != nil {
+		t.CachedText, t.CachedAudio, t.CachedImage = in.Split.Text, in.Split.Audio, in.Split.Image
+	} else if in.Cached != nil {
+		t.allocateCache(*in.Cached)
 	}
 	if err := t.Validate(); err != nil {
 		return Record{}, err
+	}
+	if in.Split != nil && in.Cached != nil && *in.Cached != t.CachedText+t.CachedAudio+t.CachedImage {
+		return invalid("inconsistent realtime cache total")
 	}
 	if t.CachedUnallocated > 0 {
 		return Record{Tokens: t}, errors.WithStack(ErrAmbiguousCache)
 	}
 	return Record{Tokens: t}, nil
+}
+
+// allocateCache attributes a cache total that the provider did not split, as far as only one
+// split is possible. Parameters: cached is that total. Returns: none; the rest is
+// unallocated. Cache reads among the tokens without a modality stay at full price.
+func (t *Tokens) allocateCache(cached int64) {
+	known := t.Text + t.Audio + t.Image
+	cached = min(cached, known)
+	switch {
+	case cached == known:
+		t.CachedText, t.CachedAudio, t.CachedImage = t.Text, t.Audio, t.Image
+	case t.Text == t.Input:
+		t.CachedText = cached
+	case t.Audio == t.Input:
+		t.CachedAudio = cached
+	case t.Image == t.Input:
+		t.CachedImage = cached
+	default:
+		t.CachedUnallocated = cached
+	}
 }

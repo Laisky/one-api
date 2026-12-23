@@ -67,13 +67,6 @@ const (
 	responseReported
 )
 
-// turnDetection is what a session's voice detection does.
-type turnDetection struct {
-	// enabled commits turns by itself, responds starts a response for each of them and
-	// interrupts does so while another response runs.
-	enabled, responds, interrupts bool
-}
-
 // ResponseTracker follows the responses that a Realtime session may be running, from
 // their request to their end. A provider sends no usage for a response that it had no
 // chance to acknowledge, so without this record a session that breaks off at that moment
@@ -234,8 +227,9 @@ func (t *ResponseTracker) ObserveServer(message []byte) {
 		if detection, named := sessionTurnDetection(event.Session); named {
 			t.detection = detection
 		}
-		if transcribes, named := sessionTranscribes(event.Session); named {
-			t.transcribes = t.transcription || transcribes
+		var session sessionInput
+		if json.Unmarshal(event.Session, &session) == nil && len(session.transcription()) > 0 {
+			t.transcribes = t.transcription || string(session.transcription()) != "null"
 		}
 		if strings.HasSuffix(event.Type, ".updated") {
 			t.pending = turnDetection{}
@@ -445,64 +439,6 @@ func (t *ResponseTracker) assumed(end SessionEnd) int {
 		return 1
 	}
 	return 0
-}
-
-// sessionTurnDetection reads the voice detection of a session object in the current or
-// the earlier layout. Parameters: raw is the object. Returns: the setting and whether the
-// object names one; null switches it off, and responses are on unless it says otherwise.
-func sessionTurnDetection(raw json.RawMessage) (turnDetection, bool) {
-	var session struct {
-		Legacy json.RawMessage `json:"turn_detection"`
-		Audio  struct {
-			Input struct {
-				Current json.RawMessage `json:"turn_detection"`
-			} `json:"input"`
-		} `json:"audio"`
-	}
-	if json.Unmarshal(raw, &session) != nil {
-		return turnDetection{}, false
-	}
-	selected := session.Audio.Input.Current
-	if len(selected) == 0 {
-		selected = session.Legacy
-	}
-	if len(selected) == 0 {
-		return turnDetection{}, false
-	}
-	var setting *struct {
-		Type       string `json:"type"`
-		Responds   *bool  `json:"create_response"`
-		Interrupts *bool  `json:"interrupt_response"`
-	}
-	if json.Unmarshal(selected, &setting) != nil {
-		return turnDetection{}, false
-	}
-	if setting == nil || setting.Type == "none" || setting.Type == "client_vad" {
-		return turnDetection{}, true
-	}
-	return turnDetection{enabled: true, responds: setting.Responds == nil || *setting.Responds,
-		interrupts: setting.Interrupts == nil || *setting.Interrupts}, true
-}
-
-// sessionTranscribes reads whether a session object selects an input transcription model.
-// Parameters: raw is the object. Returns: the answer and whether the object names one.
-func sessionTranscribes(raw json.RawMessage) (bool, bool) {
-	var session struct {
-		Legacy json.RawMessage `json:"input_audio_transcription"`
-		Audio  struct {
-			Input struct {
-				Current json.RawMessage `json:"transcription"`
-			} `json:"input"`
-		} `json:"audio"`
-	}
-	if json.Unmarshal(raw, &session) != nil {
-		return false, false
-	}
-	selected := session.Audio.Input.Current
-	if len(selected) == 0 {
-		selected = session.Legacy
-	}
-	return len(selected) > 0 && !bytes.Equal(selected, []byte("null")), len(selected) > 0
 }
 
 // usageReported reports whether a finished response states what it used. Zero tokens for

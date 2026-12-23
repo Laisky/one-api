@@ -63,6 +63,26 @@ func (c *liveCallState) count(item liveOutputItem) bool {
 	return true
 }
 
+// billedTools returns the hosted tools that the finished call pays for. Parameters: searches
+// is the provider's own count of billable searches, which supersedes the counted items, or
+// nil. Returns: the counts by tool, or nil without any.
+func (c *liveCallState) billedTools(searches *int64) map[string]int64 {
+	tools := maps.Clone(c.Tools)
+	if searches != nil {
+		delete(tools, "web_search")
+		if *searches > 0 {
+			if tools == nil {
+				tools = map[string]int64{}
+			}
+			tools["web_search"] = *searches
+		}
+	}
+	if len(tools) == 0 {
+		return nil
+	}
+	return tools
+}
+
 // repair restores the maps that JSON leaves out when they are empty. It takes no
 // parameters.
 func (c *liveCallState) repair() {

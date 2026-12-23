@@ -84,3 +84,25 @@ func (l *Ledger) Audit() AuditSnapshot {
 	}
 	return result
 }
+
+// limit pairs a restored count with the most that it can be.
+func limit(count, most int) [2]int64 { return [2]int64{int64(count), int64(most)} }
+
+// withinLimits checks restored evidence. Parameters: limits hold a value and its upper bound.
+// Returns: ErrLedgerLimit when a value is negative or above its bound, which no ledger can
+// have written.
+func withinLimits(limits ...[2]int64) error {
+	for _, pair := range limits {
+		if pair[0] < 0 || pair[0] > pair[1] {
+			return errors.WithStack(ErrLedgerLimit)
+		}
+	}
+	return nil
+}
+
+// insert adds keys to set.
+func insert(set map[string]struct{}, keys []string) {
+	for _, key := range keys {
+		set[key] = struct{}{}
+	}
+}

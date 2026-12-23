@@ -60,8 +60,7 @@ func LiveConfigurationTokens(responses json.RawMessage) int64 {
 			other++
 		}
 	}
-	size := int64(len(responses))
-	if size == 0 {
+	if len(responses) == 0 {
 		return 0
 	}
 	var configuration struct {
@@ -71,7 +70,7 @@ func LiveConfigurationTokens(responses json.RawMessage) int64 {
 	}
 	// A malformed member leaves the tools decoded so far.
 	_ = json.Unmarshal(responses, &configuration)
-	tokens := (size-other)*2/5 + other/2 + 1
+	tokens := (int64(len(responses))-other)*2/5 + other/2 + 1
 	for _, tool := range configuration.Tools {
 		if tool.Type != "function" && tool.Type != "custom" {
 			tokens += liveHostedToolInput
@@ -112,19 +111,15 @@ func (l *OpenAILiveLedger) warmUp(id string) {
 // observeConfiguration compares the backend configuration that the provider states with the
 // previous one and assumes a warm-up for a change that has no response to continue.
 // Parameters: kind and eventID name the event and responses is the stated configuration,
-// whose settings are already in force. Returns: whether a warm-up was assumed and
-// ErrLedgerLimit when the ledger is full.
-func (l *OpenAILiveLedger) observeConfiguration(kind, eventID string, responses json.RawMessage) (bool, error) {
-	if eventID != "" {
-		if _, replayed := l.recent[eventID]; replayed {
-			return false, nil
-		}
-		l.remember(eventID)
+// whose settings are already in force. Returns: ErrLedgerLimit when the ledger is full.
+func (l *OpenAILiveLedger) observeConfiguration(kind, eventID string, responses json.RawMessage) error {
+	if l.replayed(eventID) {
+		return nil
 	}
 	stated, previous := liveFingerprint(responses), l.state.Configuration
 	l.state.Configuration = stated
 	if stated == previous || l.state.Backend.Model == "" {
-		return false, nil
+		return nil
 	}
 	tokens := LiveConfigurationTokens(responses)
 	if previous == "" && kind == "session.started" && len(l.state.WarmUps) > 0 {
@@ -132,21 +127,22 @@ func (l *OpenAILiveLedger) observeConfiguration(kind, eventID string, responses 
 		l.SetConfiguration(max(tokens, l.state.ConfigurationTokens))
 		start := &l.state.WarmUps[len(l.state.WarmUps)-1]
 		start.Model, start.ServiceTier = l.state.Backend.Model, l.state.Backend.ServiceTier
-		return false, nil
+		return nil
 	}
 	l.state.ConfigurationTokens = tokens
 	if previous != liveNotDelegated && len(l.seen)+len(l.calls) > 0 {
-		return false, nil
+		return nil
 	}
 	l.warmUp("")
-	return true, l.capacity()
+	l.changed = true
+	return l.capacity()
 }
 
 // continueFrom learns which response a delegated response continues. One that no event has
 // named is a warm-up: the latest assumed one, or else another one that must have run.
 // Parameters: previous is the provider's previous_response_id. Returns: none.
 func (l *OpenAILiveLedger) continueFrom(previous string) {
-	if previous == "" || len(previous) > MaxIdentifierBytes {
+	if !validIdentifier(previous) {
 		return
 	}
 	_, done := l.seen[previous]
