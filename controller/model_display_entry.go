@@ -415,7 +415,7 @@ func (dc modelDisplayContext) renderModel(actual string, override *model.ModelCo
 		!relaypricing.UsesStrictGPTImageTokenBilling(actual) {
 		// Non-strict GPT Image token receipts settle at the published text
 		// bucket prices, whatever the channel's token tariff, with output
-		// tokens priced as image output (relaypricing.ResolveTariff).
+		// tokens priced as image output.
 		inputPrice, outputPrice = buckets.InputTextUSD*residency, buckets.OutputImageUSD*residency
 		cachedInputPrice = inputPrice
 		if buckets.CachedInputTextUSD > 0 {

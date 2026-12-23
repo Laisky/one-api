@@ -53,8 +53,6 @@ func TestEntryTiersFloorInheritedEmbeddingBlock(t *testing.T) {
 	cfg, found := ResolveModelConfigRatioOnly(embeddingProviderModel, configs, provider, tierEmbeddingAt)
 	require.True(t, found)
 	require.Equal(t, embeddingProviderConfig().Embedding, cfg.Embedding, "the base block stays the provider's")
-	require.Equal(t, embeddingProviderConfig().Embedding, ResolveTariff(TariffQuery{Model: embeddingProviderModel, Configs: configs, Provider: provider}).Token.Embedding,
-		"the display block is the base block")
 
 	for _, tc := range []struct {
 		name   string

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -70,15 +71,24 @@ func TestOpenRouterVariantsUseTheModelTariff(t *testing.T) {
 	}
 }
 
+// requireSameTariff proves that a provider prices two names alike: every price, limit and
+// time window of their configurations is the same.
+func requireSameTariff(t *testing.T, provider adaptor.Adaptor, name, other string) {
+	t.Helper()
+	want, known := pricing.ResolveUnwindowedModelConfig(name, nil, provider)
+	require.True(t, known, name)
+	got, known := pricing.ResolveUnwindowedModelConfig(other, nil, provider)
+	require.True(t, known, other)
+	require.Equal(t, want, got)
+}
+
 // TestOpenRouterVariantTariffIsShown proves that the published price, the output limit
 // and the reasoning capabilities of a variant are those of the model too.
 func TestOpenRouterVariantTariffIsShown(t *testing.T) {
 	const base = "openai/gpt-oss-20b"
 	provider := ResolveChannelPricingAdaptor(channeltype.OpenRouter)
 	now := time.Now().UTC()
-	require.Equal(t,
-		pricing.ResolveTariff(pricing.TariffQuery{Model: base, Provider: provider}),
-		pricing.ResolveTariff(pricing.TariffQuery{Model: base + ":online", Provider: provider}))
+	requireSameTariff(t, provider, base, base+":online")
 	require.Equal(t, pricing.DefaultMaxOutputTokens(base, nil, provider, now), pricing.DefaultMaxOutputTokens(base+":online", nil, provider, now))
 	limits := map[string]model.ModelConfigLocal{base: {MaxTokens: 77}}
 	limit, _ := pricing.ModelOutputLimits(base+":online", limits, provider, now)

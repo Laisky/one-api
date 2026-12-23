@@ -15,7 +15,7 @@ func setTestGlobalModelConfigs(t *testing.T, configs map[string]adaptor.ModelCon
 	previous := globalPricingManager
 	cloned := make(map[string]adaptor.ModelConfig, len(configs))
 	for modelName, cfg := range configs {
-		cloned[modelName] = cloneModelConfig(cfg)
+		cloned[modelName] = cfg.Clone()
 	}
 
 	globalPricingManager = &GlobalPricingManager{

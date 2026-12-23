@@ -97,7 +97,6 @@ func newAudioPlan(mode int, input quotautil.ComputeInput, group float64) audioPl
 	tariff, _ := pricing.ResolveAudioPricing(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
 	plan := audioPlan{mode: mode, tokens: input, tariff: tariff, tokensPerSecond: pricing.DefaultAudioPromptTokensPerSecond,
 		modelRatio: input.ModelRatio, group: group, speed: 1,
-		// The same rule pricing.ResolveTariff reports as AudioRatioOverride.
 		ratioOverride: pricing.AudioRatioOverride(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor)}
 	if tariff != nil && tariff.PromptTokensPerSecond > 0 {
 		plan.tokensPerSecond = tariff.PromptTokensPerSecond

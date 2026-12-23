@@ -281,8 +281,9 @@ func TestGetModelsDisplayEmbeddingPricingMatchesInheritedBilling(t *testing.T) {
 			require.NotNil(t, info.InactiveBasePricing, channelName)
 			base = *info.InactiveBasePricing
 		}
-		require.Equal(t, buildEmbeddingDisplayPricing(pricing.ResolveTariff(pricing.TariffQuery{Model: name, Configs: configs, ModelRatios: ch.GetModelRatioFromConfigs(),
-			CompletionRatios: ch.GetCompletionRatioFromConfigs(), Provider: provider}).Token.Embedding, convertDisplayRatio), base.EmbeddingPricing, channelName)
+		unwindowed, known := pricing.ResolveUnwindowedModelConfig(name, configs, provider)
+		require.True(t, known, channelName)
+		require.Equal(t, buildEmbeddingDisplayPricing(unwindowed.Embedding, convertDisplayRatio), base.EmbeddingPricing, channelName)
 
 		at := time.Now()
 		billed := quota.Compute(quota.ComputeInput{

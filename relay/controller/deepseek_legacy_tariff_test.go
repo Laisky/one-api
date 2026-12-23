@@ -8,7 +8,6 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
 // TestDeepSeekLegacyNamesCostWhatFlashCosts proves that the two names DeepSeek announced
@@ -33,9 +32,7 @@ func TestDeepSeekLegacyNamesCostWhatFlashCosts(t *testing.T) {
 				require.Equal(t, chatToolTokens, charge(t, name, path, &model.ModelConfigLocal{Ratio: 1, CompletionRatio: 1, CachedInputRatio: 1}))
 			})
 		}
-		require.Equal(t,
-			pricing.ResolveTariff(pricing.TariffQuery{Model: "deepseek-flash", Provider: provider}),
-			pricing.ResolveTariff(pricing.TariffQuery{Model: name, Provider: provider}))
+		requireSameTariff(t, provider, "deepseek-flash", name)
 		require.Equal(t, provider.GetModelRatio("deepseek-flash"), provider.GetModelRatio(name))
 		require.Equal(t, provider.GetCompletionRatio("deepseek-flash"), provider.GetCompletionRatio(name))
 		require.NotContains(t, provider.GetModelList(), name)

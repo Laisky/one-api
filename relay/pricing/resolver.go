@@ -1,6 +1,8 @@
 package pricing
 
 import (
+	"iter"
+	"maps"
 	"sort"
 	"time"
 
@@ -54,10 +56,8 @@ func ResolveModelConfig(modelName string, channelConfigs map[string]model.ModelC
 // schedule). Returns: the configuration and whether any layer knows the model.
 func resolveModelConfig(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
 	modelName = entryName(modelName, channelConfigs, provider)
-	if channelConfigs != nil {
-		if local, ok := channelConfigs[modelName]; ok {
-			return resolveChannelEntry(convertLocalModelConfig(local), modelName, provider, at, apply), true
-		}
+	if local, ok := channelConfigs[modelName]; ok {
+		return resolveChannelEntry(convertLocalModelConfig(local), modelName, provider, at, apply), true
 	}
 	if !providerTariffEligible(provider, modelName) {
 		return adaptor.ModelConfig{}, false
@@ -83,17 +83,13 @@ func ResolveModelMetadata(modelName string, provider adaptor.Adaptor, at time.Ti
 func resolveProviderModelConfig(modelName string, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
 	modelName = adaptor.TariffModelName(provider, modelName)
 	if provider != nil {
-		if defaults := provider.GetDefaultModelPricing(); defaults != nil {
-			if cfg, ok := defaults[modelName]; ok {
-				return apply(cloneModelConfig(cfg), at), true
-			}
+		if cfg, ok := provider.GetDefaultModelPricing()[modelName]; ok {
+			return apply(cfg.Clone(), at), true
 		}
 	}
-
 	if cfg, ok := GetGlobalModelConfig(modelName); ok {
 		return apply(cfg, at), true
 	}
-
 	return adaptor.ModelConfig{}, false
 }
 
@@ -106,48 +102,37 @@ func providerTariffEligible(provider adaptor.Adaptor, modelName string) bool {
 	return !adaptor.RequiresOperatorTariff(provider, modelName)
 }
 
-// ResolveAudioPricing resolves audio pricing metadata with three-layer precedence:
-// channel overrides (when they include audio pricing), provider defaults, then global pricing.
-// It returns nil when no audio metadata is defined in any layer.
-func ResolveAudioPricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (*adaptor.AudioPricingConfig, bool) {
-	return resolveAudioPricing(modelName, channelConfigs, provider, at, ApplyTimeWindow)
+// tariffLayers yields every configuration that can price modelName, in order of
+// precedence: the channel's own entry, the provider's default and the global catalog.
+// The last two are left out for a model that only an operator can price. Parameters: at
+// selects the time window, which each configuration has applied. Every one is a private copy.
+func tariffLayers(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) iter.Seq[adaptor.ModelConfig] {
+	return func(yield func(adaptor.ModelConfig) bool) {
+		if local, ok := channelConfigs[modelName]; ok && !yield(ApplyTimeWindow(convertLocalModelConfig(local), at)) {
+			return
+		}
+		if !providerTariffEligible(provider, modelName) {
+			return
+		}
+		if provider != nil {
+			if cfg, ok := provider.GetDefaultModelPricing()[modelName]; ok && !yield(ApplyTimeWindow(cfg.Clone(), at)) {
+				return
+			}
+		}
+		if cfg, ok := GetGlobalModelConfig(modelName); ok {
+			yield(ApplyTimeWindow(cfg, at))
+		}
+	}
 }
 
-// resolveAudioPricing implements ResolveAudioPricing. Parameters: modelName,
-// channelConfigs, provider and at select the tariff, and apply is the
-// time-window step. Returns: a block the caller owns and whether one exists.
-func resolveAudioPricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (*adaptor.AudioPricingConfig, bool) {
-	modelName = entryName(modelName, channelConfigs, provider)
-	if channelConfigs != nil {
-		if local, ok := channelConfigs[modelName]; ok {
-			cfg := apply(convertLocalModelConfig(local), at)
-			if cfg.Audio != nil && cfg.Audio.HasData() {
-				return cfg.Audio.Clone(), true
-			}
+// ResolveAudioPricing returns the audio prices of the first tariff layer that has any
+// (tariffLayers), as a private copy, and whether there are some.
+func ResolveAudioPricing(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (*adaptor.AudioPricingConfig, bool) {
+	for cfg := range tariffLayers(entryName(modelName, channelConfigs, provider), channelConfigs, provider, at) {
+		if cfg.Audio.HasData() {
+			return cfg.Audio, true
 		}
 	}
-	if !providerTariffEligible(provider, modelName) {
-		return nil, false
-	}
-
-	if provider != nil {
-		if defaults := provider.GetDefaultModelPricing(); defaults != nil {
-			if cfg, ok := defaults[modelName]; ok {
-				cfg = apply(cloneModelConfig(cfg), at)
-				if cfg.Audio != nil && cfg.Audio.HasData() {
-					return cfg.Audio.Clone(), true
-				}
-			}
-		}
-	}
-
-	if cfg, ok := GetGlobalModelConfig(modelName); ok {
-		cfg = apply(cfg, at)
-		if cfg.Audio != nil && cfg.Audio.HasData() {
-			return cfg.Audio.Clone(), true
-		}
-	}
-
 	return nil, false
 }
 
@@ -169,102 +154,31 @@ func ConvertLocalServiceTiers(local map[string]model.ServiceTierPricingLocal) ma
 // prices and time windows. Parameters: local is the entry. Returns: the adaptor
 // configuration, sharing no mutable state with local.
 func convertLocalModelConfig(local model.ModelConfigLocal) adaptor.ModelConfig {
-	cfg := adaptor.ModelConfig{
-		Ratio:              local.Ratio,
-		CompletionRatio:    local.CompletionRatio,
-		CachedInputRatio:   local.CachedInputRatio,
-		CacheWrite5mRatio:  local.CacheWrite5mRatio,
-		CacheWrite1hRatio:  local.CacheWrite1hRatio,
-		CacheWrite12hRatio: local.CacheWrite12hRatio,
-		ServiceTiers:       ConvertLocalServiceTiers(local.ServiceTiers),
-		MaxTokens:          local.MaxTokens,
-		ContextLength:      local.ContextLength,
-	}
-	if len(local.Tiers) > 0 {
-		cfg.Tiers = make([]adaptor.ModelRatioTier, 0, len(local.Tiers))
-		for _, t := range local.Tiers {
-			cfg.Tiers = append(cfg.Tiers, adaptor.ModelRatioTier{
-				Ratio:                t.Ratio,
-				CompletionRatio:      t.CompletionRatio,
-				CachedInputRatio:     t.CachedInputRatio,
-				CacheWrite5mRatio:    t.CacheWrite5mRatio,
-				CacheWrite1hRatio:    t.CacheWrite1hRatio,
-				CacheWrite12hRatio:   t.CacheWrite12hRatio,
-				InputTokenThreshold:  t.InputTokenThreshold,
-				OutputTokenThreshold: t.OutputTokenThreshold,
-			})
-		}
-		sort.Slice(cfg.Tiers, func(i, j int) bool {
-			if cfg.Tiers[i].InputTokenThreshold == cfg.Tiers[j].InputTokenThreshold {
-				return cfg.Tiers[i].OutputTokenThreshold < cfg.Tiers[j].OutputTokenThreshold
-			}
-			return cfg.Tiers[i].InputTokenThreshold < cfg.Tiers[j].InputTokenThreshold
-		})
-	}
-	if local.PerCall != nil {
-		cfg.PerCall = &adaptor.PerCallPricingConfig{UsdPerThousandCalls: local.PerCall.UsdPerThousandCalls}
-	}
-	if local.PerPage != nil {
-		cfg.PerPage = &adaptor.PerPagePricingConfig{UsdPerThousandPages: local.PerPage.UsdPerThousandPages}
-	}
-	if local.Video != nil {
-		cfg.Video = convertLocalVideo(local.Video)
-	}
-	if local.Audio != nil {
-		cfg.Audio = convertLocalAudio(local.Audio)
-	}
-	if local.Image != nil {
-		cfg.Image = convertLocalImage(local.Image)
-	}
-	if local.Embedding != nil {
-		cfg.Embedding = convertLocalEmbedding(local.Embedding)
-	}
-	if len(local.TimeWindows) > 0 {
-		cfg.TimeWindows = convertLocalTimeWindows(local.TimeWindows)
-	}
+	cfg := convertLocalModelConfigRatioOnly(local)
+	cfg.ContextLength = local.ContextLength
+	cfg.PerCall = (*adaptor.PerCallPricingConfig)(local.PerCall).Clone()
+	cfg.PerPage = (*adaptor.PerPagePricingConfig)(local.PerPage).Clone()
+	cfg.Audio = (*adaptor.AudioPricingConfig)(local.Audio).Clone()
+	cfg.Video = convertLocalVideo(local.Video)
+	cfg.Image = convertLocalImage(local.Image)
 	return cfg
 }
 
+// convertLocalVideo converts a persisted video price, nil for nil.
 func convertLocalVideo(local *model.VideoPricingLocal) *adaptor.VideoPricingConfig {
 	if local == nil {
 		return nil
 	}
-	cfg := &adaptor.VideoPricingConfig{
-		PerSecondUsd:     local.PerSecondUsd,
-		InputImageUsd:    local.InputImageUsd,
-		BaseResolution:   local.BaseResolution,
-		OutputTokenRatio: local.OutputTokenRatio,
-	}
-	if len(local.ResolutionMultipliers) > 0 {
-		cfg.ResolutionMultipliers = make(map[string]float64, len(local.ResolutionMultipliers))
-		for k, v := range local.ResolutionMultipliers {
-			cfg.ResolutionMultipliers[k] = v
-		}
-	}
-	return cfg
-}
-
-func convertLocalAudio(local *model.AudioPricingLocal) *adaptor.AudioPricingConfig {
-	if local == nil {
-		return nil
-	}
-	return &adaptor.AudioPricingConfig{
-		PromptRatio:               local.PromptRatio,
-		CompletionRatio:           local.CompletionRatio,
-		PromptTokensPerSecond:     local.PromptTokensPerSecond,
-		CompletionTokensPerSecond: local.CompletionTokensPerSecond,
-		UsdPerSecond:              local.UsdPerSecond,
-		PausedUsdPerSecond:        local.PausedUsdPerSecond,
-		VideoInputUsdPerSecond:    local.VideoInputUsdPerSecond,
-		InputUnit:                 local.InputUnit,
-		InputPriceUsd:             local.InputPriceUsd,
-		InputPriceQuantity:        local.InputPriceQuantity,
-		MinimumBillableSeconds:    local.MinimumBillableSeconds,
-		BillingIncrementSeconds:   local.BillingIncrementSeconds,
-		SpokenReplyTextFree:       local.SpokenReplyTextFree,
+	return &adaptor.VideoPricingConfig{
+		PerSecondUsd:          local.PerSecondUsd,
+		InputImageUsd:         local.InputImageUsd,
+		BaseResolution:        local.BaseResolution,
+		OutputTokenRatio:      local.OutputTokenRatio,
+		ResolutionMultipliers: cloneMultipliers(local.ResolutionMultipliers),
 	}
 }
 
+// convertLocalImage converts a persisted image price, nil for nil.
 func convertLocalImage(local *model.ImagePricingLocal) *adaptor.ImagePricingConfig {
 	if local == nil {
 		return nil
@@ -277,48 +191,26 @@ func convertLocalImage(local *model.ImagePricingLocal) *adaptor.ImagePricingConf
 		PromptTokenLimit: local.PromptTokenLimit,
 		MinImages:        local.MinImages,
 		MaxImages:        local.MaxImages,
-	}
-	if len(local.SizeMultipliers) > 0 {
-		cfg.SizeMultipliers = make(map[string]float64, len(local.SizeMultipliers))
-		for k, v := range local.SizeMultipliers {
-			cfg.SizeMultipliers[k] = v
-		}
-	}
-	if len(local.QualityMultipliers) > 0 {
-		cfg.QualityMultipliers = make(map[string]float64, len(local.QualityMultipliers))
-		for k, v := range local.QualityMultipliers {
-			cfg.QualityMultipliers[k] = v
-		}
+
+		SizeMultipliers:    cloneMultipliers(local.SizeMultipliers),
+		QualityMultipliers: cloneMultipliers(local.QualityMultipliers),
 	}
 	if len(local.QualitySizeMultipliers) > 0 {
 		cfg.QualitySizeMultipliers = make(map[string]map[string]float64, len(local.QualitySizeMultipliers))
 		for quality, sizes := range local.QualitySizeMultipliers {
-			inner := make(map[string]float64, len(sizes))
-			for size, value := range sizes {
-				inner[size] = value
-			}
-			cfg.QualitySizeMultipliers[quality] = inner
+			// An empty table stays present, so that it still names its quality.
+			cfg.QualitySizeMultipliers[quality] = maps.Collect(maps.All(sizes))
 		}
 	}
 	return cfg
 }
 
-// convertLocalEmbedding converts the persisted local embedding pricing metadata into adaptor form.
-func convertLocalEmbedding(local *model.EmbeddingPricingLocal) *adaptor.EmbeddingPricingConfig {
-	if local == nil {
+// cloneMultipliers returns a copy of a multiplier table, nil for an empty one.
+func cloneMultipliers(table map[string]float64) map[string]float64 {
+	if len(table) == 0 {
 		return nil
 	}
-	return &adaptor.EmbeddingPricingConfig{
-		TextTokenRatio:     local.TextTokenRatio,
-		ImageTokenRatio:    local.ImageTokenRatio,
-		AudioTokenRatio:    local.AudioTokenRatio,
-		VideoTokenRatio:    local.VideoTokenRatio,
-		DocumentTokenRatio: local.DocumentTokenRatio,
-		UsdPerImage:        local.UsdPerImage,
-		UsdPerAudioSecond:  local.UsdPerAudioSecond,
-		UsdPerVideoFrame:   local.UsdPerVideoFrame,
-		UsdPerDocumentPage: local.UsdPerDocumentPage,
-	}
+	return maps.Clone(table)
 }
 
 // convertLocalTimeWindows converts channel-scoped time-window pricing overlays into adaptor form.
@@ -350,17 +242,6 @@ func convertLocalTimeWindows(local []model.TimeWindowLocal) []adaptor.TimeWindow
 	return windows
 }
 
-// ResolveModelConfigRatioOnly returns a shallow configuration by applying
-// channel overrides first, then adaptor defaults, then global fallbacks.
-// It omits media metadata other than embedding prices to optimize for
-// token-only billing paths, and, like ResolveModelConfig, resolves
-// operator-tariff-only models from overrides alone and lets an entry that
-// inherits the provider's base ratio inherit its tiers, time windows and
-// embedding block.
-func ResolveModelConfigRatioOnly(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (adaptor.ModelConfig, bool) {
-	return resolveModelConfigRatioOnly(modelName, channelConfigs, provider, at, ApplyTimeWindowRatioOnly)
-}
-
 // withoutTimeWindow is the window step of an unwindowed resolution.
 // Parameters: cfg is the resolved schedule and the time is ignored. Returns:
 // cfg unchanged, its time windows still attached.
@@ -368,43 +249,24 @@ func withoutTimeWindow(cfg adaptor.ModelConfig, _ time.Time) adaptor.ModelConfig
 	return cfg
 }
 
-// resolveModelConfigRatioOnly implements ResolveModelConfigRatioOnly.
-// Parameters: modelName, channelConfigs, provider and at select the
-// configuration, and apply merges the active time window. Returns: the
-// token-billing configuration and whether any layer knows the model.
-func resolveModelConfigRatioOnly(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) (adaptor.ModelConfig, bool) {
+// ResolveModelConfigRatioOnly is ResolveModelConfig without the image, audio and video
+// prices, for paths that bill tokens only.
+func ResolveModelConfigRatioOnly(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (adaptor.ModelConfig, bool) {
 	modelName = entryName(modelName, channelConfigs, provider)
-	if channelConfigs != nil {
-		if local, ok := channelConfigs[modelName]; ok {
-			return resolveChannelEntry(convertLocalModelConfigRatioOnly(local), modelName, provider, at, apply), true
-		}
+	if local, ok := channelConfigs[modelName]; ok {
+		return resolveChannelEntry(convertLocalModelConfigRatioOnly(local), modelName, provider, at, ApplyTimeWindowRatioOnly), true
 	}
 	if !providerTariffEligible(provider, modelName) {
 		return adaptor.ModelConfig{}, false
 	}
-
 	if provider != nil {
-		if defaults := provider.GetDefaultModelPricing(); defaults != nil {
-			if cfg, ok := defaults[modelName]; ok {
-				clone := cfg
-				if len(cfg.Tiers) > 0 {
-					clone.Tiers = append([]adaptor.ModelRatioTier(nil), cfg.Tiers...)
-				}
-				clone.Video = nil
-				clone.Audio = nil
-				clone.Image = nil
-				if cfg.Embedding != nil {
-					clone.Embedding = cfg.Embedding.Clone()
-				}
-				return apply(clone, at), true
-			}
+		if cfg, ok := provider.GetDefaultModelPricing()[modelName]; ok {
+			return ApplyTimeWindowRatioOnly(tokenBillingConfig(cfg), at), true
 		}
 	}
-
 	if cfg, ok := GetGlobalModelConfigRatioOnly(modelName); ok {
-		return apply(cfg, at), true
+		return ApplyTimeWindowRatioOnly(cfg, at), true
 	}
-
 	return adaptor.ModelConfig{}, false
 }
 
@@ -444,13 +306,7 @@ func convertLocalModelConfigRatioOnly(local model.ModelConfigLocal) adaptor.Mode
 			return cfg.Tiers[i].InputTokenThreshold < cfg.Tiers[j].InputTokenThreshold
 		})
 	}
-	if local.Embedding != nil {
-		// Embedding prices are token prices, which token billing applies; the
-		// provider-default branch keeps them too.
-		cfg.Embedding = convertLocalEmbedding(local.Embedding)
-	}
-	if len(local.TimeWindows) > 0 {
-		cfg.TimeWindows = convertLocalTimeWindows(local.TimeWindows)
-	}
+	cfg.Embedding = (*adaptor.EmbeddingPricingConfig)(local.Embedding).Clone() // embedding prices are token prices
+	cfg.TimeWindows = convertLocalTimeWindows(local.TimeWindows)
 	return cfg
 }

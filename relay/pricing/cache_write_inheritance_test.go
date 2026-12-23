@@ -114,20 +114,6 @@ func TestResolveChannelEntryOmittedCacheWrites(t *testing.T) {
 	require.Equal(t, writeProvider().pricing, provider.pricing, "the provider catalog must not be mutated")
 }
 
-// TestResolveTariffQuotesOmittedCacheWrites pins that the display tariff
-// (ResolveTariff) carries the same write prices billing resolves.
-func TestResolveTariffQuotesOmittedCacheWrites(t *testing.T) {
-	provider := writeProvider()
-	configs := map[string]model.ModelConfigLocal{writeProviderModel: {Ratio: 3, CompletionRatio: 5}}
-	tariff := ResolveTariff(TariffQuery{Model: writeProviderModel, Configs: configs, Provider: provider,
-		ModelRatios: map[string]float64{writeProviderModel: 3}, CompletionRatios: map[string]float64{writeProviderModel: 5}})
-	require.Equal(t, 3.75, tariff.Token.CacheWrite5mRatio)
-	require.Equal(t, 6.0, tariff.Token.CacheWrite1hRatio)
-	tariff = ResolveTariff(TariffQuery{Model: writeProviderModel, Configs: map[string]model.ModelConfigLocal{writeProviderModel: {MaxTokens: 1}}, Provider: provider})
-	require.Equal(t, 2.5, tariff.Token.CacheWrite5mRatio)
-	require.Equal(t, 4.0, tariff.Token.CacheWrite1hRatio)
-}
-
 // TestEntryStatesCacheWrites pins which buckets an entry prices itself.
 func TestEntryStatesCacheWrites(t *testing.T) {
 	w5, w1, _ := EntryStatesCacheWrites(model.ModelConfigLocal{Ratio: 1})

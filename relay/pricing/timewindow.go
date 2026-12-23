@@ -1,6 +1,7 @@
 package pricing
 
 import (
+	"cmp"
 	"maps"
 	"sync"
 	"time"
@@ -39,15 +40,8 @@ func ApplyTimeWindowOverlay(cfg, overlay adaptor.ModelConfig) adaptor.ModelConfi
 // Parameters: cfg is the resolved model config and at is the instant to evaluate.
 // Returns: the matching window name, or an empty string when no named window is active.
 func ActiveTimeWindowName(cfg adaptor.ModelConfig, at time.Time) string {
-	if len(cfg.TimeWindows) == 0 {
-		return ""
-	}
 	for _, window := range cfg.TimeWindows {
-		matched, err := matchWindow(window, at)
-		if err != nil {
-			continue
-		}
-		if matched {
+		if MatchTimeWindow(window, at) {
 			return window.Name
 		}
 	}
@@ -216,24 +210,12 @@ func mergePricing(base adaptor.ModelConfig, overlay adaptor.ModelConfig) adaptor
 // multipliers onto base. Parameters: base is the config to update, a private
 // copy, and overlay the window's sparse overlay. Returns: nothing.
 func mergeScalarPricing(base *adaptor.ModelConfig, overlay adaptor.ModelConfig) {
-	if overlay.Ratio != 0 {
-		base.Ratio = overlay.Ratio
-	}
-	if overlay.CompletionRatio != 0 {
-		base.CompletionRatio = overlay.CompletionRatio
-	}
-	if overlay.CachedInputRatio != 0 {
-		base.CachedInputRatio = overlay.CachedInputRatio
-	}
-	if overlay.CacheWrite5mRatio != 0 {
-		base.CacheWrite5mRatio = overlay.CacheWrite5mRatio
-	}
-	if overlay.CacheWrite1hRatio != 0 {
-		base.CacheWrite1hRatio = overlay.CacheWrite1hRatio
-	}
-	if overlay.CacheWrite12hRatio != 0 {
-		base.CacheWrite12hRatio = overlay.CacheWrite12hRatio
-	}
+	base.Ratio = cmp.Or(overlay.Ratio, base.Ratio)
+	base.CompletionRatio = cmp.Or(overlay.CompletionRatio, base.CompletionRatio)
+	base.CachedInputRatio = cmp.Or(overlay.CachedInputRatio, base.CachedInputRatio)
+	base.CacheWrite5mRatio = cmp.Or(overlay.CacheWrite5mRatio, base.CacheWrite5mRatio)
+	base.CacheWrite1hRatio = cmp.Or(overlay.CacheWrite1hRatio, base.CacheWrite1hRatio)
+	base.CacheWrite12hRatio = cmp.Or(overlay.CacheWrite12hRatio, base.CacheWrite12hRatio)
 	if len(overlay.ServiceTiers) > 0 {
 		// A window states only the processing tiers it reprices.
 		tiers := make(map[string]adaptor.ServiceTierPricing, len(base.ServiceTiers)+len(overlay.ServiceTiers))
@@ -260,18 +242,10 @@ func mergeVideoPricing(base *adaptor.VideoPricingConfig, overlay *adaptor.VideoP
 		merged.TotalUsd = overlay.TotalUsd
 		merged.TotalUsdDecimal = overlay.TotalUsdDecimal
 	}
-	if overlay.PerSecondUsd != 0 {
-		merged.PerSecondUsd = overlay.PerSecondUsd
-	}
-	if overlay.InputImageUsd != 0 {
-		merged.InputImageUsd = overlay.InputImageUsd
-	}
-	if overlay.BaseResolution != "" {
-		merged.BaseResolution = overlay.BaseResolution
-	}
-	if overlay.OutputTokenRatio != 0 {
-		merged.OutputTokenRatio = overlay.OutputTokenRatio
-	}
+	merged.PerSecondUsd = cmp.Or(overlay.PerSecondUsd, merged.PerSecondUsd)
+	merged.InputImageUsd = cmp.Or(overlay.InputImageUsd, merged.InputImageUsd)
+	merged.BaseResolution = cmp.Or(overlay.BaseResolution, merged.BaseResolution)
+	merged.OutputTokenRatio = cmp.Or(overlay.OutputTokenRatio, merged.OutputTokenRatio)
 	merged.ResolutionMultipliers = mergeFloatMap(merged.ResolutionMultipliers, overlay.ResolutionMultipliers)
 	return merged
 }
@@ -284,27 +258,13 @@ func mergeAudioPricing(base *adaptor.AudioPricingConfig, overlay *adaptor.AudioP
 		return overlay.Clone()
 	}
 	merged := base.Clone()
-	if overlay.PromptRatio != 0 {
-		merged.PromptRatio = overlay.PromptRatio
-	}
-	if overlay.CompletionRatio != 0 {
-		merged.CompletionRatio = overlay.CompletionRatio
-	}
-	if overlay.PromptTokensPerSecond != 0 {
-		merged.PromptTokensPerSecond = overlay.PromptTokensPerSecond
-	}
-	if overlay.CompletionTokensPerSecond != 0 {
-		merged.CompletionTokensPerSecond = overlay.CompletionTokensPerSecond
-	}
-	if overlay.UsdPerSecond != 0 {
-		merged.UsdPerSecond = overlay.UsdPerSecond
-	}
-	if overlay.PausedUsdPerSecond != 0 {
-		merged.PausedUsdPerSecond = overlay.PausedUsdPerSecond
-	}
-	if overlay.VideoInputUsdPerSecond != 0 {
-		merged.VideoInputUsdPerSecond = overlay.VideoInputUsdPerSecond
-	}
+	merged.PromptRatio = cmp.Or(overlay.PromptRatio, merged.PromptRatio)
+	merged.CompletionRatio = cmp.Or(overlay.CompletionRatio, merged.CompletionRatio)
+	merged.PromptTokensPerSecond = cmp.Or(overlay.PromptTokensPerSecond, merged.PromptTokensPerSecond)
+	merged.CompletionTokensPerSecond = cmp.Or(overlay.CompletionTokensPerSecond, merged.CompletionTokensPerSecond)
+	merged.UsdPerSecond = cmp.Or(overlay.UsdPerSecond, merged.UsdPerSecond)
+	merged.PausedUsdPerSecond = cmp.Or(overlay.PausedUsdPerSecond, merged.PausedUsdPerSecond)
+	merged.VideoInputUsdPerSecond = cmp.Or(overlay.VideoInputUsdPerSecond, merged.VideoInputUsdPerSecond)
 	merged.SpokenReplyTextFree = merged.SpokenReplyTextFree || overlay.SpokenReplyTextFree
 	if overlay.InputUnit != "" {
 		merged.InputUnit = overlay.InputUnit
@@ -316,15 +276,9 @@ func mergeAudioPricing(base *adaptor.AudioPricingConfig, overlay *adaptor.AudioP
 			merged.UsdPerSecond = overlay.UsdPerSecond
 		}
 	}
-	if overlay.InputPriceUsd != 0 {
-		merged.InputPriceUsd = overlay.InputPriceUsd
-	}
-	if overlay.MinimumBillableSeconds != 0 {
-		merged.MinimumBillableSeconds = overlay.MinimumBillableSeconds
-	}
-	if overlay.BillingIncrementSeconds != 0 {
-		merged.BillingIncrementSeconds = overlay.BillingIncrementSeconds
-	}
+	merged.InputPriceUsd = cmp.Or(overlay.InputPriceUsd, merged.InputPriceUsd)
+	merged.MinimumBillableSeconds = cmp.Or(overlay.MinimumBillableSeconds, merged.MinimumBillableSeconds)
+	merged.BillingIncrementSeconds = cmp.Or(overlay.BillingIncrementSeconds, merged.BillingIncrementSeconds)
 	return merged
 }
 
@@ -336,27 +290,13 @@ func mergeImagePricing(base *adaptor.ImagePricingConfig, overlay *adaptor.ImageP
 		return overlay.Clone()
 	}
 	merged := base.Clone()
-	if overlay.PricePerImageUsd != 0 {
-		merged.PricePerImageUsd = overlay.PricePerImageUsd
-	}
-	if overlay.PromptRatio != 0 {
-		merged.PromptRatio = overlay.PromptRatio
-	}
-	if overlay.DefaultSize != "" {
-		merged.DefaultSize = overlay.DefaultSize
-	}
-	if overlay.DefaultQuality != "" {
-		merged.DefaultQuality = overlay.DefaultQuality
-	}
-	if overlay.PromptTokenLimit != 0 {
-		merged.PromptTokenLimit = overlay.PromptTokenLimit
-	}
-	if overlay.MinImages != 0 {
-		merged.MinImages = overlay.MinImages
-	}
-	if overlay.MaxImages != 0 {
-		merged.MaxImages = overlay.MaxImages
-	}
+	merged.PricePerImageUsd = cmp.Or(overlay.PricePerImageUsd, merged.PricePerImageUsd)
+	merged.PromptRatio = cmp.Or(overlay.PromptRatio, merged.PromptRatio)
+	merged.DefaultSize = cmp.Or(overlay.DefaultSize, merged.DefaultSize)
+	merged.DefaultQuality = cmp.Or(overlay.DefaultQuality, merged.DefaultQuality)
+	merged.PromptTokenLimit = cmp.Or(overlay.PromptTokenLimit, merged.PromptTokenLimit)
+	merged.MinImages = cmp.Or(overlay.MinImages, merged.MinImages)
+	merged.MaxImages = cmp.Or(overlay.MaxImages, merged.MaxImages)
 	merged.SizeMultipliers = mergeFloatMap(merged.SizeMultipliers, overlay.SizeMultipliers)
 	merged.QualityMultipliers = mergeFloatMap(merged.QualityMultipliers, overlay.QualityMultipliers)
 	merged.QualitySizeMultipliers = mergeNestedFloatMap(merged.QualitySizeMultipliers, overlay.QualitySizeMultipliers)
@@ -371,33 +311,15 @@ func mergeEmbeddingPricing(base *adaptor.EmbeddingPricingConfig, overlay *adapto
 		return overlay.Clone()
 	}
 	merged := base.Clone()
-	if overlay.TextTokenRatio != 0 {
-		merged.TextTokenRatio = overlay.TextTokenRatio
-	}
-	if overlay.ImageTokenRatio != 0 {
-		merged.ImageTokenRatio = overlay.ImageTokenRatio
-	}
-	if overlay.AudioTokenRatio != 0 {
-		merged.AudioTokenRatio = overlay.AudioTokenRatio
-	}
-	if overlay.VideoTokenRatio != 0 {
-		merged.VideoTokenRatio = overlay.VideoTokenRatio
-	}
-	if overlay.DocumentTokenRatio != 0 {
-		merged.DocumentTokenRatio = overlay.DocumentTokenRatio
-	}
-	if overlay.UsdPerImage != 0 {
-		merged.UsdPerImage = overlay.UsdPerImage
-	}
-	if overlay.UsdPerAudioSecond != 0 {
-		merged.UsdPerAudioSecond = overlay.UsdPerAudioSecond
-	}
-	if overlay.UsdPerVideoFrame != 0 {
-		merged.UsdPerVideoFrame = overlay.UsdPerVideoFrame
-	}
-	if overlay.UsdPerDocumentPage != 0 {
-		merged.UsdPerDocumentPage = overlay.UsdPerDocumentPage
-	}
+	merged.TextTokenRatio = cmp.Or(overlay.TextTokenRatio, merged.TextTokenRatio)
+	merged.ImageTokenRatio = cmp.Or(overlay.ImageTokenRatio, merged.ImageTokenRatio)
+	merged.AudioTokenRatio = cmp.Or(overlay.AudioTokenRatio, merged.AudioTokenRatio)
+	merged.VideoTokenRatio = cmp.Or(overlay.VideoTokenRatio, merged.VideoTokenRatio)
+	merged.DocumentTokenRatio = cmp.Or(overlay.DocumentTokenRatio, merged.DocumentTokenRatio)
+	merged.UsdPerImage = cmp.Or(overlay.UsdPerImage, merged.UsdPerImage)
+	merged.UsdPerAudioSecond = cmp.Or(overlay.UsdPerAudioSecond, merged.UsdPerAudioSecond)
+	merged.UsdPerVideoFrame = cmp.Or(overlay.UsdPerVideoFrame, merged.UsdPerVideoFrame)
+	merged.UsdPerDocumentPage = cmp.Or(overlay.UsdPerDocumentPage, merged.UsdPerDocumentPage)
 	return merged
 }
 
@@ -405,12 +327,7 @@ func mergePerCallPricing(base *adaptor.PerCallPricingConfig, overlay *adaptor.Pe
 	if overlay == nil {
 		return base
 	}
-	if base == nil {
-		return overlay.Clone()
-	}
-	merged := base.Clone()
-	merged.UsdPerThousandCalls = overlay.UsdPerThousandCalls
-	return merged
+	return overlay.Clone()
 }
 
 // mergePerPagePricing returns base with overlay's per-page price applied.

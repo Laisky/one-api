@@ -20,23 +20,10 @@ import (
 // start time. Returns: the ratio and true when a layer sets a positive finite
 // value; otherwise zero and false, which leaves video output unpriced.
 func ResolveRealtimeVideoOutputRatio(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (float64, bool) {
-	if local, ok := channelConfigs[modelName]; ok {
-		if ratio, ok := realtimeVideoOutputRatio(ApplyTimeWindow(convertLocalModelConfig(local), at)); ok {
+	for cfg := range tariffLayers(modelName, channelConfigs, provider, at) {
+		if ratio, ok := realtimeVideoOutputRatio(cfg); ok {
 			return ratio, true
 		}
-	}
-	if !providerTariffEligible(provider, modelName) {
-		return 0, false
-	}
-	if provider != nil {
-		if cfg, ok := provider.GetDefaultModelPricing()[modelName]; ok {
-			if ratio, ok := realtimeVideoOutputRatio(ApplyTimeWindow(cloneModelConfig(cfg), at)); ok {
-				return ratio, true
-			}
-		}
-	}
-	if cfg, ok := GetGlobalModelConfig(modelName); ok {
-		return realtimeVideoOutputRatio(ApplyTimeWindow(cfg, at))
 	}
 	return 0, false
 }

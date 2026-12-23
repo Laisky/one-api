@@ -111,7 +111,9 @@ func TestResolveModelConfigEmbeddingInheritanceBoundaries(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, &adaptor.EmbeddingPricingConfig{TextTokenRatio: 10, ImageTokenRatio: 3, VideoTokenRatio: 3, UsdPerImage: 0.001}, cfg.Embedding,
 		"the inherited block follows the provider window's embedding overlay")
-	require.Equal(t, embeddingProviderConfig().Embedding, ResolveTariff(TariffQuery{Model: embeddingProviderModel, Configs: metadataOnly, Provider: provider}).Token.Embedding,
+	cfg, found = ResolveUnwindowedModelConfig(embeddingProviderModel, metadataOnly, provider)
+	require.True(t, found)
+	require.Equal(t, embeddingProviderConfig().Embedding, cfg.Embedding,
 		"the unwindowed block is the provider's base block")
 
 	ownBlock := map[string]model.ModelConfigLocal{embeddingProviderModel: {Embedding: &model.EmbeddingPricingLocal{TextTokenRatio: 2}}}

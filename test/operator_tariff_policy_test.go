@@ -72,7 +72,7 @@ func TestNativeOnlyModelsNeverBorrowGlobalTariff(t *testing.T) {
 			require.False(t, found, "%s on %s full resolver", name, provider.GetChannelName())
 			_, found = pricing.ResolveImagePricing(name, nil, provider, now)
 			require.False(t, found, "%s on %s image resolver", name, provider.GetChannelName())
-			require.Nil(t, pricing.GetVideoPricingWithThreeLayers(name, nil, provider))
+			require.Nil(t, pricing.ResolveVideoTariff(name, nil, provider, now).PerSecond)
 
 			// Every scalar resolution API must give the same answer.
 			require.Equal(t, provider.GetModelRatio(name), pricing.ResolveModelRatioAt(name, nil, nil, provider, now),

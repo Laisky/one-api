@@ -63,10 +63,6 @@ func TestEveryResolverUsesTheTariffName(t *testing.T) {
 			tariff := ResolveVideoTariff(name, configs, provider, at)
 			return tariff, tariff.PerSecond != nil
 		},
-		"ResolveTariff": func(name string, configs map[string]model.ModelConfigLocal) (any, bool) {
-			tariff := ResolveTariff(TariffQuery{Model: name, Configs: configs, Provider: provider})
-			return tariff, tariff.Image != nil
-		},
 		"AudioRatioOverride": func(name string, configs map[string]model.ModelConfigLocal) (any, bool) {
 			return AudioRatioOverride(name, configs, provider), true
 		},

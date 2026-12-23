@@ -35,25 +35,13 @@ func UsesStrictGPTImageTokenBilling(name string) bool {
 // anchors time windows. Returns: a private configuration, empty for a model
 // outside the strict policy.
 func ResolveStrictGPTImageTokenTariff(name string, configs map[string]model.ModelConfigLocal, ratios map[string]float64, provider adaptor.Adaptor, at time.Time) adaptor.ModelConfig {
-	return resolveStrictGPTImageTokenTariff(name, configs, ratios, provider, at, true)
-}
-
-// resolveStrictGPTImageTokenTariff implements ResolveStrictGPTImageTokenTariff.
-// Parameters are those of ResolveStrictGPTImageTokenTariff plus windowed,
-// which selects request-time windows (true) or the unwindowed schedule.
-// Returns: the strict token tariff.
-func resolveStrictGPTImageTokenTariff(name string, configs map[string]model.ModelConfigLocal, ratios map[string]float64, provider adaptor.Adaptor, at time.Time, windowed bool) adaptor.ModelConfig {
 	if !UsesStrictGPTImageTokenBilling(name) {
 		return adaptor.ModelConfig{}
 	}
-	apply, applyRatio := withoutTimeWindow, withoutTimeWindow
-	if windowed {
-		apply, applyRatio = ApplyTimeWindow, ApplyTimeWindowRatioOnly
-	}
-	base, _ := resolveModelConfig(name, nil, provider, at, apply)
-	resolved, _ := resolveModelConfig(name, configs, provider, at, apply)
-	base.Ratio = resolveModelRatio(name, configs, ratios, provider, at, applyRatio)
-	base.CompletionRatio = resolveCompletionRatio(name, configs, nil, provider, at, applyRatio)
+	base, _ := ResolveModelConfig(name, nil, provider, at)
+	resolved, _ := ResolveModelConfig(name, configs, provider, at)
+	base.Ratio = ResolveModelRatioAt(name, configs, ratios, provider, at)
+	base.CompletionRatio = ResolveCompletionRatioAt(name, configs, nil, provider, at)
 	if resolved.CachedInputRatio != 0 {
 		base.CachedInputRatio = resolved.CachedInputRatio
 	}

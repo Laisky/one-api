@@ -248,19 +248,6 @@ func TestSetContributingAdapters(t *testing.T) {
 	require.NotContains(t, pricing, "claude-3-opus", "Expected claude-3-opus to NOT be in global pricing after removing Anthropic adapter")
 }
 
-func TestGetGlobalPricingStats(t *testing.T) {
-	// Setup
-	globalPricingManager = &GlobalPricingManager{
-		contributingAdapters: []int{apitype.OpenAI, apitype.Anthropic},
-	}
-	InitializeGlobalPricingManager(mockGetAdaptor)
-
-	modelCount, adapterCount := GetGlobalPricingStats()
-
-	require.Equal(t, 2, adapterCount)
-	require.NotZero(t, modelCount, "Expected some models in global pricing")
-}
-
 func TestReloadGlobalPricing(t *testing.T) {
 	// Setup
 	globalPricingManager = &GlobalPricingManager{
@@ -269,15 +256,15 @@ func TestReloadGlobalPricing(t *testing.T) {
 	InitializeGlobalPricingManager(mockGetAdaptor)
 
 	// Get initial stats
-	initialModelCount, _ := GetGlobalPricingStats()
+	initialModelCount := len(GetGlobalModelPricing())
+	require.NotZero(t, initialModelCount)
 
 	// Add more adapters and reload
 	SetContributingAdapters([]int{apitype.OpenAI, apitype.Anthropic})
 	ReloadGlobalPricing()
 
 	// Check that more models are now available
-	newModelCount, _ := GetGlobalPricingStats()
-	require.Greater(t, newModelCount, initialModelCount, "Expected more models after reload")
+	require.Greater(t, len(GetGlobalModelPricing()), initialModelCount, "Expected more models after reload")
 }
 
 func TestDefaultGlobalPricingAdapters(t *testing.T) {
