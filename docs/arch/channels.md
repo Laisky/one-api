@@ -383,13 +383,13 @@ When `supported_endpoints` is empty or absent, the channel uses its type's defau
 #### Endpoint Validation Flow
 
 ```text
-Request → Distributor Middleware → channelSupportsEndpoint() → Route or Skip
+Request → Distributor Middleware → channelSupportsEndpointWithContext() → Route or Skip
 ```
 
-The `channelSupportsEndpoint()` function in `middleware/distributor.go`:
+The `channelSupportsEndpointWithContext()` function in `middleware/distributor.go`:
 
 ```go
-func channelSupportsEndpoint(channel *model.Channel, relayMode int) bool {
+func channelSupportsEndpointWithContext(c *gin.Context, channel *model.Channel, relayMode int) bool {
     // Get endpoint name from relay mode
     endpointName := channeltype.RelayModeToEndpointName(relayMode)
 

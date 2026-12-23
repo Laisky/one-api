@@ -959,7 +959,7 @@ The billing system now implements a universal, robust two-step billing process f
 
 **7. Implementation References:**
 
-- Controller logic: `relay/controller/image.go` (see `RelayImageHelper`, `computeImageUsageQuota`, `computeGptImageTokenQuota`)
+- Controller logic: `relay/controller/image.go` (see `RelayImageHelper`) and `relay/controller/image_token_billing.go` (see `computeImageUsageQuota`)
 - Pricing constants: `relay/adaptor/openai/models.go`, `relay/billing/ratio/image.go`
 - Tier tables: `ratio.ImageTierTables`
 
