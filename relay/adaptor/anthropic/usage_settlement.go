@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 
 	"github.com/gin-gonic/gin"
@@ -53,19 +54,13 @@ func loadRequestedInference(c *gin.Context) requestedInference {
 // fallback model itself. Every reported iteration is charged at its own model's
 // tariff.
 func (r *httpUsageReceipt) settlementReceipts() ([]model.UsageReceipt, error) {
-	if len(r.iterations) == 0 || r.ordinary == nil {
-		return nil, nil
-	}
 	answer := fallbackAnswerModel(r.iterations)
-	rootModel := answer
-	if rootModel == "" {
-		rootModel = r.model
-	}
+	rootModel := cmp.Or(answer, r.model)
 	separate := answer != ""
 	remaining := r.ordinary.tokenReceipt(false)
 	remaining.Model, remaining.InferenceGeo = answer, r.geo
 	remaining.Speed, remaining.SpeedAssumed = r.speedOf(answer, answer)
-	parts := make([]model.UsageReceipt, 0, len(r.iterations)+1)
+	var parts []model.UsageReceipt
 	for index, iteration := range r.iterations {
 		name := iteration.model
 		if iteration.kind == iterationCompaction && name == "" {
@@ -75,18 +70,7 @@ func (r *httpUsageReceipt) settlementReceipts() ([]model.UsageReceipt, error) {
 		if inRoot && (name == "" || rootModel == "" || model.SameProviderModel(name, rootModel)) {
 			continue
 		}
-		part := iteration.receipt.tokenReceipt(r.requested.longCacheWrites && iteration.kind != iterationCompaction)
-		part.InferenceGeo = r.geo
-		if name != "" && (answer != "" || !model.SameProviderModel(name, r.model)) {
-			part.Model = name
-		}
-		switch iteration.kind {
-		case iterationAdvisor:
-			// The provider does not report the advisor's speed.
-			part.Speed, part.SpeedAssumed = r.speed, true
-		default:
-			part.Speed, part.SpeedAssumed = r.speedOf(name, answer)
-		}
+		part := r.iterationReceipt(iteration, name, answer)
 		if inRoot {
 			subtractReceipt(&remaining, part)
 		}
@@ -96,14 +80,32 @@ func (r *httpUsageReceipt) settlementReceipts() ([]model.UsageReceipt, error) {
 	if !separate {
 		return nil, nil
 	}
-	receipts, err := model.AppendUsageReceipt(nil, remaining)
-	for _, part := range parts {
-		if err != nil {
+	var receipts []model.UsageReceipt
+	var err error
+	for _, part := range append([]model.UsageReceipt{remaining}, parts...) {
+		if receipts, err = model.AppendUsageReceipt(receipts, part); err != nil {
 			return nil, err
 		}
-		receipts, err = model.AppendUsageReceipt(receipts, part)
 	}
-	return receipts, err
+	return receipts, nil
+}
+
+// iterationReceipt prices the work of one iteration on its own. Parameters: iteration is
+// the work, name the model that did it, or "" for the billed model, and answer the model
+// whose fallback attempt answered, or "". Returns: the part to settle.
+func (r *httpUsageReceipt) iterationReceipt(iteration httpUsageIteration, name, answer string) model.UsageReceipt {
+	part := iteration.receipt.tokenReceipt(r.requested.longCacheWrites && iteration.kind != iterationCompaction)
+	part.InferenceGeo = r.geo
+	if name != "" && (answer != "" || !model.SameProviderModel(name, r.model)) {
+		part.Model = name
+	}
+	if iteration.kind == iterationAdvisor {
+		// The provider does not report the advisor's speed.
+		part.Speed, part.SpeedAssumed = r.speed, true
+	} else {
+		part.Speed, part.SpeedAssumed = r.speedOf(name, answer)
+	}
+	return part
 }
 
 // speedOf returns the inference speed to price an attempt of name at, and
@@ -145,16 +147,12 @@ func compactedModel(following []httpUsageIteration, answer string) string {
 // speed or location. Parameters: longWrites prices cache writes whose lifetime
 // the provider left out as one-hour writes instead of the five-minute default.
 func (r *httpUsageReceipt) tokenReceipt(longWrites bool) model.UsageReceipt {
-	part := model.UsageReceipt{PromptTokens: count(r.input), CompletionTokens: count(r.output), CachedTokens: count(r.cached),
-		CacheWrite5mTokens: count(r.write5m), CacheWrite1hTokens: count(r.write1h)}
-	switch {
-	case r.write5m != nil || r.write1h != nil:
-	case longWrites:
-		part.CacheWrite1hTokens = count(r.creation)
-	default:
-		part.CacheWrite5mTokens = count(r.creation)
+	write5m, write1h := r.writes()
+	if longWrites && r.write5m == nil && r.write1h == nil {
+		write5m, write1h = 0, write5m
 	}
-	return part
+	return model.UsageReceipt{PromptTokens: deref(r.input), CompletionTokens: deref(r.output), CachedTokens: deref(r.cached),
+		CacheWrite5mTokens: write5m, CacheWrite1hTokens: write1h}
 }
 
 // subtractReceipt removes the tokens of part from total, never below zero.
