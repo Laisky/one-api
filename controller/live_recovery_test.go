@@ -133,7 +133,8 @@ func TestGPTLiveSettlementCrashIsExactlyOnce(t *testing.T) {
 	for _, table := range []string{"live_sessions", "users", "tokens", "channels"} {
 		t.Run(table, func(t *testing.T) {
 			useFastLiveTimings(t, func(timings *liveEngineTimings) {
-				timings.SettleRetry, timings.Lease = time.Millisecond, 150*time.Millisecond
+				// The lease outlasts every attempt; the test ends it itself.
+				timings.SettleRetry, timings.Lease = time.Millisecond, time.Minute
 				timings.Heartbeat = time.Hour
 			})
 			env := newLiveEnv(t, liveTestQuota)
@@ -159,7 +160,8 @@ func TestGPTLiveSettlementCrashIsExactlyOnce(t *testing.T) {
 			require.Equal(t, env.quota-row.ReservedQuota, user.Quota, "only the reservation is debited")
 
 			failing.Store(false)
-			time.Sleep(200 * time.Millisecond)
+			require.NoError(t, model.DB.Model(&model.LiveSession{}).Where("id = ?", row.ID).
+				UpdateColumn("lease_until_ms", time.Now().Add(-time.Millisecond).UnixMilli()).Error)
 			var passes sync.WaitGroup
 			for range 4 {
 				passes.Go(func() { recoverLiveSessions(context.Background()) })
