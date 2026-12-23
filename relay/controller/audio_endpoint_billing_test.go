@@ -13,7 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -69,15 +68,11 @@ func (a audioCall) relay(t *testing.T) audioCallOutcome {
 	}
 	xaiVideoSetup(t, balance, false)
 	outcome := audioCallOutcome{}
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	base := serveProvider(t, func(w http.ResponseWriter, r *http.Request) {
 		outcome.calls++
 		_, _ = io.Copy(io.Discard, r.Body)
 		a.answer(w, r)
-	}))
-	t.Cleanup(server.Close)
-	previous := client.HTTPClient
-	client.HTTPClient = server.Client()
-	t.Cleanup(func() { client.HTTPClient = previous })
+	})
 
 	path, mode, contentType := "/v1/audio/speech", relaymode.AudioSpeech, "application/json"
 	body := `{"model":"alias","voice":"alloy",` + a.speech + `}`
@@ -100,7 +95,7 @@ func (a audioCall) relay(t *testing.T) audioCallOutcome {
 	if channel == 0 {
 		channel = channeltype.OpenAI
 	}
-	c, w, id := protocolContext(t, channel, a.model, path, body, server.URL, balance, 1, false, a.config)
+	c, w, id := protocolContext(t, channel, a.model, path, body, base, balance, 1, false, a.config)
 	if channel == channeltype.Azure {
 		c.Set(ctxkey.Config, model.ChannelConfig{APIVersion: "2025-04-01-preview"})
 	}
@@ -321,9 +316,7 @@ func TestAudioFailuresKeepPaidWork(t *testing.T) {
 		server.Close()
 		c, _, id := protocolContext(t, channeltype.OpenAI, "gpt-4o-mini-tts", "/v1/audio/speech", `{"model":"alias","voice":"alloy",`+speech+`}`, server.URL, balance, 1, false, nil)
 		require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
-		drainCriticalTasks(t)
-		SettleTerminalRetainedReservation(c)
-		drainCriticalTasks(t)
+		endRequest(t, c)
 		require.Equal(t, balance, reloadUserQuota(t))
 		require.Zero(t, requestCostQuota(t, id))
 	})
@@ -333,33 +326,24 @@ func TestAudioFailuresKeepPaidWork(t *testing.T) {
 // failed attempt is returned when another channel serves the request, so the caller
 // pays once.
 func TestRetriedAudioReservationIsRefunded(t *testing.T) {
-	for _, status := range []int{http.StatusServiceUnavailable, http.StatusConflict} {
-		t.Run(http.StatusText(status), func(t *testing.T) { testRetriedAudioReservation(t, status) })
-	}
-}
-
-// testRetriedAudioReservation fails one attempt and retries it. Parameters: t is the test
-// and status the answer of the first provider.
-func testRetriedAudioReservation(t *testing.T, status int) {
-	t.Helper()
 	const balance = int64(1_000_000)
-	xaiVideoSetup(t, balance, false)
-	server := httptest.NewTLSServer(audioAnswer(status, "application/json", `{"error":{"message":"busy"}}`))
-	t.Cleanup(server.Close)
-	previous := client.HTTPClient
-	client.HTTPClient = server.Client()
-	t.Cleanup(func() { client.HTTPClient = previous })
-	c, _, id := protocolContext(t, channeltype.OpenAI, "tts-1", "/v1/audio/speech", `{"model":"alias","input":"hello","voice":"alloy"}`, server.URL, balance, 1, false, nil)
-	require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
-	drainCriticalTasks(t)
-	require.Equal(t, balance-38, reloadUserQuota(t), "the provider may have worked")
-	ResetPerAttemptBillingForRetry(c.Request.Context(), c)
-	drainCriticalTasks(t)
-	require.Equal(t, balance, reloadUserQuota(t))
-	SettleTerminalRetainedReservation(c)
-	drainCriticalTasks(t)
-	require.Equal(t, balance, reloadUserQuota(t))
-	require.Zero(t, requestCostQuota(t, id))
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusConflict} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			xaiVideoSetup(t, balance, false)
+			base := serveProvider(t, audioAnswer(status, "application/json", `{"error":{"message":"busy"}}`))
+			c, _, id := protocolContext(t, channeltype.OpenAI, "tts-1", "/v1/audio/speech", `{"model":"alias","input":"hello","voice":"alloy"}`, base, balance, 1, false, nil)
+			require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
+			drainCriticalTasks(t)
+			require.Equal(t, balance-38, reloadUserQuota(t), "the provider may have worked")
+			ResetPerAttemptBillingForRetry(c.Request.Context(), c)
+			drainCriticalTasks(t)
+			require.Equal(t, balance, reloadUserQuota(t))
+			SettleTerminalRetainedReservation(c)
+			drainCriticalTasks(t)
+			require.Equal(t, balance, reloadUserQuota(t))
+			require.Zero(t, requestCostQuota(t, id))
+		})
+	}
 }
 
 // TestAudioSettlementSurvivesDisconnectedClient proves that a client that stops

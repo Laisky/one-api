@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/client"
@@ -36,6 +37,37 @@ func loopbackHandler(t *testing.T, handler http.HandlerFunc) {
 	previous := client.HTTPClient
 	client.HTTPClient = &http.Client{Transport: transport}
 	t.Cleanup(func() { client.HTTPClient = previous })
+}
+
+// serveProvider starts a local provider that the relay reaches by the returned base URL.
+// Parameters: t is the test, which also ends the provider, and handler answers.
+func serveProvider(t *testing.T, handler http.HandlerFunc) string {
+	t.Helper()
+	server := httptest.NewTLSServer(handler)
+	t.Cleanup(server.Close)
+	previous := client.HTTPClient
+	client.HTTPClient = server.Client()
+	t.Cleanup(func() { client.HTTPClient = previous })
+	return server.URL
+}
+
+// setVertexChannel gives the channel of a request a Vertex AI project in region and a
+// cached access token. Parameters: t is the test and c the request context.
+func setVertexChannel(t *testing.T, c *gin.Context, region string) {
+	t.Helper()
+	c.Set(ctxkey.Config, model.ChannelConfig{VertexAIProjectID: "project", Region: region})
+	key := fmt.Sprintf("vertexai-token-%d", meta.GetByContext(c).ChannelId)
+	vertexai.Cache.SetDefault(key, "fixture-token")
+	t.Cleanup(func() { vertexai.Cache.Delete(key) })
+}
+
+// endRequest finishes a request as the relay loop does when no other channel can serve
+// it. Parameters: t is the test and c the request context.
+func endRequest(t *testing.T, c *gin.Context) {
+	t.Helper()
+	drainCriticalTasks(t)
+	SettleTerminalRetainedReservation(c)
+	drainCriticalTasks(t)
 }
 
 // googleAudioExchange is one recording sent to a native Google channel. Google counts
@@ -82,10 +114,7 @@ func (e googleAudioExchange) relay(t *testing.T) (held, charged int64, log model
 	}
 	c, _, id := protocolContext(t, e.channel, e.model, e.path, fmt.Sprintf(googleAudioRequests[e.path], e.stream), base, balance, 1, false, e.config)
 	if e.channel == channeltype.VertextAI {
-		c.Set(ctxkey.Config, model.ChannelConfig{VertexAIProjectID: "project", Region: "global"})
-		key := fmt.Sprintf("vertexai-token-%d", meta.GetByContext(c).ChannelId)
-		vertexai.Cache.SetDefault(key, "fixture-token")
-		t.Cleanup(func() { vertexai.Cache.Delete(key) })
+		setVertexChannel(t, c, "global")
 	}
 	clearNativeSettledLedger(t, id)
 	require.Nil(t, regionalEndpoint{path: e.path}.relay(c))

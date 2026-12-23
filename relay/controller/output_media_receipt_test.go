@@ -4,13 +4,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/config"
 	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -56,7 +54,7 @@ func relayGeneratedImage(t *testing.T, tc generatedImageCase, protocol string, s
 	config.PreConsumedQuota = 20
 	t.Cleanup(func() { config.PreConsumedQuota = oldPre })
 	answer := `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"YQ=="}}]},"finishReason":"STOP"}],"usageMetadata":` + tc.usage + `}`
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	base := serveProvider(t, func(w http.ResponseWriter, r *http.Request) {
 		if stream {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, "data: "+answer+"\n\n")
@@ -64,11 +62,7 @@ func relayGeneratedImage(t *testing.T, tc generatedImageCase, protocol string, s
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, answer)
-	}))
-	t.Cleanup(server.Close)
-	oldClient := client.HTTPClient
-	client.HTTPClient = server.Client()
-	t.Cleanup(func() { client.HTTPClient = oldClient })
+	})
 
 	var path, body string
 	var relay func(*gin.Context) *relaymodel.ErrorWithStatusCode
@@ -80,7 +74,7 @@ func relayGeneratedImage(t *testing.T, tc generatedImageCase, protocol string, s
 	case "messages":
 		path, body, relay = "/v1/messages", `{"model":"alias","messages":[{"role":"user","content":"draw"}],"max_tokens":1,"stream":%t}`, RelayClaudeMessagesHelper
 	}
-	c, w, requestID := protocolContext(t, channeltype.Gemini, tc.actual, path, fmt.Sprintf(body, stream), server.URL, balance, tc.group, false, tc.local)
+	c, w, requestID := protocolContext(t, channeltype.Gemini, tc.actual, path, fmt.Sprintf(body, stream), base, balance, tc.group, false, tc.local)
 	apiErr := relay(c)
 	drainCriticalTasks(t)
 	require.Nil(t, apiErr)

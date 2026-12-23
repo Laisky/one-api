@@ -1,12 +1,9 @@
 package controller
 
 import (
-	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -28,23 +24,12 @@ import (
 func loopbackProvider(t *testing.T, contentType, body string) (received func() string) {
 	t.Helper()
 	var last atomic.Value
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	loopbackHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		request, _ := io.ReadAll(r.Body)
 		last.Store(string(request))
 		w.Header().Set("Content-Type", contentType)
 		_, _ = io.WriteString(w, body)
-	}))
-	t.Cleanup(upstream.Close)
-	transport, ok := upstream.Client().Transport.(*http.Transport)
-	require.True(t, ok)
-	transport = transport.Clone()
-	transport.TLSClientConfig.ServerName = "example.com" // the loopback certificate's name
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, network, upstream.Listener.Addr().String())
-	}
-	previous := client.HTTPClient
-	client.HTTPClient = &http.Client{Transport: transport}
-	t.Cleanup(func() { client.HTTPClient = previous })
+	})
 	return func() string {
 		request, _ := last.Load().(string)
 		return request

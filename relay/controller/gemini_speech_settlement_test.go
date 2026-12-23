@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -23,7 +22,6 @@ import (
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/relaymode"
@@ -36,18 +34,14 @@ import (
 func geminiSpeechFixture(t *testing.T, balance int64, stream bool, limit int, handler http.HandlerFunc) (*gin.Context, string) {
 	t.Helper()
 	xaiVideoSetup(t, balance, false)
-	server := httptest.NewTLSServer(handler)
-	t.Cleanup(server.Close)
-	previous := client.HTTPClient
-	client.HTTPClient = server.Client()
-	t.Cleanup(func() { client.HTTPClient = previous })
+	base := serveProvider(t, handler)
 	format := ""
 	if stream {
 		format = `,"stream_format":"sse"`
 	}
 	// The transcript has 22 characters: 2.2 seconds of slow speech, 55 audio tokens.
 	body := fmt.Sprintf(`{"model":"alias","input":"Hello, this is a test.","voice":"Kore","response_format":"pcm"%s,"gemini":{"max_output_tokens":%d}}`, format, limit)
-	c, _, id := protocolContext(t, channeltype.Gemini, "gemini-3.8-flash-tts", "/v1/audio/speech", body, server.URL, balance, 1, false, nil)
+	c, _, id := protocolContext(t, channeltype.Gemini, "gemini-3.8-flash-tts", "/v1/audio/speech", body, base, balance, 1, false, nil)
 	meta.GetByContext(c).StartTime = time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
 	return c, id
 }
@@ -169,9 +163,7 @@ func TestGeminiSpeechLostAnswer(t *testing.T) {
 	t.Run("published", func(t *testing.T) {
 		c, id := geminiSpeechFixture(t, balance, false, 1000, hangUp)
 		require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
-		drainCriticalTasks(t)
-		SettleTerminalRetainedReservation(c)
-		drainCriticalTasks(t)
+		endRequest(t, c)
 		require.Equal(t, balance-250, reloadUserQuota(t))
 		require.EqualValues(t, 250, requestCostQuota(t, id))
 		var token model.Token
@@ -188,9 +180,7 @@ func TestGeminiSpeechLostAnswer(t *testing.T) {
 		drainCriticalTasks(t)
 		require.Less(t, reloadUserQuota(t), balance-250, "control: the hold covers the whole output limit")
 		ResetPerAttemptBillingForRetry(gmw.Ctx(c), c)
-		drainCriticalTasks(t)
-		SettleTerminalRetainedReservation(c)
-		drainCriticalTasks(t)
+		endRequest(t, c)
 		require.Equal(t, balance-250, reloadUserQuota(t))
 		require.EqualValues(t, 250, requestCostQuota(t, id))
 		logs := geminiSpeechLogs(t, id)
@@ -202,9 +192,7 @@ func TestGeminiSpeechLostAnswer(t *testing.T) {
 		c, id := geminiSpeechFixture(t, balance, false, 1000, hangUp)
 		client.HTTPClient = &http.Client{Transport: &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return nil, io.ErrClosedPipe }}}
 		require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
-		drainCriticalTasks(t)
-		SettleTerminalRetainedReservation(c)
-		drainCriticalTasks(t)
+		endRequest(t, c)
 		require.False(t, c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded))
 		require.Equal(t, balance, reloadUserQuota(t))
 		require.Zero(t, requestCostQuota(t, id))
@@ -230,14 +218,9 @@ func TestVertexSpeechBillsFilteredInput(t *testing.T) {
 			})
 			c, _, id := protocolContext(t, channeltype.VertextAI, "gemini-3.8-flash-tts", "/v1/audio/speech", `{"model":"alias","input":"hello","voice":"Kore","response_format":"pcm"}`,
 				"", balance, 1, false, &model.ModelConfigLocal{Ratio: 2, CompletionRatio: 2})
-			c.Set(ctxkey.Config, model.ChannelConfig{VertexAIProjectID: "project", Region: "global"})
-			key := fmt.Sprintf("vertexai-token-%d", meta.GetByContext(c).ChannelId)
-			vertexai.Cache.SetDefault(key, "fixture-token")
-			t.Cleanup(func() { vertexai.Cache.Delete(key) })
+			setVertexChannel(t, c, "global")
 			require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
-			drainCriticalTasks(t)
-			SettleTerminalRetainedReservation(c)
-			drainCriticalTasks(t)
+			endRequest(t, c)
 			require.Equal(t, balance-tc.charge, reloadUserQuota(t))
 			require.Equal(t, tc.charge, requestCostQuota(t, id))
 		})
@@ -280,10 +263,7 @@ func TestVertexSpeechOutputLimit(t *testing.T) {
 			c, w, id := protocolContext(t, channeltype.VertextAI, "gemini-3.8-flash-tts", "/v1/audio/speech",
 				`{"model":"alias","input":"hello","voice":"Kore","response_format":"pcm"`+tc.extra+`}`,
 				"", balance, 1, false, &model.ModelConfigLocal{Ratio: 2, CompletionRatio: 2})
-			c.Set(ctxkey.Config, model.ChannelConfig{VertexAIProjectID: "project", Region: "global"})
-			key := fmt.Sprintf("vertexai-token-%d", meta.GetByContext(c).ChannelId)
-			vertexai.Cache.SetDefault(key, "fixture-token")
-			t.Cleanup(func() { vertexai.Cache.Delete(key) })
+			setVertexChannel(t, c, "global")
 			apiErr := RelayAudioHelper(c, relaymode.AudioSpeech)
 			drainCriticalTasks(t)
 			require.Equal(t, balance-tc.charge, reloadUserQuota(t))
@@ -331,7 +311,7 @@ func TestOlderGeminiSpeechModels(t *testing.T) {
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%d/%t", tc.model, tc.channel, stream), func(t *testing.T) {
 				xaiVideoSetup(t, balance, false)
-				server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				base := serveProvider(t, func(w http.ResponseWriter, r *http.Request) {
 					body, _ := io.ReadAll(r.Body)
 					streaming := strings.HasSuffix(r.URL.Path, ":streamGenerateContent")
 					w.Header().Set("Content-Type", "application/json")
@@ -347,22 +327,15 @@ func TestOlderGeminiSpeechModels(t *testing.T) {
 						return
 					}
 					_, _ = io.WriteString(w, receipt)
-				}))
-				t.Cleanup(server.Close)
-				previous := client.HTTPClient
-				client.HTTPClient = server.Client()
-				t.Cleanup(func() { client.HTTPClient = previous })
+				})
 				format := ""
 				if stream {
 					format = `,"stream_format":"sse"`
 				}
 				c, w, id := protocolContext(t, tc.channel, tc.model, "/v1/audio/speech",
-					`{"model":"alias","input":"Hello.","voice":"Kore","instructions":"Say sadly","response_format":"pcm"`+format+`}`, server.URL, balance, 1, false, nil)
+					`{"model":"alias","input":"Hello.","voice":"Kore","instructions":"Say sadly","response_format":"pcm"`+format+`}`, base, balance, 1, false, nil)
 				if tc.channel == channeltype.VertextAI {
-					c.Set(ctxkey.Config, model.ChannelConfig{VertexAIProjectID: "project", Region: "us-central1"})
-					key := fmt.Sprintf("vertexai-token-%d", meta.GetByContext(c).ChannelId)
-					vertexai.Cache.SetDefault(key, "fixture-token")
-					t.Cleanup(func() { vertexai.Cache.Delete(key) })
+					setVertexChannel(t, c, "us-central1")
 				}
 				apiErr := RelayAudioHelper(c, relaymode.AudioSpeech)
 				drainCriticalTasks(t)
@@ -439,9 +412,7 @@ func TestGeminiSpeechCancelledStream(t *testing.T) {
 				cancel()
 			}()
 			require.NotNil(t, RelayAudioHelper(c, relaymode.AudioSpeech))
-			drainCriticalTasks(t)
-			SettleTerminalRetainedReservation(c)
-			drainCriticalTasks(t)
+			endRequest(t, c)
 			require.Equal(t, balance-tc.charge, reloadUserQuota(t))
 			require.Equal(t, tc.charge, requestCostQuota(t, id))
 		})
