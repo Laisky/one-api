@@ -28,17 +28,17 @@ func TestGeminiRealtimeChannelAndReservation(t *testing.T) {
 		require.NoError(t, validateGeminiRealtimeTransport(m))
 		provider := resolveRealtimePricingAdaptor(m)
 		require.IsType(t, &gemini.Adaptor{}, provider)
-		reserved, err := estimateRealtimeSessionReservation(m, .75*ratio.MilliTokensUsd, 1, nil, provider)
+		reserved, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, .75*ratio.MilliTokensUsd, 1, nil, provider))
 		require.NoError(t, err)
 		require.EqualValues(t, 22500, reserved)
-		free, err := estimateRealtimeSessionReservation(m, .75*ratio.MilliTokensUsd, 0, nil, provider)
+		free, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, .75*ratio.MilliTokensUsd, 0, nil, provider))
 		require.NoError(t, err)
 		require.Zero(t, free)
 		// Catalog membership is no longer a transport admission rule. The
 		// upstream decides model support; unknown prices still require config.
 		m.ActualModelName = "operator-configured-live-id"
 		require.NoError(t, validateGeminiRealtimeTransport(m))
-		_, err = estimateRealtimeSessionReservation(m, .75*ratio.MilliTokensUsd, 1, nil, provider)
+		_, err = estimateRealtimeSessionReservation(m, realtimeTestPricing(m, .75*ratio.MilliTokensUsd, 1, nil, provider))
 		require.Error(t, err)
 		m.ActualModelName = "../other-project/model"
 		require.Error(t, validateGeminiRealtimeTransport(m))

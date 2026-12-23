@@ -14,7 +14,6 @@ import (
 	"github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
-	"github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
@@ -34,8 +33,9 @@ func TestRealtimeRegionalSurcharge(t *testing.T) {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest("GET", "/v1/realtime", nil)
 		m := realtimeResidencyMeta(modelName, host)
-		result, _ := prepareRealtimeReceiptSettlement(realtimeSettlementPricing(m, provider, quota.ComputeInput{GroupRatio: 1,
-			ModelRatio: pricing.ResolveModelRatioAt(modelName, nil, nil, provider, m.StartTime), Usage: &usage}), 0, nil)
+		input := liveSessionPricing(t.Context(), m, nil, 1)
+		input.Usage = &usage
+		result, _ := prepareRealtimeReceiptSettlement(input, 0, nil)
 		return float64(result.TotalQuota)
 	}
 	receipt := func(record realtime.Record) rmodel.Usage {
@@ -70,7 +70,7 @@ func TestRealtimeRegionalSurcharge(t *testing.T) {
 	}
 	hold := func(modelName, host string) float64 {
 		m := realtimeResidencyMeta(modelName, host)
-		amount, err := estimateRealtimeSessionReservation(m, pricing.ResolveModelRatioAt(modelName, nil, nil, provider, m.StartTime), 1, nil, provider)
+		amount, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, pricing.ResolveModelRatioAt(modelName, nil, nil, provider, m.StartTime), 1, nil, provider))
 		require.NoError(t, err)
 		require.Positive(t, amount)
 		return float64(amount)
@@ -102,9 +102,9 @@ func TestGPTLiveRegionalSurcharge(t *testing.T) {
 		{"decisions", realtime.Record{Model: realtime.LiveDecisionModel, Tokens: realtime.Tokens{Input: 100_000, Text: 100_000}}, 1.1},
 		{"older delegated model", realtime.Record{Model: "gpt-4.1", Tokens: tokens}, 1},
 	} {
-		standard, _ := priceRealtimeRecord(global.pricing, tc.record, 1)
+		standard, _ := priceRealtimeRecords(global.pricing, 1, tc.record)
 		require.Greater(t, standard, int64(100), tc.name)
-		charged, _ := priceRealtimeRecord(regional.pricing, tc.record, 1)
+		charged, _ := priceRealtimeRecords(regional.pricing, 1, tc.record)
 		require.InDelta(t, float64(standard)*tc.want, float64(charged), 2, tc.name)
 	}
 	calls := map[string]int64{"web_search": 3, "code_interpreter": 1}

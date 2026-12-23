@@ -288,7 +288,7 @@ func (e *liveEngine) incrementLocked() int64 {
 	if e.record.Video {
 		record.VideoSeconds = record.Seconds
 	}
-	quota, _ := priceRealtimeRecord(e.pricing, record, e.pricing.GroupRatio)
+	quota, _ := priceRealtimeRecords(e.pricing, e.pricing.GroupRatio, record)
 	return quota
 }
 

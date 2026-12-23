@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"math"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
@@ -22,18 +21,12 @@ import (
 // that Google bills but does not report (see realtime.GeminiUncitedQueries).
 const liveUncitedQueries = "unreported_search_queries"
 
-// liveQuotaLimit bounds a single price so that sums of prices cannot overflow.
-const liveQuotaLimit = math.MaxInt64 / 4
-
 // newLiveGrounding resolves which tools of Google a Live session may use and what they
 // cost, from the same whitelist and prices as the REST endpoints. Parameters: ctx carries
 // the logger, c holds the selected channel, m identifies the model and pricing the
 // provider's defaults. Returns: the policy, which stays the same for the whole session.
 func newLiveGrounding(ctx context.Context, c *gin.Context, m *meta.Meta, pricing quota.ComputeInput) *tooling.GroundingTools {
-	var channel *model.Channel
-	if value, ok := c.Get(ctxkey.ChannelModel); ok {
-		channel, _ = value.(*model.Channel)
-	}
+	channel, _ := c.Value(ctxkey.ChannelModel).(*model.Channel)
 	return tooling.NewGroundingTools(ctx, tooling.HostedToolPolicy{Channel: channel, ChannelType: m.ChannelType,
 		Provider: pricing.PricingAdaptor, At: pricing.RequestTime, Residency: adaptor.ModelResidency(pricing.PricingAdaptor, m)}, pricing.ModelName)
 }

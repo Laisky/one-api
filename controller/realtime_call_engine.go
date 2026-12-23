@@ -83,14 +83,14 @@ func newRealtimeCallEngine(ctx context.Context, lg glog.Logger, relayMeta *meta.
 // realtimeCallOptions describes how a call is metered. Parameters: pricing holds its
 // prices and transcription marks a call that only transcribes. Returns: the options.
 func realtimeCallOptions(pricing quotautil.ComputeInput, transcription bool) realtime.CallOptions {
-	perSecond, unpriced := priceRealtimeRecord(pricing, realtime.Record{Duration: true, Seconds: 3600}, 1)
+	perSecond, unpriced := priceRealtimeRecords(pricing, 1, realtime.Record{Duration: true, Seconds: 3600})
 	return realtime.CallOptions{Model: pricing.ModelName, Transcription: transcription,
 		PerSecond: transcription && perSecond > 0 && !unpriced,
 		Dearer: func(record realtime.Record, a, b string) string {
 			price := func(name string) (int64, bool) {
 				record.Model = name
 				// The factor keeps receipts apart that cost less than one unit.
-				quota, unpriced := priceRealtimeRecord(pricing, record, 1e6)
+				quota, unpriced := priceRealtimeRecords(pricing, 1e6, record)
 				return quota, !unpriced
 			}
 			first, firstPriced := price(a)
@@ -107,10 +107,10 @@ func realtimeCallOptions(pricing quotautil.ComputeInput, transcription bool) rea
 // options the metering.
 func realtimeCallEstimate(relayMeta *meta.Meta, pricing quotautil.ComputeInput, options realtime.CallOptions) (int64, error) {
 	if options.PerSecond {
-		quota, _ := priceRealtimeRecord(pricing, realtime.Record{Duration: true, Seconds: realtimePreConsumeSeconds}, pricing.GroupRatio)
+		quota, _ := priceRealtimeRecords(pricing, pricing.GroupRatio, realtime.Record{Duration: true, Seconds: realtimePreConsumeSeconds})
 		return quota, nil
 	}
-	return estimateRealtimeSessionReservation(relayMeta, pricing.ModelRatio, pricing.GroupRatio, pricing.ChannelModelConfigs, pricing.PricingAdaptor)
+	return estimateRealtimeSessionReservation(relayMeta, pricing)
 }
 
 // Expiry returns the latest instant at which the provider lets the call run. It takes no
@@ -249,7 +249,7 @@ func (e *realtimeCallEngine) accountGapLocked(now time.Time) bool {
 func (e *realtimeCallEngine) responsesInLocked(gap time.Duration) int {
 	count := math.Ceil(gap.Seconds() / realtimePreConsumeSeconds)
 	if largest, seen := e.ledger.Largest(); seen && e.estimate > 0 {
-		cost, _ := priceRealtimeRecord(e.pricing, largest, e.pricing.GroupRatio)
+		cost, _ := priceRealtimeRecords(e.pricing, e.pricing.GroupRatio, largest)
 		count = max(count, math.Ceil(math.Ceil(gap.Seconds()/e.timings.Call.Spacing.Seconds())*float64(cost)/float64(e.estimate)))
 	}
 	return int(min(count, realtime.MaxPendingResponses))

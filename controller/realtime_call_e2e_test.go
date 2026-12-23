@@ -455,7 +455,7 @@ func TestRealtimeCallRegionalSurcharge(t *testing.T) {
 		prices := liveSessionPricing(context.Background(), m, nil, 2)
 		standard := liveSessionPricing(context.Background(), realtimeResidencyMeta("gpt-realtime-2.1", "api.openai.com"), nil, 1)
 		record := realtime.Record{Tokens: realtime.Tokens{Input: 100_000, Audio: 100_000, Output: 50_000, OutputAudio: 50_000}}
-		base, _ := priceRealtimeRecord(standard, record, 1)
+		base, _ := priceRealtimeRecords(standard, 1, record)
 		ledger := realtime.NewCallLedger(realtimeCallOptions(prices, false), time.Now())
 		engine := &realtimeCallEngine{pricing: prices, ledger: ledger}
 		_, err := ledger.Observe([]byte(`{"type":"response.done","response":{"id":"r","usage":{"input_tokens":100000,"output_tokens":50000,"input_token_details":{"audio_tokens":100000},"output_token_details":{"audio_tokens":50000}}}}`), time.Now())

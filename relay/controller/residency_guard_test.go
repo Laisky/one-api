@@ -84,7 +84,6 @@ func TestEveryPricePathStatesTheRegionalSurcharge(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..")
 	used := map[string]bool{}
-	completed := map[ast.Expr]bool{}
 	literals, readers := 0, 0
 	for _, dir := range []string{"relay", "controller"} {
 		require.NoError(t, filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
@@ -107,20 +106,13 @@ func TestEveryPricePathStatesTheRegionalSurcharge(t *testing.T) {
 				}
 				ast.Inspect(declaration, func(node ast.Node) bool {
 					switch typed := node.(type) {
-					case *ast.CallExpr:
-						// realtimeSettlementPricing completes the literal it receives.
-						if typeName(typed.Fun) == "realtimeSettlementPricing" {
-							for _, argument := range typed.Args {
-								completed[argument] = true
-							}
-						}
 					case *ast.CompositeLit:
 						field, priced := surchargedLiterals[typeName(typed.Type)]
 						if !priced || len(typed.Elts) == 0 {
 							return true
 						}
 						literals++
-						if !setsField(typed, field) && !completed[typed] {
+						if !setsField(typed, field) {
 							used[where] = true
 							require.NotEmpty(t, surchargedElsewhere[where], "%s: %s does not set %s", files.Position(typed.Pos()), typeName(typed.Type), field)
 						}

@@ -79,7 +79,7 @@ func TestVertexLiveDurableAccounting(t *testing.T) {
 			m.TokenName, m.ChannelId, m.ChannelUUID, m.StartTime = "vertex-token", 943, channelUUID, time.Now()
 			provider := resolveRealtimePricingAdaptor(m)
 			require.IsType(t, &vertexai.Adaptor{}, provider)
-			reserved, err := estimateRealtimeSessionReservation(m, 1, tc.group, prices, provider)
+			reserved, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, tc.group, prices, provider))
 			require.NoError(t, err)
 			if reserved > 0 {
 				require.NoError(t, model.PreConsumeTokenQuota(context.Background(), m.TokenId, reserved))
@@ -98,7 +98,7 @@ func TestVertexLiveDurableAccounting(t *testing.T) {
 			ctx, cancel := context.WithCancel(c.Request.Context())
 			c.Request = c.Request.WithContext(ctx)
 			cancel()
-			got := postConsumeRealtimeQuota(c, m, usage, reserved, 1, tc.group, nil, prices, nil, provider, 0)
+			got := settleRealtimeQuota(c, m, usage, realtimeReservation{Reserved: reserved, EstimateFloor: reserved}, realtimeTestPricing(m, 1, tc.group, prices, provider), 0)
 			require.EqualValues(t, tc.want, got)
 			drain, stop := context.WithTimeout(context.Background(), 5*time.Second)
 			defer stop()

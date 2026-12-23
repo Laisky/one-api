@@ -25,12 +25,6 @@ import (
 // the official OpenAI pricing page (https://developers.openai.com/api/docs/pricing).
 // ==========================================================================
 
-// usdToQuota converts a USD-per-1M-tokens price to quota per token.
-// Example: $4.00/1M → 4.0 * 500000 / 1000000 = 2.0 quota/token
-func usdToQuota(usdPer1M float64) float64 {
-	return usdPer1M * ratio.QuotaPerUsd / 1_000_000
-}
-
 // expectedRealtimePricing defines the official pricing for a realtime model.
 type expectedRealtimePricing struct {
 	TextInputUSD       float64 // $/1M text input tokens
@@ -276,7 +270,7 @@ func TestRealtimeUniformAudioPrice(t *testing.T) {
 				require.Equal(t, tc.want, result.TotalQuota)
 				require.Equal(t, tc.reason, metadata["billing_estimate_reason"])
 				// The hold is the same tariff for 1,200 recorded and 2,400 spoken tokens.
-				hold := estimateRealtimePreConsumeQuota("private-voice", tc.config.Ratio, 1, configs, provider)
+				hold := estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: "private-voice", ModelRatio: tc.config.Ratio, GroupRatio: 1, ChannelModelConfigs: configs, PricingAdaptor: provider})
 				switch tc.name {
 				case "no audio price":
 					require.EqualValues(t, 1_200*16+2_400*32, hold)
@@ -309,7 +303,7 @@ func TestRealtimeReservationPrice(t *testing.T) {
 		{"gpt-realtime-1.5", 0, 0},
 	} {
 		ratio := pricing.GetModelRatioWithThreeLayers(tc.model, nil, provider)
-		require.Equal(t, tc.want, estimateRealtimePreConsumeQuota(tc.model, ratio, tc.group, nil, provider), "%s for group %g", tc.model, tc.group)
+		require.Equal(t, tc.want, estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: tc.model, ModelRatio: ratio, GroupRatio: tc.group, PricingAdaptor: provider}), "%s for group %g", tc.model, tc.group)
 	}
 }
 

@@ -2,13 +2,13 @@ package controller
 
 import (
 	"math"
+	"net/http"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -30,17 +30,27 @@ func isGeminiLiveRequest(m *meta.Meta) bool {
 	return m != nil && (gemini.IsLiveChannel(m.ChannelType) || m.ChannelType == channeltype.VertextAI)
 }
 
+// RefuseGeminiLiveTokens answers the creation of an ephemeral token of the Gemini
+// Developer API. The token would connect a browser directly to Google, which tells the
+// server that issued it neither about the connections nor about their usage, so the
+// session could be neither metered nor stopped. Parameters: c is the request. Returns:
+// nothing after a static 400. Source, read 2026-12-22:
+// https://ai.google.dev/gemini-api/docs/live-api/ephemeral-tokens
+func RefuseGeminiLiveTokens(c *gin.Context) {
+	c.AbortWithStatusJSON(http.StatusBadRequest, realtimeErrorBody("invalid_request_error", "unsupported_realtime_transport",
+		"Gemini Live is available through the metered WebSocket only: connect to GET /v1/realtime?model=... with your one-api key, in a browser "+
+			"through the subprotocol openai-insecure-api-key.<key>. Ephemeral tokens (auth_tokens) are not supported, because their sessions bypass the gateway and cannot be metered"))
+}
+
 // validateGeminiRealtimeTransport validates local configuration before reserving
 // quota. Parameters: m is authenticated metadata. Returns: a safe error or nil.
 // No release-stage, IAM, region-availability, or model-catalog lookup is performed.
 func validateGeminiRealtimeTransport(m *meta.Meta) error {
-	if m == nil {
-		return errors.WithStack(gemini.ErrLiveProtocol)
+	if !isGeminiLiveRequest(m) {
+		return nil
 	}
-	if isGeminiLiveRequest(m) {
-		if err := adaptor.RefuseLiveInteractionsModel(m.ActualModelName); err != nil {
-			return err
-		}
+	if err := adaptor.RefuseLiveInteractionsModel(m.ActualModelName); err != nil {
+		return err
 	}
 	if m.ChannelType == channeltype.VertextAI {
 		if _, err := vertexai.LiveRequestURL(m); err != nil {
@@ -51,13 +61,11 @@ func validateGeminiRealtimeTransport(m *meta.Meta) error {
 		}
 		return nil
 	}
-	if gemini.IsLiveChannel(m.ChannelType) {
-		if _, err := gemini.LiveRequestURL(m); err != nil {
-			return err
-		}
-		if m.APIKey == "" {
-			return errors.Wrap(gemini.ErrLiveProtocol, "missing channel API key")
-		}
+	if _, err := gemini.LiveRequestURL(m); err != nil {
+		return err
+	}
+	if m.APIKey == "" {
+		return errors.Wrap(gemini.ErrLiveProtocol, "missing channel API key")
 	}
 	return nil
 }
@@ -76,10 +84,8 @@ func runRealtimeProviderWithGemini(c *gin.Context, m *meta.Meta) (*relaymodel.Er
 			serve = vertexai.LiveHandler
 		}
 		bizErr, usage := serve(c, m)
-		if value, ok := c.Get(ctxkey.RealtimeSpendGate); ok {
-			if gate, ok := value.(*liveSpendGate); ok {
-				gate.chargeTools(usage)
-			}
+		if gate, ok := c.Value(ctxkey.RealtimeSpendGate).(*liveSpendGate); ok {
+			gate.chargeTools(usage)
 		}
 		return bizErr, usage
 	}
@@ -89,37 +95,27 @@ func runRealtimeProviderWithGemini(c *gin.Context, m *meta.Meta) (*relaymodel.Er
 	return openai.RealtimeHandler(c, m)
 }
 
-// estimateRealtimeSessionReservation uses the native 25 audio tokens/second
-// allowance in both directions. Parameters: m and pricing arguments describe
-// the configured session. Returns: a reservation, not a minimum session fee.
-// Vertex and unlisted models require administrator prices before provider work.
-// A tariff without audio prices reserves the same allowance as text, the
-// modality such a session is limited to.
-func estimateRealtimeSessionReservation(m *meta.Meta, modelRatio, groupRatio float64, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (int64, error) {
-	groupRatio *= adaptor.ResidencyMultiplier(provider, m)
+// estimateRealtimeSessionReservation returns the hold of a session that is billed by tokens.
+// Gemini Live uses the native 25 audio tokens per second in both directions, and a tariff
+// without audio prices reserves the same allowance as text, the modality such a session is
+// limited to. Vertex and unlisted models require administrator prices before provider work.
+// Parameters: m is the session's route and pricing its prices. Returns: a reservation, not
+// a minimum session fee.
+func estimateRealtimeSessionReservation(m *meta.Meta, pricing quota.ComputeInput) (int64, error) {
 	if !isGeminiLiveRequest(m) {
-		return estimateRealtimePreConsumeQuota(m.ActualModelName, modelRatio, groupRatio, configs, provider, m.StartTime), nil
+		return estimateRealtimePreConsumeQuota(pricing), nil
 	}
-	if modelRatio < 0 || groupRatio < 0 || math.IsNaN(modelRatio) || math.IsNaN(groupRatio) || math.IsInf(modelRatio, 0) || math.IsInf(groupRatio, 0) {
+	group := pricing.BilledGroupRatio()
+	if pricing.ModelRatio < 0 || group < 0 || math.IsNaN(pricing.ModelRatio+group) || math.IsInf(pricing.ModelRatio, 0) || math.IsInf(group, 0) {
 		return 0, errors.Wrap(realtime.ErrInvalidPrice, "invalid Gemini Live reservation pricing")
 	}
-	funding, err := quota.NewLiveFunding(m.ActualModelName, configs, provider, m.StartTime)
+	funding, err := quota.NewLiveFunding(pricing.ModelName, pricing.ChannelModelConfigs, pricing.PricingAdaptor, pricing.RequestTime)
 	if err != nil {
 		return 0, errors.Wrap(err, "resolve Gemini Live admission tariff")
 	}
-	hold, err := funding.Initial(int64(realtimePreConsumeSeconds*25), groupRatio)
+	hold, err := funding.Initial(int64(realtimePreConsumeSeconds*25), group)
 	if err != nil {
 		return 0, errors.Wrap(err, "reserve quota for Gemini Live")
 	}
 	return hold, nil
-}
-
-// geminiLivePricingAdaptor selects a backend-specific pricing policy.
-// Parameters: metadata optionally identifies the channel; omitted metadata keeps
-// the Developer API helper contract. Returns: the selected pricing adaptor.
-func geminiLivePricingAdaptor(metadata ...*meta.Meta) adaptor.Adaptor {
-	if len(metadata) > 0 && metadata[0] != nil && metadata[0].ChannelType == channeltype.VertextAI {
-		return &vertexai.Adaptor{}
-	}
-	return &gemini.Adaptor{}
 }

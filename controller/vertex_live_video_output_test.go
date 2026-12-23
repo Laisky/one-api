@@ -97,7 +97,7 @@ func TestVertexLiveVideoOutputDurableSettlement(t *testing.T) {
 			m.TokenName, m.ChannelId, m.ChannelUUID, m.StartTime = "vertex-avatar-token", 953, channelUUID, time.Now()
 			provider := resolveRealtimePricingAdaptor(m)
 			require.IsType(t, &vertexai.Adaptor{}, provider)
-			reserved, err := estimateRealtimeSessionReservation(m, 1, 1, prices, provider)
+			reserved, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 1, prices, provider))
 			require.NoError(t, err)
 			require.Greater(t, reserved, tc.want, "the admission hold covers the receipt")
 			require.NoError(t, model.PreConsumeTokenQuota(context.Background(), m.TokenId, reserved))
@@ -111,7 +111,7 @@ func TestVertexLiveVideoOutputDurableSettlement(t *testing.T) {
 			requestID := "vertex-avatar-" + tc.name
 			c.Set(ctxkey.RequestId, requestID)
 			gmw.SetLogger(c, logger.Logger)
-			got := postConsumeRealtimeQuota(c, m, usage, reserved, 1, 1, nil, prices, nil, provider, 0)
+			got := settleRealtimeQuota(c, m, usage, realtimeReservation{Reserved: reserved, EstimateFloor: reserved}, realtimeTestPricing(m, 1, 1, prices, provider), 0)
 			require.EqualValues(t, tc.want, got)
 			drain, stop := context.WithTimeout(context.Background(), 5*time.Second)
 			defer stop()

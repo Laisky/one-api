@@ -8,11 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
-	"github.com/Laisky/one-api/relay/channeltype"
-	"github.com/Laisky/one-api/relay/pricing"
-	"github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -20,7 +16,6 @@ import (
 // duration, which is two minutes at the billed price, and which sessions get a budget.
 func TestDurationSpendGateAdmission(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	provider := &openai.Adaptor{ChannelType: channeltype.OpenAI}
 	for _, tc := range []struct {
 		name, model, host string
 		mode, api         int
@@ -43,8 +38,7 @@ func TestDurationSpendGateAdmission(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodGet, "/v1/realtime", nil)
 			m := realtimeResidencyMeta(tc.model, tc.host)
 			m.Mode, m.APIType = tc.mode, tc.api
-			gate, refused := newDurationSpendGate(c, m, realtimeSettlementPricing(m, provider, quota.ComputeInput{GroupRatio: tc.group,
-				ModelRatio: pricing.ResolveModelRatioAt(tc.model, nil, nil, provider, m.StartTime)}))
+			gate, refused := newDurationSpendGate(c, m, liveSessionPricing(t.Context(), m, nil, tc.group))
 			if tc.refusal != "" {
 				require.Nil(t, gate)
 				require.Equal(t, http.StatusBadRequest, refused.StatusCode)

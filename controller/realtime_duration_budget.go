@@ -1,20 +1,15 @@
 package controller
 
 import (
-	"context"
 	"math"
 	"net/http"
 	"slices"
 	"sync"
 
 	"github.com/Laisky/errors/v2"
-	glog "github.com/Laisky/go-utils/v7/log"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/relayctx"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
@@ -26,24 +21,13 @@ import (
 )
 
 // durationSpendGate is the controller-owned realtime.DurationBudget of one session that
-// is billed by audio duration. It prices the session with the same quota.Compute path as
-// settlement and extends the reservation with the same atomic user-and-token debit as
-// admission, so a crash or a missing provider receipt keeps what was funded.
+// is billed by audio duration.
 type durationSpendGate struct {
-	mu      sync.Mutex
-	ctx     context.Context
-	lg      glog.Logger
-	tokenID int
-	userID  int
-	pricing quota.ComputeInput
-	// initial is the admission hold and the preferred size of every extension.
-	initial  int64
-	reserved int64
-	topUps   int
+	mu sync.Mutex
+	sessionReservation
 	// funded are the last covered records, with durations rounded up to seconds.
-	funded   []realtime.Record
-	refusal  error
-	unfunded int64
+	funded  []realtime.Record
+	refusal error
 }
 
 // newDurationSpendGate prepares the budget of a session billed by audio duration.
@@ -55,7 +39,7 @@ type durationSpendGate struct {
 //
 // Returns:
 //   - *durationSpendGate: the budget, or nil for a session that is billed by tokens. Its
-//     admission hold covers realtimePreConsumeSeconds and is not debited yet.
+//     admission hold covers realtimePreConsumeSeconds, and the caller debits it.
 //   - *rmodel.ErrorWithStatusCode: a refusal when this channel cannot serve or price a
 //     translation session; another channel may.
 func newDurationSpendGate(c *gin.Context, m *meta.Meta, pricing quota.ComputeInput) (*durationSpendGate, *rmodel.ErrorWithStatusCode) {
@@ -67,8 +51,7 @@ func newDurationSpendGate(c *gin.Context, m *meta.Meta, pricing quota.ComputeInp
 	if !native || isGeminiLiveRequest(m) {
 		return nil, nil
 	}
-	pricing.Usage = nil
-	g := &durationSpendGate{ctx: relayctx.Detach(c), lg: gmw.GetLogger(c), tokenID: m.TokenId, userID: m.UserId, pricing: pricing}
+	g := &durationSpendGate{sessionReservation: newSessionReservation(c, m, pricing, 0)}
 	if !g.PricesDuration(pricing.ModelName) {
 		if translation {
 			return nil, refuseRealtimeChannel(errors.Errorf(
@@ -76,7 +59,8 @@ func newDurationSpendGate(c *gin.Context, m *meta.Meta, pricing quota.ComputeInp
 		}
 		return nil, nil
 	}
-	g.initial, _ = priceRealtimeRecords(g.pricing, []realtime.Record{{Duration: true, Seconds: realtimePreConsumeSeconds}}, pricing.GroupRatio)
+	g.initial, _ = priceRealtimeRecords(g.pricing, pricing.GroupRatio, realtime.Record{Duration: true, Seconds: realtimePreConsumeSeconds})
+	g.reserved = g.initial
 	return g, nil
 }
 
@@ -89,16 +73,8 @@ func refuseRealtimeChannel(cause error) *rmodel.ErrorWithStatusCode {
 // PricesDuration reports whether model has a positive price per second. Parameters:
 // model is the session model or a transcription model it wants to use.
 func (g *durationSpendGate) PricesDuration(model string) bool {
-	cost, unpriced := priceRealtimeRecords(g.pricing, []realtime.Record{{Model: model, Duration: true, Seconds: 3600}}, 1)
+	cost, unpriced := priceRealtimeRecords(g.pricing, 1, realtime.Record{Model: model, Duration: true, Seconds: 3600})
 	return cost > 0 && !unpriced
-}
-
-// admitted records that the admission hold was debited. It takes no parameters and
-// returns nothing.
-func (g *durationSpendGate) admitted() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.reserved = g.initial
 }
 
 // EnsureRecords keeps the reservation at or above the price of the whole session so far.
@@ -119,14 +95,14 @@ func (g *durationSpendGate) EnsureRecords(records []realtime.Record) error {
 	if slices.EqualFunc(rounded, g.funded, func(a, b realtime.Record) bool { return a.Model == b.Model && a.Seconds == b.Seconds }) {
 		return nil
 	}
-	need, unpriced := priceRealtimeRecords(g.pricing, rounded, g.pricing.GroupRatio)
+	need, unpriced := priceRealtimeRecords(g.pricing, g.pricing.GroupRatio, rounded...)
 	if unpriced && g.pricing.GroupRatio != 0 {
 		g.refusal = realtime.ErrUnpriceableInput
 		return errors.Wrap(g.refusal, "price realtime audio")
 	}
 	if shortfall := need - g.reserved; shortfall > 0 {
-		if err := g.extendLocked(shortfall); err != nil {
-			g.refusal, g.unfunded = realtime.ErrBudgetExhausted, shortfall
+		if err := g.extend(shortfall); err != nil {
+			g.refusal = realtime.ErrBudgetExhausted
 			g.lg.Warn("realtime session budget exhausted", zap.String("error", err.Error()),
 				zap.Int64("reserved_quota", g.reserved), zap.Int64("required_quota", need))
 			return errors.Wrap(g.refusal, "fund realtime audio")
@@ -136,29 +112,11 @@ func (g *durationSpendGate) EnsureRecords(records []realtime.Record) error {
 	return nil
 }
 
-// extendLocked debits at least shortfall. Parameters: shortfall is the positive amount
-// the reservation lacks. Returns: the reservation error; the caller holds g.mu.
-func (g *durationSpendGate) extendLocked(shortfall int64) error {
-	ctx, cancel := context.WithTimeout(g.ctx, liveSpendTopUpTimeout)
-	defer cancel()
-	amount, err := extendRealtimeReservation(ctx, g.lg, g.tokenID, g.userID, g.initial, shortfall)
-	if err != nil {
-		return err
-	}
-	g.reserved += amount
-	g.topUps++
-	return nil
-}
-
 // settlement returns the funding state for the final ledger. The ledger already holds
 // every second without a receipt as an estimate, so no other floor applies. It takes no
 // parameters.
 func (g *durationSpendGate) settlement() realtimeReservation {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	metadata := model.LogMetadata{"realtime_budget_reserved": g.reserved, "realtime_budget_top_ups": g.topUps}
-	if g.unfunded > 0 {
-		metadata["realtime_budget_exhausted"], metadata["realtime_budget_unfunded_estimate"] = true, g.unfunded
-	}
-	return realtimeReservation{Reserved: g.reserved, Metadata: metadata}
+	return realtimeReservation{Reserved: g.reserved, Metadata: g.metadata(g.unfunded > 0)}
 }

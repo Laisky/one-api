@@ -38,7 +38,7 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 			m.StartTime = time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC)
 			provider := resolveRealtimePricingAdaptor(m)
 			require.IsType(t, &vertexai.Adaptor{}, provider)
-			published, err := estimateRealtimeSessionReservation(m, 1, 1, nil, provider)
+			published, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 1, nil, provider))
 			if name == "gemini-3.8-live" {
 				// Vertex's own Live tariff: 3000 audio tokens at $3 in and $12 out.
 				require.NoError(t, err)
@@ -47,10 +47,10 @@ func TestVertexLiveExplicitPricingAndSettlement(t *testing.T) {
 				require.ErrorContains(t, err, "channel pricing")
 			}
 			cfg := map[string]dbmodel.ModelConfigLocal{name: vertexLivePrices()}
-			reserved, err := estimateRealtimeSessionReservation(m, 1, 1, cfg, provider)
+			reserved, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 1, cfg, provider))
 			require.NoError(t, err)
 			require.EqualValues(t, 72000, reserved, "3000 audio tokens times (4 + 20)")
-			free, err := estimateRealtimeSessionReservation(m, 1, 0, cfg, provider)
+			free, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 0, cfg, provider))
 			require.NoError(t, err)
 			require.Zero(t, free)
 			collector := realtime.NewGeminiLedger()
@@ -105,18 +105,18 @@ func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := vertexLivePrices()
 			tc.edit(&cfg)
-			_, err := estimateRealtimeSessionReservation(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: cfg}, provider)
+			_, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: cfg}, provider))
 			require.Error(t, err)
 		})
 	}
 	// A missing image price no longer refuses the session: image input is
 	// funded at the audio input rate (an upper bound) when it arrives, so the
 	// reservation of the text-and-audio allowance is unchanged.
-	full, err := estimateRealtimeSessionReservation(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: vertexLivePrices()}, provider)
+	full, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: vertexLivePrices()}, provider))
 	require.NoError(t, err)
 	withoutImage := vertexLivePrices()
 	withoutImage.Image = nil
-	reserved, err := estimateRealtimeSessionReservation(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: withoutImage}, provider)
+	reserved, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: withoutImage}, provider))
 	require.NoError(t, err)
 	require.Equal(t, full, reserved)
 	// An omitted and an explicit zero ratio decode alike, so neither is a free
@@ -125,10 +125,10 @@ func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 	for _, metadata := range []dbmodel.ModelConfigLocal{{}, {MaxTokens: 4096}, {Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}},
 		{Audio: &dbmodel.AudioPricingLocal{}, Image: &dbmodel.ImagePricingLocal{}},
 		{Audio: &dbmodel.AudioPricingLocal{PromptRatio: 4, CompletionRatio: 5}, Image: &dbmodel.ImagePricingLocal{PromptRatio: 6}}} {
-		_, err = estimateRealtimeSessionReservation(m, 0, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: metadata}, provider)
+		_, err = estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 0, 1, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: metadata}, provider))
 		require.ErrorIs(t, err, quota.ErrRealtimePriceUnavailable)
 	}
-	freeGroup, err := estimateRealtimeSessionReservation(m, 1, 0, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: vertexLivePrices()}, provider)
+	freeGroup, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, 1, 0, map[string]dbmodel.ModelConfigLocal{m.ActualModelName: vertexLivePrices()}, provider))
 	require.NoError(t, err)
 	require.Zero(t, freeGroup, "a zero group ratio serves the session free")
 	// gemini-3.8-live has a published Vertex tariff: an entry without audio
@@ -136,6 +136,6 @@ func TestVertexLiveIncompletePricingCannotStartWork(t *testing.T) {
 	published := vertexLiveFixtureMeta("gemini-3.8-live")
 	withoutAudio := vertexLivePrices()
 	withoutAudio.Audio = nil
-	_, err = estimateRealtimeSessionReservation(published, 1, 1, map[string]dbmodel.ModelConfigLocal{published.ActualModelName: withoutAudio}, provider)
+	_, err = estimateRealtimeSessionReservation(published, realtimeTestPricing(published, 1, 1, map[string]dbmodel.ModelConfigLocal{published.ActualModelName: withoutAudio}, provider))
 	require.NoError(t, err)
 }

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"time"
 
@@ -19,12 +20,12 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/billing"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
@@ -46,12 +47,9 @@ const (
 // RelayRealtime handles authenticated WebSocket conversations and receipt billing.
 // Parameters: c is the request context. Returns: none after session settlement.
 //
-// Billing flow (mirrors text endpoints):
-//  1. Pre-consume quota — reserve a conservative estimate BEFORE upgrading WS
-//  2. Record provisional log — audit trail in case of crash
-//  3. Defer billing audit safety net — catch unreconciled pre-consumption
-//  4. Run WebSocket session — preserve native frames and collect provider usage
-//  5. Post-consume quota — settle response and transcription receipts by modality
+// Like the text endpoints, it holds a conservative estimate before the upgrade, records a
+// provisional log as an audit trail in case of a crash, runs the session and then settles
+// its receipts by modality.
 //
 // A failure that ends the attempt before any session traffic (for example a
 // provider refusing the WebSocket handshake) is refunded and handed to the same
@@ -86,12 +84,17 @@ func (r *realtimeRefusal) awaitRefund() {
 	}
 }
 
+// refuseRealtime builds a refusal of the caller's request. Parameters: status is the HTTP
+// status, kind the error type and message the client-facing reason.
+func refuseRealtime(status int, kind, message string) *realtimeRefusal {
+	return &realtimeRefusal{status: status, body: gin.H{"error": gin.H{"message": message, "type": kind}}}
+}
+
 // relayRealtimeAttempt runs a Realtime session on the bound channel, from its
 // reservation to its settlement. Parameters: c is the routed request and attempt the
 // one-based number of the channel tried. Returns: nil after a settled session, or the
 // refusal, whose reservation is being refunded and which the caller must answer.
 func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
-	lg := gmw.GetLogger(c)
 	ctx := gmw.Ctx(c)
 	start := time.Now()
 	relayMeta := meta.GetByContext(c)
@@ -102,129 +105,30 @@ func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
 	// Record channel requests in flight
 	defer PrometheusMonitor.RecordChannelRequest(relayMeta)()
 
-	if err := validateGeminiRealtimeTransport(relayMeta); err != nil {
+	channel, _ := c.Value(ctxkey.ChannelModel).(*model.Channel)
+	funding, refusal := fundRealtimeSession(c, relayMeta, channel, c.GetFloat64(ctxkey.ChannelRatio))
+	if refusal != nil {
 		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
-		return &realtimeRefusal{status: http.StatusBadRequest, body: gin.H{"error": gin.H{"message": err.Error(), "type": "unsupported_realtime_transport"}}}
+		return refusal
 	}
 
-	// ── Step 1: Resolve pricing ─────────────────────────────────────────
-	var channelModelRatio map[string]float64
-	var channelModelConfigs map[string]model.ModelConfigLocal
-	var channelCompletionRatio map[string]float64
-	if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := channelModel.(*model.Channel); ok {
-			channelModelRatio = channel.GetModelRatioFromConfigsWithContext(ctx)
-			channelModelConfigs = channel.GetModelPriceConfigsWithContext(ctx)
-			channelCompletionRatio = channel.GetCompletionRatioFromConfigsWithContext(ctx)
-		}
-	}
-
-	pricingAdaptor := resolveRealtimePricingAdaptor(relayMeta)
-	modelName := relayMeta.ActualModelName
-	modelRatio := pricing.ResolveModelRatioAt(modelName, channelModelConfigs, channelModelRatio, pricingAdaptor, relayMeta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-
-	// ── Step 2: Pre-consume quota ───────────────────────────────────────
-	// Estimate based on a short audio conversation.
-	// Use audio pricing when available (much higher than text), fall back to text.
-	preConsumedQuota, reserveErr := estimateRealtimeSessionReservation(
-		relayMeta, modelRatio, groupRatio, channelModelConfigs, pricingAdaptor)
-
-	// Native Live sessions also need every modality priceable up front: the
-	// session budget funds each forwarded operation with the settlement prices.
-	var spendGate *liveSpendGate
-	if reserveErr == nil && isGeminiLiveRequest(relayMeta) {
-		spendGate, reserveErr = newLiveSpendGate(c, relayMeta, quotautil.ComputeInput{
-			ModelName: modelName, ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio,
-			GroupRatio: groupRatio, ChannelModelConfigs: channelModelConfigs,
-			ChannelCompletionRatio: channelCompletionRatio, PricingAdaptor: pricingAdaptor,
-			RequestTime: relayMeta.StartTime, ResidencyMultiplier: adaptor.ResidencyMultiplier(pricingAdaptor, relayMeta),
-		}, preConsumedQuota)
-	}
-
-	// Sessions billed by audio duration are funded per second instead.
-	durationGate, refused := newDurationSpendGate(c, relayMeta, realtimeSettlementPricing(relayMeta, pricingAdaptor, quotautil.ComputeInput{
-		ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio, GroupRatio: groupRatio,
-		ChannelModelConfigs: channelModelConfigs, ChannelCompletionRatio: channelCompletionRatio,
-	}))
-	if refused != nil {
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
-		return &realtimeRefusal{status: refused.StatusCode, body: gin.H{"error": refused.Error}, failure: refused}
-	}
-	if durationGate != nil {
-		preConsumedQuota, reserveErr = durationGate.initial, nil
-	}
-
-	if reserveErr != nil {
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
-		return &realtimeRefusal{status: http.StatusBadRequest, body: gin.H{"error": gin.H{"message": reserveErr.Error(), "type": "invalid_realtime_pricing"}}}
-	}
-
-	// Check user quota before allowing the session
-	userQuota, err := model.CacheGetUserQuota(ctx, relayMeta.UserId)
-	if err != nil {
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
-		return &realtimeRefusal{status: http.StatusInternalServerError, body: gin.H{"error": gin.H{
-			"message": "failed to get user quota",
-			"type":    "one_api_error",
-		}}}
-	}
-	if userQuota < preConsumedQuota {
-		PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
-		return &realtimeRefusal{status: http.StatusForbidden, body: gin.H{"error": gin.H{
-			"message": "insufficient quota for realtime session",
-			"type":    "insufficient_quota",
-		}}}
-	}
-
-	// Check if user has enough quota that we can skip pre-consumption (trusted user)
-	tokenQuota := c.GetInt64(ctxkey.TokenQuota)
-	tokenQuotaUnlimited := c.GetBool(ctxkey.TokenQuotaUnlimited)
-	estimatedQuota := preConsumedQuota
-	if spendGate == nil && durationGate == nil && userQuota > 100*preConsumedQuota &&
-		(tokenQuotaUnlimited || tokenQuota > 100*preConsumedQuota) {
-		// Trusted user with plenty of quota — skip pre-consumption
-		preConsumedQuota = 0
-		lg.Info("realtime: user has enough quota, skip pre-consume",
-			zap.Int64("user_quota", userQuota))
-	}
-
-	if preConsumedQuota > 0 {
-		if err := model.PreConsumeTokenQuota(ctx, relayMeta.TokenId, preConsumedQuota); err != nil {
-			PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, false, 0, 0, 0)
-			return &realtimeRefusal{status: http.StatusForbidden, body: gin.H{"error": gin.H{
-				"message": "failed to pre-consume quota: " + err.Error(),
-				"type":    "pre_consume_failed",
-			}}}
-		}
-	}
-
-	// ── Step 3: Record provisional log & safety net ─────────────────────
-	rtMarkPreConsumed(c, preConsumedQuota)
+	c.Set(ctxkey.PreConsumedQuotaAmount, funding.hold)
 	c.Set(ctxkey.BillingReconciled, false) // an earlier attempt may have been refunded
 	defer rtBillingAuditSafetyNet(c)
-
-	provisionalLogId := rtRecordProvisionalLog(c, relayMeta, modelName, preConsumedQuota)
+	provisionalLogId := rtRecordProvisionalLog(c, relayMeta, relayMeta.ActualModelName, funding.hold)
 	c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
 
 	// Mark that we are about to forward upstream — prevents refund after this point
 	c.Set(ctxkey.UpstreamRequestPossiblyForwarded, true)
-
-	// Native Live funds every later operation from this shared, durable budget.
-	// A trusted user reserves nothing, but a session with missing receipts still costs
-	// that user the same estimate as everybody else.
-	reservation := realtimeReservation{Reserved: preConsumedQuota, EstimateFloor: estimatedQuota}
-	if spendGate != nil {
-		gemini.SetLiveSpendGate(c, spendGate)
-	}
 	control := openai.RealtimeSessionControl{Stopping: liveSessionLifecycleContext().Done(), Link: currentLiveTimings().Link}
-	if durationGate != nil {
-		durationGate.admitted()
-		control.Budget = durationGate
+	if funding.live != nil {
+		gemini.SetLiveSpendGate(c, funding.live)
+	}
+	if funding.duration != nil {
+		control.Budget = funding.duration
 	}
 	openai.SetRealtimeSessionControl(c, control)
 
-	// ── Step 4: Run WebSocket session ───────────────────────────────────
 	// Derive completion from the monotonic clock: UTC() strips the monotonic
 	// reading, and a wall-clock step must not make an outcome finish before it
 	// started (the cooldown writer rejects such timestamps).
@@ -232,13 +136,8 @@ func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
 	attemptStarted := attemptClock.UTC()
 	bizErr, usage := runRealtimeProviderWithGemini(c, relayMeta)
 	attemptCompleted := attemptStarted.Add(time.Since(attemptClock))
-	if spendGate != nil {
-		reservation = spendGate.settlement()
-		rtMarkPreConsumed(c, reservation.Reserved)
-	} else if durationGate != nil {
-		reservation = durationGate.settlement()
-		rtMarkPreConsumed(c, reservation.Reserved)
-	}
+	reservation := funding.settlement()
+	c.Set(ctxkey.PreConsumedQuotaAmount, reservation.Reserved)
 	if bizErr != nil {
 		// Handshake/connection error — upstream was NOT reached, safe to refund
 		c.Set(ctxkey.UpstreamRequestPossiblyForwarded, false)
@@ -257,147 +156,154 @@ func relayRealtimeAttempt(c *gin.Context, attempt int) *realtimeRefusal {
 		return &realtimeRefusal{status: bizErr.StatusCode, body: gin.H{"error": bizErr.Error}, failure: bizErr, refunded: refunded}
 	}
 
-	// ── Step 5: Post-consume quota (reconcile) ──────────────────────────
-	quotaUsed := settleRealtimeQuota(c, relayMeta, usage, reservation,
-		modelRatio, groupRatio, channelModelRatio, channelModelConfigs,
-		channelCompletionRatio, pricingAdaptor, provisionalLogId)
-
-	// Record metrics with actual usage
-	promptTokens, completionTokens := 0, 0
-	if usage != nil {
-		promptTokens = usage.PromptTokens
-		completionTokens = usage.CompletionTokens
+	quotaUsed := settleRealtimeQuota(c, relayMeta, usage, reservation, funding.pricing, provisionalLogId)
+	if usage == nil {
+		usage = &rmodel.Usage{}
 	}
-
-	lg.Debug("realtime session closed",
-		zap.Int("prompt_tokens", promptTokens),
-		zap.Int("completion_tokens", completionTokens),
+	gmw.GetLogger(c).Debug("realtime session closed",
+		zap.Int("prompt_tokens", usage.PromptTokens),
+		zap.Int("completion_tokens", usage.CompletionTokens),
 		zap.Float64("quota_used", quotaUsed))
-	PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, true, promptTokens, completionTokens, quotaUsed)
+	PrometheusMonitor.RecordRelayRequest(c, relayMeta, start, true, usage.PromptTokens, usage.CompletionTokens, quotaUsed)
 	return nil
 }
 
-// postConsumeRealtimeQuota reconciles actual usage against pre-consumed quota
-// after a realtime WebSocket session ends. OpenAI receipt paths persist either
-// measured usage or a labeled estimate; authoritative idle/zero usage refunds
-// the reservation. Providers without receipt accounting retain legacy behavior.
-// The whole reservation is also the floor kept when receipts are missing.
-func postConsumeRealtimeQuota(
-	c *gin.Context,
-	relayMeta *meta.Meta,
-	usage *rmodel.Usage,
-	preConsumedQuota int64,
-	modelRatio float64,
-	groupRatio float64,
-	channelModelRatio map[string]float64,
-	channelModelConfigs map[string]model.ModelConfigLocal,
-	channelCompletionRatio map[string]float64,
-	pricingAdaptor adaptor.Adaptor,
-	provisionalLogId int,
-) float64 {
-	return settleRealtimeQuota(c, relayMeta, usage,
-		realtimeReservation{Reserved: preConsumedQuota, EstimateFloor: preConsumedQuota},
-		modelRatio, groupRatio, channelModelRatio, channelModelConfigs, channelCompletionRatio,
-		pricingAdaptor, provisionalLogId)
+// realtimeFunding is what one admitted session may spend.
+type realtimeFunding struct {
+	pricing quotautil.ComputeInput
+	// hold is the quota debited before the session starts and estimate the charge of a
+	// session without receipts, also of a trusted user, for whom nothing is held.
+	hold, estimate int64
+	// live funds the operations of a Gemini Live session and duration the seconds of one
+	// that is billed by audio duration. Other sessions have neither.
+	live     *liveSpendGate
+	duration *durationSpendGate
 }
 
-// settleRealtimeQuota settles a finished session exactly once against its
-// durable reservation. Parameters: reservation carries the quota debited before
-// and during the session, the estimate floor kept when receipts are missing and
-// audit metadata; the remaining parameters select prices and the provisional
-// log. Returns: the final charged quota. A negative delta refunds unused funding.
-func settleRealtimeQuota(
-	c *gin.Context,
-	relayMeta *meta.Meta,
-	usage *rmodel.Usage,
-	reservation realtimeReservation,
-	modelRatio float64,
-	groupRatio float64,
-	channelModelRatio map[string]float64,
-	channelModelConfigs map[string]model.ModelConfigLocal,
-	channelCompletionRatio map[string]float64,
-	pricingAdaptor adaptor.Adaptor,
-	provisionalLogId int,
-) float64 {
-	lg := gmw.GetLogger(c)
-	preConsumedQuota := reservation.Reserved
+// settlement returns the reservation of the finished session. It takes no parameters.
+func (f *realtimeFunding) settlement() realtimeReservation {
+	switch {
+	case f.live != nil:
+		return f.live.settlement()
+	case f.duration != nil:
+		return f.duration.settlement()
+	}
+	return realtimeReservation{Reserved: f.hold, EstimateFloor: f.estimate}
+}
 
+// fundRealtimeSession prices one session and debits its hold. Parameters: c is the request,
+// relayMeta its route, channel the selected channel and group the caller's group ratio.
+// Returns: the funding, or the refusal, after which nothing is debited.
+func fundRealtimeSession(c *gin.Context, relayMeta *meta.Meta, channel *model.Channel, group float64) (*realtimeFunding, *realtimeRefusal) {
+	ctx := gmw.Ctx(c)
+	if err := validateGeminiRealtimeTransport(relayMeta); err != nil {
+		return nil, refuseRealtime(http.StatusBadRequest, "unsupported_realtime_transport", err.Error())
+	}
+	funding := &realtimeFunding{pricing: liveSessionPricing(ctx, relayMeta, channel, group)}
+	var err error
+	funding.hold, err = estimateRealtimeSessionReservation(relayMeta, funding.pricing)
+	if err == nil && isGeminiLiveRequest(relayMeta) {
+		// Native Live sessions also need every modality priceable up front: the
+		// session budget funds each forwarded operation with the settlement prices.
+		funding.live, err = newLiveSpendGate(c, relayMeta, funding.pricing, funding.hold)
+	}
+	// Sessions billed by audio duration are funded per second instead.
+	duration, refused := newDurationSpendGate(c, relayMeta, funding.pricing)
+	if refused != nil {
+		return nil, &realtimeRefusal{status: refused.StatusCode, body: gin.H{"error": refused.Error}, failure: refused}
+	}
+	if duration != nil {
+		funding.duration, funding.hold, err = duration, duration.initial, nil
+	}
+	if err != nil {
+		return nil, refuseRealtime(http.StatusBadRequest, "invalid_realtime_pricing", err.Error())
+	}
+	funding.estimate = funding.hold
+
+	userQuota, err := model.CacheGetUserQuota(ctx, relayMeta.UserId)
+	if err != nil {
+		return nil, refuseRealtime(http.StatusInternalServerError, "one_api_error", "failed to get user quota")
+	}
+	if userQuota < funding.hold {
+		return nil, refuseRealtime(http.StatusForbidden, "insufficient_quota", "insufficient quota for realtime session")
+	}
+	if trusted := 100 * funding.hold; funding.live == nil && funding.duration == nil && userQuota > trusted &&
+		(c.GetBool(ctxkey.TokenQuotaUnlimited) || c.GetInt64(ctxkey.TokenQuota) > trusted) {
+		funding.hold = 0
+		gmw.GetLogger(c).Info("realtime: user has enough quota, skip pre-consume", zap.Int64("user_quota", userQuota))
+	}
+	if funding.hold > 0 {
+		if err := model.PreConsumeTokenQuota(ctx, relayMeta.TokenId, funding.hold); err != nil {
+			return nil, refuseRealtime(http.StatusForbidden, "pre_consume_failed", "failed to pre-consume quota: "+err.Error())
+		}
+	}
+	return funding, nil
+}
+
+// settleRealtimeQuota settles a finished session exactly once against its durable
+// reservation: receipts at their price, a labelled estimate for work without one, and a
+// refund for an idle session. Parameters: reservation carries the quota debited before and
+// during the session, the estimate floor kept when receipts are missing and audit
+// metadata, pricing the prices without usage and provisionalLogId the log to reconcile.
+// Returns: the final charged quota. A negative delta refunds unused funding.
+func settleRealtimeQuota(c *gin.Context, relayMeta *meta.Meta, usage *rmodel.Usage, reservation realtimeReservation,
+	pricing quotautil.ComputeInput, provisionalLogId int) float64 {
+	lg := gmw.GetLogger(c)
 	if relayMeta.TokenId <= 0 || relayMeta.UserId <= 0 || relayMeta.ChannelId <= 0 {
 		// The request-scoped logger already carries user/token/channel identity.
 		lg.Error("realtime billing: meta information incomplete, cannot post consume quota")
 		return 0
 	}
-
 	// A session about which nothing is known keeps its reservation. Every session
 	// that was followed, including one with missing receipts, reaches the persisted
 	// settlement below.
-	if (usage == nil || (usage.Realtime == nil && usage.RealtimeUnsettled == nil)) && retainRealtimeEstimate(usage) {
-		if preConsumedQuota > 0 {
+	if usage == nil || usage.Realtime == nil && usage.RealtimeUnsettled == nil && retainRealtimeEstimate(usage) {
+		if reservation.Reserved > 0 {
 			lg.Warn("realtime billing: retaining legacy no-usage reservation",
-				zap.Int64("pre_consumed_quota", preConsumedQuota))
+				zap.Int64("pre_consumed_quota", reservation.Reserved))
 		}
-		rtMarkBillingReconciled(c)
-		return float64(preConsumedQuota)
+		c.Set(ctxkey.BillingReconciled, true)
+		return float64(reservation.Reserved)
 	}
 
-	modelName := relayMeta.ActualModelName
-	if usage == nil {
-		usage = &rmodel.Usage{}
-	}
-
-	computeResult, metadata := prepareRealtimeReceiptSettlement(realtimeSettlementPricing(relayMeta, pricingAdaptor, quotautil.ComputeInput{
-		Usage:                  usage,
-		ModelRatio:             modelRatio,
-		ChannelModelRatio:      channelModelRatio,
-		GroupRatio:             groupRatio,
-		ChannelModelConfigs:    channelModelConfigs,
-		ChannelCompletionRatio: channelCompletionRatio,
-	}), reservation.EstimateFloor, lg)
+	pricing.Usage = usage
+	result, metadata := prepareRealtimeReceiptSettlement(pricing, reservation.EstimateFloor, lg)
 	metadata = model.AppendProcessingMetadata(metadata, model.ProcessingLogDetail{
-		ServiceTier: computeResult.ServiceTier, Multiplier: computeResult.ProcessingMultiplier})
-	if len(reservation.Metadata) > 0 {
-		if metadata == nil {
-			metadata = model.LogMetadata{}
-		}
-		for key, value := range reservation.Metadata {
-			metadata[key] = value
-		}
+		ServiceTier: result.ServiceTier, Multiplier: result.ProcessingMultiplier})
+	if metadata == nil {
+		metadata = reservation.Metadata
+	} else {
+		maps.Copy(metadata, reservation.Metadata)
 	}
-
-	totalQuota := computeResult.TotalQuota
-	if len(computeResult.BillingIssues) > 0 {
+	if len(result.BillingIssues) > 0 {
 		lg.Warn("realtime billing requires reconciliation",
-			zap.Strings("billing_issues", computeResult.BillingIssues))
+			zap.Strings("billing_issues", result.BillingIssues))
 	}
 
-	// quotaDelta = actual - preConsumed
 	// Positive means we need to charge more; negative means we over-reserved.
-	quotaDelta := totalQuota - preConsumedQuota
-
+	quotaDelta := result.TotalQuota - reservation.Reserved
 	requestId := c.GetString(ctxkey.RequestId)
 	traceId := tracing.GetTraceID(c)
-
 	lg.Info("realtime session billing",
-		zap.String("model", modelName),
-		zap.Int("prompt_tokens", computeResult.PromptTokens),
-		zap.Int("completion_tokens", computeResult.CompletionTokens),
-		zap.Int64("total_quota", totalQuota),
-		zap.Int64("pre_consumed_quota", preConsumedQuota),
+		zap.String("model", relayMeta.ActualModelName),
+		zap.Int("prompt_tokens", result.PromptTokens),
+		zap.Int("completion_tokens", result.CompletionTokens),
+		zap.Int64("total_quota", result.TotalQuota),
+		zap.Int64("pre_consumed_quota", reservation.Reserved),
 		zap.Int64("quota_delta", quotaDelta),
-		zap.Float64("model_ratio", computeResult.UsedModelRatio),
-		zap.Float64("group_ratio", groupRatio),
-		zap.Float64("completion_ratio", computeResult.UsedCompletionRatio),
+		zap.Float64("model_ratio", result.UsedModelRatio),
+		zap.Float64("group_ratio", pricing.GroupRatio),
+		zap.Float64("completion_ratio", result.UsedCompletionRatio),
 		zap.String("trace_id", traceId))
 
 	// Mark billing reconciled so the safety net doesn't fire
-	rtMarkBillingReconciled(c)
+	c.Set(ctxkey.BillingReconciled, true)
 
 	// Run billing in a critical goroutine so graceful shutdown waits for it. Detach
 	// gives it a non-cancelled, c-free context; all identifiers it bills with
 	// (relayMeta, requestId, traceId) are value-captured above before the spawn.
 	graceful.GoCritical(relayctx.Detach(c), "realtimePostBilling", func(ctx context.Context) {
-		billingTimeout := time.Duration(config.BillingTimeoutSec) * time.Second
-		ctx, cancel := context.WithTimeout(ctx, billingTimeout)
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(config.BillingTimeoutSec)*time.Second)
 		defer cancel()
 
 		userAPIFormat := ""
@@ -406,27 +312,27 @@ func settleRealtimeQuota(
 		}
 		billing.PostConsumeQuotaDetailed(billing.QuotaConsumeDetail{
 			Metadata:           metadata,
-			CachedPromptTokens: computeResult.CachedPromptTokens,
+			CachedPromptTokens: result.CachedPromptTokens,
 			ToolsCost:          usage.ToolsCost,
 			ToolUsageSummary:   reservation.Tools,
 			Ctx:                ctx,
 			TokenId:            relayMeta.TokenId,
 			QuotaDelta:         quotaDelta,
-			TotalQuota:         totalQuota,
+			TotalQuota:         result.TotalQuota,
 			UserId:             relayMeta.UserId,
 			UserUUID:           relayMeta.UserUUID,
 			ChannelId:          relayMeta.ChannelId,
 			ChannelUUID:        relayMeta.ChannelUUID,
-			PromptTokens:       computeResult.PromptTokens,
-			CompletionTokens:   computeResult.CompletionTokens,
-			ModelRatio:         computeResult.UsedModelRatio,
-			GroupRatio:         groupRatio,
-			ModelName:          modelName,
+			PromptTokens:       result.PromptTokens,
+			CompletionTokens:   result.CompletionTokens,
+			ModelRatio:         result.UsedModelRatio,
+			GroupRatio:         pricing.GroupRatio,
+			ModelName:          relayMeta.ActualModelName,
 			TokenUUID:          relayMeta.TokenUUID,
 			TokenName:          relayMeta.TokenName,
 			IsStream:           true,
 			StartTime:          relayMeta.StartTime,
-			CompletionRatio:    computeResult.UsedCompletionRatio,
+			CompletionRatio:    result.UsedCompletionRatio,
 			RequestId:          requestId,
 			TraceId:            traceId,
 			ProvisionalLogId:   provisionalLogId,
@@ -435,8 +341,7 @@ func settleRealtimeQuota(
 			UpstreamEndpoint:   relayMeta.UpstreamRequestURL,
 		})
 	})
-
-	return float64(totalQuota)
+	return float64(result.TotalQuota)
 }
 
 // realtimeRouting is the routing identity of one realtime attempt. RelayRealtime
@@ -455,13 +360,8 @@ type realtimeRouting struct {
 }
 
 // snapshotRealtimeRouting captures the routing identity Distribute bound for the
-// selected channel.
-//
-// Parameters:
-//   - c: the authenticated realtime request context.
-//
-// Returns:
-//   - realtimeRouting: the routing group, routed model and upstream revision.
+// selected channel. Parameters: c is the authenticated request. Returns: the routing
+// group, routed model and upstream revision of a first attempt.
 func snapshotRealtimeRouting(c *gin.Context) realtimeRouting {
 	return realtimeRouting{
 		group:         c.GetString(ctxkey.Group),
@@ -510,10 +410,14 @@ func processRealtimeStartFailure(c *gin.Context, relayMeta *meta.Meta, bizErr *r
 }
 
 // resolveRealtimePricingAdaptor returns the pricing adaptor for a realtime session
-// using the same two-layer lookup as text endpoints.
+// using the same two-layer lookup as text endpoints. Parameters: relayMeta is its route.
 func resolveRealtimePricingAdaptor(relayMeta *meta.Meta) adaptor.Adaptor {
-	if isGeminiLiveRequest(relayMeta) {
-		return geminiLivePricingAdaptor(relayMeta)
+	switch {
+	case !isGeminiLiveRequest(relayMeta):
+	case relayMeta.ChannelType == channeltype.VertextAI:
+		return &vertexai.Adaptor{}
+	default:
+		return &gemini.Adaptor{}
 	}
 	resolved := relay.GetAdaptor(relayMeta.APIType)
 	if resolved == nil && relayMeta.ChannelType > channeltype.Unknown && relayMeta.ChannelType < channeltype.Dummy {

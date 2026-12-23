@@ -74,7 +74,7 @@ func TestGeminiLiveDurableAccounting(t *testing.T) {
 			require.NoError(t, model.DB.Create(&model.Token{Id: 902, UUID: tokenUUID, UserId: 901, UserUUID: &userUUID, Key: "gemini-live-fixture", Name: "live-token", Status: model.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: balance, UnlimitedQuota: tc.unlimited}).Error)
 			require.NoError(t, model.DB.Create(&model.Channel{Id: 903, UUID: channelUUID, Type: channeltype.Gemini, Name: "live-channel", Status: model.ChannelStatusEnabled, Group: "default", Models: "gemini-3.8-live"}).Error)
 			m := &meta.Meta{UserId: 901, UserUUID: userUUID, TokenId: 902, TokenUUID: tokenUUID, TokenName: "live-token", ChannelId: 903, ChannelUUID: channelUUID, ChannelType: channeltype.Gemini, APIType: apitype.Gemini, Mode: relaymode.Realtime, ActualModelName: "gemini-3.8-live", StartTime: time.Now()}
-			reserved, err := estimateRealtimeSessionReservation(m, .75*ratio.MilliTokensUsd, tc.group, nil, &gemini.Adaptor{})
+			reserved, err := estimateRealtimeSessionReservation(m, realtimeTestPricing(m, .75*ratio.MilliTokensUsd, tc.group, nil, &gemini.Adaptor{}))
 			require.NoError(t, err)
 			if reserved > 0 {
 				require.NoError(t, model.PreConsumeTokenQuota(context.Background(), m.TokenId, reserved))
@@ -96,7 +96,7 @@ func TestGeminiLiveDurableAccounting(t *testing.T) {
 			ctx, cancel := context.WithCancel(c.Request.Context())
 			c.Request = c.Request.WithContext(ctx)
 			cancel() // The client is already disconnected when settlement starts.
-			got := postConsumeRealtimeQuota(c, m, usage, reserved, .75*ratio.MilliTokensUsd, tc.group, nil, nil, nil, &gemini.Adaptor{}, 0)
+			got := settleRealtimeQuota(c, m, usage, realtimeReservation{Reserved: reserved, EstimateFloor: reserved}, realtimeTestPricing(m, .75*ratio.MilliTokensUsd, tc.group, nil, &gemini.Adaptor{}), 0)
 			require.EqualValues(t, tc.want, got)
 			drain, stop := context.WithTimeout(context.Background(), 5*time.Second)
 			defer stop()

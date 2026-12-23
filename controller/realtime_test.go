@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
@@ -18,6 +20,15 @@ import (
 
 func init() {
 	gin.SetMode(gin.TestMode)
+}
+
+// realtimeTestPricing states the prices of a session like liveSessionPricing does for a
+// channel. Parameters: m is the route, ratio and group are the model and group ratio,
+// configs the channel's prices and provider its pricing adaptor.
+func realtimeTestPricing(m *meta.Meta, ratio, group float64, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) quotautil.ComputeInput {
+	return quotautil.ComputeInput{ModelName: m.ActualModelName, ModelRatio: ratio, GroupRatio: group, ChannelModelConfigs: configs,
+		PricingAdaptor: provider, RequestTime: m.StartTime, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, m),
+		ModelResidency: adaptor.ModelResidency(provider, m)}
 }
 
 // TestPostConsumeRealtimeQuota_ZeroUsageKeepsPreConsumed verifies that when
@@ -47,8 +58,7 @@ func TestPostConsumeRealtimeQuota_ZeroUsageKeepsPreConsumed(t *testing.T) {
 	preConsumedQuota := int64(100)
 
 	// Zero usage + pre-consumed quota → should keep pre-consumed amount
-	quota := postConsumeRealtimeQuota(c, relayMeta, usage, preConsumedQuota,
-		1.0, 1.0, nil, nil, nil, nil, 0)
+	quota := settleRealtimeQuota(c, relayMeta, usage, realtimeReservation{Reserved: preConsumedQuota, EstimateFloor: preConsumedQuota}, realtimeTestPricing(relayMeta, 1.0, 1.0, nil, nil), 0)
 	require.Equal(t, float64(preConsumedQuota), quota,
 		"zero usage should keep pre-consumed quota to prevent free rides")
 
@@ -75,8 +85,7 @@ func TestPostConsumeRealtimeQuota_NilUsageKeepsPreConsumed(t *testing.T) {
 
 	preConsumedQuota := int64(50)
 
-	quota := postConsumeRealtimeQuota(c, relayMeta, nil, preConsumedQuota,
-		1.0, 1.0, nil, nil, nil, nil, 0)
+	quota := settleRealtimeQuota(c, relayMeta, nil, realtimeReservation{Reserved: preConsumedQuota, EstimateFloor: preConsumedQuota}, realtimeTestPricing(relayMeta, 1.0, 1.0, nil, nil), 0)
 	require.Equal(t, float64(preConsumedQuota), quota,
 		"nil usage should keep pre-consumed quota")
 }
@@ -99,8 +108,7 @@ func TestPostConsumeRealtimeQuota_ZeroUsageZeroPreConsumed(t *testing.T) {
 
 	usage := &rmodel.Usage{}
 
-	quota := postConsumeRealtimeQuota(c, relayMeta, usage, 0,
-		1.0, 1.0, nil, nil, nil, nil, 0)
+	quota := settleRealtimeQuota(c, relayMeta, usage, realtimeReservation{Reserved: 0, EstimateFloor: 0}, realtimeTestPricing(relayMeta, 1.0, 1.0, nil, nil), 0)
 	require.Equal(t, float64(0), quota)
 }
 
@@ -122,8 +130,7 @@ func TestPostConsumeRealtimeQuota_IncompleteMeta(t *testing.T) {
 		CompletionTokens: 50,
 	}
 
-	quota := postConsumeRealtimeQuota(c, relayMeta, usage, 0,
-		1.0, 1.0, nil, nil, nil, nil, 0)
+	quota := settleRealtimeQuota(c, relayMeta, usage, realtimeReservation{Reserved: 0, EstimateFloor: 0}, realtimeTestPricing(relayMeta, 1.0, 1.0, nil, nil), 0)
 	require.Equal(t, float64(0), quota, "should return 0 when meta is incomplete")
 }
 
@@ -165,8 +172,8 @@ func TestRtBillingAuditSafetyNet_Reconciled(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest("GET", "/v1/realtime", nil)
 
-	rtMarkPreConsumed(c, 1000)
-	rtMarkBillingReconciled(c)
+	c.Set(ctxkey.PreConsumedQuotaAmount, int64(1000))
+	c.Set(ctxkey.BillingReconciled, true)
 
 	// Should not panic
 	require.NotPanics(t, func() {
@@ -183,8 +190,8 @@ func TestRtBillingAuditSafetyNet_Unreconciled(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest("GET", "/v1/realtime", nil)
 
-	rtMarkPreConsumed(c, 1000)
-	// Intentionally NOT calling rtMarkBillingReconciled
+	c.Set(ctxkey.PreConsumedQuotaAmount, int64(1000))
+	// Intentionally NOT marking it reconciled
 
 	// Should not panic, but should log CRITICAL error
 	require.NotPanics(t, func() {
@@ -221,8 +228,7 @@ func TestPreConsumeEstimate_AudioAware(t *testing.T) {
 			pricingAdaptor := relay.GetAdaptor(0)
 			modelRatio := pricing.GetModelRatioWithThreeLayers(modelName, nil, pricingAdaptor)
 
-			preConsumed := estimateRealtimePreConsumeQuota(
-				modelName, modelRatio, 1.0, nil, pricingAdaptor)
+			preConsumed := estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: modelName, ModelRatio: modelRatio, GroupRatio: 1.0, PricingAdaptor: pricingAdaptor})
 
 			require.Greater(t, preConsumed, int64(0),
 				"pre-consume estimate should be positive")
@@ -246,8 +252,7 @@ func TestPreConsumeEstimate_MatchesExpectedUSD(t *testing.T) {
 	modelName := "gpt-realtime-1.5"
 	modelRatio := pricing.GetModelRatioWithThreeLayers(modelName, nil, pricingAdaptor)
 
-	preConsumed := estimateRealtimePreConsumeQuota(
-		modelName, modelRatio, 1.0, nil, pricingAdaptor)
+	preConsumed := estimateRealtimePreConsumeQuota(quotautil.ComputeInput{ModelName: modelName, ModelRatio: modelRatio, GroupRatio: 1.0, PricingAdaptor: pricingAdaptor})
 
 	// Expected for 120s session:
 	// Input:  120 * 10 = 1200 audio tokens * $32/1M = $0.0384

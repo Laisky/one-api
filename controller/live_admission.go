@@ -63,9 +63,7 @@ type liveAdmission struct {
 func newLiveAdmission(c *gin.Context, relayMeta *meta.Meta) *liveAdmission {
 	clone := *relayMeta
 	admission := &liveAdmission{ctx: relayctx.Detach(c), meta: &clone, allowedModels: c.GetString(ctxkey.AvailableModels)}
-	if value, ok := c.Get(ctxkey.ChannelModel); ok {
-		admission.channel, _ = value.(*model.Channel)
-	}
+	admission.channel, _ = c.Value(ctxkey.ChannelModel).(*model.Channel)
 	admission.prices = admission.channel
 	admission.pricing = liveSessionPricing(admission.ctx, &clone, admission.prices, c.GetFloat64(ctxkey.ChannelRatio))
 	return admission
@@ -160,7 +158,7 @@ func (a *liveAdmission) callerModel(upstream string) (string, error) {
 // billable checks that backend work of the given settings has a positive price.
 // Parameters: record is a probe receipt. Returns: nil or a refusal reason.
 func (a *liveAdmission) billable(record realtime.Record) error {
-	if cost, unpriced := priceRealtimeRecord(a.pricing, record, 1); unpriced || cost <= 0 {
+	if cost, unpriced := priceRealtimeRecords(a.pricing, 1, record); unpriced || cost <= 0 {
 		return errors.WithStack(&openai.LiveControlError{Code: "model_pricing_not_configured",
 			Message: "the delegated model or its service tier has no token price on this gateway: " + record.Model})
 	}
