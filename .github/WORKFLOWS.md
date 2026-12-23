@@ -82,19 +82,25 @@ is **not** a deployment gate under this existing policy. The native amd64 build
 exports its own non-blocking cache; amd64/arm64 caches have separate scopes.
 
 The amd64 build publishes `latest` and a short-SHA tag with source-revision labels
-and BuildKit provenance. Deployment runs two ordinary commands on b1: pull
-`ppcelery/one-api:latest`, then use the existing `op run` injection to recreate
-only `oneapi` with Docker Compose. A failed pull or injection stops the job before
-recreation. No host Python deployment helper or private deployment manifest is
-required. The deliberate policy is latest-image deployment, not binding the
-container to the commit that started this particular Actions run.
+and BuildKit provenance. Deployment uses the exact immutable digest emitted by
+that build and the workflow source revision; it checks the locally pulled image
+identity, Linux amd64 platform and OCI revision before recreation. The existing
+VPS `observability/one-api.image.yml` must be present on b1, with its image
+specified by `${ONEAPI_IMAGE:?Set the verified immutable one-api image reference}`.
+A missing overlay, failed pull, identity mismatch or failed authentication
+preflight stops the rollout before replacing the container.
 
-The caller preserves project `vps`, compatibility mode, the existing business
-secret env file and observability interpolation env file. It merges the canonical
-VPS `b1-docker-compose.yml` with `observability/one-api.override.yml`. The latter is
-the relocated, unchanged TLS/logging overlay: do not omit it or use the removed
-`/opt/configs/observability/one-api.override.yml` path. No configuration is dumped
-and no secret values are included in the workflow.
+The caller preserves project `vps`, compatibility mode, business credentials and
+the required host manifest. Manifest-aware legacy HTTPS uses the existing
+`scripts/vps-compose b1` launcher; the canonical private HTTP configuration
+uses its additive `exec-with-env` mode to resolve credentials once for both
+preflight and recreation. It merges the canonical VPS `b1-docker-compose.yml`,
+`observability/one-api.override.yml` and the immutable image override.
+Unchanged legacy TLS uses the existing certificate and interpolation env file;
+private HTTP requires the candidate service to join the verified private Docker
+network with a unique running edge alias owner. Both require token
+authentication. No host Python deployment helper, configuration dump or secret
+value in workflow output is required.
 
 Compose recreates only `oneapi`, without dependencies or orphan removal. Its
 420-second stop allowance covers the application's default 360-second graceful

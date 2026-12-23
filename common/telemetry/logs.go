@@ -60,7 +60,11 @@ func newLoggerProvider(ctx context.Context, res *sdkresource.Resource) (*sdklog.
 	// The gate is declared before the batch processor so the exporter wrapper
 	// can release residency the gate accounted for.
 	gate := &boundedProcessor{maxRecords: queueRecords, maxBytes: queueBytes}
-	counting := newCountingExporter(exporter, gate.release)
+	var logExporter sdklog.Exporter = exporter
+	if config.OpenTelemetryInsecure && config.OpenTelemetryEndpoint == privateOTLPEndpoint {
+		logExporter = privateLogExporter{logExporter}
+	}
+	counting := newCountingExporter(logExporter, gate.release)
 
 	batch := sdklog.NewBatchProcessor(counting,
 		// Matching the gate's ceiling is deliberate: the SDK ring drops the
@@ -123,6 +127,9 @@ func buildLogExporterOptions() []otlploghttp.Option {
 
 	if config.OpenTelemetryInsecure {
 		opts = append(opts, otlploghttp.WithInsecure())
+		if client := privateOTLPHTTPClient(config.OpenTelemetryEndpoint, true); client != nil {
+			opts = append(opts, otlploghttp.WithHTTPClient(client))
+		}
 	}
 
 	return opts

@@ -198,7 +198,12 @@ func InitOpenTelemetry(ctx context.Context) (*ProviderBundle, error) {
 		return nil, laerrors.Wrap(err, "create OTLP trace exporter")
 	}
 
-	tracerProvider := newTracerProvider(traceExporter, res)
+	privateHTTP := config.OpenTelemetryInsecure && config.OpenTelemetryEndpoint == privateOTLPEndpoint
+	var spanExporter sdktrace.SpanExporter = traceExporter
+	if privateHTTP {
+		spanExporter = privateTraceExporter{spanExporter}
+	}
+	tracerProvider := newTracerProvider(spanExporter, res)
 	otel.SetTracerProvider(tracerProvider)
 
 	metricExporter, err := otlpmetrichttp.New(ctx, buildMetricExporterOptions()...)
@@ -213,7 +218,11 @@ func InitOpenTelemetry(ctx context.Context) (*ProviderBundle, error) {
 		return nil, laerrors.Wrap(err, "create OTLP metric exporter")
 	}
 
-	reader := sdkmetric.NewPeriodicReader(privacyMetricExporter{Exporter: metricExporter},
+	var metricsExporter sdkmetric.Exporter = metricExporter
+	if privateHTTP {
+		metricsExporter = privateMetricExporter{metricsExporter}
+	}
+	reader := sdkmetric.NewPeriodicReader(privacyMetricExporter{Exporter: metricsExporter},
 		sdkmetric.WithInterval(metricExportInterval()))
 
 	meterProvider := sdkmetric.NewMeterProvider(
@@ -388,6 +397,9 @@ func buildTraceExporterOptions() []otlptracehttp.Option {
 
 	if config.OpenTelemetryInsecure {
 		opts = append(opts, otlptracehttp.WithInsecure())
+		if client := privateOTLPHTTPClient(config.OpenTelemetryEndpoint, true); client != nil {
+			opts = append(opts, otlptracehttp.WithHTTPClient(client))
+		}
 	}
 
 	return opts
@@ -401,6 +413,9 @@ func buildMetricExporterOptions() []otlpmetrichttp.Option {
 
 	if config.OpenTelemetryInsecure {
 		opts = append(opts, otlpmetrichttp.WithInsecure())
+		if client := privateOTLPHTTPClient(config.OpenTelemetryEndpoint, true); client != nil {
+			opts = append(opts, otlpmetrichttp.WithHTTPClient(client))
+		}
 	}
 
 	return opts
