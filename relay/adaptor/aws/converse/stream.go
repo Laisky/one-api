@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"github.com/Laisky/errors/v2"
-	"github.com/Laisky/zap"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
@@ -163,16 +162,12 @@ func (s *chatStream) sendFinal() bool {
 // member, nil to leave it out. Returns: false when that failed; the observer keeps the
 // failure.
 func (s *chatStream) send(choice openai.ChatCompletionsStreamResponseChoice, usage *relaymodel.Usage) bool {
-	err := s.observer.Render(s.c, &openai.ChatCompletionsStreamResponse{
+	return s.observer.Render(s.c, &openai.ChatCompletionsStreamResponse{
 		Id:      s.id,
 		Object:  "chat.completion.chunk",
 		Created: s.created,
 		Model:   s.c.GetString(ctxkey.RequestModel),
 		Choices: []openai.ChatCompletionsStreamResponseChoice{choice},
 		Usage:   usage,
-	})
-	if err != nil && s.family.receiptOnly {
-		gmw.GetLogger(s.c).Error("error rendering stream response", zap.Error(err))
-	}
-	return err == nil
+	}) == nil
 }

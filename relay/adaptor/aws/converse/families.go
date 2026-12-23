@@ -57,9 +57,6 @@ type Family struct {
 	distributedID bool
 	// usage builds the usage member of a buffered answer.
 	usage func(usage *relaymodel.Usage) any
-	// receiptOnly bills a buffered answer by its receipt even when that is missing, and
-	// logs failed client writes of a stream.
-	receiptOnly bool
 }
 
 // chatFinishReasons is the mapping of the families that keep unknown reasons.
@@ -97,7 +94,6 @@ var DeepSeek = &Family{
 	streamsReasoning: true,
 	modelFirst:       true,
 	usage:            bedrockUsage,
-	receiptOnly:      true,
 }
 
 // Llama3 serves the Llama models, the only family that receives images.
@@ -171,7 +167,6 @@ var Qwen = &Family{
 	streamsReasoning: true,
 	distributedID:    true,
 	usage:            chatUsage,
-	receiptOnly:      true,
 }
 
 // Writer serves the Palmyra models.

@@ -2,7 +2,6 @@ package converse
 
 import (
 	"encoding/json"
-	"net/http"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -73,28 +72,9 @@ func (f *Family) DoResponse(c *gin.Context, client *bedrockruntime.Client, meta 
 		return nil, utils.InvocationError(c, errors.Wrap(err, "Converse"))
 	}
 
-	if f.receiptOnly {
-		usage := receiptUsage(output.Usage)
-		c.JSON(http.StatusOK, f.chatAnswer(c, output, meta.ActualModelName, usage))
-		return usage, nil
-	}
 	usage := utils.ConverseUsage(c, input, output)
 	failure, usage := utils.DeliverJSON(c, f.chatAnswer(c, output, meta.ActualModelName, usage), usage)
 	return usage, failure
-}
-
-// receiptUsage copies a receipt. Parameters: receipt is Bedrock's, nil when missing.
-// Returns: the usage, in which missing counters are zero.
-func receiptUsage(receipt *types.TokenUsage) *relaymodel.Usage {
-	if receipt == nil {
-		return &relaymodel.Usage{}
-	}
-	usage := &relaymodel.Usage{PromptTokens: int(aws.ToInt32(receipt.InputTokens)), CompletionTokens: int(aws.ToInt32(receipt.OutputTokens))}
-	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	if receipt.TotalTokens != nil {
-		usage.TotalTokens = int(*receipt.TotalTokens)
-	}
-	return usage
 }
 
 // chatAnswer builds the client's answer. Parameters: c is the request context, output
