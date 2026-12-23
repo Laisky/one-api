@@ -3,24 +3,43 @@ source /home/laisky/.zshrc >/dev/null 2>&1 || exit $?
 set -eu
 cd /home/laisky/repo/VPS
 
-# Use the canonical vault reference when present; keep legacy dotenv support
-# for independently deployed VPS and application revisions.
-refs=(--env-file=one-api/b1.env)
-if [[ -f observability/b1-edge.env ]]; then
-  refs+=(--env-file=observability/b1-edge.env)
+# Compose interpolates the whole project before selecting oneapi. Use the
+# existing host manifest when present, not only One API's own secret file.
+# New canonical-token deployments resolve once for both preflight and recreate.
+if [[ -f compose-env/b1.txt ]]; then
+  [[ -x ./scripts/vps-compose ]] || { echo 'Missing guarded VPS launcher' >&2; exit 1; }
+  if [[ -f observability/b1-edge.env ]]; then
+    runner=(env -u EDGE_TOKEN ./scripts/vps-compose b1 exec-with-env /bin/bash -s -- resolved)
+  else
+    # Existing manifest-aware checkout supports old HTTPS without a new mode.
+    runner=(env -u EDGE_TOKEN /bin/bash -s -- managed-legacy)
+  fi
+else
+  refs=(--env-file=one-api/b1.env)
+  if [[ -f observability/b1-edge.env ]]; then
+    refs+=(--env-file=observability/b1-edge.env)
+  fi
+  runner=(env -u EDGE_TOKEN op run "${refs[@]}" -- /bin/bash -s -- direct)
 fi
-env -u EDGE_TOKEN op run "${refs[@]}" -- /bin/bash -s <<'OTLP'
+"${runner[@]}" <<'OTLP'
 set +x
 set -eu -o pipefail
 
-compose=(docker compose --compatibility)
+mode=$1
+case "$mode" in
+  resolved) compose=(docker compose --compatibility -p vps -f b1-docker-compose.yml) ;;
+  managed-legacy) compose=(./scripts/vps-compose b1 --compatibility) ;;
+  direct) compose=(docker compose --compatibility) ;;
+  *) exit 1 ;;
+esac
 if [[ -f observability/b1-edge.env ]]; then
   [[ -n "${EDGE_TOKEN:-}" ]] || { echo 'Missing resolved edge token' >&2; exit 1; }
 else
   unset EDGE_TOKEN
   compose+=(--env-file /opt/configs/observability/.env)
 fi
-compose+=(-f b1-docker-compose.yml -f observability/one-api.override.yml)
+if [[ "$mode" == direct ]]; then compose+=(-f b1-docker-compose.yml); fi
+compose+=(-f observability/one-api.override.yml)
 edge=b1.snake-carp.ts.net
 port=14319
 ip=100.122.41.16
@@ -74,6 +93,7 @@ probe=(curl --disable --silent --noproxy '*' --max-time 5
 if [[ "$transport" == https ]]; then
   probe+=(--cacert "$ca" --resolve "$edge:$port:$ip" "$https_url/v1/metrics")
 elif [[ "$transport" == http ]]; then
+  [[ "$mode" != managed-legacy ]] || preflight_failed
   # Resolve the exact running Compose edge's private-network alias.
   private_ip=$(docker inspect observability-qualification-edge-1 2>/dev/null |
     jq -er '.[0] | select(.State.Running and
