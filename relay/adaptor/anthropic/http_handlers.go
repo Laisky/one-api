@@ -178,70 +178,49 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 
 // handleClaudeHTTPJSON validates usage independently of content and checks the final downstream write.
 func handleClaudeHTTPJSON(c *gin.Context, resp *http.Response, modelName string, native bool) (result *model.ErrorWithStatusCode, usage *model.Usage) {
-	receipt := httpUsageReceipt{requested: loadRequestedInference(c)}
-	admissionRejected := false
+	answer, admissionRejected := &messageAnswer{}, false
 	defer func() {
 		if admissionRejected {
 			return
 		}
 		if usage == nil {
-			usage = retainedHTTPUsage(&receipt)
+			usage = retainedHTTPUsage(&answer.receipt)
 		}
-		RecordServerToolInvocations(c, receipt.tools.counts())
+		RecordServerToolInvocations(c, answer.receipt.tools.counts())
 	}()
 	if resp == nil || resp.Body == nil {
 		return claudeHTTPError(errors.New("missing Claude response body")), nil
 	}
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxClaudeHTTPPayload+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxClaudeHTTPPayload+1))
 	closeErr := resp.Body.Close()
-	if readErr != nil {
-		return claudeHTTPError(errors.Wrap(readErr, "read Claude response")), nil
+	if err != nil {
+		return claudeHTTPError(errors.Wrap(err, "read Claude response")), nil
 	}
-	if len(raw) > maxClaudeHTTPPayload {
-		return claudeHTTPError(errors.New("Claude response exceeds gateway 32 MiB limit")), nil
-	}
-	var envelope struct {
-		Type    string          `json:"type"`
-		Model   string          `json:"model"`
-		Usage   json.RawMessage `json:"usage"`
-		Content json.RawMessage `json:"content"`
-		Error   Error           `json:"error"`
-	}
-	if err := decodeClaudeJSON(raw, &envelope); err != nil {
+	read, err := readMessageAnswer(c, raw)
+	if err != nil {
 		return claudeHTTPError(err), nil
 	}
-	receipt.model = envelope.Model
-	if err := receipt.apply(envelope.Usage); err != nil {
-		return claudeHTTPError(err), nil
-	}
-	receipt.tools.observeContent(envelope.Content)
+	answer = read
 	if closeErr != nil {
 		return claudeHTTPError(errors.Wrap(closeErr, "close Claude response")), nil
 	}
-	if envelope.Error.Type != "" {
-		status, cause := resp.StatusCode, errors.New("Claude returned an error envelope")
+	if answer.Error.Type != "" {
+		// Clean read, JSON decoding, receipt validation, and Close all succeeded.
+		if rejection := answer.admissionRejection(resp.StatusCode); rejection != nil {
+			admissionRejected = true
+			return rejection, nil
+		}
+		status := resp.StatusCode
 		if status < http.StatusBadRequest {
 			status = http.StatusBadGateway
 		}
-		if admission := claudeAdmissionStatus(resp.StatusCode, envelope.Type, envelope.Error.Type, envelope.Usage); admission != 0 {
-			// Clean read, JSON decoding, receipt validation, and Close all succeeded.
-			// Only this narrow proof can release a forwarded request's reservation.
-			admissionRejected = true
-			status, cause = admission, errors.WithStack(&admissionRejectionError{})
-		}
-		return &model.ErrorWithStatusCode{StatusCode: status, Error: model.Error{Type: model.ErrorType(envelope.Error.Type), Code: envelope.Error.Type,
-			Message: envelope.Error.Message, FromUpstream: true, RawError: cause}}, nil
+		return answer.failure(status, errors.New("Claude returned an error envelope")), nil
 	}
-	if envelope.Type != "message" || !receipt.complete() {
+	if answer.Type != "message" || !answer.receipt.complete() {
 		return claudeHTTPError(errors.New("Claude response has no valid message and complete usage")), nil
 	}
-	usage = receipt.snapshot()
-	body, err := raw, error(nil)
-	if !native {
-		body, err = ConvertAnswer(c, raw, modelName, usage)
-	} else if modelName != "" && envelope.Model != modelName {
-		body, err = renameModel(raw, modelName)
-	}
+	usage = answer.receipt.snapshot()
+	body, err := answer.render(c, raw, modelName, native, usage)
 	if err != nil {
 		return claudeHTTPError(err), usage
 	}
@@ -252,6 +231,20 @@ func handleClaudeHTTPJSON(c *gin.Context, resp *http.Response, modelName string,
 		return claudeHTTPError(err), usage
 	}
 	return nil, usage
+}
+
+// render returns the body for the client. Parameters: c is the request context, raw the
+// answer, name the model to show, native whether the client speaks the Messages API and
+// usage the billable usage. Returns: the answer itself when nothing changes, or new JSON.
+func (m *messageAnswer) render(c *gin.Context, raw []byte, name string, native bool, usage *model.Usage) ([]byte, error) {
+	switch {
+	case !native:
+		return ConvertAnswer(c, raw, name, usage)
+	case name == "" || m.Model == name:
+		return raw, nil
+	default:
+		return renameModel(raw, name)
+	}
 }
 
 // renameModel replaces the model of a native answer and keeps every other field.
