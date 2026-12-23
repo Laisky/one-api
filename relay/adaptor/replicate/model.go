@@ -6,7 +6,6 @@ import (
 	"image"
 	"image/png"
 	"io"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 
@@ -163,64 +162,14 @@ type FluxInpaintingInput struct {
 	PromptUnsampling bool   `json:"prompt_unsampling"`
 }
 
-// ImageResponse is response of DrawImageByFluxProRequest
-//
-// https://replicate.com/black-forest-labs/flux-pro?prediction=kg1krwsdf9rg80ch1sgsrgq7h8&output=json
-type ImageResponse struct {
-	CompletedAt time.Time        `json:"completed_at"`
-	CreatedAt   time.Time        `json:"created_at"`
-	DataRemoved bool             `json:"data_removed"`
-	Error       string           `json:"error"`
-	ID          string           `json:"id"`
-	Input       DrawImageRequest `json:"input"`
-	Logs        string           `json:"logs"`
-	Metrics     FluxMetrics      `json:"metrics"`
-	// Output could be `string` or `[]string`
-	Output    any       `json:"output"`
-	StartedAt time.Time `json:"started_at"`
-	Status    string    `json:"status"`
-	URLs      FluxURLs  `json:"urls"`
-	Version   string    `json:"version"`
-}
-
-func (r *ImageResponse) GetOutput() ([]string, error) {
-	switch v := r.Output.(type) {
-	case string:
-		return []string{v}, nil
-	case []string:
-		return v, nil
-	case nil:
-		return nil, nil
-	case []any:
-		// convert []interface{} to []string
-		ret := make([]string, len(v))
-		for idx, vv := range v {
-			if vvv, ok := vv.(string); ok {
-				ret[idx] = vvv
-			} else {
-				return nil, errors.Errorf("unknown output type: [%T]%v", vv, vv)
-			}
-		}
-
-		return ret, nil
-	default:
-		return nil, errors.Errorf("unknown output type: [%T]%v", r.Output, r.Output)
-	}
-}
-
-// FluxMetrics is metrics of ImageResponse
+// FluxMetrics is the receipt of a finished image prediction.
 type FluxMetrics struct {
 	ImageCount  int     `json:"image_count"`
 	PredictTime float64 `json:"predict_time"`
 	TotalTime   float64 `json:"total_time"`
 }
 
-// FluxURLs is urls of ImageResponse
-type FluxURLs struct {
-	Get    string `json:"get"`
-	Cancel string `json:"cancel"`
-}
-
+// ReplicateChatRequest is the creation request of a language-model prediction.
 type ReplicateChatRequest struct {
 	Input ChatInput `json:"input" form:"input" binding:"required"`
 }
@@ -244,51 +193,6 @@ type ChatInput struct {
 	FrequencyPenalty float64 `json:"frequency_penalty"`
 }
 
-// ChatResponse is response of ChatByReplicateRequest
-//
-// https://replicate.com/meta/meta-llama-3.1-405b-instruct/examples?input=http&output=json
-type ChatResponse struct {
-	CompletedAt time.Time   `json:"completed_at"`
-	CreatedAt   time.Time   `json:"created_at"`
-	DataRemoved bool        `json:"data_removed"`
-	Error       string      `json:"error"`
-	ID          string      `json:"id"`
-	Input       ChatInput   `json:"input"`
-	Logs        string      `json:"logs"`
-	Metrics     ChatMetrics `json:"metrics"`
-	// Output could be `string` or `[]string`
-	Output    any             `json:"output"`
-	StartedAt time.Time       `json:"started_at"`
-	Status    string          `json:"status"`
-	URLs      ChatResponseUrl `json:"urls"`
-	Version   string          `json:"version"`
-}
-
-func (r *ChatResponse) GetOutput() ([]string, error) {
-	switch v := r.Output.(type) {
-	case string:
-		return []string{v}, nil
-	case []string:
-		return v, nil
-	case nil:
-		return nil, nil
-	case []any:
-		// convert []interface{} to []string
-		ret := make([]string, len(v))
-		for idx, vv := range v {
-			if vvv, ok := vv.(string); ok {
-				ret[idx] = vvv
-			} else {
-				return nil, errors.Errorf("unknown output type: [%T]%v", vv, vv)
-			}
-		}
-
-		return ret, nil
-	default:
-		return nil, errors.Errorf("unknown output type: [%T]%v", r.Output, r.Output)
-	}
-}
-
 // ChatMetrics is the receipt of a finished language-model prediction.
 //
 // https://replicate.com/meta/meta-llama-3-8b/examples?input=http&output=json
@@ -297,11 +201,4 @@ type ChatMetrics struct {
 	OutputTokenCount int     `json:"output_token_count"`
 	PredictTime      float64 `json:"predict_time"`
 	TotalTime        float64 `json:"total_time"`
-}
-
-// ChatResponseUrl is task urls of ChatResponse
-type ChatResponseUrl struct {
-	Stream string `json:"stream"`
-	Get    string `json:"get"`
-	Cancel string `json:"cancel"`
 }

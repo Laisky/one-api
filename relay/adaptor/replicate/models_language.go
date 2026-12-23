@@ -11,84 +11,68 @@ import (
 // them accurately. Pricing fields remain immutable.
 //
 // https://replicate.com/collections/language-models
-var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
-
+var replicateLanguageModelRatios = textModels(map[string]adaptor.ModelConfig{
 	// anthropic models.
 	"anthropic/claude-3.5-haiku": {
 		Ratio: 1.0 * ratio.MilliTokensUsd, CompletionRatio: 5.0 / 1.0,
 		ContextLength: 200000, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Description: "Anthropic Claude 3.5 Haiku hosted on Replicate; 200k context, vision-capable.",
 	},
 	"anthropic/claude-3.5-sonnet": {
 		Ratio: 3.75 * ratio.MilliTokensUsd, CompletionRatio: 18.75 / 3.75,
 		ContextLength: 200000, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Description: "Anthropic Claude 3.5 Sonnet hosted on Replicate; 200k context, vision-capable.",
 	},
 	"anthropic/claude-3.7-sonnet": {
 		Ratio: 3.0 * ratio.MilliTokensUsd, CompletionRatio: 15.0 / 3.0,
 		ContextLength: 200000, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Anthropic Claude 3.7 Sonnet hybrid-reasoning model hosted on Replicate.",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Anthropic Claude 3.7 Sonnet hybrid-reasoning model hosted on Replicate.",
 	},
 	"anthropic/claude-4-sonnet": {
 		Ratio: 3.0 * ratio.MilliTokensUsd, CompletionRatio: 15.0 / 3.0,
 		ContextLength: 200000, MaxOutputTokens: 64000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Anthropic Claude 4 Sonnet hosted on Replicate; supports extended thinking.",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Anthropic Claude 4 Sonnet hosted on Replicate; supports extended thinking.",
 	},
 	"anthropic/claude-4.5-haiku": {
 		// $1/M input, $5/M output; 200K context; up to 64K output; vision-capable.
 		// https://replicate.com/anthropic/claude-4.5-haiku
 		Ratio: 1.0 * ratio.MilliTokensUsd, CompletionRatio: 5.0 / 1.0,
 		ContextLength: 200000, MaxOutputTokens: 64000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Anthropic Claude Haiku 4.5 hosted on Replicate; 200K context, 64K output, vision-capable.",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Anthropic Claude Haiku 4.5 hosted on Replicate; 200K context, 64K output, vision-capable.",
 	},
 	"anthropic/claude-4.5-sonnet": {
 		// $3/M input, $15/M output; 1M context window; vision-capable.
 		// https://replicate.com/anthropic/claude-4.5-sonnet
 		Ratio: 3.0 * ratio.MilliTokensUsd, CompletionRatio: 15.0 / 3.0,
 		ContextLength: 1000000, MaxOutputTokens: 64000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Anthropic Claude Sonnet 4.5 hosted on Replicate; 1M context, vision-capable, extended thinking.",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Anthropic Claude Sonnet 4.5 hosted on Replicate; 1M context, vision-capable, extended thinking.",
 	},
 	"anthropic/claude-opus-4.6": {
 		// $5/M input, $0.025/thousand output = $25/M output. 1M context (beta), up to 128K output.
 		// https://replicate.com/anthropic/claude-opus-4.6#pricing
 		Ratio: 5.0 * ratio.MilliTokensUsd, CompletionRatio: 25.0 / 5.0,
 		ContextLength: 1000000, MaxOutputTokens: 128000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Anthropic Claude Opus 4.6 flagship model hosted on Replicate; 1M context (beta), 128K output, extended thinking.",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Anthropic Claude Opus 4.6 flagship model hosted on Replicate; 1M context (beta), 128K output, extended thinking.",
 	},
 	"anthropic/claude-opus-4.7": {
 		// Anthropic published $5/M input and $25/M output for Opus 4.7 (unchanged from 4.6).
 		Ratio: 5.0 * ratio.MilliTokensUsd, CompletionRatio: 25.0 / 5.0,
 		ContextLength: 1000000, MaxOutputTokens: 128000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Anthropic Claude Opus 4.7 frontier model hosted on Replicate; 1M context, extended thinking.",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Anthropic Claude Opus 4.7 frontier model hosted on Replicate; 1M context, extended thinking.",
 	},
 
 	// deepseek-ai models.
 	"deepseek-ai/deepseek-r1": {
 		Ratio: 3.75 * ratio.MilliTokensUsd, CompletionRatio: 10.0 / 3.75,
 		ContextLength: 65536, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp8",
 		HuggingFaceID: "deepseek-ai/DeepSeek-R1",
@@ -97,7 +81,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"deepseek-ai/deepseek-v3": {
 		Ratio: 1.45 * ratio.MilliTokensUsd, CompletionRatio: 1.0,
 		ContextLength: 65536, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp8",
 		HuggingFaceID: "deepseek-ai/DeepSeek-V3",
@@ -106,7 +89,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"deepseek-ai/deepseek-v3.1": {
 		Ratio: 0.672 * ratio.MilliTokensUsd, CompletionRatio: 2.016 / 0.672,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp8",
 		HuggingFaceID: "deepseek-ai/DeepSeek-V3.1",
@@ -117,10 +99,8 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"google/gemini-2.5-flash": {
 		Ratio: 0.30 * ratio.MilliTokensUsd, CompletionRatio: 2.50 / 0.30,
 		ContextLength: 1048576, MaxOutputTokens: 65536,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Google Gemini 2.5 Flash multimodal model with adaptive thinking and 1M context.",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Google Gemini 2.5 Flash multimodal model with adaptive thinking and 1M context.",
 	},
 	"google/gemini-3-pro": {
 		// Tiered on Replicate: input ≤200K = $2/M in, $12/M out; >200K = $4/M in, $18/M out.
@@ -129,10 +109,8 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		Ratio: 2.0 * ratio.MilliTokensUsd, CompletionRatio: 12.0 / 2.0,
 		Tiers:         []adaptor.ModelRatioTier{{InputTokenThreshold: 200_001, Ratio: 4.0 * ratio.MilliTokensUsd, CompletionRatio: 18.0 / 4.0}},
 		ContextLength: 1048576, MaxOutputTokens: 65535,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Google Gemini 3 Pro most-advanced reasoning Gemini model hosted on Replicate; 1M context, multimodal (text/image/video/audio).",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Google Gemini 3 Pro most-advanced reasoning Gemini model hosted on Replicate; 1M context, multimodal (text/image/video/audio).",
 	},
 	"google/gemini-3.1-pro": {
 		// Tiered on Replicate, identical scheme to gemini-3-pro: input ≤200K = $2/M in, $12/M out; >200K = $4/M in, $18/M out.
@@ -142,17 +120,14 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		Ratio: 2.0 * ratio.MilliTokensUsd, CompletionRatio: 12.0 / 2.0,
 		Tiers:         []adaptor.ModelRatioTier{{InputTokenThreshold: 200_001, Ratio: 4.0 * ratio.MilliTokensUsd, CompletionRatio: 18.0 / 4.0}},
 		ContextLength: 1000000, MaxOutputTokens: 65535,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
-		SupportedFeatures:           []string{"json_mode", "structured_outputs", "reasoning"},
-		SupportedSamplingParameters: commonSamplingParams,
-		Description:                 "Google Gemini 3.1 Pro reasoning Gemini model hosted on Replicate; 1M context, multimodal (text/image/video/audio).",
+		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
+		Description: "Google Gemini 3.1 Pro reasoning Gemini model hosted on Replicate; 1M context, multimodal (text/image/video/audio).",
 	},
 
 	// ibm-granite models.
 	"ibm-granite/granite-20b-code-instruct-8k": {
 		Ratio: 0.1 * ratio.MilliTokensUsd, CompletionRatio: 0.5 / 0.1,
 		ContextLength: 8192, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-20b-code-instruct-8k",
@@ -161,7 +136,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-3.0-2b-instruct": {
 		Ratio: 0.03 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.03,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-3.0-2b-instruct",
@@ -170,7 +144,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-3.0-8b-instruct": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-3.0-8b-instruct",
@@ -179,7 +152,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-3.1-2b-instruct": {
 		Ratio: 0.03 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.03,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-3.1-2b-instruct",
@@ -188,7 +160,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-3.1-8b-instruct": {
 		Ratio: 0.03 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.03,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-3.1-8b-instruct",
@@ -197,7 +168,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-3.2-8b-instruct": {
 		Ratio: 0.03 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.03,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-3.2-8b-instruct",
@@ -206,7 +176,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-3.3-8b-instruct": {
 		Ratio: 0.03 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.03,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-3.3-8b-instruct",
@@ -215,7 +184,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-4.0-h-small": {
 		Ratio: 0.06 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.06,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-4.0-h-small",
@@ -224,7 +192,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"ibm-granite/granite-8b-code-instruct-128k": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "ibm-granite/granite-8b-code-instruct-128k",
@@ -235,7 +202,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-2-13b": {
 		Ratio: 0.1 * ratio.MilliTokensUsd, CompletionRatio: 0.5 / 0.1,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Llama-2-13b-hf",
@@ -244,7 +210,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-2-13b-chat": {
 		Ratio: 0.1 * ratio.MilliTokensUsd, CompletionRatio: 0.5 / 0.1,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Llama-2-13b-chat-hf",
@@ -253,7 +218,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-2-70b": {
 		Ratio: 0.65 * ratio.MilliTokensUsd, CompletionRatio: 2.75 / 0.65,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Llama-2-70b-hf",
@@ -262,7 +226,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-2-70b-chat": {
 		Ratio: 0.65 * ratio.MilliTokensUsd, CompletionRatio: 2.75 / 0.65,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Llama-2-70b-chat-hf",
@@ -271,7 +234,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-2-7b": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Llama-2-7b-hf",
@@ -280,7 +242,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-2-7b-chat": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Llama-2-7b-chat-hf",
@@ -289,7 +250,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-4-maverick-instruct": {
 		Ratio: 1.2 * ratio.MilliTokensUsd, CompletionRatio: 3.8 / 1.2,
 		ContextLength: 1048576, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "meta-llama/Llama-4-Maverick-17B-128E-Instruct",
@@ -298,7 +258,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/llama-4-scout-instruct": {
 		Ratio: 0.17 * ratio.MilliTokensUsd, CompletionRatio: 0.65 / 0.17,
 		ContextLength: 10485760, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "meta-llama/Llama-4-Scout-17B-16E-Instruct",
@@ -307,7 +266,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/meta-llama-3-70b": {
 		Ratio: 0.65 * ratio.MilliTokensUsd, CompletionRatio: 2.75 / 0.65,
 		ContextLength: 8192, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Meta-Llama-3-70B",
@@ -316,7 +274,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/meta-llama-3-70b-instruct": {
 		Ratio: 0.65 * ratio.MilliTokensUsd, CompletionRatio: 2.75 / 0.65,
 		ContextLength: 8192, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Meta-Llama-3-70B-Instruct",
@@ -325,7 +282,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/meta-llama-3-8b": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 8192, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Meta-Llama-3-8B",
@@ -334,7 +290,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/meta-llama-3-8b-instruct": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 8192, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Meta-Llama-3-8B-Instruct",
@@ -343,7 +298,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"meta/meta-llama-3.1-405b-instruct": {
 		Ratio: 9.5 * ratio.MilliTokensUsd, CompletionRatio: 1.0,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "meta-llama/Meta-Llama-3.1-405B-Instruct",
@@ -354,7 +308,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"mistralai/mistral-7b-instruct-v0.2": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 32768, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "mistralai/Mistral-7B-Instruct-v0.2",
@@ -363,7 +316,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"mistralai/mistral-7b-v0.1": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.25 / 0.05,
 		ContextLength: 8192, MaxOutputTokens: 4096,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: basicChatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp16",
 		HuggingFaceID: "mistralai/Mistral-7B-v0.1",
@@ -374,7 +326,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"moonshotai/kimi-k2.5": {
 		Ratio: 0.72 * ratio.MilliTokensUsd, CompletionRatio: 3.60 / 0.72,
 		ContextLength: 256000, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp8",
 		HuggingFaceID: "moonshotai/Kimi-K2.5",
@@ -385,35 +336,30 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"openai/gpt-4.1": {
 		Ratio: 2.0 * ratio.MilliTokensUsd, CompletionRatio: 8.0 / 2.0,
 		ContextLength: 1047576, MaxOutputTokens: 32768,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Description: "OpenAI GPT-4.1 hosted on Replicate; multimodal chat model with 1M context.",
 	},
 	"openai/gpt-5": {
 		Ratio: 1.25 * ratio.MilliTokensUsd, CompletionRatio: 10.0 / 1.25,
 		ContextLength: 400000, MaxOutputTokens: 128000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5 hosted on Replicate; multimodal reasoning model with 400k context.",
 	},
 	"openai/gpt-5-mini": {
 		Ratio: 0.25 * ratio.MilliTokensUsd, CompletionRatio: 2.0 / 0.25,
 		ContextLength: 400000, MaxOutputTokens: 128000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5 Mini hosted on Replicate; lower-cost reasoning model.",
 	},
 	"openai/gpt-5-nano": {
 		Ratio: 0.05 * ratio.MilliTokensUsd, CompletionRatio: 0.40 / 0.05,
 		ContextLength: 400000, MaxOutputTokens: 128000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5 Nano hosted on Replicate; smallest, fastest GPT-5 reasoning variant.",
 	},
 	"openai/gpt-5-structured": {
 		Ratio: 1.25 * ratio.MilliTokensUsd, CompletionRatio: 10.0 / 1.25,
 		ContextLength: 400000, MaxOutputTokens: 128000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5 Structured Outputs variant biased toward strict JSON schema adherence.",
 	},
@@ -422,7 +368,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		// https://replicate.com/openai/gpt-5.2#pricing
 		Ratio: 1.75 * ratio.MilliTokensUsd, CompletionRatio: 14.0 / 1.75,
 		ContextLength: 256000, MaxOutputTokens: 128000,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5.2 frontier model hosted on Replicate; 256K context, vision, reasoning.",
 	},
@@ -431,8 +376,7 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		// Context/output ceilings are unpublished and must not be copied from GPT-5.2.
 		// https://replicate.com/openai/gpt-5.6-luna
 		Ratio: 1.0 * ratio.MilliTokensUsd, CompletionRatio: 6.0 / 1.0,
-		CachedInputRatio: 0.10 * ratio.MilliTokensUsd,
-		InputModalities:  textOnlyInputs, OutputModalities: textOnlyOutputs,
+		CachedInputRatio:  0.10 * ratio.MilliTokensUsd,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5.6 Luna model hosted on Replicate; vision, reasoning. Hosted context and maximum output limits are unpublished.",
 	},
@@ -441,8 +385,7 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		// Context/output ceilings are unpublished and must not be copied from GPT-5.2.
 		// https://replicate.com/openai/gpt-5.6-sol
 		Ratio: 5.0 * ratio.MilliTokensUsd, CompletionRatio: 30.0 / 5.0,
-		CachedInputRatio: 0.50 * ratio.MilliTokensUsd,
-		InputModalities:  textOnlyInputs, OutputModalities: textOnlyOutputs,
+		CachedInputRatio:  0.50 * ratio.MilliTokensUsd,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5.6 Sol frontier model hosted on Replicate; vision, reasoning. Hosted context and maximum output limits are unpublished. The historical September promotion remains date-bounded.",
 		TimeWindows: []adaptor.TimeWindow{
@@ -469,8 +412,7 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		// Context/output ceilings are unpublished and must not be copied from GPT-5.2.
 		// https://replicate.com/openai/gpt-5.6-terra
 		Ratio: 2.5 * ratio.MilliTokensUsd, CompletionRatio: 15.0 / 2.5,
-		CachedInputRatio: 0.25 * ratio.MilliTokensUsd,
-		InputModalities:  textOnlyInputs, OutputModalities: textOnlyOutputs,
+		CachedInputRatio:  0.25 * ratio.MilliTokensUsd,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: reasoningSamplingParams,
 		Description: "OpenAI GPT-5.6 Terra model hosted on Replicate; vision, reasoning. Hosted context and maximum output limits are unpublished.",
 	},
@@ -479,7 +421,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		// https://replicate.com/openai/gpt-oss-120b#pricing
 		Ratio: 0.18 * ratio.MilliTokensUsd, CompletionRatio: 0.72 / 0.18,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "mxfp4",
 		HuggingFaceID: "openai/gpt-oss-120b",
@@ -490,7 +431,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		// https://replicate.com/openai/gpt-oss-20b
 		Ratio: 0.09 * ratio.MilliTokensUsd, CompletionRatio: 0.36 / 0.09,
 		ContextLength: 131072, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "mxfp4",
 		HuggingFaceID: "openai/gpt-oss-20b",
@@ -503,7 +443,6 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 		// https://replicate.com/qwen/qwen3-235b-a22b-instruct-2507#pricing
 		Ratio: 0.264 * ratio.MilliTokensUsd, CompletionRatio: 1.06 / 0.264,
 		ContextLength: 262144, MaxOutputTokens: 16384,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: chatFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Quantization:  "fp8",
 		HuggingFaceID: "Qwen/Qwen3-235B-A22B-Instruct-2507-FP8",
@@ -514,8 +453,7 @@ var replicateLanguageModelRatios = map[string]adaptor.ModelConfig{
 	"xai/grok-4": {
 		Ratio: 7.2 * ratio.MilliTokensUsd, CompletionRatio: 36.0 / 7.2,
 		ContextLength: 256000, MaxOutputTokens: 8192,
-		InputModalities: textOnlyInputs, OutputModalities: textOnlyOutputs,
 		SupportedFeatures: reasoningFeatures, SupportedSamplingParameters: commonSamplingParams,
 		Description: "xAI Grok 4 frontier reasoning model hosted on Replicate.",
 	},
-}
+})

@@ -20,12 +20,19 @@ var imageEditInputs = []string{"text", "image"}
 // imageOutputs declares image-only output modality.
 var imageOutputs = []string{"image"}
 
-// textOnlyInputs is the input modality set of every chat model. A prediction carries the
-// conversation as one text, so the gateway refuses images even for models that see them.
-var textOnlyInputs = []string{"text"}
+// textModality is the input and output modality of every chat model.
+var textModality = []string{"text"}
 
-// textOnlyOutputs is the output modality set for chat models.
-var textOnlyOutputs = []string{"text"}
+// textModels marks chat models as text-only. A prediction carries the conversation as one
+// text, so the gateway refuses images even for models that see them. Parameters: models
+// is the catalog, which is changed. Returns: models.
+func textModels(models map[string]adaptor.ModelConfig) map[string]adaptor.ModelConfig {
+	for name, config := range models {
+		config.InputModalities, config.OutputModalities = textModality, textModality
+		models[name] = config
+	}
+	return models
+}
 
 // chatFeatures is the baseline feature set for OpenAI-compatible chat models
 // hosted on Replicate (JSON / structured outputs). A prediction has no field for the
