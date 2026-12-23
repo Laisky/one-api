@@ -91,7 +91,7 @@ data: [DONE]`
 
 			// Track delta events specifically
 			if strings.Contains(streamEvent.Type, "delta") {
-				if delta := extractStringFromRaw(streamEvent.Delta, "partial_json", "json", "text", "delta"); delta != "" {
+				if delta := model.ResponseEventText(streamEvent.Delta, "partial_json", "json", "text", "delta"); delta != "" {
 					deltaCount++
 					responseText += delta
 				}
@@ -145,7 +145,7 @@ func TestResponseAPIStreamingEvents(t *testing.T) {
 		require.NotNil(t, streamEvent, "Expected streamEvent to be non-nil")
 		require.Equal(t, "response.output_text.delta", streamEvent.Type)
 
-		delta := extractStringFromRaw(streamEvent.Delta, "text", "delta")
+		delta := model.ResponseEventText(streamEvent.Delta, "text", "delta")
 		require.Equal(t, "Why", delta)
 
 		// Test conversion
@@ -443,7 +443,7 @@ data: [DONE]`
 
 			// Apply the fix: Only accumulate from delta events to prevent duplication
 			if strings.Contains(streamEvent.Type, "delta") {
-				if delta := extractStringFromRaw(streamEvent.Delta, "partial_json", "json", "text", "delta"); delta != "" {
+				if delta := model.ResponseEventText(streamEvent.Delta, "partial_json", "json", "text", "delta"); delta != "" {
 					accumulatedText += delta
 				}
 			}
@@ -538,7 +538,7 @@ data: [DONE]`
 			// Process delta events
 			if strings.Contains(eventType, "delta") {
 				// Accumulate response text
-				if delta := extractStringFromRaw(streamEvent.Delta, "partial_json", "json", "text", "delta"); delta != "" {
+				if delta := model.ResponseEventText(streamEvent.Delta, "partial_json", "json", "text", "delta"); delta != "" {
 					responseText += delta
 				}
 

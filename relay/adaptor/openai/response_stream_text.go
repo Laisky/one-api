@@ -3,6 +3,8 @@ package openai
 import (
 	"strconv"
 	"strings"
+
+	"github.com/Laisky/one-api/relay/model"
 )
 
 // responseStreamItems names the output items of a Responses stream, whose events
@@ -182,7 +184,7 @@ func (s *responseGeneratedText) event(name string, event *ResponseAPIStreamEvent
 	case s.withoutCalls && isToolCallTextEvent(event.Type):
 		return
 	case strings.Contains(event.Type, "delta"):
-		delta = extractStringFromRaw(event.Delta, "partial_json", "json", "text", "delta")
+		delta = model.ResponseEventText(event.Delta, "partial_json", "json", "text", "delta")
 	case event.Item != nil:
 		if s.withoutCalls && (event.Item.Type == "function_call" || event.Item.Type == customToolCallType) {
 			return

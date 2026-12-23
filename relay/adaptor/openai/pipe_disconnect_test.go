@@ -46,22 +46,6 @@ func TestWebSocketBridgeReaderCloseStopsUpstream(t *testing.T) {
 	}
 }
 
-// TestClaudeBridgeStopsOnClosedReader checks failed downstream delivery is
-// observed and stops the conversion producer when its pipe reader is closed.
-func TestClaudeBridgeStopsOnClosedReader(t *testing.T) {
-	core, logs := observer.New(zapcore.DebugLevel)
-	lg, err := glog.NewWithName("pipe-test", glog.LevelDebug, zap.WrapCore(func(zapcore.Core) zapcore.Core { return core }))
-	require.NoError(t, err)
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
-	gmw.SetLogger(c, lg)
-	input := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: [DONE]\n\n")
-	resp, failure := (&Adaptor{}).convertStreamingToClaudeResponse(c, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}, input)
-	require.Nil(t, failure)
-	require.NoError(t, resp.Body.Close())
-	require.Eventually(t, func() bool { return len(logs.FilterMessage("Claude stream downstream closed").All()) == 1 }, time.Second, 10*time.Millisecond)
-}
-
 // TestWebSocketBridgeClosedReaderOnDone verifies a terminal marker write
 // failure is logged when the downstream closes after reading the terminal event.
 func TestWebSocketBridgeClosedReaderOnDone(t *testing.T) {

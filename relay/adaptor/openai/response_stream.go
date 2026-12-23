@@ -2,18 +2,13 @@ package openai
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
-	"strings"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/render"
-	commonsse "github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -21,215 +16,93 @@ import (
 	"github.com/Laisky/one-api/relay/streaming"
 )
 
-// ResponseAPIStreamHandler processes streaming responses from Response API format and converts them back to ChatCompletion format
-// This function follows the same pattern as StreamHandler but handles Response API streaming responses
-// Returns error (if any), accumulated response text, and token usage information
-func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int) (apiErr *model.ErrorWithStatusCode, responseText string, usage *model.Usage) {
-	lg := gmw.GetLogger(c)
-	// Initialize accumulators for the response
-	var items responseStreamItems
+// ResponseAPIStreamHandler relays a Responses stream to a client that did not ask in that
+// format: as Chat Completions chunks, or through the stream bridge of the request.
+// Parameters: c is the request context, resp the provider's answer; the relay mode is not
+// used. Returns: the error if any, the text of the answer, and the provider's receipt or nil.
+func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, _ int) (apiErr *model.ErrorWithStatusCode, responseText string, usage *model.Usage) {
+	stream := openResponseEvents(c, resp)
+	stream.generated.withoutCalls = true
 	var forwarded responseStreamText
 	var sources responseStreamAnnotations
-	generated := responseGeneratedText{withoutCalls: true}
-	var lastUsage *ResponseAPIUsage
-	webSearchSeen := make(map[string]struct{})
-	webSearchCount := 0
-	lifecycle := beginResponseStream(c, resp)
 	toolCalls := newResponseStreamToolCalls(func(name string) string { return toolnamesafe.RestoreToolName(c, name) })
 	toolCalls.ranByProvider = providerRunCalls(c)
 	answered := func() string {
 		if usage == nil || usage.CompletionTokens == 0 {
 			// Without a receipt the returned text prices the output, so it holds every
 			// generated part once: also the reasoning, refusals and MCP calls.
-			return generated.text(toolCalls.text())
+			return stream.generated.text(toolCalls.text())
 		}
 		return forwarded.content.all.String() + toolCalls.text()
 	}
-	// bridge renders the chunks in the format of a client that did not ask in Chat.
-	bridge := openai_compatible.StreamRewriterFromContext(c)
-	var failure *model.Error
 	defer func() {
-		if derived, fallback := deriveWebSearchInvocationCount(webSearchCount, lastUsage); fallback {
-			webSearchCount = derived
-		}
-		if webSearchCount > 0 {
-			recordWebSearchInvocationCount(c, webSearchCount)
-		}
-		lifecycle.finish(c, &apiErr)
-		if lifecycle.gap || !lifecycle.terminalReceipt {
-			c.Set(responseStreamEstimateKey, "response_stream_incomplete_or_missing_receipt")
-		}
+		stream.finish(&apiErr)
 		responseText = answered()
 	}()
-	flushSupported := false
-	if _, ok := any(c.Writer).(http.Flusher); ok {
-		flushSupported = true
-	}
+	// bridge renders the chunks in the format of a client that did not ask in Chat.
+	bridge := openai_compatible.StreamRewriterFromContext(c)
 
-	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
-
-	// Set response headers for SSE
-	common.SetEventStreamHeaders(c)
-
-	// Wrap the reader with heartbeats to prevent reverse-proxy timeouts (e.g. Cloudflare 524).
-	hbr := render.NewHeartbeatLineReader(c, lineReader, render.DefaultHeartbeatInterval)
-	defer hbr.Close()
-
-	lg.Debug("forwarding response api converted stream to client",
-		zap.Int("relay_mode", relayMode),
-		zap.Bool("flush_supported", flushSupported),
-	)
-
-	doneRendered := false
-	// terminalCompleted records a Responses terminal success event. Responses
-	// streams carry no [DONE] sentinel, so it is the completion signal for the
-	// converted Chat Completions stream.
-	terminalCompleted := false
+	// completed records the provider's end of the answer. A Responses stream has no [DONE]
+	// of its own; its terminal event ends the converted stream.
+	completed := false
+	var failure *model.Error
 	// identity carries the response id/created/model from response.created to
 	// delta chunks, whose stream events have no response object.
 	var identity chatStreamIdentity
-	forwardedChunks := 0
-	var streamErr error
-
-	// Process each line from the stream
-	for {
-		if lifecycle.writer.err != nil {
-			streamErr = lifecycle.writer.err
+	for stream.next() {
+		if stream.data == done {
+			completed = completed || failure == nil // else the provider ended its error report
 			break
 		}
-		line, err := hbr.Next()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-
-			streamErr = err
-			break
-		}
-
-		line, err = boundedResponseStreamLine(line)
-		if err != nil {
-			lifecycle.gap = true
-			streamErr = err
-			break
-		}
-
-		data := openai_compatible.NormalizeDataLine(line.Text())
-
-		lg.Debug("receive stream event", zap.String("event", data))
-
-		if !strings.HasPrefix(data, dataPrefix) {
+		event := stream.parse()
+		if event == nil {
 			continue
 		}
-		data = data[dataPrefixLength:]
-
-		if data == done {
-			if failure != nil {
-				break // the provider ended its error report, not an answer
-			}
-			if bridge != nil {
-				terminalCompleted = true
-			} else if !doneRendered {
-				render.Done(c)
-				doneRendered = true
-			}
-			break
-		}
-
-		// Parse the Response API streaming chunk using flexible parsing
-		fullResponse, streamEvent, err := ParseResponseAPIStreamEvent([]byte(data))
-		if err != nil {
-			// Log the error with more context but continue processing
-			lg.Debug("skipping unparseable stream chunk", zap.String("chunk", data), zap.Error(err))
-			continue
-		}
-
-		// Handle full response events (like response.completed)
-		var responseAPIChunk ResponseAPIResponse
-		if fullResponse != nil {
-			responseAPIChunk = *fullResponse
-		} else if streamEvent != nil {
-			// Convert streaming event to ResponseAPIResponse for processing
-			responseAPIChunk = ConvertStreamEventToResponse(streamEvent)
-		} else {
-			// Skip this chunk if we can't parse it
-			continue
-		}
-
-		if newCalls := countNewWebSearchSearchActions(responseAPIChunk.Output, webSearchSeen); newCalls > 0 {
-			webSearchCount += newCalls
-		}
-
-		eventType := responseStreamEventType(fullResponse, streamEvent)
-		snapshot := fullResponse != nil || streamEvent.Response != nil
 		// A terminal event repeats the whole answer and ends the Chat stream.
-		terminal := eventType == "response.completed" || eventType == "response.incomplete"
-		terminalCompleted = terminalCompleted || terminal
-		if responseAPIChunk.Error != nil {
-			failure = responseAPIChunk.Error
-		} else if eventType == "error" {
+		terminal := event.kind == "response.completed" || event.kind == "response.incomplete"
+		completed = completed || terminal
+		if event.content.Error != nil {
+			failure = event.content.Error
+		} else if event.kind == "error" {
 			failure = &model.Error{}
-			if err := json.Unmarshal([]byte(data), failure); err != nil {
+			if err := json.Unmarshal([]byte(stream.data), failure); err != nil {
 				failure = nil // the stream still ends without an answer
 			}
 		}
 
-		// Convert Response API chunk to ChatCompletion streaming format. Its tool
-		// calls come from the tracker, which knows what the client already has.
-		chatCompletionChunk := ConvertResponseAPIStreamToChatCompletion(&responseAPIChunk)
-		identity.observe(&responseAPIChunk)
-		identity.stamp(chatCompletionChunk)
-		choice := &chatCompletionChunk.Choices[0]
-		if terminal || snapshot {
-			choice.Delta.ToolCalls = toolCalls.observeResponse(&responseAPIChunk, terminal)
-		} else {
-			choice.Delta.ToolCalls = toolCalls.observe(streamEvent)
+		// The tool calls come from the tracker, which knows what the client already has.
+		chunk := ConvertResponseAPIStreamToChatCompletion(event.content)
+		identity.observe(event.content)
+		identity.stamp(chunk)
+		if chunk.Usage != nil {
+			usage = chunk.Usage
 		}
-
+		choice := &chunk.Choices[0]
 		var text responseAnswerText
-		if terminal || snapshot {
-			names := make([]string, len(responseAPIChunk.Output))
-			for position := range names {
-				names[position] = items.name(responseAPIChunk.Output[position].Id, &position)
-			}
-			text = forwarded.answer(names, responseAPIChunk.Output)
-			generated.answer(responseAPIChunk.Output)
+		if terminal || event.snapshot {
+			choice.Delta.ToolCalls = toolCalls.observeResponse(event.content, terminal)
+			text = forwarded.answer(stream.itemNames(event.content.Output), event.content.Output)
 		} else {
-			name := items.ofEvent(streamEvent)
-			text = forwarded.event(name, eventType, responseAPIChunk.Output)
-			generated.event(name, streamEvent, responseAPIChunk.Output)
-			if eventType == rawReasoningDeltaEvent {
-				c.Set(streamReasoningSeenKey, true)
-			}
+			choice.Delta.ToolCalls = toolCalls.observe(event.typed)
+			text = forwarded.event(event.item, event.kind, event.content.Output)
 		}
 		text.fill(&choice.Delta)
-		if sources.observe(eventType, responseAPIChunk.Output); terminal {
-			choice.Delta.Annotations = sources.final(responseAPIChunk.Output)
-		}
-
-		// Accumulate usage information
-		if responseAPIChunk.Usage != nil {
-			lastUsage = responseAPIChunk.Usage
-			if responseStreamHasTerminalUsage(fullResponse, streamEvent, &responseAPIChunk) {
-				lifecycle.terminalReceipt = true
-			}
-		}
-		if chatCompletionChunk.Usage != nil {
-			usage = chatCompletionChunk.Usage
+		if sources.observe(event.kind, event.content.Output); terminal {
+			choice.Delta.Annotations = sources.final(event.content.Output)
 		}
 
 		choice.FinishReason = nil
 		if terminal {
-			status := responseAPIChunk.Status
-			if eventType == "response.incomplete" {
+			status := event.content.Status
+			if event.kind == "response.incomplete" {
 				status = "incomplete"
 			}
-			reason := chatFinishReason(status, responseAPIChunk.IncompleteDetails, toolCalls.emitted > 0, toolCalls.cutOff())
+			reason := chatFinishReason(status, event.content.IncompleteDetails, toolCalls.emitted > 0, toolCalls.cutOff())
 			choice.FinishReason = &reason
 		} else if text.empty() && len(choice.Delta.ToolCalls) == 0 {
 			continue // the event has nothing for a Chat client
 		}
-		if forwardedChunks > 0 {
+		if stream.delivered > 0 {
 			// Clients concatenate the fields of all deltas, so the role is sent once.
 			choice.Delta.Role = ""
 			if text.content == "" {
@@ -237,73 +110,35 @@ func ResponseAPIStreamHandler(c *gin.Context, resp *http.Response, relayMode int
 			}
 		}
 
-		if bridge != nil {
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, chatCompletionChunk); err != nil {
-				streamErr = err
-				break
+		if bridge == nil {
+			if err := render.ObjectData(c, chunk); err != nil {
+				stream.lg.Error("error marshalling stream chunk", zap.Error(err))
+				continue
 			}
-			forwardedChunks++
-			continue
+		} else if stream.err = openai_compatible.RenderStreamChunkWithBridge(c, chunk); stream.err != nil {
+			break
 		}
-		jsonStr, err := json.Marshal(chatCompletionChunk)
-		if err != nil {
-			lg.Error("error marshalling stream chunk", zap.Error(err))
-			continue
-		}
-		render.StringData(c, string(jsonStr))
-		forwardedChunks++
-		if forwardedChunks == 1 {
-			lg.Debug("first response api converted stream chunk flushed to client")
-		}
+		stream.sent()
 	}
 
-	if heartbeatErr := hbr.HeartbeatWriteErr(); hbr.HeartbeatsSent() > 0 || heartbeatErr != nil {
-		fields := []zap.Field{zap.Int("heartbeats_sent", hbr.HeartbeatsSent()), zap.Bool("heartbeat_write_failed", heartbeatErr != nil)}
-		returnedHeartbeat := errors.Is(heartbeatErr, lifecycle.writer.err) && (streamErr == nil || errors.Is(streamErr, lifecycle.writer.err))
-		if heartbeatErr != nil && !returnedHeartbeat {
-			fields = append(fields, zap.NamedError("heartbeat_write_err", heartbeatErr))
-		}
-		lg.Debug("heartbeat diagnostics", fields...)
-	}
-
-	if streamErr != nil {
-		lg.Debug("stream forwarding interrupted",
-			zap.Int("forwarded_chunks", forwardedChunks),
-		)
-		if errors.Is(streamErr, streaming.ErrQuotaExceeded) {
-			return ErrorWrapper(streamErr, "insufficient_user_quota", http.StatusForbidden), responseText, usage
-		}
-		return ErrorWrapper(streamErr, lifecycle.failureCode(streamErr), http.StatusInternalServerError), responseText, usage
-	}
-	if !terminalCompleted && !doneRendered {
-		if lifecycle.writer.err != nil {
-			return nil, responseText, usage // the deferred cleanup reports the failed write
-		}
-		return unfinishedResponse(failure), responseText, usage
-	}
-	if bridge != nil {
+	switch {
+	case stream.err != nil && errors.Is(stream.err, streaming.ErrQuotaExceeded):
+		return ErrorWrapper(stream.err, "insufficient_user_quota", http.StatusForbidden), "", usage
+	case stream.err != nil:
+		return stream.interruption(), "", usage
+	case !completed && stream.writer.err != nil:
+		return nil, "", usage // finish reports the failed write
+	case !completed:
+		return unfinishedResponse(failure), "", usage
+	case bridge != nil:
 		apiErr = finishBridgedStream(c, &usage, answered)
-		return apiErr, responseText, usage
+		return apiErr, "", usage
 	}
-
-	// The client speaks Chat Completions, whose streams always end with
-	// [DONE], while a Responses upstream never sends one: its terminal
-	// response.completed/response.incomplete event is the completion signal.
-	// Render the Chat terminator only after that signal, so an interrupted or
-	// failed upstream is never disguised as a complete stream.
-	if !doneRendered {
-		render.Done(c)
-		doneRendered = true
-	}
-
-	// Record when upstream streaming is completed
-	lg.Debug("completed response api converted stream forwarding",
-		zap.Int("forwarded_chunks", forwardedChunks),
-		zap.Bool("done_rendered", doneRendered),
-		zap.Int("heartbeats_sent", hbr.HeartbeatsSent()),
-	)
-
-	return nil, responseText, usage
+	// A Chat stream always ends with [DONE]. It is sent only for a completed answer, so that
+	// the client does not take an interrupted one for a whole one.
+	render.Done(c)
+	stream.lg.Debug("completed response api converted stream forwarding", zap.Int("forwarded_chunks", stream.delivered))
+	return nil, "", usage
 }
 
 // unfinishedResponse returns the failure of a Responses stream without a completed answer.

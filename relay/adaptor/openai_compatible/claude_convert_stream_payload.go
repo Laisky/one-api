@@ -2,7 +2,6 @@ package openai_compatible
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -35,53 +34,8 @@ type responseAPIStreamEvent struct {
 	Message string `json:"message,omitempty"`
 }
 
-// extractStringFromRawMessage extracts delta protocol strings in caller-supplied order.
-func extractStringFromRawMessage(raw json.RawMessage, keys ...string) string {
-	if len(raw) == 0 {
-		return ""
-	}
-
-	var str string
-	if err := json.Unmarshal(raw, &str); err == nil {
-		return str
-	}
-
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err == nil {
-		for _, key := range keys {
-			if key == "" {
-				continue
-			}
-			if val, ok := obj[key]; ok {
-				switch v := val.(type) {
-				case string:
-					return v
-				case []byte:
-					return string(v)
-				default:
-					if b, err := json.Marshal(v); err == nil {
-						return string(b)
-					}
-				}
-			}
-		}
-	}
-
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return ""
-	}
-	if unquoted, err := strconv.Unquote(trimmed); err == nil {
-		trimmed = unquoted
-	}
-	return trimmed
-}
-
 // extractJSONFromStreamEvent supplies the same location-specific done-event contract used by billing.
 func extractJSONFromStreamEvent(event *responseAPIStreamEvent) json.RawMessage {
-	if event == nil {
-		return nil
-	}
 	fields := relaymodel.ResponseOutputJSONDoneFields{JSON: event.JSON, Output: event.Output, Text: event.Text, Delta: event.Delta}
 	if event.Part != nil {
 		fields.PartJSON = event.Part.JSON
@@ -170,7 +124,7 @@ func mcpMemberText(raw json.RawMessage) string {
 	if text := strings.TrimSpace(string(raw)); text == "" || text == "null" {
 		return ""
 	}
-	return extractStringFromRawMessage(raw)
+	return relaymodel.ResponseEventText(raw)
 }
 
 // responseAPIContent is one part of a Responses output item.

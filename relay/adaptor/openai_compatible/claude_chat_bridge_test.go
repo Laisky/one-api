@@ -458,8 +458,7 @@ func TestConvertClaudeRequestThroughChatKeepsTools(t *testing.T) {
 		Tools:      []relaymodel.ClaudeTool{{Name: "structured_answer", Description: "Return the structured answer", InputSchema: schema}},
 		ToolChoice: map[string]any{"type": "tool", "name": "structured_answer"},
 	}
-	_, _, _, promoted := detectStructuredToolSchema(request)
-	require.True(t, promoted, "the fixture must be a request that the direct conversion promotes")
+	require.NotNil(t, structuredToolSchema(request), "the fixture must be a request that the direct conversion promotes")
 
 	var chat *relaymodel.GeneralOpenAIRequest
 	_, err := ConvertClaudeRequestThroughChat(c, request, func(converted *relaymodel.GeneralOpenAIRequest) (any, error) {

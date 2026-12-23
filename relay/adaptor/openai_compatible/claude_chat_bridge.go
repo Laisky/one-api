@@ -481,12 +481,11 @@ func ConvertClaudeToolsToChat(tools []relaymodel.ClaudeTool) []relaymodel.Tool {
 			converted = append(converted, convertAnthropicTool(claudeTool))
 			continue
 		}
-		parameters, ok := claudeTool.InputSchema.(map[string]any)
+		// Downstream normalization owns its map; retain caller tool schemas.
+		parameters, ok := deepCopyJSON(claudeTool.InputSchema).(map[string]any)
 		if !ok {
 			parameters = map[string]any{}
 		}
-		// Downstream normalization owns its map; retain caller tool schemas.
-		parameters = deepCopyMapAny(parameters)
 		converted = append(converted, relaymodel.Tool{
 			Type: "function",
 			Function: &relaymodel.Function{
@@ -530,23 +529,19 @@ func convertAnthropicTool(tool relaymodel.ClaudeTool) relaymodel.Tool {
 // itself, or the non-empty text blocks joined by newlines. Parameters: system
 // is the Claude request's system field. Returns: the text, "" when absent.
 func ClaudeSystemText(system any) string {
-	switch value := system.(type) {
-	case string:
-		return value
-	case []any:
-		var parts []string
-		for _, block := range value {
-			blockMap, ok := block.(map[string]any)
-			if !ok || blockMap["type"] != "text" {
-				continue
-			}
-			if text, ok := blockMap["text"].(string); ok && text != "" {
-				parts = append(parts, text)
-			}
-		}
-		return strings.Join(parts, "\n")
+	blocks, ok := system.([]any)
+	if !ok {
+		text, _ := system.(string)
+		return text
 	}
-	return ""
+	var parts []string
+	for _, raw := range blocks {
+		block, _ := raw.(map[string]any)
+		if text, _ := block["text"].(string); block["type"] == "text" && text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // ConvertClaudeToolChoiceToChat converts a Claude tool_choice into its Chat

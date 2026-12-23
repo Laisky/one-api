@@ -155,13 +155,13 @@ func (s *responseStreamToolCalls) observe(event *ResponseAPIStreamEvent) []model
 	switch {
 	case strings.HasPrefix(event.Type, "response.function_call_arguments.delta"):
 		call = s.find(event.ItemId, "", position, false)
-		call.append(extractStringFromRaw(event.Delta, "partial_json", "text", "arguments", "delta"))
+		call.append(model.ResponseEventText(event.Delta, "partial_json", "text", "arguments", "delta"))
 	case strings.HasPrefix(event.Type, "response.function_call_arguments.done"):
 		call = s.find(event.ItemId, "", position, false)
 		call.complete(event.Arguments)
 	case strings.HasPrefix(event.Type, "response.custom_tool_call_input.delta"):
 		call = s.find(event.ItemId, "", position, true)
-		call.append(extractStringFromRaw(event.Delta, "text", "input", "delta"))
+		call.append(model.ResponseEventText(event.Delta, "text", "input", "delta"))
 	case strings.HasPrefix(event.Type, "response.custom_tool_call_input.done"):
 		call = s.find(event.ItemId, "", position, true)
 		call.complete(event.Input)

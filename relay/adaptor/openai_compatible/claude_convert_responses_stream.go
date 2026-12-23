@@ -284,14 +284,14 @@ func (t *claudeResponsesStreamTranslator) consume(ev *responseAPIStreamEvent) {
 		}
 	case "response.output_text.delta", "response.refusal.delta":
 		t.refusal = t.refusal || ev.Type == "response.refusal.delta"
-		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), extractStringFromRawMessage(ev.Delta, "text", "delta"), true)
+		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), relaymodel.ResponseEventText(ev.Delta, "text", "delta"), true)
 	case "response.output_text.done":
 		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), ev.Text, false)
 	case "response.refusal.done":
 		t.refusal = true
 		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), string(ev.Refusal), false)
 	case "response.output_json.delta":
-		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), extractStringFromRawMessage(ev.Delta, "partial_json", "json", "text"), true)
+		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), relaymodel.ResponseEventText(ev.Delta, "partial_json", "json", "text"), true)
 	case "response.output_json.done":
 		t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), string(extractJSONFromStreamEvent(ev)), false)
 	case "response.content_part.done":
@@ -300,7 +300,7 @@ func (t *claudeResponsesStreamTranslator) consume(ev *responseAPIStreamEvent) {
 			t.emitPart(claudeBlockText, key, partIndex(ev.ContentIndex), responseContentSnapshotText(ev.Part), false)
 		}
 	case "response.reasoning_summary_text.delta":
-		t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), extractStringFromRawMessage(ev.Delta, "text", "delta"), true)
+		t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), relaymodel.ResponseEventText(ev.Delta, "text", "delta"), true)
 	case "response.reasoning_summary_text.done":
 		t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), ev.Text, false)
 	case "response.reasoning_summary_part.done":
@@ -308,11 +308,11 @@ func (t *claudeResponsesStreamTranslator) consume(ev *responseAPIStreamEvent) {
 			t.emitPart(claudeBlockThinking, key, partIndex(ev.SummaryIndex), ev.Part.Text, false)
 		}
 	case "response.reasoning_text.delta":
-		t.emitPart(claudeBlockThinking, key, "content"+partIndex(ev.ContentIndex), extractStringFromRawMessage(ev.Delta, "text", "delta"), true)
+		t.emitPart(claudeBlockThinking, key, "content"+partIndex(ev.ContentIndex), relaymodel.ResponseEventText(ev.Delta, "text", "delta"), true)
 	case "response.reasoning_text.done":
 		t.emitPart(claudeBlockThinking, key, "content"+partIndex(ev.ContentIndex), ev.Text, false)
 	case "response.function_call_arguments.delta":
-		t.toolArguments(t.tool(key), extractStringFromRawMessage(ev.Delta, "partial_json", "text", "arguments", "delta"), true)
+		t.toolArguments(t.tool(key), relaymodel.ResponseEventText(ev.Delta, "partial_json", "text", "arguments", "delta"), true)
 	case "response.function_call_arguments.done":
 		t.toolArguments(t.tool(key), ev.Arguments, false)
 	case "response.completed", "response.incomplete", "response.failed", "response.cancelled":

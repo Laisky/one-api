@@ -32,6 +32,8 @@ func TestConvertOpenAIResponseToClaudeResponseUsageSemantics(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{name: "chat", body: `{"id":"chatcmpl-1","object":"chat.completion","model":"llama-3","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],` +
 			`"usage":{"prompt_tokens":1000,"completion_tokens":40,"total_tokens":1040,"prompt_tokens_details":{"cached_tokens":600},"cache_write_5m_tokens":150,"cache_write_1h_tokens":50}}`},
+		{name: "chat with a top-level cache counter", body: `{"id":"chatcmpl-1","object":"chat.completion","model":"llama-3","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],` +
+			`"usage":{"prompt_tokens":1000,"completion_tokens":40,"total_tokens":1040,"cached_tokens":600,"cache_write_5m_tokens":150,"cache_write_1h_tokens":50}}`},
 		{name: "responses", body: `{"id":"resp_1","object":"response","model":"llama-3","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}],` +
 			`"usage":{"input_tokens":1000,"output_tokens":40,"total_tokens":1040,"input_tokens_details":{"cached_tokens":600},"cache_write_5m_tokens":150,"cache_write_1h_tokens":50}}`},
 	} {

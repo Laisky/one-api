@@ -2,6 +2,7 @@ package openai_compatible
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,8 +18,6 @@ import (
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/common/render"
 	commonsse "github.com/Laisky/one-api/common/sse"
-	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
-	"github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
@@ -32,11 +31,9 @@ func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) 
 		return nil, ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
 	}
 	if closeErr != nil {
-		logger := gmw.GetLogger(c)
-		logger.Debug("failed to close upstream response body after buffered conversion read", zap.Error(closeErr))
+		gmw.GetLogger(c).Debug("failed to close upstream response body after buffered conversion read", zap.Error(closeErr))
 	}
 
-	// 1) Try Response API format first
 	var responseAPIResp responseAPIResponse
 	if err := json.Unmarshal(body, &responseAPIResp); err == nil && responseAPIResp.Object == "response" &&
 		(len(responseAPIResp.Output) > 0 || responseAPIResp.Status != "failed") {
@@ -45,16 +42,25 @@ func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) 
 		return MarshalClaudeHTTPResponse(resp, claudeResp)
 	}
 
-	// 2) Fallback: Chat Completions format
-	var chatResp chatTextResponse
-	if err := json.Unmarshal(body, &chatResp); err == nil && len(chatResp.Choices) > 0 {
-		claudeResp := chatResponseToClaude(c, &chatResp)
-		chatResp.Usage.RestateFromTotal()
-		claudeResp.Usage = PresentConvertedClaudeUsage(c, &chatResp.Usage, chatResp.Model)
-		return MarshalClaudeHTTPResponse(resp, claudeResp)
+	return ConvertChatBodyToClaudeResponse(c, resp, body)
+}
+
+// ConvertChatBodyToClaudeResponse is ConvertOpenAIResponseToClaudeResponse for a body that is
+// no Responses answer. Parameters: c is the request context, resp the provider's response,
+// whose status and headers the result keeps, and body its body. Returns: the Claude answer, or
+// the failure that the body states.
+func ConvertChatBodyToClaudeResponse(c *gin.Context, resp *http.Response, body []byte) (*http.Response, *relaymodel.ErrorWithStatusCode) {
+	var chat chatTextResponse
+	if err := json.Unmarshal(body, &chat); err == nil && len(chat.Choices) > 0 {
+		answer := chatResponseToClaude(c, &chat)
+		chat.Usage.RestateFromTotal()
+		chat.Usage.NormalizeCachedTokens()
+		chat.Usage.NormalizeCacheWriteTokens()
+		answer.Usage = PresentConvertedClaudeUsage(c, &chat.Usage, chat.Model)
+		return MarshalClaudeHTTPResponse(resp, answer)
 	}
 
-	// 3) No answer: report the stated error, or return the original payload
+	// No answer: report the stated error, or return the original payload
 	SetConvertedClaudeUsage(c, nil)
 	if failure := ReportedFailure(body); failure != nil {
 		return nil, failure
@@ -104,12 +110,8 @@ func SetConvertedClaudeUsage(c *gin.Context, usage *relaymodel.Usage) {
 // Parameters: c is the request context (may be nil) and upstreamModel the model
 // the upstream echoed. Returns: the model name used to interpret cache buckets.
 func ConvertedClaudeUsageModel(c *gin.Context, upstreamModel string) string {
-	if c != nil {
-		if raw, ok := c.Get(ctxkey.Meta); ok {
-			if requestMeta, valid := raw.(*meta.Meta); valid && requestMeta != nil && requestMeta.ActualModelName != "" {
-				return requestMeta.ActualModelName
-			}
-		}
+	if requestMeta := contextMeta(c); requestMeta != nil && requestMeta.ActualModelName != "" {
+		return requestMeta.ActualModelName
 	}
 	return upstreamModel
 }
@@ -168,55 +170,32 @@ func responseAPIUsageToUsage(r *responseAPIUsage) *relaymodel.Usage {
 // turn requests tools. Usage is filled by the caller through
 // PresentConvertedClaudeUsage.
 func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymodel.ClaudeResponse {
-	out := relaymodel.ClaudeResponse{
-		ID:      ClaudeMessageID(r.Id),
-		Type:    "message",
-		Role:    "assistant",
-		Model:   r.Model,
-		Content: []relaymodel.ClaudeContent{},
-	}
+	out := NewClaudeAnswer(r.Id, r.Model)
 
-	ids := NewClaudeToolIDAllocator()
-	refused := false
 	for _, item := range r.Output {
 		switch item.Type {
 		case "message":
 			if strings.EqualFold(item.Role, "assistant") {
 				for _, part := range item.Content {
-					refused = refused || part.Refusal != ""
-					if text := responseAPIContentText(part); text != "" {
-						out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: text})
-					}
+					out.Refused = out.Refused || part.Refusal != ""
+					out.AddText(responseAPIContentText(part))
 				}
 			}
 		case "reasoning":
 			for _, s := range item.Summary {
-				if s.Type == "summary_text" && s.Text != "" {
-					out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: s.Text})
+				if s.Type == "summary_text" {
+					out.AddThinking(s.Text)
 				}
 			}
 			for _, part := range item.Content {
-				if part.Type == "reasoning_text" && part.Text != "" {
-					out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: part.Text})
+				if part.Type == "reasoning_text" {
+					out.AddThinking(part.Text)
 				}
 			}
 		case "mcp_list_tools", "mcp_call", "mcp_approval_request":
-			if text := item.mcpText(); text != "" {
-				out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: text})
-			}
+			out.AddText(item.mcpText())
 		case "function_call":
-			// Restore any sanitized name so the client sees the original
-			// identifier it submitted.
-			callID := item.CallId
-			if callID == "" {
-				callID = item.Id
-			}
-			out.Content = append(out.Content, relaymodel.ClaudeContent{
-				Type:  claudeBlockToolUse,
-				ID:    ids.Allocate(callID),
-				Name:  toolnamesafe.RestoreToolName(c, item.Name),
-				Input: ClaudeToolInput(c, item.Name, item.Arguments),
-			})
+			out.AddToolUse(c, cmp.Or(item.CallId, item.Id), item.Name, item.Arguments, nil)
 		}
 	}
 
@@ -224,9 +203,7 @@ func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymo
 	if r.IncompleteDetails != nil {
 		incompleteReason = r.IncompleteDetails.Reason
 	}
-	out.StopReason = ClaudeStopReasonOfRefusal(
-		FinalizeClaudeStopReason(ClaudeStopReasonFromResponseStatus(r.Status, incompleteReason), ClaudeContentHasToolUse(out.Content)), refused)
-	return out
+	return out.Finish(ClaudeStopReasonFromResponseStatus(r.Status, incompleteReason))
 }
 
 // responseAPIContentText returns the client-visible text of a Responses message part.
@@ -251,63 +228,35 @@ func responseAPIContentText(content responseAPIContent) string {
 // to a tool_use block with a valid unique id and an object input. Usage is
 // filled by the caller through PresentConvertedClaudeUsage.
 func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.ClaudeResponse {
-	out := relaymodel.ClaudeResponse{
-		ID:      ClaudeMessageID(r.Id),
-		Type:    "message",
-		Role:    "assistant",
-		Model:   r.Model,
-		Content: []relaymodel.ClaudeContent{},
-	}
+	out := NewClaudeAnswer(r.Id, r.Model)
 
-	ids := NewClaudeToolIDAllocator()
-	stopReason, refused := "", false
+	stopReason := ""
 	for _, choice := range r.Choices {
-		if thinking := ChatMessageThinking(choice.Message); thinking != "" {
-			out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: thinking})
-		}
-
+		out.AddThinking(ChatMessageThinking(choice.Message))
 		choiceStart := len(out.Content)
 
 		if blocks, native := claudeGoogleTextBlocks(choice.Message); native {
 			out.Content = append(out.Content, blocks...)
-		} else if choice.Message.Content != nil {
+		} else {
 			switch content := choice.Message.Content.(type) {
 			case string:
-				if content != "" {
-					out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: content})
-				}
+				out.AddText(content)
 			case []relaymodel.MessageContent:
 				for _, part := range content {
-					if part.Type == "text" && part.Text != nil && *part.Text != "" {
-						out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: *part.Text})
+					if part.Type == "text" && part.Text != nil {
+						out.AddText(*part.Text)
 					}
 				}
 			}
 		}
-
-		if choice.Message.Refusal != "" {
-			refused = true
-			out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: string(choice.Message.Refusal)})
-		}
-
-		// Tool calls -> tool_use blocks; restore any sanitized name so the
-		// client sees the original identifier it submitted.
-		if len(choice.Message.ToolCalls) > 0 {
-			toolnamesafe.RestoreToolCallNames(c, choice.Message.ToolCalls)
-			for _, tc := range choice.Message.ToolCalls {
-				name := ""
-				var args any
-				if tc.Function != nil {
-					name, args = tc.Function.Name, tc.Function.Arguments
-				}
-				out.Content = append(out.Content, relaymodel.ClaudeContent{
-					Type:         claudeBlockToolUse,
-					ID:           ids.Allocate(tc.Id),
-					Name:         name,
-					Input:        ClaudeToolInput(c, name, args),
-					ExtraContent: tc.ExtraContent,
-				})
+		out.Refused = out.Refused || choice.Message.Refusal != ""
+		out.AddText(string(choice.Message.Refusal))
+		for _, call := range choice.Message.ToolCalls {
+			function := call.Function
+			if function == nil {
+				function = &relaymodel.Function{}
 			}
+			out.AddToolUse(c, call.Id, function.Name, function.Arguments, call.ExtraContent)
 		}
 
 		copy(out.Content[choiceStart:], claudePositionedBlocks(out.Content[choiceStart:]))
@@ -317,8 +266,7 @@ func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.Claude
 		}
 	}
 
-	out.StopReason = ClaudeStopReasonOfRefusal(FinalizeClaudeStopReason(stopReason, ClaudeContentHasToolUse(out.Content)), refused)
-	return out
+	return out.Finish(stopReason)
 }
 
 // claudePositionedBlocks restores one choice's text/tool order only for a complete gateway position permutation.
@@ -398,11 +346,11 @@ func ConvertOpenAIStreamToClaudeSSE(c *gin.Context, resp *http.Response, promptT
 			}
 			payload = strings.TrimSpace(string(payloadBytes))
 		} else {
-			lineText := line.Text()
-			if !strings.HasPrefix(lineText, "data:") {
+			data, isData := strings.CutPrefix(line.Text(), "data:")
+			if !isData {
 				continue
 			}
-			payload = strings.TrimSpace(strings.TrimPrefix(lineText, "data:"))
+			payload = strings.TrimSpace(data)
 		}
 		if payload == "[DONE]" {
 			upstreamDone = true

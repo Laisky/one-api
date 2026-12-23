@@ -154,10 +154,11 @@ func bufferedStreamAnswer(c *gin.Context, resp *http.Response, logger glog.Logge
 		zap.String("content_type", resp.Header.Get("Content-Type")), zap.Int("status_code", resp.StatusCode),
 		zap.Int("body_bytes", len(body)), zap.Bool("body_logging_suppressed", true))
 	var answer SlimTextResponse
-	if err := json.Unmarshal(body, &answer); err == nil && answer.Error != nil && answer.Error.Type != "" {
-		failure := &model.ErrorWithStatusCode{Error: *answer.Error, StatusCode: resp.StatusCode}
-		failure.FromUpstream = true
-		return failure
+	if json.Unmarshal(body, &answer) == nil {
+		if failure := statedError(answer.Error, resp.StatusCode); failure != nil {
+			failure.FromUpstream = true
+			return failure
+		}
 	}
 	return UpstreamErrorWrapper(errors.Errorf("unexpected non-streaming response with %d bytes", len(body)),
 		"unexpected_response_format", resp.StatusCode)
