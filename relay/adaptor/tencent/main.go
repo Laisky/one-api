@@ -34,10 +34,7 @@ func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) *EmbeddingReque
 // refusal reports a failure that Tencent describes in its answer. Parameters: status is
 // the HTTP status of the answer, and code and message are Tencent's. Returns: the error.
 func refusal(status int, code, message string) *model.ErrorWithStatusCode {
-	return &model.ErrorWithStatusCode{
-		Error:      model.Error{Message: message, Code: code, RawError: errors.New(message)},
-		StatusCode: status,
-	}
+	return model.NewUpstreamError(status, message, "", code)
 }
 
 // EmbeddingHandler converts a Hunyuan embedding answer. Parameters: c is the request

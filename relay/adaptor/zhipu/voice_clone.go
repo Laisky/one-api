@@ -49,15 +49,7 @@ func (a *Adaptor) DoVoiceCloneResponse(c *gin.Context, resp *http.Response, _ *m
 	if len(body) > 0 {
 		if unmarshalErr := json.Unmarshal(body, &maybeError); unmarshalErr == nil {
 			if maybeError.Error != nil && maybeError.Error.Message != "" {
-				return nil, &model.ErrorWithStatusCode{
-					Error: model.Error{
-						Message:  maybeError.Error.Message,
-						Type:     model.ErrorTypeZhipu,
-						Code:     maybeError.Error.Code,
-						RawError: errors.New(maybeError.Error.Message),
-					},
-					StatusCode: resp.StatusCode,
-				}
+				return nil, model.NewUpstreamError(resp.StatusCode, maybeError.Error.Message, model.ErrorTypeZhipu, maybeError.Error.Code)
 			}
 		}
 	}

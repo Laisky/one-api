@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/conv"
@@ -112,14 +111,7 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 		return failed, nil
 	}
 	if cozeResponse.Code != 0 {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  cozeResponse.Msg,
-				Code:     cozeResponse.Code,
-				RawError: errors.New(cozeResponse.Msg),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return model.NewUpstreamError(resp.StatusCode, cozeResponse.Msg, "", cozeResponse.Code), nil
 	}
 	fullTextResponse := ResponseCoze2OpenAI(c, &cozeResponse)
 	fullTextResponse.Model = modelName

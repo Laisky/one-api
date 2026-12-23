@@ -95,7 +95,10 @@ func unansweredStream(c *gin.Context, meta *metalib.Meta, resp *http.Response) *
 		gmw.GetLogger(c).Debug("close the provider stream without an answer", zap.Error(err))
 	}
 	if opening.reported == nil {
-		opening.reported = openai_compatible.ReportedFailure(opening.head) // a buffered error answer
+		// A document instead of a stream is often an error in the provider's own format.
+		if stated := relayErrorFromUpstreamBody(resp, opening.head, nil); stated.Code != codeBadResponseStatus {
+			stated.StatusCode, opening.reported = http.StatusBadGateway, stated
+		}
 	}
 	if opening.reported != nil {
 		return opening.reported

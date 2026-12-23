@@ -208,15 +208,7 @@ func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *
 		return failed, nil
 	}
 	if !zhipuResponse.Success {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  zhipuResponse.Msg,
-				Type:     model.ErrorTypeZhipu,
-				Code:     zhipuResponse.Code,
-				RawError: errors.New(zhipuResponse.Msg),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return model.NewUpstreamError(resp.StatusCode, zhipuResponse.Msg, model.ErrorTypeZhipu, zhipuResponse.Code), nil
 	}
 	fullTextResponse := responseZhipu2OpenAI(&zhipuResponse)
 	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "chatglm")

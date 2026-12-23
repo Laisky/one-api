@@ -518,15 +518,7 @@ func EmbeddingHandler(c *gin.Context, resp *http.Response, promptTokens int) (*m
 		return failure, nil
 	}
 	if answer.Error != nil {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  answer.Error.Message,
-				Type:     model.ErrorTypeGemini,
-				Code:     answer.Error.Code,
-				RawError: errors.New(answer.Error.Message),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return model.NewUpstreamError(resp.StatusCode, answer.Error.Message, model.ErrorTypeGemini, answer.Error.Code), nil
 	}
 	response := embeddingResponseGemini2OpenAI(&answer, promptTokens, embeddingPromptTokensDetailsFromContext(c))
 	return writeGeminiAnswer(c, resp.StatusCode, response, &response.Usage)

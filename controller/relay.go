@@ -482,6 +482,11 @@ func Relay(c *gin.Context) {
 			bizErr.StatusCode = http.StatusServiceUnavailable
 			bizErr.Error.Code = "model_pricing_not_configured"
 		}
+		if bizErr.StatusCode < http.StatusBadRequest {
+			// The provider stated its failure inside a success answer, which a client
+			// would read as an empty completion.
+			bizErr.StatusCode = http.StatusBadGateway
+		}
 		if bizErr.StatusCode == http.StatusTooManyRequests {
 			// Provide more specific messaging for 429 errors after exhausting retries
 			if len(failedChannels) > 1 {

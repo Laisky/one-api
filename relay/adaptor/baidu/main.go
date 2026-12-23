@@ -188,15 +188,7 @@ func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusC
 // refusal reports a failure that Baidu describes in its answer. Parameters: status is the
 // HTTP status of the answer and failure Baidu's fields. Returns: the error.
 func refusal(status int, failure Error) *model.ErrorWithStatusCode {
-	return &model.ErrorWithStatusCode{
-		Error: model.Error{
-			Message:  failure.ErrorMsg,
-			Type:     model.ErrorTypeBaidu,
-			Code:     failure.ErrorCode,
-			RawError: errors.New(failure.ErrorMsg),
-		},
-		StatusCode: status,
-	}
+	return model.NewUpstreamError(status, failure.ErrorMsg, model.ErrorTypeBaidu, failure.ErrorCode)
 }
 
 // Handler converts a buffered Qianfan V1 answer to a chat completion. Parameters: c is the

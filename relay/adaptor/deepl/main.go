@@ -100,14 +100,7 @@ func Handler(c *gin.Context, resp *http.Response, modelName string) *model.Error
 		return failed
 	}
 	if deeplResponse.Message != "" {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  deeplResponse.Message,
-				Code:     "deepl_error",
-				RawError: errors.New(deeplResponse.Message),
-			},
-			StatusCode: resp.StatusCode,
-		}
+		return model.NewUpstreamError(resp.StatusCode, deeplResponse.Message, "", "deepl_error")
 	}
 	fullTextResponse := ResponseDeepL2OpenAI(&deeplResponse)
 	fullTextResponse.Model = modelName

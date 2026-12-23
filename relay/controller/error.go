@@ -13,6 +13,9 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
+// codeBadResponseStatus is the code of a provider answer in which no error was recognized.
+const codeBadResponseStatus = "bad_response_status_code"
+
 // RelayErrorHandler parses an upstream error response into the unified error
 // model. Only parsed provider fields (message, type, code, param) reach the
 // client. A body that cannot be read, is empty, exceeds
@@ -114,7 +117,7 @@ func relayErrorFromUpstreamBody(resp *http.Response, body []byte, readErr error)
 		StatusCode: status,
 		Error: model.Error{
 			Type:         model.ErrorTypeUpstream,
-			Code:         "bad_response_status_code",
+			Code:         codeBadResponseStatus,
 			Param:        strconv.Itoa(status),
 			FromUpstream: true,
 			RawError:     errors.Errorf("bad response %d", status),
@@ -181,9 +184,12 @@ func relayErrorFromUpstreamBody(resp *http.Response, body []byte, readErr error)
 		errResponse.Error.Code == nil && errResponse.Code == nil {
 		result.Code = errResponse.Listed.Code
 	}
-	if result.Message == "" {
+	switch {
+	case result.Message == "":
 		result.Message = model.UnrecognizedUpstreamErrorMessage(status, contentType, len(body), false)
 		result.RawError = errors.Errorf("upstream HTTP %d error body has no recognizable message", status)
+	case status/100 == 2 && result.Code == codeBadResponseStatus:
+		result.Code = "provider_reported_failure" // the status itself states a success
 	}
 	return result
 }

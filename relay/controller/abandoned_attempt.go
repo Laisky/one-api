@@ -60,11 +60,11 @@ func RecordAttemptFailure(c *gin.Context, failure *relaymodel.ErrorWithStatusCod
 	}
 	switch {
 	case failure.Code == "unexpected_response_format",
-		failure.Code == "bad_response_status_code" && failure.StatusCode/100 == 2:
+		failure.Code == codeBadResponseStatus && failure.StatusCode/100 == 2:
 		// The provider's success answer was no error report; it was not readable.
 	case rejectsGeneratedOutput(&failure.Error):
 		c.Set(attemptVerdictKey, attemptOutputRejected)
-	case failure.Code == "bad_response_status_code" && intermediaryStatus(failure.StatusCode):
+	case failure.Code == codeBadResponseStatus && intermediaryStatus(failure.StatusCode):
 		// The error handler found no provider error in the body.
 		c.Set(attemptVerdictKey, attemptAnswerLost)
 	default:

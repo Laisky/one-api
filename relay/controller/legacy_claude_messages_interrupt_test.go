@@ -113,15 +113,15 @@ func TestLegacyClaudeStreamInterruptionContract(t *testing.T) {
 // TestLegacyClaudeStreamJSONErrorBody answers a Claude Messages stream
 // request with a 200 JSON error body, which parses into no stream chunk. The
 // client must not receive an empty but well-formed message, the controller
-// must get an error result, and the provider estimate must not be settled as
-// a successful request.
+// must get an error result that repeats the provider's reason, and the provider
+// estimate must not be settled as a successful request.
 func TestLegacyClaudeStreamJSONErrorBody(t *testing.T) {
 	for _, tc := range []struct {
-		fixture, body string
+		fixture, body, reason string
 	}{
-		{fixture: "baidu", body: `{"error_code":336003,"error_msg":"invalid argument"}`},
-		{fixture: "coze", body: `{"code":4000,"msg":"bot not found"}`},
-		{fixture: "aiproxy_library", body: `{"success":false,"errCode":1001,"message":"library not found"}`},
+		{fixture: "baidu", body: `{"error_code":336003,"error_msg":"invalid argument"}`, reason: "invalid argument"},
+		{fixture: "coze", body: `{"code":4000,"msg":"bot not found"}`, reason: "bot not found"},
+		{fixture: "aiproxy_library", body: `{"success":false,"errCode":1001,"message":"library not found"}`, reason: "library not found"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			fx := legacyClaudeFixtureNamed(t, tc.fixture)
@@ -135,7 +135,9 @@ func TestLegacyClaudeStreamJSONErrorBody(t *testing.T) {
 			}
 			claude := runLegacyClaudeFixture(t, fx, "messages", true)
 			require.NotNil(t, claude.apiErr, "a JSON error body must not be reported as success")
-			require.Equal(t, "unusable_upstream_response", claude.apiErr.Error.Code)
+			require.Equal(t, http.StatusBadGateway, claude.apiErr.StatusCode)
+			require.Equal(t, tc.reason, claude.apiErr.Error.Message)
+			require.True(t, claude.apiErr.FromUpstream, "a stated failure is no paid work")
 			require.Empty(t, claude.writer.Body.String(), "the stream must not open, so that the client can get an error status")
 			require.Zero(t, claude.consume, "no consume log may settle a failed request as success")
 			t.Logf("charge=%d log=%d cost=%d", claude.charge, claude.logQuota, claude.costQuota)

@@ -151,10 +151,7 @@ func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) *EmbeddingReque
 // refusal reports a failure that Ollama describes in its answer. Parameters: status is the
 // HTTP status of the answer and message Ollama's text. Returns: the error.
 func refusal(status int, message string) *model.ErrorWithStatusCode {
-	return &model.ErrorWithStatusCode{
-		Error:      model.Error{Message: message, Type: model.ErrorTypeOllama, Code: "ollama_error", RawError: errors.New(message)},
-		StatusCode: status,
-	}
+	return model.NewUpstreamError(status, message, model.ErrorTypeOllama, "ollama_error")
 }
 
 // EmbeddingHandler converts an Ollama embedding answer. Parameters: c is the request
