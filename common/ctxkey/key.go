@@ -153,14 +153,6 @@ const (
 	// Set by: adaptors that parse image outputs (e.g., Gemini inlineData).
 	// Read in: controllers to apply per-image billing for image-capable models.
 	OutputImageCount = "output_image_count"
-	// OutputVideoSeconds stores the total output video duration in seconds for billing.
-	// Set by: adaptors that parse video generation outputs.
-	// Read in: controllers to apply per-second video billing.
-	OutputVideoSeconds = "output_video_seconds"
-	// OutputVideoResolution stores the output video resolution string (e.g., "1920x1080") for pricing multipliers.
-	// Set by: adaptors that parse video generation outputs.
-	// Read in: controllers to apply resolution-based video pricing multipliers.
-	OutputVideoResolution = "output_video_resolution"
 
 	// WebSearchCallCount stores the number of OpenAI web search tool invocations observed in the upstream
 	// response. Set by adaptors after parsing provider responses and consumed during billing adjustments.

@@ -227,7 +227,6 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			return execErr
 		}
 		applyOutputImageCharges(c, &usage, meta)
-		applyOutputVideoCharges(c, &usage, meta)
 		tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
 		recordMCPSummary(c, mcpSummary)
 
@@ -435,7 +434,6 @@ func RelayTextHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if !imageChargedBeforeFinalization {
 		applyOutputImageCharges(c, &usage, meta)
 	}
-	applyOutputVideoCharges(c, &usage, meta)
 	dropTokenBilledAdvisorCalls(c, channelRecord)
 	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
 

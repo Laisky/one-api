@@ -356,7 +356,6 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	commitNativeResponseState(c, meta)
 
 	applyOutputImageCharges(c, &usage, meta)
-	applyOutputVideoCharges(c, &usage, meta)
 	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
 
 	// post-consume quota

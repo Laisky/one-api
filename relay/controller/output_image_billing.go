@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/Laisky/errors/v2"
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -15,47 +16,42 @@ import (
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
+	quotautil "github.com/Laisky/one-api/relay/quota"
 )
 
-// getOutputImageCount reads the output image count stored on the Gin context.
-// Parameters: c is the Gin context for the current request.
-// Returns: the parsed image count, or 0 if none is recorded.
-func getOutputImageCount(c *gin.Context) int {
-	if c == nil {
-		return 0
-	}
-	raw, ok := c.Get(ctxkey.OutputImageCount)
-	if !ok {
-		return 0
-	}
-	switch v := raw.(type) {
-	case int:
-		return max(v, 0)
-	case int64:
-		if v > 0 {
-			return int(v)
-		}
-	case float64:
-		if v > 0 {
-			return int(v)
-		}
-	}
-	return 0
+// outputBillingContext is what pricing generated media needs beside the receipt: the
+// attempt's price sources without a usage, and the price factor. A media charge uses
+// Billed.Ratio, while quota.Compute combines the parts of ComputeInput itself.
+type outputBillingContext struct {
+	quotautil.ComputeInput
+	Billed       billedGroup
+	PromptTokens int
+	Logger       glog.Logger
 }
 
-// getChannelModelPricingFromContext extracts channel-scoped model ratios and pricing configs from context.
-// Parameters: c is the Gin context for the current request.
-// Returns: the model ratio overrides map and model pricing config map (either may be nil).
+// outputBillingContextFromRequest collects the prices of an attempt's generated media.
+// Parameters: c holds the channel and meta identifies the attempt. Returns: the context,
+// and false when the channel has no pricing adaptor.
+func outputBillingContextFromRequest(c *gin.Context, meta *metalib.Meta) (outputBillingContext, bool) {
+	lg := gmw.GetLogger(c)
+	input, billed := priceSources(c, meta, meta.ActualModelName)
+	if input.PricingAdaptor == nil {
+		lg.Warn("output media was not charged: the channel has no pricing adaptor",
+			zap.String("model", meta.ActualModelName),
+			zap.Int("channel_type", meta.ChannelType),
+			zap.Int("api_type", meta.APIType),
+		)
+		return outputBillingContext{}, false
+	}
+	input.ServiceTier = meta.ServiceTier // prices a receipt without a tier
+	return outputBillingContext{ComputeInput: input, Billed: billed, PromptTokens: meta.PromptTokens, Logger: lg}, true
+}
+
+// getChannelModelPricingFromContext returns the channel's own model ratios and price
+// configurations, both nil without a selected channel. Parameters: c holds the channel.
 func getChannelModelPricingFromContext(c *gin.Context) (map[string]float64, map[string]model.ModelConfigLocal) {
-	if c == nil {
-		return nil, nil
-	}
-	raw, ok := c.Get(ctxkey.ChannelModel)
-	if !ok {
-		return nil, nil
-	}
-	channel, ok := raw.(*model.Channel)
-	if !ok || channel == nil {
+	channel := claudeChannelRecord(c)
+	if channel == nil {
 		return nil, nil
 	}
 	ctx := gmw.Ctx(c)
@@ -73,8 +69,8 @@ func applyOutputImageCharges(c *gin.Context, usagePtr **relaymodel.Usage, meta *
 		return
 	}
 
-	imageCount := getOutputImageCount(c)
-	if imageCount == 0 {
+	imageCount := c.GetInt(ctxkey.OutputImageCount)
+	if imageCount <= 0 {
 		return
 	}
 
@@ -88,7 +84,7 @@ func applyOutputImageCharges(c *gin.Context, usagePtr **relaymodel.Usage, meta *
 		*usagePtr = usage
 	}
 
-	if billingCtx.GroupRatio <= 0 {
+	if billingCtx.Billed.Ratio <= 0 {
 		billingCtx.Logger.Debug("output image billing skipped for a free group",
 			zap.String("model", billingCtx.ModelName), zap.Int("image_count", imageCount))
 		return
@@ -96,17 +92,11 @@ func applyOutputImageCharges(c *gin.Context, usagePtr **relaymodel.Usage, meta *
 
 	tariff, priced := billingCtx.outputImageTariff(meta)
 	if !priced {
-		billingCtx.chargeUnpricedOutput(usage, unpricedOutput{
-			Media:            "image",
-			ReportedTokens:   usage.CandidateImageTokens,
-			PlausibleTokens:  plausibleOutputTokens(float64(imageCount), maxOutputImageTokens),
-			UnreportedReason: outputImageTokensUnreportedReason,
-			UnpricedReason:   outputImageUnpricedReason,
-		})
+		billingCtx.chargeUnpricedImages(usage, imageCount)
 		return
 	}
 
-	groupRatio := billingCtx.GroupRatio
+	groupRatio := billingCtx.Billed.Ratio
 	imageQuota, err := calculateImageBaseQuota(tariff.UnitUsd, 0, tariff.Tier, groupRatio, imageCount)
 	if err != nil {
 		// The provider's own image count cannot reach this range in a real

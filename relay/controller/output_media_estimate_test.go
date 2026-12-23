@@ -44,13 +44,12 @@ func outputMediaRequest(t *testing.T, channel int, actual string, group float64,
 		APIType: channeltype.ToAPIType(channel), StartTime: time.Now().UTC()}, logs
 }
 
-// settleOutputMedia applies the image and video charges and prices the receipt as
+// settleOutputMedia applies the image charges and prices the receipt as
 // settlement does. Parameters: c and meta come from outputMediaRequest, group is the
 // group ratio and usage the provider's receipt, which is updated. Returns: the quota.
 func settleOutputMedia(t *testing.T, c *gin.Context, meta *metalib.Meta, group float64, usage *relaymodel.Usage) int64 {
 	t.Helper()
 	applyOutputImageCharges(c, &usage, meta)
-	applyOutputVideoCharges(c, &usage, meta)
 	ratios, configs := getChannelModelPricingFromContext(c)
 	channel, ok := c.MustGet(ctxkey.ChannelModel).(*dbmodel.Channel)
 	require.True(t, ok)
@@ -171,58 +170,14 @@ func TestOutputImageChannelBlockWithoutPrice(t *testing.T) {
 	require.Equal(t, 1, logs.FilterLevelExact(zapcore.WarnLevel).Len())
 }
 
-// TestOutputVideoWithoutExactPrice verifies that video of a chat answer costs the
-// dearest resolution when the provider reports an unknown one, and output tokens when
-// the model has no price per second.
-func TestOutputVideoWithoutExactPrice(t *testing.T) {
-	const custom = "operator-video-model"
-	perSecond := &dbmodel.ModelConfigLocal{Ratio: 2, CompletionRatio: 4, Video: &dbmodel.VideoPricingLocal{PerSecondUsd: 0.1, BaseResolution: "720p",
-		ResolutionMultipliers: map[string]float64{"1080p": 2, "4k": 5}}}
-	tokens := &dbmodel.ModelConfigLocal{Ratio: 2, CompletionRatio: 4}
-	const textQuota = 100*2 + 10*2*4
-	for _, tc := range []struct {
-		name, actual, resolution string
-		channel                  int
-		group, seconds           float64
-		local                    *dbmodel.ModelConfigLocal
-		want                     int64
-		reason, estimate         string
-	}{
-		{name: "known resolution", actual: custom, resolution: "1920x1080", group: 1, seconds: 4, local: perSecond, want: textQuota + 400000},
-		{name: "resolution not reported", actual: custom, group: 1, seconds: 4, local: perSecond, want: textQuota + 200000},
-		{name: "unknown resolution", actual: custom, resolution: "1440p", group: 1, seconds: 4, local: perSecond, want: textQuota + 1000000, reason: "video_resolution_not_in_price_table"},
-		{name: "unknown resolution in a free group", actual: custom, resolution: "1440p", seconds: 4, local: perSecond},
-		{name: "channel block without a price", actual: "sora-2", group: 1, seconds: 4,
-			local: &dbmodel.ModelConfigLocal{Ratio: 2, CompletionRatio: 4, Video: &dbmodel.VideoPricingLocal{BaseResolution: "720p", ResolutionMultipliers: map[string]float64{"1080p": 2}}},
-			want:  textQuota + 200000},
-		{name: "no price per second", actual: custom, group: 1, seconds: 2.5, local: tokens, want: 100*2 + 14480*2*4, reason: "output_video_tokens_not_reported"},
-		{name: "no price at all", channel: channeltype.Replicate, actual: "black-forest-labs/flux-1.1-pro", group: 1, seconds: 4, estimate: "output_video_unpriced_retained_reservation"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, meta, logs := outputMediaRequest(t, max(tc.channel, channeltype.OpenAI), tc.actual, tc.group, tc.local)
-			c.Set(ctxkey.OutputVideoSeconds, tc.seconds)
-			c.Set(ctxkey.OutputVideoResolution, tc.resolution)
-			usage := &relaymodel.Usage{PromptTokens: 100, CompletionTokens: 10}
-			require.Equal(t, tc.want, settleOutputMedia(t, c, meta, tc.group, usage))
-			require.Equal(t, tc.reason, usage.BillingUpperBoundReason)
-			require.Equal(t, tc.estimate, usage.BillingEstimateReason)
-			require.Equal(t, tc.reason != "" || tc.estimate != "", logs.FilterLevelExact(zapcore.WarnLevel).Len() > 0, "warnings: %v", logs.All())
-		})
-	}
-}
-
-// TestOutputMediaImplausibleCounts verifies that a malformed provider count can neither
+// TestOutputMediaImplausibleCount verifies that a malformed provider count can neither
 // overflow the charge nor turn it negative.
-func TestOutputMediaImplausibleCounts(t *testing.T) {
-	for _, seconds := range []float64{math.Inf(1), math.MaxFloat64, 1e300} {
-		c, meta, _ := outputMediaRequest(t, channeltype.OpenAI, "operator-video-model", 1, &dbmodel.ModelConfigLocal{Ratio: 2, CompletionRatio: 4})
-		c.Set(ctxkey.OutputVideoSeconds, seconds)
-		c.Set(ctxkey.OutputImageCount, math.MaxInt)
-		usage := &relaymodel.Usage{PromptTokens: 100, CompletionTokens: 10}
-		applyOutputImageCharges(c, &usage, meta)
-		applyOutputVideoCharges(c, &usage, meta)
-		require.Positive(t, usage.ToolsCost, "seconds %v", seconds)
-	}
+func TestOutputMediaImplausibleCount(t *testing.T) {
+	c, meta, _ := outputMediaRequest(t, channeltype.OpenAI, "operator-image-model", 1, &dbmodel.ModelConfigLocal{Ratio: 2, CompletionRatio: 4})
+	c.Set(ctxkey.OutputImageCount, math.MaxInt)
+	usage := &relaymodel.Usage{PromptTokens: 100, CompletionTokens: 10}
+	applyOutputImageCharges(c, &usage, meta)
+	require.Positive(t, usage.ToolsCost)
 }
 
 // TestValidateOutputMediaTariff verifies that a request for images or video is refused

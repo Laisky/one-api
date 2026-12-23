@@ -2,11 +2,8 @@ package controller
 
 import (
 	"context"
-	"math"
 	"net/http/httptest"
-	"sort"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -15,11 +12,9 @@ import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
-	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
 const testImageDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
@@ -48,139 +43,8 @@ func newTestGinContext(t *testing.T) *gin.Context {
 	return c
 }
 
-// firstOpenAIModelWithVideoPricing returns a deterministic OpenAI model that has video pricing metadata.
-// Parameters: t is the test handle.
-// Returns: the model name with video pricing metadata.
-func firstOpenAIModelWithVideoPricing(t *testing.T) string {
-	t.Helper()
-
-	defaults := (&openai.Adaptor{}).GetDefaultModelPricing()
-	models := make([]string, 0, len(defaults))
-	for modelName, cfg := range defaults {
-		if cfg.Video != nil && cfg.Video.HasData() {
-			models = append(models, modelName)
-		}
-	}
-	sort.Strings(models)
-	require.NotEmpty(t, models, "expected at least one OpenAI model with video pricing")
-	return models[0]
-}
-
-// TestApplyOutputVideoCharges_ResolutionMultiplier verifies video output billing with resolution multipliers.
-func TestApplyOutputVideoCharges_ResolutionMultiplier(t *testing.T) {
-	modelName := "media-test-model"
-	channel := buildTestChannelWithMediaPricing(t, modelName, model.ModelConfigLocal{
-		Video: &model.VideoPricingLocal{
-			PerSecondUsd:   0.1,
-			BaseResolution: "1280x720",
-			ResolutionMultipliers: map[string]float64{
-				"1920x1080": 2.0,
-			},
-		},
-	})
-
-	c := newTestGinContext(t)
-	c.Set(ctxkey.ChannelRatio, 1.0)
-	c.Set(ctxkey.OutputVideoSeconds, 4.0)
-	c.Set(ctxkey.OutputVideoResolution, "1920x1080")
-	c.Set(ctxkey.ChannelModel, channel)
-
-	meta := &metalib.Meta{
-		ActualModelName: modelName,
-		ChannelType:     channeltype.OpenAI,
-		APIType:         apitype.OpenAI,
-	}
-	usage := &relaymodel.Usage{}
-
-	applyOutputVideoCharges(c, &usage, meta)
-
-	expected := int64(math.Ceil(0.1 * 2.0 * 4.0 * ratio.QuotaPerUsd))
-	require.Equal(t, expected, usage.ToolsCost)
-}
-
-// TestApplyOutputVideoCharges_TimeWindow verifies video per-second pricing uses the windowed video block.
-func TestApplyOutputVideoCharges_TimeWindow(t *testing.T) {
-	modelName := "media-test-window-model"
-	channel := buildTestChannelWithMediaPricing(t, modelName, model.ModelConfigLocal{
-		Video: &model.VideoPricingLocal{
-			PerSecondUsd:   0.1,
-			BaseResolution: "1280x720",
-			ResolutionMultipliers: map[string]float64{
-				"1920x1080": 2.0,
-			},
-		},
-		TimeWindows: []model.TimeWindowLocal{{
-			TimeZone: "UTC",
-			Ranges:   []model.ClockRangeLocal{{Start: "00:00", End: "00:00"}},
-			Overlay: model.ModelConfigLocal{
-				Video: &model.VideoPricingLocal{PerSecondUsd: 0.04},
-			},
-		}},
-	})
-
-	c := newTestGinContext(t)
-	c.Set(ctxkey.ChannelRatio, 1.0)
-	c.Set(ctxkey.OutputVideoSeconds, 4.0)
-	c.Set(ctxkey.OutputVideoResolution, "1920x1080")
-	c.Set(ctxkey.ChannelModel, channel)
-
-	meta := &metalib.Meta{
-		ActualModelName: modelName,
-		ChannelType:     channeltype.OpenAI,
-		APIType:         apitype.OpenAI,
-		StartTime:       time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC),
-	}
-	usage := &relaymodel.Usage{}
-
-	applyOutputVideoCharges(c, &usage, meta)
-
-	expected := int64(math.Ceil(0.04 * 2.0 * 4.0 * ratio.QuotaPerUsd))
-	require.Equal(t, expected, usage.ToolsCost)
-}
-
-// TestApplyOutputVideoCharges_ChannelConfigMissingVideoFallback verifies provider video defaults are used
-// when channel model config exists but omits video pricing metadata.
-func TestApplyOutputVideoCharges_ChannelConfigMissingVideoFallback(t *testing.T) {
-	modelName := firstOpenAIModelWithVideoPricing(t)
-	channel := buildTestChannelWithMediaPricing(t, modelName, model.ModelConfigLocal{
-		Audio: &model.AudioPricingLocal{
-			PromptRatio: 1.0,
-		},
-	})
-
-	videoPricing := pricing.GetVideoPricingWithThreeLayers(modelName, nil, &openai.Adaptor{})
-	require.NotNil(t, videoPricing, "expected provider video pricing")
-
-	resolution := videoPricing.BaseResolution
-	if resolution == "" {
-		resolution = "default"
-	}
-	seconds := 3.0
-	multiplier := videoPricing.EffectiveMultiplier(resolution)
-	if multiplier <= 0 {
-		multiplier = 1.0
-	}
-
-	c := newTestGinContext(t)
-	c.Set(ctxkey.ChannelRatio, 1.1)
-	c.Set(ctxkey.OutputVideoSeconds, seconds)
-	c.Set(ctxkey.OutputVideoResolution, resolution)
-	c.Set(ctxkey.ChannelModel, channel)
-
-	meta := &metalib.Meta{
-		ActualModelName: modelName,
-		ChannelType:     channeltype.OpenAI,
-		APIType:         apitype.OpenAI,
-	}
-	usage := &relaymodel.Usage{}
-
-	applyOutputVideoCharges(c, &usage, meta)
-
-	expected := int64(math.Ceil(videoPricing.PerSecondUsd * multiplier * seconds * ratio.QuotaPerUsd * 1.1))
-	require.Equal(t, expected, usage.ToolsCost)
-}
-
-// TestResponseAPIMixedMediaPromptAndOutputBilling verifies prompt tokens and mixed output billing.
+// TestResponseAPIMixedMediaPromptAndOutputBilling verifies the prompt tokens of an image
+// input and the charge for output images.
 func TestResponseAPIMixedMediaPromptAndOutputBilling(t *testing.T) {
 	modelName := "media-test-model"
 	req := &openai.ResponseAPIRequest{
@@ -210,20 +74,11 @@ func TestResponseAPIMixedMediaPromptAndOutputBilling(t *testing.T) {
 			DefaultSize:      "1024x1024",
 			DefaultQuality:   "standard",
 		},
-		Video: &model.VideoPricingLocal{
-			PerSecondUsd:   0.1,
-			BaseResolution: "1280x720",
-			ResolutionMultipliers: map[string]float64{
-				"1920x1080": 2.0,
-			},
-		},
 	})
 
 	c := newTestGinContext(t)
 	c.Set(ctxkey.ChannelRatio, 1.0)
 	c.Set(ctxkey.OutputImageCount, 2)
-	c.Set(ctxkey.OutputVideoSeconds, 4.0)
-	c.Set(ctxkey.OutputVideoResolution, "1920x1080")
 	c.Set(ctxkey.ChannelModel, channel)
 
 	meta := &metalib.Meta{
@@ -235,11 +90,6 @@ func TestResponseAPIMixedMediaPromptAndOutputBilling(t *testing.T) {
 	usage := &relaymodel.Usage{PromptTokens: promptTokens}
 
 	applyOutputImageCharges(c, &usage, meta)
-	applyOutputVideoCharges(c, &usage, meta)
 
-	imageQuota := mustImageBaseQuota(t, 0.02, 0, 1.0, 1.0, 2)
-	videoQuota := int64(math.Ceil(0.1 * 2.0 * 4.0 * ratio.QuotaPerUsd))
-	expected := imageQuota + videoQuota
-
-	require.Equal(t, expected, usage.ToolsCost)
+	require.Equal(t, mustImageBaseQuota(t, 0.02, 0, 1.0, 1.0, 2), usage.ToolsCost)
 }

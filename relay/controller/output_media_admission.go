@@ -7,9 +7,12 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/pricing"
 )
 
 // validateOutputMediaTariff refuses, before any reservation or provider call, a chat
@@ -28,7 +31,7 @@ func validateOutputMediaTariff(c *gin.Context, meta *metalib.Meta, modalities []
 		return nil
 	}
 	ctx, ok := outputBillingContextFromRequest(c, meta)
-	if !ok || ctx.GroupRatio <= 0 {
+	if !ok || ctx.Billed.Ratio <= 0 {
 		return nil
 	}
 	_, tokenPriced := ctx.outputTokenQuota(&relaymodel.Usage{}, 1)
@@ -42,6 +45,18 @@ func validateOutputMediaTariff(c *gin.Context, meta *metalib.Meta, modalities []
 	if video && ctx.outputVideoTariff() == nil {
 		return openai.ErrorWrapper(errors.Errorf("model %s has no price for generated video; configure one in the channel model_configs", ctx.ModelName),
 			"video_pricing_unavailable", http.StatusServiceUnavailable)
+	}
+	return nil
+}
+
+// outputVideoTariff returns the per-second price of generated video: the channel's, or
+// the provider's when the channel's block states no price, or nil without either.
+func (ctx outputBillingContext) outputVideoTariff() *adaptor.VideoPricingConfig {
+	for _, configs := range []map[string]model.ModelConfigLocal{ctx.ChannelModelConfigs, nil} {
+		cfg, _ := pricing.ResolveModelConfig(ctx.ModelName, configs, ctx.PricingAdaptor, ctx.RequestTime)
+		if cfg.Video != nil && cfg.Video.PerSecondUsd > 0 {
+			return cfg.Video
+		}
 	}
 	return nil
 }
