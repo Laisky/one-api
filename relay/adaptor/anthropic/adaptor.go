@@ -122,11 +122,9 @@ func (a *Adaptor) ConvertImageRequest(_ *gin.Context, request *model.ImageReques
 	return request, nil
 }
 
-// ConvertClaudeRequest implements direct pass-through for Claude Messages API requests.
-// Instead of converting the request format, this method:
-// 1. Parses the request for billing/token counting purposes
-// 2. Sets flags to use the original request body directly for upstream calls
-// 3. Ensures maximum compatibility with Anthropic's API by avoiding conversion artifacts
+// ConvertClaudeRequest checks a native request and selects the direct pass-through of its
+// original body. Parameters: c receives the flags of the pass-through and request is the
+// decoded request. Returns: request itself, or a validation error.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
@@ -140,10 +138,7 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 	c.Set(ctxkey.ClaudeToolSearchEnabled, hasClaudeToolSearchTools(request))
 	c.Set(ctxkey.ClaudeThinkingBindingControlsEnabled, hasClaudeThinkingBindingControls(request.Thinking))
 
-	// Still parse the request for billing purposes, but we won't use the converted result
-	// The original request body will be forwarded directly for better compatibility
-	_, err := ConvertClaudeRequest(c, *request)
-	if err != nil {
+	if err := ValidateClaudeRequest(request); err != nil {
 		return nil, errors.Wrap(err, "convert Claude request for billing")
 	}
 

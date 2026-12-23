@@ -75,7 +75,8 @@ func prepareClaudeChatControls(c *gin.Context, request model.GeneralOpenAIReques
 			}
 		}
 	}
-	if !IsClaudeSonnet55(name) && !IsClaudeHaiku55(name) && !IsClaude56(name) {
+	policy := controlsOf(name)
+	if policy == nil {
 		return request, nil
 	}
 	controls := map[string]json.RawMessage{}
@@ -96,13 +97,7 @@ func prepareClaudeChatControls(c *gin.Context, request model.GeneralOpenAIReques
 		}
 		controls["tool_choice"] = raw
 	}
-	if err := NormalizeSonnet55Controls(name, controls); err != nil {
-		return request, err
-	}
-	if err := NormalizeHaiku55Controls(name, controls); err != nil {
-		return request, err
-	}
-	if err := NormalizeClaude56Controls(name, controls); err != nil {
+	if err := policy.normalize(controls); err != nil {
 		return request, err
 	}
 	if raw, exists := controls["thinking"]; exists {

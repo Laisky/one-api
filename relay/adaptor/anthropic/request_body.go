@@ -24,8 +24,8 @@ func PrepareRequestBody(c *gin.Context, name string, reader io.Reader) (io.Reade
 // for reading the response receipt.
 func PreparePlatformRequestBody(c *gin.Context, policy ProcessingPolicy, name string, reader io.Reader) (io.Reader, error) {
 	name = CompatibilityModel(c, name)
-	isStandard52 := IsClaude52(name)
-	if !isStandard52 && !IsClaudeSonnet55(name) && !IsClaudeHaiku55(name) && !IsClaude56(name) {
+	isStandard52, controls := IsClaude52(name), controlsOf(name)
+	if !isStandard52 && controls == nil {
 		return policy.preparePreservingReader(c, name, reader)
 	}
 	if reader == nil {
@@ -52,13 +52,7 @@ func PreparePlatformRequestBody(c *gin.Context, policy ProcessingPolicy, name st
 		// Preserve opaque signed thinking and all extensions byte-for-byte.
 		return bytes.NewReader(raw), nil
 	}
-	if err := NormalizeSonnet55Controls(name, fields); err != nil {
-		return nil, err
-	}
-	if err := NormalizeHaiku55Controls(name, fields); err != nil {
-		return nil, err
-	}
-	if err := NormalizeClaude56Controls(name, fields); err != nil {
+	if err := controls.normalize(fields); err != nil {
 		return nil, err
 	}
 	body, err := encodeClaudeJSON(fields)

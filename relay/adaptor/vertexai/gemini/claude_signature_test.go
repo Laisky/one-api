@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/common/claudeconformance"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/meta"
@@ -85,8 +84,8 @@ func TestVertexClaudeSignedCallRoundTrip(t *testing.T) {
 	}
 }
 
-// TestVertexClaudeSignatureReplayAndAnthropicControl verifies the extension is opaque and not an Anthropic thinking signature.
-func TestVertexClaudeSignatureReplayAndAnthropicControl(t *testing.T) {
+// TestVertexClaudeSignatureReplay verifies that the conversion reads the signature and leaves the request unchanged.
+func TestVertexClaudeSignatureReplay(t *testing.T) {
 	var request model.ClaudeRequest
 	require.NoError(t, json.Unmarshal([]byte(`{"model":"gemini-3.8-flash","max_tokens":32,"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"call_one","name":"lookup","input":{},"extra_content":{"google":{"thought_signature":"c2lnKzEvPQ=="}}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_one","content":"done"}]}]}`), &request))
 	before, err := json.Marshal(request)
@@ -101,14 +100,6 @@ func TestVertexClaudeSignatureReplayAndAnthropicControl(t *testing.T) {
 	after, err := json.Marshal(request)
 	require.NoError(t, err)
 	require.JSONEq(t, string(before), string(after))
-	request.Model = "claude-sonnet-4-6"
-	other, err := anthropic.ConvertClaudeRequest(claudeSignatureContext(), request)
-	require.NoError(t, err)
-	raw, err = json.Marshal(other)
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), "thought_signature")
-	require.NotContains(t, string(raw), "thoughtSignature")
-	require.NotContains(t, string(raw), "extra_content")
 }
 
 // TestVertexPlainChatRemainsChat verifies that Claude routing is scoped to the conversion flag.

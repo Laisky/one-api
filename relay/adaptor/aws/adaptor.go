@@ -114,13 +114,9 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 	c.Set(ctxkey.ClaudeDirectPassthrough, true)
 	c.Set(ctxkey.OriginalClaudeRequest, request)
 	c.Set(ctxkey.RequestModel, request.Model)
-	// This typed view is for billing only. DoRequest retains the controller's
-	// lossless, sanitized payload separately for the actual SDK invocation.
-	parsed, err := anthropicAdaptor.ConvertClaudeRequest(c, *request)
-	if err != nil {
+	if err := anthropicAdaptor.ValidateClaudeRequest(request); err != nil {
 		return nil, errors.Wrap(err, "parse Claude request for billing")
 	}
-	c.Set(ctxkey.ConvertedRequest, parsed)
 	return request, nil
 }
 

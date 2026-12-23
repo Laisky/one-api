@@ -6,32 +6,23 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/one-api/relay/adaptor/anthropic"
-	awsclaude "github.com/Laisky/one-api/relay/adaptor/aws/claude"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	vertexclaude "github.com/Laisky/one-api/relay/adaptor/vertexai/claude"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// TestMergeThenAnthropicConvert_NoSystemRoleLeaks proves the AWS Bedrock / Vertex
-// path (which rebuilds the request via anthropic.ConvertClaudeRequest, NOT raw-body
-// passthrough) is fixed by the central in-place merge: after merging, the typed
-// Anthropic payload contains zero system-role messages, the head system is left
-// UNCHANGED (cache-preserving), and the mid-array system text survives inside an
-// adjacent turn.
-func TestMergeThenAnthropicConvert_NoSystemRoleLeaks(t *testing.T) {
+// TestMergeMidArraySystemMessages_NoSystemRoleLeaks proves that after the central in-place
+// merge the request contains zero system-role messages, the head system is left UNCHANGED
+// (cache-preserving), and the mid-array system text survives inside an adjacent turn.
+func TestMergeMidArraySystemMessages_NoSystemRoleLeaks(t *testing.T) {
 	t.Parallel()
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-
 	req := &ClaudeMessagesRequest{
 		Model:     "claude-opus-4-8",
 		MaxTokens: 256,
@@ -49,32 +40,26 @@ func TestMergeThenAnthropicConvert_NoSystemRoleLeaks(t *testing.T) {
 	// Head system is untouched -> the cacheable prefix survives.
 	require.Equal(t, "HEAD", req.System)
 
-	converted, err := anthropic.ConvertClaudeRequest(c, *req)
-	require.NoError(t, err)
-	require.NotNil(t, converted)
-
-	b, err := json.Marshal(converted)
+	b, err := json.Marshal(req)
 	require.NoError(t, err)
 	js := string(b)
 	// Head system carries ONLY the original head text (not the mid-array text).
 	require.Contains(t, js, `"system":"HEAD"`)
-	// Zero system-role messages leak into the typed Bedrock/Vertex payload.
+	// Zero system-role messages are left.
 	require.NotContains(t, js, `"role":"system"`)
 	// The mid-array system instructions survive inside adjacent turns.
 	require.Contains(t, js, "MID1")
 	require.Contains(t, js, "MID2")
 }
 
-// TestMergeThenNativeClaudeRebuiltPayload_PreservesSignedThinking proves that
-// AWS Bedrock and Vertex-style rebuilt Claude payloads keep signed assistant
-// thinking blocks untouched when a mid-array system message precedes them.
-func TestMergeThenNativeClaudeRebuiltPayload_PreservesSignedThinking(t *testing.T) {
+// TestMergeMidArraySystemMessages_PreservesSignedThinking proves that signed assistant
+// thinking blocks stay untouched when a mid-array system message precedes them.
+func TestMergeMidArraySystemMessages_PreservesSignedThinking(t *testing.T) {
 	t.Parallel()
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-
-	signature := "ErQCsignedThinkingPayload=="
+	answer := []any{
+		map[string]any{"type": "thinking", "thinking": "private chain", "signature": "ErQCsignedThinkingPayload=="},
+		map[string]any{"type": "text", "text": "a1"},
+	}
 	req := &ClaudeMessagesRequest{
 		Model:     "claude-opus-4-8",
 		MaxTokens: 256,
@@ -82,10 +67,7 @@ func TestMergeThenNativeClaudeRebuiltPayload_PreservesSignedThinking(t *testing.
 		Messages: []relaymodel.ClaudeMessage{
 			{Role: "user", Content: "u1"},
 			{Role: "system", Content: "MID-before-signed-assistant"},
-			{Role: "assistant", Content: []any{
-				map[string]any{"type": "thinking", "thinking": "private chain", "signature": signature},
-				map[string]any{"type": "text", "text": "a1"},
-			}},
+			{Role: "assistant", Content: slices.Clone(answer)},
 		},
 	}
 
@@ -93,42 +75,7 @@ func TestMergeThenNativeClaudeRebuiltPayload_PreservesSignedThinking(t *testing.
 	require.Len(t, req.Messages, 3)
 	require.Equal(t, []string{"user", "user", "assistant"}, []string{req.Messages[0].Role, req.Messages[1].Role, req.Messages[2].Role})
 	require.Equal(t, "MID-before-signed-assistant", req.Messages[1].Content)
-
-	converted, err := anthropic.ConvertClaudeRequest(c, *req)
-	require.NoError(t, err)
-	require.NotNil(t, converted)
-	require.Len(t, converted.Messages, 3)
-	require.Equal(t, "assistant", converted.Messages[2].Role)
-	require.Len(t, converted.Messages[2].Content, 2)
-	require.Equal(t, "thinking", converted.Messages[2].Content[0].Type)
-	require.NotNil(t, converted.Messages[2].Content[0].Thinking)
-	require.NotNil(t, converted.Messages[2].Content[0].Signature)
-	require.Equal(t, signature, *converted.Messages[2].Content[0].Signature)
-	require.NotContains(t, *converted.Messages[2].Content[0].Thinking, "MID-before-signed-assistant")
-	require.NotContains(t, converted.Messages[2].Content[1].Text, "MID-before-signed-assistant")
-
-	awsPayload := awsclaude.Request{
-		AnthropicVersion: "bedrock-2023-05-31",
-		Messages:         converted.Messages,
-		System:           converted.System,
-		MaxTokens:        converted.MaxTokens,
-		Thinking:         converted.Thinking,
-	}
-	vertexPayload := vertexclaude.Request{
-		AnthropicVersion: "vertex-2023-10-16",
-		Messages:         converted.Messages,
-		System:           converted.System,
-		MaxTokens:        converted.MaxTokens,
-	}
-
-	for name, payload := range map[string]any{"aws": awsPayload, "vertex": vertexPayload} {
-		payloadBytes, err := json.Marshal(payload)
-		require.NoError(t, err, name)
-		payloadJSON := string(payloadBytes)
-		require.NotContains(t, payloadJSON, `"role":"system"`, name)
-		require.Contains(t, payloadJSON, `"signature":"`+signature+`"`, name)
-		require.Contains(t, payloadJSON, "MID-before-signed-assistant", name)
-	}
+	require.Equal(t, answer, req.Messages[2].Content)
 }
 
 func TestGetAndValidateClaudeMessagesRequest(t *testing.T) {
