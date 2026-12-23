@@ -3,8 +3,10 @@ package controller
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"math/big"
@@ -26,236 +28,261 @@ import (
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// normalizeAudioWire rewrites only the authoritative model and documented
-// provider aliases. Files, extension fields, explicit false and large integers
-// remain unchanged. It returns this attempt's body and Content-Type without
-// changing the cached client bytes, multipart boundary, or parsed client form.
+// normalizeAudioWire builds the provider body of one attempt: it writes the mapped model
+// and resolves documented provider aliases, and keeps files, extension fields, explicit
+// false and large integers unchanged. Parameters: c holds the client body, which stays as
+// it is for a retry, mode is the relay mode, channel the channel type, actualModel the
+// mapped model and tts the decoded speech request, whose response format may be completed.
+// Returns: the body and its Content-Type, or an error for a request that the channel
+// cannot serve.
 func normalizeAudioWire(c *gin.Context, mode, channel int, actualModel string, tts *openai.TextToSpeechRequest) ([]byte, string, error) {
 	body, err := common.GetRequestBody(c)
 	if err != nil {
 		return nil, "", errors.Wrap(err, "read audio request")
 	}
-	var wire []byte
 	contentType := c.GetHeader("Content-Type")
-	if mode == relaymode.AudioSpeech {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(body, &fields); err != nil {
-			return nil, "", errors.Wrap(err, "decode speech request")
-		}
-		if fields == nil {
-			return nil, "", errors.New("speech body must be a JSON object")
-		}
-		// A case-folded spelling of extra_body gets the same protected-field
-		// policy instead of reaching the provider verbatim.
-		if err := canonicalizeExtraBodyKey(fields); err != nil {
-			return nil, "", errors.Wrap(err, "normalize audio extra_body")
-		}
-		if raw, ok := fields[extraBodyKey]; ok {
-			var extra map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &extra); err != nil {
-				return nil, "", errors.Wrap(err, "decode audio extra_body")
-			}
-			for key, value := range extra {
-				if key == "model" || key == "input" {
-					return nil, "", errors.New("extra_body cannot override audio model or metered input")
-				}
-				if _, present := fields[key]; !present {
-					fields[key] = value
-				}
-			}
-			delete(fields, extraBodyKey)
-		}
-		modelJSON, err := json.Marshal(actualModel)
-		if err != nil {
-			return nil, "", errors.Wrap(err, "encode audio model")
-		}
-		fields["model"] = modelJSON
-		if channel == channeltype.Mistral {
-			if raw, ok := fields["stream"]; ok {
-				var stream bool
-				if err := json.Unmarshal(raw, &stream); err != nil {
-					return nil, "", errors.Wrap(err, "decode speech stream")
-				}
-				if stream {
-					return nil, "", errors.New("Mistral standard audio/speech currently requires stream=false")
-				}
-			}
-			var voice, voiceID, reference string
-			for key, target := range map[string]*string{"voice": &voice, "voice_id": &voiceID, "ref_audio": &reference} {
-				if raw, ok := fields[key]; ok {
-					if err := json.Unmarshal(raw, target); err != nil {
-						return nil, "", errors.Wrapf(err, "decode %s", key)
-					}
-				}
-			}
-			if voice != "" && voiceID != "" && voice != voiceID {
-				return nil, "", errors.New("voice and voice_id conflict")
-			}
-			if voiceID == "" {
-				voiceID = voice
-			}
-			if (voiceID == "") == (reference == "") {
-				return nil, "", errors.New("Mistral speech requires exactly one voice (voice_id) or ref_audio")
-			}
-			if voiceID != "" {
-				encoded, err := json.Marshal(voiceID)
-				if err != nil {
-					return nil, "", errors.Wrap(err, "encode voice_id")
-				}
-				fields["voice_id"] = encoded
-			}
-			delete(fields, "voice")
-			if raw, ok := fields["speed"]; ok {
-				var speed float64
-				if err := json.Unmarshal(raw, &speed); err != nil {
-					return nil, "", errors.Wrap(err, "decode speech speed")
-				}
-				if speed != 1 {
-					return nil, "", errors.New("Mistral speech does not support the standard speed parameter")
-				}
-				delete(fields, "speed")
-			}
-			format := tts.ResponseFormat
-			if raw, ok := fields["response_format"]; ok {
-				if err := json.Unmarshal(raw, &format); err != nil {
-					return nil, "", errors.Wrap(err, "decode response_format")
-				}
-			}
-			tts.ResponseFormat = format
-			if format == "" {
-				format = "mp3"
-				tts.ResponseFormat = format
-			}
-			switch format {
-			case "mp3", "wav", "flac", "opus":
-			default:
-				return nil, "", errors.New("Mistral standard speech supports mp3, wav, flac, or opus; native float32 PCM is not standard PCM16")
-			}
-			encoded, err := json.Marshal(format)
-			if err != nil {
-				return nil, "", errors.Wrap(err, "encode response_format")
-			}
-			fields["response_format"] = encoded
-		}
-		if channel == channeltype.Groq && strings.HasPrefix(actualModel, "canopylabs/orpheus-") {
-			if utf8.RuneCountInString(tts.Input) > 200 {
-				return nil, "", errors.New("Orpheus speech input exceeds 200 characters")
-			}
-			var format string
-			if raw, ok := fields["response_format"]; ok {
-				if err := json.Unmarshal(raw, &format); err != nil {
-					return nil, "", errors.Wrap(err, "decode Orpheus response_format")
-				}
-			}
-			if format != "" && format != "wav" {
-				return nil, "", errors.New("Orpheus supports WAV output only")
-			}
-			fields["response_format"] = json.RawMessage(`"wav"`)
-			tts.ResponseFormat = "wav"
-		}
-		wire, err = json.Marshal(fields)
-		if err != nil {
-			return nil, "", errors.Wrap(err, "encode normalized speech request")
-		}
-	} else {
-		mediaType, params, err := mime.ParseMediaType(contentType)
-		if err != nil {
-			return nil, "", errors.Wrap(err, "decode audio Content-Type")
-		}
-		if mediaType != "multipart/form-data" || params["boundary"] == "" {
-			return nil, "", errors.New("standard transcription requires a multipart file upload")
-		}
-		reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
-		var out bytes.Buffer
-		writer := multipart.NewWriter(&out)
-		models, files := 0, 0
-		for {
-			part, err := reader.NextPart()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return nil, "", errors.Wrap(err, "read audio form part")
-			}
-			if part.FormName() == "url" || part.FormName() == "file_url" || part.FormName() == "audio_url" {
-				return nil, "", errors.New("a metered file upload cannot also select a remote audio URL")
-			}
-			if part.FormName() == "model" {
-				models++
-				if models > 1 {
-					return nil, "", errors.New("audio request contains duplicate model fields")
-				}
-				if err := part.Close(); err != nil {
-					return nil, "", errors.Wrap(err, "close model form part")
-				}
-				continue
-			}
-			if part.FormName() == "file" {
-				files++
-			}
-			target, err := writer.CreatePart(part.Header)
-			if err != nil {
-				return nil, "", errors.Wrap(err, "write audio form part")
-			}
-			if _, err := io.Copy(target, part); err != nil {
-				return nil, "", errors.Wrap(err, "copy audio form part")
-			}
-			if err := part.Close(); err != nil {
-				return nil, "", errors.Wrap(err, "close audio form part")
-			}
-		}
-		if files != 1 {
-			return nil, "", errors.New("audio request requires exactly one file")
-		}
-		if err := writer.WriteField("model", actualModel); err != nil {
-			return nil, "", errors.Wrap(err, "write mapped audio model")
-		}
-		if err := writer.Close(); err != nil {
-			return nil, "", errors.Wrap(err, "close audio multipart body")
-		}
-		wire = out.Bytes()
-		contentType = writer.FormDataContentType()
+	if mode != relaymode.AudioSpeech {
+		return normalizeUploadBody(body, contentType, actualModel)
 	}
-	return wire, contentType, nil
+	wire, err := normalizeSpeechBody(body, channel, actualModel, tts)
+	return wire, contentType, err
 }
 
-// decimalQuotaProduct multiplies nonnegative finite quantities as decimal
-// rationals and rounds once, preventing floating-point noise and int64 overflow.
+// normalizeSpeechBody builds a JSON speech body. Parameters and returns are those of
+// normalizeAudioWire.
+func normalizeSpeechBody(body []byte, channel int, actualModel string, tts *openai.TextToSpeechRequest) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, errors.Wrap(err, "decode speech request")
+	}
+	if fields == nil {
+		return nil, errors.New("speech body must be a JSON object")
+	}
+	// A case-folded spelling of extra_body gets the same protected-field
+	// policy instead of reaching the provider verbatim.
+	if err := canonicalizeExtraBodyKey(fields); err != nil {
+		return nil, errors.Wrap(err, "normalize audio extra_body")
+	}
+	var extra map[string]json.RawMessage
+	if err := decodeAudioField(fields, extraBodyKey, "audio extra_body", &extra); err != nil {
+		return nil, err
+	}
+	for key, value := range extra {
+		if key == "model" || key == "input" {
+			return nil, errors.New("extra_body cannot override audio model or metered input")
+		}
+		if _, present := fields[key]; !present {
+			fields[key] = value
+		}
+	}
+	delete(fields, extraBodyKey)
+	if err := setAudioField(fields, "model", actualModel); err != nil {
+		return nil, err
+	}
+	if channel == channeltype.Mistral {
+		if err := normalizeMistralSpeech(fields, tts); err != nil {
+			return nil, err
+		}
+	}
+	if channel == channeltype.Groq && strings.HasPrefix(actualModel, "canopylabs/orpheus-") {
+		if utf8.RuneCountInString(tts.Input) > 200 {
+			return nil, errors.New("Orpheus speech input exceeds 200 characters")
+		}
+		format := ""
+		if err := decodeAudioField(fields, "response_format", "Orpheus response_format", &format); err != nil {
+			return nil, err
+		}
+		if format != "" && format != "wav" {
+			return nil, errors.New("Orpheus supports WAV output only")
+		}
+		fields["response_format"] = json.RawMessage(`"wav"`)
+		tts.ResponseFormat = "wav"
+	}
+	wire, err := json.Marshal(fields)
+	return wire, errors.Wrap(err, "encode normalized speech request")
+}
+
+// normalizeMistralSpeech translates the standard speech fields to those of Mistral.
+// Parameters: fields is the request object, which is changed, and tts receives the
+// response format. Returns: an error for a request that Mistral cannot serve.
+func normalizeMistralSpeech(fields map[string]json.RawMessage, tts *openai.TextToSpeechRequest) error {
+	stream := false
+	if err := decodeAudioField(fields, "stream", "speech stream", &stream); err != nil {
+		return err
+	}
+	if stream {
+		return errors.New("Mistral standard audio/speech currently requires stream=false")
+	}
+	var voice, voiceID, reference string
+	for key, target := range map[string]*string{"voice": &voice, "voice_id": &voiceID, "ref_audio": &reference} {
+		if err := decodeAudioField(fields, key, key, target); err != nil {
+			return err
+		}
+	}
+	if voice != "" && voiceID != "" && voice != voiceID {
+		return errors.New("voice and voice_id conflict")
+	}
+	voiceID = cmp.Or(voiceID, voice)
+	if (voiceID == "") == (reference == "") {
+		return errors.New("Mistral speech requires exactly one voice (voice_id) or ref_audio")
+	}
+	if voiceID != "" {
+		if err := setAudioField(fields, "voice_id", voiceID); err != nil {
+			return err
+		}
+	}
+	delete(fields, "voice")
+	if _, stated := fields["speed"]; stated {
+		speed := 0.0 // also for null
+		if err := decodeAudioField(fields, "speed", "speech speed", &speed); err != nil {
+			return err
+		}
+		if speed != 1 {
+			return errors.New("Mistral speech does not support the standard speed parameter")
+		}
+		delete(fields, "speed")
+	}
+	if err := decodeAudioField(fields, "response_format", "response_format", &tts.ResponseFormat); err != nil {
+		return err
+	}
+	tts.ResponseFormat = cmp.Or(tts.ResponseFormat, "mp3")
+	switch tts.ResponseFormat {
+	case "mp3", "wav", "flac", "opus":
+		return setAudioField(fields, "response_format", tts.ResponseFormat)
+	default:
+		return errors.New("Mistral standard speech supports mp3, wav, flac, or opus; native float32 PCM is not standard PCM16")
+	}
+}
+
+// decodeAudioField decodes one field of a speech request into target. Parameters: fields is
+// the request object, key the field and label its name in an error. Returns: an error for a
+// value of another type; an absent field leaves target unchanged.
+func decodeAudioField(fields map[string]json.RawMessage, key, label string, target any) error {
+	raw, ok := fields[key]
+	if !ok {
+		return nil
+	}
+	return errors.Wrapf(json.Unmarshal(raw, target), "decode %s", label)
+}
+
+// setAudioField writes a string field of a speech request. Parameters: fields is the request
+// object, key the field and value its text. Returns: an encoding error.
+func setAudioField(fields map[string]json.RawMessage, key, value string) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return errors.Wrapf(err, "encode %s", key)
+	}
+	fields[key] = encoded
+	return nil
+}
+
+// normalizeUploadBody copies a multipart upload with the mapped model. Parameters: body and
+// contentType are the client's and actualModel is the mapped model. Returns: the body and
+// its Content-Type, or an error for anything but one file with at most one model.
+func normalizeUploadBody(body []byte, contentType, actualModel string) ([]byte, string, error) {
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return nil, "", errors.Wrap(err, "decode audio Content-Type")
+	}
+	if mediaType != "multipart/form-data" || params["boundary"] == "" {
+		return nil, "", errors.New("standard transcription requires a multipart file upload")
+	}
+	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+	var out bytes.Buffer
+	writer := multipart.NewWriter(&out)
+	models, files := 0, 0
+	for {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, "", errors.Wrap(err, "read audio form part")
+		}
+		switch part.FormName() {
+		case "url", "file_url", "audio_url":
+			return nil, "", errors.New("a metered file upload cannot also select a remote audio URL")
+		case "model":
+			if models++; models > 1 {
+				return nil, "", errors.New("audio request contains duplicate model fields")
+			}
+			continue
+		case "file":
+			files++
+		}
+		target, err := writer.CreatePart(part.Header)
+		if err != nil {
+			return nil, "", errors.Wrap(err, "write audio form part")
+		}
+		if _, err := io.Copy(target, part); err != nil {
+			return nil, "", errors.Wrap(err, "copy audio form part")
+		}
+	}
+	if files != 1 {
+		return nil, "", errors.New("audio request requires exactly one file")
+	}
+	if err := writer.WriteField("model", actualModel); err != nil {
+		return nil, "", errors.Wrap(err, "write mapped audio model")
+	}
+	if err := writer.Close(); err != nil {
+		return nil, "", errors.Wrap(err, "close audio multipart body")
+	}
+	return out.Bytes(), writer.FormDataContentType(), nil
+}
+
+// decimalProduct multiplies quantities exactly, each taken as the decimal it prints as.
+// Parameters: values are the factors. Returns: the product, and false for a value that is
+// negative or not finite.
+func decimalProduct(values ...float64) (*big.Rat, bool) {
+	product := big.NewRat(1, 1)
+	for _, value := range values {
+		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+			return nil, false
+		}
+		factor, ok := new(big.Rat).SetString(strconv.FormatFloat(value, 'f', -1, 64))
+		if !ok {
+			return nil, false
+		}
+		product.Mul(product, factor)
+	}
+	return product, true
+}
+
+// ceilQuota rounds an exact charge up to whole quota. Parameter amount is not negative.
+// Returns: the quota, and false when it exceeds int64.
+func ceilQuota(amount *big.Rat) (int64, bool) {
+	quota, remainder := new(big.Int).QuoRem(amount.Num(), amount.Denom(), new(big.Int))
+	if remainder.Sign() != 0 {
+		quota.Add(quota, big.NewInt(1))
+	}
+	return quota.Int64(), quota.IsInt64()
+}
+
+// decimalQuotaProduct multiplies nonnegative finite quantities as decimals and rounds up
+// once, so that neither floating-point noise nor an overflow changes a charge. Parameters:
+// values are the factors. Returns: the quota, or an error for an invalid or too large value.
 func decimalQuotaProduct(values ...float64) (int64, error) {
 	return decimalQuotaRate(1, values...)
 }
 
-// decimalQuotaRate divides the decimal product by a positive unit denomination
-// before rounding once. Hour/minute tariffs therefore never acquire a repeating
-// per-second float and cannot spuriously charge an extra quota unit.
+// decimalQuotaRate is decimalQuotaProduct divided by a positive unit denomination before
+// the rounding, so that an hour or minute tariff never becomes a repeating price per
+// second. Parameters: denominator is the unit and values are the factors. Returns: the
+// quota, or an error for an invalid or too large value.
 func decimalQuotaRate(denominator float64, values ...float64) (int64, error) {
-	if denominator <= 0 || math.IsNaN(denominator) || math.IsInf(denominator, 0) {
+	unit, ok := decimalProduct(denominator)
+	if !ok || denominator == 0 {
 		return 0, errors.New("billing rate denominator must be finite and positive")
 	}
-	scale, ok := new(big.Rat).SetString(strconv.FormatFloat(denominator, 'f', -1, 64))
+	cost, ok := decimalProduct(values...)
 	if !ok {
-		return 0, errors.New("invalid billing denominator")
+		return 0, errors.New("billing quantities must be finite and nonnegative")
 	}
-	cost := new(big.Rat).Inv(scale)
-	for _, value := range values {
-		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-			return 0, errors.New("billing quantities must be finite and nonnegative")
-		}
-		rational, ok := new(big.Rat).SetString(strconv.FormatFloat(value, 'f', -1, 64))
-		if !ok {
-			return 0, errors.New("invalid decimal billing quantity")
-		}
-		cost.Mul(cost, rational)
-	}
-	result, rem := new(big.Int), new(big.Int)
-	result.QuoRem(cost.Num(), cost.Denom(), rem)
-	if rem.Sign() != 0 {
-		result.Add(result, big.NewInt(1))
-	}
-	if !result.IsInt64() {
+	quota, ok := ceilQuota(cost.Quo(cost, unit))
+	if !ok {
 		return 0, errors.New("audio charge exceeds supported quota range")
 	}
-	return result.Int64(), nil
+	return quota, nil
 }
 
 // quoteAudioInput returns the final input-based charge and diagnostic unit label.
@@ -276,9 +303,23 @@ func quoteAudioInput(mode int, text string, seconds, tokensPerSecond, modelRatio
 			quota, err := decimalQuotaRate(cfg.InputPriceQuantity, float64(quantity), cfg.InputPriceUsd, float64(billingratio.QuotaPerUsd), group)
 			return quota, unit, err
 		}
+		if ratioOverride {
+			unit += " (operator ratio per unit)"
+		} else {
+			unit += " (configured legacy unit ratio)"
+		}
 		quota, err := decimalQuotaProduct(float64(quantity), modelRatio, group)
-		return quota, unit + " (configured legacy unit ratio)", err
+		return quota, unit, err
 	}
+	return quoteAudioSeconds(seconds, tokensPerSecond, modelRatio, group, cfg, ratioOverride)
+}
+
+// quoteAudioSeconds prices a duration, of an uploaded recording or of generated
+// speech. Parameters: seconds is the duration, tokensPerSecond and modelRatio convert
+// it when cfg has no duration price, group is the final multiplier, and ratioOverride
+// marks an operator's flat ratio, which replaces the prices of cfg. Returns: the quota
+// rounded up once, the billing unit, or an error for an invalid duration or tariff.
+func quoteAudioSeconds(seconds, tokensPerSecond, modelRatio, group float64, cfg *adaptor.AudioPricingConfig, ratioOverride bool) (int64, string, error) {
 	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
 		return 0, "seconds", errors.New("audio duration must be finite and positive")
 	}
@@ -293,9 +334,8 @@ func quoteAudioInput(mode int, text string, seconds, tokensPerSecond, modelRatio
 				return 0, "seconds", err
 			}
 			// Reconstruct the rounded duration as a decimal, not count*increment.
-			step, _ := new(big.Rat).SetString(strconv.FormatFloat(cfg.BillingIncrementSeconds, 'f', -1, 64))
-			step.Mul(step, new(big.Rat).SetInt64(count))
-			seconds, _ = step.Float64()
+			step, _ := decimalProduct(cfg.BillingIncrementSeconds)
+			seconds, _ = step.Mul(step, new(big.Rat).SetInt64(count)).Float64()
 		}
 		if cfg.InputUnit == "seconds" && !ratioOverride {
 			quota, err := decimalQuotaRate(cfg.InputPriceQuantity, seconds, cfg.InputPriceUsd, float64(billingratio.QuotaPerUsd), group)
@@ -307,6 +347,9 @@ func quoteAudioInput(mode int, text string, seconds, tokensPerSecond, modelRatio
 		}
 	}
 	quota, err := decimalQuotaProduct(seconds, tokensPerSecond, modelRatio, group)
+	if ratioOverride {
+		return quota, fmt.Sprintf("seconds at %g tokens per second (operator ratio per token)", tokensPerSecond), err
+	}
 	return quota, "seconds (configured token conversion)", err
 }
 

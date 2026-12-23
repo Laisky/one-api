@@ -154,7 +154,7 @@ const ChannelAdvancedFields = ({
         <LabelWithTooltip
           htmlFor="channel-model_configs-label"
           label="模型配置"
-          helpText="为每个模型配置定价和限制。'ratio'设置输入token成本，'completion_ratio'设置输出token成本倍数，'max_tokens'设置请求限制。覆盖默认定价。"
+          helpText="为每个模型配置定价和限制。'ratio'设置输入token成本，'completion_ratio'设置输出token成本倍数，'max_tokens'设置请求限制。'cache_write_5m_ratio'、'cache_write_1h_ratio'和'cache_write_12h_ratio'设置缓存写入价格，'service_tiers'设置处理档位（如priority、flex、ultrafast、speed:fast）的价格倍率。覆盖默认定价。"
           sx={{
             position: 'relative',
             transform: 'none',

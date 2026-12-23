@@ -2,11 +2,14 @@ package mcp
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/one-api/common/errkind"
 )
 
 // ToolExecutionUncertainError prevents replay when an attempted tool execution cannot safely be retried.
@@ -18,6 +21,31 @@ func (e *ToolExecutionUncertainError) Error() string { return e.Err.Error() }
 
 // Unwrap returns the original failure for cancellation and protocol-error inspection.
 func (e *ToolExecutionUncertainError) Unwrap() error { return e.Err }
+
+// JSON-RPC codes with which a server refuses a call: it has no such method, or no tool that
+// takes the arguments.
+const (
+	jsonRPCMethodNotFound = -32601
+	jsonRPCInvalidParams  = -32602
+)
+
+// attemptedCallError classifies err, the failure of a tools/call that was sent. It returns
+// err itself when the server certainly did not run the tool, and otherwise a
+// *ToolExecutionUncertainError, after which nobody may repeat the call.
+func attemptedCallError(err error) error {
+	var uncertain *ToolExecutionUncertainError
+	var dial *net.OpError
+	var answer *ProtocolError
+	switch {
+	case errors.As(err, &uncertain):
+	case errors.As(err, &dial) && dial.Op == "dial":
+		return err // no server received the call
+	case errors.As(err, &answer) && (errkind.StatusRefusesWork(answer.HTTPStatus) ||
+		answer.Code == jsonRPCMethodNotFound || answer.Code == jsonRPCInvalidParams):
+		return err
+	}
+	return &ToolExecutionUncertainError{Err: err}
+}
 
 // isSafeToolLegacyFallback accepts only an explicit protocol-era rejection before repeating tools/call.
 // Catalog discovery keeps broader legacy detection because tools/list has no tool side effects.

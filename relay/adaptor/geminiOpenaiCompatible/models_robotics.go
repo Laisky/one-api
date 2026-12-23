@@ -10,7 +10,7 @@ var roboticsModelRatios = map[string]adaptor.ModelConfig{
 	"gemini-robotics-er-1.5-preview": {
 		Ratio:                       0.30 * ratio.MilliTokensUsd,
 		CompletionRatio:             2.5 / 0.30,
-		Audio:                       geminiRoboticsER15Pricing.Audio,
+		Audio:                       geminiRoboticsER15Audio,
 		ContextLength:               1_000_000,
 		MaxOutputTokens:             geminiFlashMaxOutput,
 		InputModalities:             append([]string(nil), geminiInputMultimodal...),
@@ -25,7 +25,7 @@ var roboticsModelRatios = map[string]adaptor.ModelConfig{
 	"gemini-robotics-er-1.6-preview": {
 		Ratio:                       1.00 * ratio.MilliTokensUsd,
 		CompletionRatio:             5.00 / 1.00,
-		Audio:                       geminiRoboticsER16Pricing.Audio,
+		Audio:                       geminiRoboticsER16Audio,
 		ContextLength:               1_000_000,
 		MaxOutputTokens:             geminiFlashMaxOutput,
 		InputModalities:             append([]string(nil), geminiInputMultimodal...),

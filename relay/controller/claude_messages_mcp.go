@@ -12,7 +12,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -34,7 +36,7 @@ func buildClaudeToolsForMCP(request *ClaudeMessagesRequest) []relaymodel.Tool {
 	for _, claudeTool := range request.Tools {
 		toolType := strings.TrimSpace(claudeTool.Type)
 		if toolType != "" && claudeTool.InputSchema == nil {
-			tools = append(tools, relaymodel.Tool{Type: toolType})
+			tools = append(tools, relaymodel.Tool{Type: toolType, MaxUses: claudeTool.MaxUses})
 			continue
 		}
 		parameters, ok := claudeTool.InputSchema.(map[string]any)
@@ -58,7 +60,7 @@ func detectClaudeMCPTools(c *gin.Context, meta *metalib.Meta, request *ClaudeMes
 	if request == nil {
 		return nil, nil, nil, nil
 	}
-	channelRecord := claudeChannelRecord(c)
+	channelRecord := attemptChannel(c)
 
 	probe := &relaymodel.GeneralOpenAIRequest{Model: request.Model, Tools: buildClaudeToolsForMCP(request)}
 	registry, mcpToolNames, regErr := expandMCPBuiltinsInChatRequest(c, meta, channelRecord, adaptorInstance, probe)
@@ -95,8 +97,10 @@ func convertClaudeMCPChatRequest(c *gin.Context, meta *metalib.Meta, request *Cl
 	return chat, nil
 }
 
-// renderClaudeMessagesFromChatResponse converts an OpenAI chat response into Claude Messages JSON output.
-func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextResponse) *relaymodel.ErrorWithStatusCode {
+// renderClaudeMessagesFromChatResponse sends the Chat answer of a gateway tool loop to a
+// Messages client. Parameters: c owns the client response, response is the answer and
+// stream sends it as the events of a Messages stream. Returns: a conversion or delivery error.
+func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextResponse, stream bool) *relaymodel.ErrorWithStatusCode {
 	if response == nil {
 		return openai.ErrorWrapper(errors.New("chat response is nil"), "convert_response_failed", http.StatusInternalServerError)
 	}
@@ -118,13 +122,7 @@ func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextR
 	if err != nil {
 		return openai.ErrorWrapper(err, "read_converted_response_failed", http.StatusInternalServerError)
 	}
-	contentType := converted.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/json"
-	}
-	c.Writer.Header().Set("Content-Type", contentType)
-	c.Writer.WriteHeader(converted.StatusCode)
-	if _, err = c.Writer.Write(body); err != nil {
+	if err = writeClaudeMessage(c, body, stream); err != nil {
 		return openai.ErrorWrapper(err, "write_converted_response_failed", http.StatusInternalServerError)
 	}
 	return nil
@@ -134,27 +132,37 @@ func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextR
 // Planning never dispatches or reserves quota; it can safely run before
 // provider capability admission even when endpoint overrides differ by mode.
 type claudeMCPRoutePlan struct {
-	toolSearch *claudeToolSearchMCPRegistry
-	registry   *mcpToolRegistry
-	names      map[string]struct{}
-	request    *relaymodel.GeneralOpenAIRequest
+	// native runs the rounds in the Messages format of a Claude upstream; registry
+	// and request run them as Chat for every other provider.
+	native   *mcpToolRegistry
+	registry *mcpToolRegistry
+	names    map[string]struct{}
+	request  *relaymodel.GeneralOpenAIRequest
 }
 
-// runChat executes the converted Messages plan using the opening hold. Only
-// intermediate rounds use Chat mode. Restore the downstream flags before
-// rendering or settling any result, including a failure with accepted usage.
-func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold int64) (*openai.TextResponse, *relaymodel.Usage, *mcpExecutionSummary, int64, *relaymodel.ErrorWithStatusCode) {
+// runNative answers request in rounds of the Messages format. Every round is buffered, and
+// the caller sends the final message as the client asked. Its results are those of
+// executeClaudeToolSearchMCPLoop.
+func (plan *claudeMCPRoutePlan) runNative(c *gin.Context, meta *metalib.Meta, request *ClaudeMessagesRequest, provider adaptor.Adaptor, hold int64) (*anthropic.Response, *relaymodel.Usage, *model.ToolUsageSummary, int64, *relaymodel.ErrorWithStatusCode) {
+	buffered, stream := false, meta.IsStream
+	defer func() { meta.IsStream = stream }()
+	request.Stream, meta.IsStream = &buffered, false
+	return executeClaudeToolSearchMCPLoop(c, meta, request, plan.native, provider, hold)
+}
+
+// runChat answers the request in Chat rounds, buffered like those of runNative. The mode of
+// the Messages route is back in place when it returns. Its results are those of
+// executeChatMCPToolLoop.
+func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold int64) (*openai.TextResponse, *relaymodel.Usage, *model.ToolUsageSummary, int64, *relaymodel.ErrorWithStatusCode) {
 	plan.request.ToolChoice = normalizeChatToolChoiceForMCP(plan.request.ToolChoice, plan.names)
-	plan.request.Stream = false
-	mode := meta.Mode
+	plan.request.Stream, plan.request.StreamOptions = false, nil
+	mode, stream := meta.Mode, meta.IsStream
 	native, conversion := c.GetBool(ctxkey.ClaudeMessagesNative), c.GetBool(ctxkey.ClaudeMessagesConversion)
 	defer func() {
-		meta.Mode = mode
+		meta.Mode, meta.IsStream = mode, stream
 		c.Set(ctxkey.ClaudeMessagesNative, native)
 		c.Set(ctxkey.ClaudeMessagesConversion, conversion)
-		metalib.Set2Context(c, meta)
 	}()
-	// Converted MCP has always returned a single buffered Messages reply.
 	meta.Mode, meta.IsStream = relaymode.ChatCompletions, false
 	c.Set(ctxkey.ClaudeMessagesNative, false)
 	c.Set(ctxkey.ClaudeMessagesConversion, false)
@@ -169,6 +177,9 @@ func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessa
 	if request == nil || len(request.Tools) == 0 {
 		return plan, nil
 	}
+	if c.GetBool(ctxkey.ClaudeDirectPassthrough) && responseFallbackLowersToClaude(meta) {
+		return planNativeClaudeMCPRoute(c, meta, request, provider)
+	}
 	if hasToolSearchInClaudeRequest(request) && !meta.IsStream {
 		registry, err := injectDeferredMCPToolsForToolSearch(c, request)
 		if err != nil {
@@ -176,7 +187,7 @@ func planClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessa
 		}
 		if registry != nil && len(registry.candidatesByName) != 0 {
 			if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
-				plan.toolSearch = registry
+				plan.native = registry
 				return plan, nil
 			}
 			return planConvertedClaudeDiscovery(c, meta, request, registry)
@@ -236,7 +247,7 @@ func (r *mcpToolRegistry) bindDiscoveryNames(c *gin.Context, source *ClaudeMessa
 	if len(chat.Tools) != len(source.Tools) {
 		return errors.New("validation failed: conversion did not retain the MCP catalog")
 	}
-	r.discoveryNames = make(map[string]string, 2*len(r.toolNameByIndex))
+	r.discoveryNames = make(map[string]string)
 	if chat.ToolChoice == "none" {
 		return nil
 	}

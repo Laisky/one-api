@@ -112,7 +112,8 @@ func TestStreamHandler_UpstreamDropsWithoutDone(t *testing.T) {
 	resp := newSSEResponse(sseData)
 	errResp, responseText, _ := StreamHandler(c, resp, relaymode.ChatCompletions)
 
-	require.Nil(t, errResp)
+	require.NotNil(t, errResp, "the caller must learn that the answer broke off")
+	assert.Equal(t, "read_stream_failed", errResp.Code)
 	assert.Equal(t, "partial", responseText)
 
 	// When upstream drops without sending [DONE], the handler does NOT fabricate [DONE].
@@ -201,8 +202,9 @@ func TestStreamHandler_ToolCalls(t *testing.T) {
 	errResp, responseText, _ := StreamHandler(c, resp, relaymode.ChatCompletions)
 
 	require.Nil(t, errResp)
-	// No text content was sent, so responseText is empty
-	assert.Equal(t, "", responseText)
+	// The returned text estimates the usage when the provider reports none, so it has
+	// to contain the generated arguments: they were free of charge before.
+	assert.Equal(t, `{"city":"NYC"}`, responseText)
 
 	body := w.Body.String()
 	assert.Contains(t, body, "get_weather")

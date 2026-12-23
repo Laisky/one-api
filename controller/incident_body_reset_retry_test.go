@@ -209,12 +209,21 @@ func TestIncidentBodyResetRetryRouting(t *testing.T) {
 					require.Contains(t, recorder.Body.String(), "fixture answer")
 					var cost dbmodel.UserRequestCost
 					require.NoError(t, dbmodel.DB.Where("request_id = ?", requestID).First(&cost).Error)
-					require.EqualValues(t, 15, cost.Quota, "the deterministic tariff bills only the successful receipt")
-					require.Equal(t, incidentBodyResetBalance-cost.Quota, u.Quota, "failed-attempt hold must not double-charge a successful retry")
+					expected := int64(15) // the successful receipt
+					if scenario == "alternative_success" {
+						expected += firstHold // the reset answer had already been paid for at the provider
+					}
+					require.EqualValues(t, expected, cost.Quota, "the request cost covers every charged attempt")
+					require.Equal(t, incidentBodyResetBalance-expected, u.Quota, "each attempt is charged exactly once")
 					if scenario == "alternative_success" {
 						require.EqualValues(t, 1, secondCalls.Load())
 						require.Len(t, rows, 2)
-						require.Len(t, logs.FilterMessage("refunding abandoned attempt pre-consumed quota before cross-channel retry").All(), 1)
+						require.Empty(t, logs.FilterMessage("refunding abandoned attempt pre-consumed quota before cross-channel retry").All())
+						require.EqualValues(t, firstHold, rows[0].Quota)
+						require.Equal(t, 92003, rows[0].ChannelId)
+						require.Equal(t, "abandoned_attempt_unusable_answer", rows[0].Metadata["billing_estimate_reason"])
+						require.EqualValues(t, 15, rows[1].Quota)
+						require.Nil(t, rows[1].Metadata["billing_estimate_reason"])
 					} else {
 						require.Zero(t, secondCalls.Load())
 						require.Len(t, rows, 1)

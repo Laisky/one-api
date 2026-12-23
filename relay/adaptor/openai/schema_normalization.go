@@ -35,13 +35,6 @@ func numericBoundsForModel(channelType int, modelName string) schemaNumericBound
 	return schemaNumericBounds{}
 }
 
-// NormalizeStructuredJSONSchema conservatively adapts a schema with unknown
-// model capabilities. It retains the original two-argument API and leaves input
-// maps unchanged. Qualified request paths use NormalizeStructuredJSONSchemaForModel.
-func NormalizeStructuredJSONSchema(schema map[string]any, channelType int) (map[string]any, bool) {
-	return NormalizeStructuredJSONSchemaForModel(schema, channelType, "")
-}
-
 // NormalizeStructuredJSONSchemaForModel adapts numeric keywords to a verified
 // provider/model subset and keeps Azure's established root default. Input maps
 // remain unchanged; only modified schema branches are copied.

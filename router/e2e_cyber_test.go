@@ -50,16 +50,13 @@ var e2eCyberReceipts = []e2eCyberReceiptCase{
 		charge: 4_275_000,
 	},
 	{
-		// OpenAI publishes no long-context cache-write price, so the estimate
-		// prices the write at OpenAI's documented generic 30m rule (1.25x the
-		// $40/M uncached input = $50/M, ratio 25), never at the cheaper
-		// inherited short-context rate: 199,000 uncached x 20 = 3,980,000;
+		// OpenAI publishes the long-context 30m write at $50/M (ratio 25), never
+		// the cheaper short-context rate: 199,000 uncached x 20 = 3,980,000;
 		// 100,000 cached x 2 = 200,000; 1,000 writes x 25 = 25,000; 1,000
-		// output x 75 = 75,000. It exceeds the reservation.
-		name: "long_context_cache_write_unpriced", tier: "default",
-		usage:   e2eUsage{Input: 300_000, Cached: 100_000, CacheWrite: 1_000, Output: 1_000},
-		charge:  4_280_000,
-		unknown: true,
+		// output x 75 = 75,000.
+		name: "long_context_cache_write", tier: "default",
+		usage:  e2eUsage{Input: 300_000, Cached: 100_000, CacheWrite: 1_000, Output: 1_000},
+		charge: 4_280_000,
 	},
 	{
 		// The provider reports an actual tier the catalog does not price. At
@@ -146,7 +143,7 @@ func e2eCyberTierRequest(t *testing.T, protocol string, stream bool, tier string
 func TestE2ECyberClientServiceTierRefused(t *testing.T) {
 	for _, protocol := range []string{e2eChat, e2eResponses} {
 		for _, stream := range []bool{false, true} {
-			for _, tier := range []string{"priority", "flex", "auto", "default"} {
+			for _, tier := range []string{"priority", "flex", "default"} {
 				t.Run(fmt.Sprintf("%s/stream=%t/%s", protocol, stream, tier), func(t *testing.T) {
 					env, res, before := e2eCyberTierRequest(t, protocol, stream, tier)
 					if tier == "default" {
@@ -163,6 +160,47 @@ func TestE2ECyberClientServiceTierRefused(t *testing.T) {
 					require.Contains(t, errObject["message"], tier)
 					require.Zero(t, env.upstream.total(), "an unpriced tier must never reach any provider")
 					env.requireNothingCharged(t, res, before)
+				})
+			}
+		}
+	}
+}
+
+// TestE2ECyberAutoServiceTierRunsStandard proves that "auto" on gpt-6-cyber, which
+// OpenAI sells at Standard only, never lets the provider project choose a tier:
+// the upstream is told "default", the reservation equals the one of an explicit
+// "default", and a confirmed or missing tier settles exactly at Standard. A
+// provider that reports another tier anyway is charged as a flagged estimate, never
+// less than the reservation.
+func TestE2ECyberAutoServiceTierRunsStandard(t *testing.T) {
+	standard := e2eCyberReceipts[0]
+	send := func(t *testing.T, protocol string, stream bool, requested, reported string) (int64, e2eLedger, e2eResult, *e2eEnv) {
+		t.Helper()
+		env := newE2EEnv(t, func(call e2eCall) e2eReply {
+			return e2eSuccess(call, e2eCyberModel, reported, standard.usage)
+		}, e2eNativeChannel(939515, e2eNativeKey, 0, e2eCyberModel, ""))
+		before := env.ledger(t)
+		path, body := e2eClientRequest(protocol, e2eCyberModel, stream, `,"service_tier":"`+requested+`"`)
+		res := env.post(t, path, body)
+		e2eRequireSuccessWire(t, protocol, stream, res)
+		calls := env.upstream.callsFor(e2eNativeKey)
+		require.Len(t, calls, 1, "exactly one upstream dispatch")
+		require.Equal(t, "default", calls[0].Body["service_tier"], "the provider project must not choose the tier")
+		return before.UserQuota - calls[0].UserQuota, before, res, env
+	}
+	for _, protocol := range []string{e2eChat, e2eResponses} {
+		for _, stream := range []bool{false, true} {
+			for _, reported := range []string{"default", "", "priority"} {
+				t.Run(fmt.Sprintf("%s/stream=%t/reported=%s", protocol, stream, reported), func(t *testing.T) {
+					explicit, _, _, _ := send(t, protocol, stream, "default", "default")
+					reserved, before, res, env := send(t, protocol, stream, "auto", reported)
+					require.Positive(t, reserved)
+					require.Equal(t, explicit, reserved, "Standard is the only tier that can run, so it is the tier to reserve")
+					if reported == "priority" {
+						env.requireSettled(t, res, before, max(reserved, standard.charge), true)
+						return
+					}
+					env.requireSettled(t, res, before, standard.charge, false)
 				})
 			}
 		}
@@ -187,26 +225,4 @@ func TestE2ECyberClaudeServiceTierPinned(t *testing.T) {
 			})
 		}
 	}
-}
-
-// TestE2ECyberWebSocketRefused proves the Responses WebSocket handshake for
-// gpt-6-cyber is refused before any reservation or provider contact, because
-// frame-level billing for the HTTP-only policy is not qualified.
-func TestE2ECyberWebSocketRefused(t *testing.T) {
-	env := newE2EEnv(t, func(call e2eCall) e2eReply {
-		return e2eSuccess(call, e2eCyberModel, "default", e2eCyberReceipts[0].usage)
-	}, e2eNativeChannel(939521, e2eNativeKey, 0, e2eCyberModel, ""))
-	before := env.ledger(t)
-	header := http.Header{}
-	header.Set("Connection", "Upgrade")
-	header.Set("Upgrade", "websocket")
-	header.Set("Sec-WebSocket-Version", "13")
-	header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
-
-	res := env.do(t, http.MethodGet, "/v1/responses?model="+e2eCyberModel, "", header)
-
-	errObject := e2eRequireErrorWire(t, e2eResponses, res, http.StatusBadRequest)
-	require.Equal(t, "response_websocket_model_billing_not_supported", errObject["code"], "body=%s", res.Body)
-	require.Zero(t, env.upstream.total(), "the refused handshake must not reach the provider")
-	env.requireNothingCharged(t, res, before)
 }

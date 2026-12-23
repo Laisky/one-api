@@ -4,10 +4,12 @@ import (
 	"github.com/Laisky/one-api/common/config"
 )
 
+// store holds the latest outcomes of each channel.
 var store = make(map[int][]bool)
 var metricSuccessChan = make(chan int, config.MetricSuccessChanSize)
 var metricFailChan = make(chan int, config.MetricFailChanSize)
 
+// consumeSuccess records a success of a channel.
 func consumeSuccess(channelId int) {
 	if len(store[channelId]) > config.MetricQueueSize {
 		store[channelId] = store[channelId][1:]
@@ -15,6 +17,8 @@ func consumeSuccess(channelId int) {
 	store[channelId] = append(store[channelId], true)
 }
 
+// consumeFail records a failure of a channel. It returns whether the channel should be disabled,
+// and its success rate.
 func consumeFail(channelId int) (bool, float64) {
 	if len(store[channelId]) > config.MetricQueueSize {
 		store[channelId] = store[channelId][1:]
@@ -37,21 +41,15 @@ func consumeFail(channelId int) (bool, float64) {
 	return false, successRate
 }
 
-func metricSuccessConsumer() {
+// consumeMetrics records the outcomes of the relay attempts and disables a channel whose
+// success rate is too low. It is the only user of store, and never returns.
+func consumeMetrics() {
 	for {
 		select {
 		case channelId := <-metricSuccessChan:
 			consumeSuccess(channelId)
-		}
-	}
-}
-
-func metricFailConsumer() {
-	for {
-		select {
 		case channelId := <-metricFailChan:
-			disable, successRate := consumeFail(channelId)
-			if disable {
+			if disable, successRate := consumeFail(channelId); disable {
 				go MetricDisableChannel(channelId, successRate)
 			}
 		}
@@ -60,11 +58,13 @@ func metricFailConsumer() {
 
 func init() {
 	if config.EnableMetric {
-		go metricSuccessConsumer()
-		go metricFailConsumer()
+		go consumeMetrics()
 	}
 }
 
+// Emit reports the outcome of one relay attempt for the success rate of its channel. It does
+// nothing unless the metric is enabled. Parameters: channelId is the channel and success tells
+// whether it answered.
 func Emit(channelId int, success bool) {
 	if !config.EnableMetric {
 		return

@@ -38,7 +38,6 @@ func TestResponseFallbackClaudeTargetIsOneDecision(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.claude, responseFallbackLowersToClaude(tc.meta))
-			require.Equal(t, tc.claude, responseFallbackReplaysClaudeThinking(tc.meta), "thinking replay follows the shared decision")
 			want := targetChatFallback
 			if tc.claude {
 				want = targetClaudeFallback

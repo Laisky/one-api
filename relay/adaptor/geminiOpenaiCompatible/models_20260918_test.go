@@ -24,7 +24,7 @@ func TestGeminiSeptember18LiveCatalog(t *testing.T) {
 			config, ok := ModelRatios[tt.model]
 			require.True(t, ok)
 			require.Contains(t, ModelList, tt.model)
-			require.Contains(t, geminiWebSearchModels, tt.model)
+			require.Contains(t, config.SupportedFeatures, "web_search")
 			require.NotNil(t, config.Audio)
 
 			// Reconstruct absolute USD/1M prices to catch inverted audio ratios.

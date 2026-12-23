@@ -13,7 +13,7 @@ type contentWire Content
 // contentKnownFields lists the typed content fields whose mutations override raw values.
 var contentKnownFields = []string{
 	"type", "text", "source", "id", "name", "input", "content", "tool_use_id",
-	"thinking", "signature", "data",
+	"thinking", "signature", "data", "cache_control", "toolset_name",
 }
 
 // UnmarshalJSON retains provider-owned fields and a separate immutable typed view.
@@ -33,7 +33,7 @@ func (c *Content) UnmarshalJSON(data []byte) error {
 	if len(decodedFields.Content) > 0 {
 		if err := json.Unmarshal(decodedFields.Content, &typed.Content); err != nil {
 			structured := bytes.TrimSpace(decodedFields.Content)
-			knownResult := typed.Type == "tool_search_tool_result" || typed.Type == "web_search_tool_result"
+			knownResult := isClaudeServerSideBlock(typed.Type)
 			if !knownResult || len(structured) == 0 || (structured[0] != '[' && structured[0] != '{') {
 				return errors.Wrap(err, "decode Claude content value")
 			}
@@ -62,7 +62,10 @@ func (c *Content) UnmarshalJSON(data []byte) error {
 // Opaque strings and numeric tokens retain their values; JSON whitespace is not an identity.
 // Non-empty ContentBlocks replace the string content with a block array.
 func (c Content) MarshalJSON() ([]byte, error) {
-	typedBytes, err := json.Marshal(contentWire(c))
+	typedBytes, err := json.Marshal(struct {
+		contentWire
+		Title string `json:"title,omitempty"`
+	}{contentWire(c), c.Title})
 	if err != nil {
 		return nil, errors.Wrap(err, "encode typed Claude content")
 	}

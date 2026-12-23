@@ -32,12 +32,17 @@ type Message struct {
 	ExtraContent    *ToolExtraContent     `json:"extra_content,omitempty"`
 	Role            string                `json:"role,omitempty"`
 	// Content is a string or a list of objects
-	Content    any              `json:"content,omitempty"`
-	Name       *string          `json:"name,omitempty"`
-	ToolCalls  []Tool           `json:"tool_calls,omitempty"`
-	ToolCallId string           `json:"tool_call_id,omitempty"`
-	Audio      *messageAudio    `json:"audio,omitempty"`
-	Annotation []AnnotationItem `json:"annotation,omitempty"`
+	Content    any           `json:"content,omitempty"`
+	Name       *string       `json:"name,omitempty"`
+	ToolCalls  []Tool        `json:"tool_calls,omitempty"`
+	ToolCallId string        `json:"tool_call_id,omitempty"`
+	Audio      *messageAudio `json:"audio,omitempty"`
+	// Annotations are the web sources of an assistant message. They describe an answer,
+	// so they are never sent to a provider with the history of a converted request.
+	Annotations Annotations `json:"annotations,omitempty"`
+	// ExecutedTools are the tools that Groq ran for an assistant message, with their
+	// results. Like Annotations, they are never sent to a provider with the history.
+	ExecutedTools AnswerDetails `json:"executed_tools,omitempty"`
 
 	// -------------------------------------
 	// DeepSeek specific fields
@@ -54,7 +59,13 @@ type Message struct {
 	// Openrouter
 	// -------------------------------------
 	Reasoning *string `json:"reasoning,omitempty"`
-	Refusal   *bool   `json:"refusal,omitempty"`
+	// ReasoningDetails are the reasoning blocks of an assistant message, some of them
+	// signed or encrypted. OpenRouter wants them back unchanged with the history; no other
+	// provider receives them.
+	// https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
+	ReasoningDetails AnswerDetails `json:"reasoning_details,omitempty"`
+	// Refusal is the text of an assistant message that declines to answer.
+	Refusal RefusalText `json:"refusal,omitempty"`
 
 	// -------------------------------------
 	// Anthropic
@@ -90,23 +101,8 @@ type Message struct {
 	// web searches (Claude server_tool_use web_search) observed on a converted
 	// upstream, so the Responses fallback can render web_search_call items.
 	WebSearchCalls []WebSearchCall `json:"web_search_calls,omitempty"`
-}
-
-type AnnotationItem struct {
-	Type        string      `json:"type" binding:"oneof=url_citation"`
-	UrlCitation UrlCitation `json:"url_citation"`
-}
-
-// UrlCitation is a URL citation when using web search.
-type UrlCitation struct {
-	// Endpoint is the index of the last character of the URL citation in the message.
-	EndIndex int `json:"end_index"`
-	// StartIndex is the index of the first character of the URL citation in the message.
-	StartIndex int `json:"start_index"`
-	// Title is the title of the web resource.
-	Title string `json:"title"`
-	// Url is the URL of the web resource.
-	Url string `json:"url"`
+	// CodeExecutionCalls carries the code that a provider ran for the answer in the same way.
+	CodeExecutionCalls []CodeExecutionCall `json:"code_execution_calls,omitempty"`
 }
 
 // SetReasoningContent sets the reasoning content based on the format
@@ -138,7 +134,7 @@ func (m *Message) SetReasoningContent(format string, reasoningContent string) {
 type messageAudio struct {
 	Id         string `json:"id"`
 	Data       string `json:"data,omitempty"`
-	ExpiredAt  int    `json:"expired_at,omitempty"`
+	ExpiresAt  int    `json:"expires_at,omitempty"`
 	Transcript string `json:"transcript,omitempty"`
 }
 
@@ -152,6 +148,16 @@ func (m Message) StringContent() string {
 	content, ok := m.Content.(string)
 	if ok {
 		return content
+	}
+	if parts, ok := m.Content.([]MessageContent); ok {
+		// Conversions between protocols build typed parts.
+		var text strings.Builder
+		for i := range parts {
+			if parts[i].Text != nil && strings.EqualFold(parts[i].Type, ContentTypeText) {
+				text.WriteString(*parts[i].Text)
+			}
+		}
+		return text.String()
 	}
 	contentList, ok := m.Content.([]any)
 	if ok {
@@ -341,6 +347,10 @@ type MessageContent struct {
 	// -------------------------------------
 	// Anthropic
 	// -------------------------------------
+	// CacheControl is the part's prompt-cache breakpoint, a JSON object. Only
+	// conversions for a Claude upstream set it, so no other provider receives it.
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
+
 	Thinking  *string `json:"thinking,omitempty"`
 	Signature *string `json:"signature,omitempty"`
 }

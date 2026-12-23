@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -12,8 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -23,22 +20,6 @@ import (
 )
 
 // getChannelRatios gets channel model and completion ratios from unified ModelConfigs
-func getChannelRatios(c *gin.Context) (map[string]float64, map[string]float64) {
-	channel := c.MustGet(ctxkey.ChannelModel).(*model.Channel)
-
-	// Only use unified ModelConfigs after migration
-	ctx := gmw.Ctx(c)
-	modelRatios := channel.GetModelRatioFromConfigsWithContext(ctx)
-	completionRatios := channel.GetCompletionRatioFromConfigsWithContext(ctx)
-
-	return modelRatios, completionRatios
-}
-
-func getChannelModelConfigs(c *gin.Context) map[string]model.ModelConfigLocal {
-	channel := c.MustGet(ctxkey.ChannelModel).(*model.Channel)
-	return channel.GetModelPriceConfigsWithContext(gmw.Ctx(c))
-}
-
 // errStateSelectorsMutuallyExclusive marks the dual-selector validation failure
 // (both conversation and previous_response_id supplied) so RelayResponseAPIHelper
 // can map it to the stable invalid_state_selector code (Section 6, E01). Its
@@ -66,6 +47,9 @@ func getAndValidateResponseAPIRequest(c *gin.Context) (*openai.ResponseAPIReques
 	}
 	if responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens < 0 {
 		return nil, errors.New("max_output_tokens must not be negative")
+	}
+	if responseAPIRequest.MaxToolCalls != nil && *responseAPIRequest.MaxToolCalls < 0 {
+		return nil, errors.New("max_tool_calls must not be negative")
 	}
 	if responseAPIRequest.Background != nil && *responseAPIRequest.Background {
 		return nil, errors.WithStack(openai.ErrResponseBackgroundUnsupported)
@@ -219,6 +203,12 @@ func countResponseAPIInputMapTokens(ctx context.Context, itemMap map[string]any,
 				total += countResponseAPIEmbeddedContentTokens(ctx, content, model)
 			}
 			return total
+		case "video_read_call_output":
+			if media, ok := openai.EstimateVideoReadTokens(itemMap["output"], func(url string) int {
+				return openai.EstimateImageTokens(ctx, url, "", model)
+			}); ok {
+				return total + media
+			}
 		}
 	}
 
@@ -306,6 +296,9 @@ func countResponseAPIContentPartTokens(ctx context.Context, partMap map[string]a
 		}
 		return openai.EstimateImageTokens(ctx, url, detail, model)
 	case "input_audio":
+		if partMap["audio_url"] != nil || partMap["file_id"] != nil {
+			return openai.EstimateResponseAudioTokens(partMap)
+		}
 		if inputAudio, ok := partMap["input_audio"].(map[string]any); ok {
 			if data, ok := inputAudio["data"].(string); ok && data != "" {
 				return countResponseAPIAudioTokens(ctx, data, model)
@@ -546,20 +539,4 @@ func isReasoningModel(modelName string) bool {
 		strings.HasSuffix(modelName, "-o1") ||
 		strings.HasSuffix(modelName, "-o3") ||
 		strings.HasSuffix(modelName, "-o4")
-}
-
-// applyResponseAPIStreamParams applies stream parameters from query to meta
-func applyResponseAPIStreamParams(c *gin.Context, meta *metalib.Meta) error {
-	streamParam := c.Query("stream")
-	if streamParam == "" {
-		meta.IsStream = false
-		return nil
-	}
-
-	stream, err := strconv.ParseBool(streamParam)
-	if err != nil {
-		return errors.Wrap(err, "parse stream query parameter")
-	}
-	meta.IsStream = stream
-	return nil
 }

@@ -206,17 +206,7 @@ func TestEstimatePreConsumedQuotaUsesEmbeddingDetails(t *testing.T) {
 	pricingAdaptor := resolvePricingAdaptor(metaInfo)
 	modelRatio := pricingAdaptor.GetModelRatio(request.Model)
 
-	quota := estimatePreConsumedQuota(
-		request,
-		promptUsage,
-		modelRatio,
-		1,
-		nil,
-		1,
-		nil,
-		nil,
-		metaInfo,
-	)
+	quota := estimatePreConsumedQuota(request, promptUsage, attemptPrices{modelRatio: modelRatio, completionRatio: 1, groupRatio: 1}, metaInfo, request)
 	legacyQuota := getPreConsumedQuota(request, promptUsage.PromptTokens, modelRatio, modelRatio, 1)
 
 	require.Greater(t, quota, legacyQuota)

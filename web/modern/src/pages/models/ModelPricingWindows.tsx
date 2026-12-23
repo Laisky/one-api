@@ -126,6 +126,14 @@ export function ModelPricingWindows({
                 tr={tr}
               />
             )}
+            {window.overlay.cache_write_12h_price !== undefined && window.overlay.cache_write_12h_price > 0 && (
+              <PriceCell
+                label={tr('cache_write_12h', '12-hour Cache Write')}
+                sublabel={tr('per_1m', 'per 1M tokens')}
+                value={window.overlay.cache_write_12h_price}
+                tr={tr}
+              />
+            )}
             {window.overlay.per_call_pricing?.usd_per_thousand_calls !== undefined && (
               <PriceCell
                 label={tr('per_call_pricing', 'Per-call Pricing')}
@@ -160,6 +168,24 @@ export function ModelPricingWindows({
                 label={tr('audio_pricing', 'Audio Pricing')}
                 sublabel={tr('per_second', 'per second')}
                 value={window.overlay.audio_pricing.usd_per_second}
+                tr={tr}
+                raw
+              />
+            )}
+            {(window.overlay.audio_pricing?.paused_usd_per_second ?? 0) > 0 && (
+              <PriceCell
+                label={tr('standby_rate', 'Standby Rate')}
+                sublabel={tr('per_second', 'per second')}
+                value={window.overlay.audio_pricing?.paused_usd_per_second ?? 0}
+                tr={tr}
+                raw
+              />
+            )}
+            {(window.overlay.audio_pricing?.video_input_usd_per_second ?? 0) > 0 && (
+              <PriceCell
+                label={tr('video_input_surcharge', 'Video Input Surcharge')}
+                sublabel={tr('per_second', 'per second')}
+                value={window.overlay.audio_pricing?.video_input_usd_per_second ?? 0}
                 tr={tr}
                 raw
               />

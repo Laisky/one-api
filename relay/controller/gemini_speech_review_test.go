@@ -27,7 +27,8 @@ import (
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// TestGeminiSpeechReviewSettlementHTTP checks truncated output and internal codec credits end to end.
+// TestGeminiSpeechReviewSettlementHTTP checks truncated output and internal codec failures end to
+// end. A failed conversion is charged: Google has finished and billed the speech.
 // Parameters: t is the test handle. Returns: none. The shared database fixture is intentionally serial.
 func TestGeminiSpeechReviewSettlementHTTP(t *testing.T) {
 	const actual = "gemini-3.8-flash-tts"
@@ -46,10 +47,10 @@ func TestGeminiSpeechReviewSettlementHTTP(t *testing.T) {
 		{name: "max_tokens_wav", format: "wav", truncated: true, balance: 10000, charge: 12},
 		{name: "max_tokens_buffered_sse", format: "wav", stream: true, truncated: true, balance: 10000, charge: 12},
 		{name: "max_tokens_incremental_sse", format: "pcm", stream: true, truncated: true, balance: 10000, charge: 12},
-		{name: "encoder_credit_prepaid", format: "mp3", encoderFail: true, balance: 10000},
-		{name: "encoder_credit_buffered_sse", format: "mp3", stream: true, encoderFail: true, balance: 10000},
-		{name: "encoder_credit_trusted", format: "mp3", encoderFail: true, balance: 10000000},
-		{name: "encoder_credit_unlimited", format: "mp3", encoderFail: true, unlimited: true, balance: 10000},
+		{name: "encoder_failure_prepaid", format: "mp3", encoderFail: true, balance: 10000, charge: 12},
+		{name: "encoder_failure_buffered_sse", format: "mp3", stream: true, encoderFail: true, balance: 10000, charge: 12},
+		{name: "encoder_failure_large_balance", format: "mp3", encoderFail: true, balance: 10000000, charge: 12},
+		{name: "encoder_failure_unlimited", format: "mp3", encoderFail: true, unlimited: true, balance: 10000, charge: 12},
 		{name: "truncated_client_disconnect", format: "wav", truncated: true, writeFail: true, balance: 10000, charge: 12},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,13 +97,18 @@ func TestGeminiSpeechReviewSettlementHTTP(t *testing.T) {
 			apiErr := RelayAudioHelper(c, relaymode.AudioSpeech)
 			drainCriticalTasks(t)
 			require.Equal(t, int32(1), calls.Load())
-			require.True(t, c.GetBool(adaptor.AudioReceiptAcceptedKey), "customer credit must not enable replay of paid work")
+			require.True(t, c.GetBool(adaptor.AudioReceiptAcceptedKey), "a failed conversion must not enable replay of paid work")
 			require.Equal(t, tc.balance-tc.charge, reloadUserQuota(t))
 			require.Equal(t, tc.charge, requestCostQuota(t, id))
 			var token model.Token
 			require.NoError(t, model.DB.First(&token, fallbackTokenID).Error)
-			require.Equal(t, tc.balance-tc.charge, token.RemainQuota)
-			require.Equal(t, tc.charge, token.UsedQuota)
+			if tc.unlimited {
+				require.Equal(t, tc.balance, token.RemainQuota, "unlimited token counters remain unchanged")
+				require.Zero(t, token.UsedQuota)
+			} else {
+				require.Equal(t, tc.balance-tc.charge, token.RemainQuota)
+				require.Equal(t, tc.charge, token.UsedQuota)
+			}
 			var logs []model.Log
 			require.NoError(t, model.LOG_DB.Where("request_id = ?", id).Find(&logs).Error)
 			require.Len(t, logs, 1, "settlement must reconcile, not duplicate, the provisional row")
@@ -113,7 +119,7 @@ func TestGeminiSpeechReviewSettlementHTTP(t *testing.T) {
 			require.Equal(t, 2, entry.CompletionTokens)
 			require.Equal(t, 4, entry.CachedPromptTokens)
 			require.Contains(t, entry.Content, fmt.Sprintf("truncated=%t", tc.truncated))
-			require.Contains(t, entry.Content, fmt.Sprintf("encoding_failed_refund=%t", tc.encoderFail))
+			require.Contains(t, entry.Content, fmt.Sprintf("encoding_failed=%t", tc.encoderFail))
 			if tc.encoderFail || tc.writeFail {
 				require.NotNil(t, apiErr)
 				require.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
@@ -123,7 +129,7 @@ func TestGeminiSpeechReviewSettlementHTTP(t *testing.T) {
 					require.Empty(t, w.Body.Bytes())
 					var user model.User
 					require.NoError(t, model.DB.First(&user, c.GetInt(ctxkey.Id)).Error)
-					require.Zero(t, user.UsedQuota)
+					require.Equal(t, tc.charge, user.UsedQuota)
 				}
 				return
 			}

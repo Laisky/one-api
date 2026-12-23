@@ -29,19 +29,22 @@ func TestGPT6CyberReceiptBilling(t *testing.T) {
 	receipt.PromptTokens = 272_000
 	require.False(t, quota.Compute(input).UnpricedUsage)
 	receipt.PromptTokens = 272_001
-	require.True(t, quota.Compute(input).UnpricedUsage, "a missing long-context write tariff is not a short-context price")
-	receipt.CacheWrite5mTokens = 0
 	long := quota.Compute(input)
 	require.False(t, long.UnpricedUsage)
+	// 267,001 uncached at $40 + 2,000 cached at $4 + 3,000 writes at $50 + 100 output at $150.
+	require.EqualValues(t, 5_426_520, long.TotalQuota)
 	require.InDelta(t, 40, long.UsedModelRatio/ratio.MilliTokensUsd, 1e-9)
 	require.InDelta(t, 150, long.UsedModelRatio*long.UsedCompletionRatio/ratio.MilliTokensUsd, 1e-9)
-	for _, tier := range []string{"fast", "priority", "flex", "auto"} {
+	for _, tier := range []string{"fast", "priority", "flex", "ultrafast", "scale"} {
 		receipt.ServiceTier = tier
 		require.True(t, quota.Compute(input).UnpricedUsage, tier)
 	}
 	receipt.ServiceTier = "default"
-	receipt.CacheWrite12hTokens = 1
-	require.True(t, quota.Compute(input).UnpricedUsage)
+	receipt.CacheWrite5mTokens, receipt.CacheWrite12hTokens = 0, 1
+	extended := quota.Compute(input)
+	require.False(t, extended.UnpricedUsage)
+	// 270,000 uncached at $40 + 2,000 cached at $4 + 1 write at $100 + 100 output at $150.
+	require.EqualValues(t, 5_411_550, extended.TotalQuota)
 }
 
 // TestGPT6CyberExplicitWriteTariff preserves a qualified channel override for
@@ -63,20 +66,28 @@ func TestGPT6CyberExplicitWriteTariff(t *testing.T) {
 	require.EqualValues(t, 12.02*ratio.QuotaPerUsd, result.TotalQuota)
 }
 
-// TestGPT6CyberUnpricedLongWriteNotBelowGenericRule pins the estimate for a
-// long-context Cyber write that slipped past admission (the local estimate
-// stayed below 272,001 while the provider counted more). OpenAI publishes no
-// long-context Cyber write price, but its prompt-caching guide states a 30m
-// write costs 1.25x the uncached input rate on GPT-5.6+, so the estimate must
-// not price the write at the cheaper short-context rate the tier resolver
-// inherits ($25/M, below even the $40/M long-context input). It stays an
-// unpriced, flagged estimate.
-func TestGPT6CyberUnpricedLongWriteNotBelowGenericRule(t *testing.T) {
+// TestCyberLongContextWritePrices checks a long-context cache write that slipped
+// past admission (the local estimate stayed below 272,001 while the provider
+// counted more). GPT-6 Cyber has a published long-context price and settles
+// exactly. OpenAI publishes none for GPT-5.6 Cyber, so OpenAI's generic rule (2x
+// input, writes at 1.25x input, 1.5x output) prices it as a flagged estimate, never
+// at the short-context rate. Parameter t reports failures.
+func TestCyberLongContextWritePrices(t *testing.T) {
 	provider := &openai.Adaptor{ChannelType: channeltype.OpenAI}
-	usage := &model.Usage{PromptTokens: 300_000, CompletionTokens: 1_000, CacheWrite5mTokens: 300_000}
-	result := quota.Compute(quota.ComputeInput{Usage: usage, ModelName: "gpt-6-cyber",
-		ModelRatio: provider.GetModelRatio("gpt-6-cyber"), GroupRatio: 1, PricingAdaptor: provider})
-	require.True(t, result.UnpricedUsage, "the write still has no published tariff")
-	// 300,000 writes at 1.25 x $40/M = $15.00 plus 1,000 output at $150/M = $0.15.
-	require.EqualValues(t, 15.15*ratio.QuotaPerUsd, result.TotalQuota)
+	for _, tc := range []struct {
+		model     string
+		usd       float64
+		estimated bool
+	}{
+		// 300,000 writes at $50/M plus 1,000 output tokens at $150/M.
+		{"gpt-6-cyber", 15.15, false},
+		// 300,000 writes at $31.25/M plus 1,000 output tokens at $112.50/M.
+		{"gpt-5.6-cyber", 9.4875, true},
+	} {
+		usage := &model.Usage{PromptTokens: 300_000, CompletionTokens: 1_000, CacheWrite5mTokens: 300_000}
+		result := quota.Compute(quota.ComputeInput{Usage: usage, ModelName: tc.model,
+			ModelRatio: provider.GetModelRatio(tc.model), GroupRatio: 1, PricingAdaptor: provider})
+		require.Equal(t, tc.estimated, result.UnpricedUsage, tc.model)
+		require.EqualValues(t, tc.usd*ratio.QuotaPerUsd, result.TotalQuota, tc.model)
+	}
 }

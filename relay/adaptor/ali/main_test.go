@@ -20,7 +20,8 @@ func TestConvertRequestClampsTopP(t *testing.T) {
 		TopP:  float64PtrAli(1.5),
 	}
 
-	converted := ConvertRequest(req)
+	converted, err := ConvertRequest(req)
+	require.NoError(t, err)
 	require.NotNil(t, converted.Parameters.TopP, "expected TopP to be populated")
 
 	diff := math.Abs(*converted.Parameters.TopP - 0.9999)
@@ -33,6 +34,7 @@ func TestConvertRequestLeavesNilTopPUnchanged(t *testing.T) {
 		Model: "qwen-plus",
 	}
 
-	converted := ConvertRequest(req)
+	converted, err := ConvertRequest(req)
+	require.NoError(t, err)
 	require.Nil(t, converted.Parameters.TopP, "expected TopP to remain nil when not provided")
 }

@@ -279,7 +279,7 @@ func TestIncidentBodyResetChannelImpactRouting(t *testing.T) {
 				if alternative {
 					require.EqualValues(t, 1, secondCalls.Load())
 					require.Equal(t, http.StatusOK, recorder.Code)
-					require.Equal(t, incidentBodyResetBalance-15, owner.Quota)
+					require.Equal(t, incidentBodyResetBalance-hold-15, owner.Quota, "the reset answer and the successful receipt are each charged once")
 					require.Len(t, rows, 2)
 					for _, row := range rows {
 						require.Equal(t, dbmodel.LogTypeConsume, row.Type)

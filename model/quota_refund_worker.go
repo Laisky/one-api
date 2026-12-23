@@ -53,9 +53,11 @@ func RecoverQuotaRefunds(ctx context.Context) error {
 	return nil
 }
 
-// RunQuotaRefundRecovery runs an immediate bounded sweep at startup and then
-// every ten seconds until ctx is cancelled. The caller starts it through
-// StartBackgroundWorker, so shutdown joins it before closing database handles.
+// RunQuotaRefundRecovery runs an immediate bounded sweep over saved refunds and
+// one over saved settlements at startup, and both again every ten seconds until ctx
+// is cancelled. Each sweep has its own deadline, so a slow one cannot starve the
+// other. The caller starts it through StartBackgroundWorker, so shutdown joins it
+// before closing database handles.
 func RunQuotaRefundRecovery(ctx context.Context) {
 	lg := logger.FromContext(ctx)
 	ticker := time.NewTicker(10 * time.Second)
@@ -69,6 +71,12 @@ func RunQuotaRefundRecovery(ctx context.Context) {
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			lg.Error("pending quota refund recovery incomplete", zap.Error(err))
+		}
+		passCtx, cancel = context.WithTimeout(ctx, quotaDebitPassTimeout)
+		err = RecoverQuotaDebits(passCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			lg.Error("saved settlement recovery incomplete", zap.Error(err))
 		}
 		select {
 		case <-ctx.Done():

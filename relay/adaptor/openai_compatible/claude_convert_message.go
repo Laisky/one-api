@@ -8,6 +8,8 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -88,14 +90,20 @@ func FinalizeClaudeStopReason(reason string, hasToolUse bool) string {
 	return reason
 }
 
+// ClaudeStopReasonOfRefusal returns the stop_reason of a turn in which the model
+// declined to answer: refusal in place of a plain end_turn. A turn that calls tools,
+// reached a limit or was filtered keeps its reason. Parameters: reason is the
+// finalized stop_reason and refused reports a refusal in the answer.
+func ClaudeStopReasonOfRefusal(reason string, refused bool) string {
+	if refused && reason == ClaudeStopEndTurn {
+		return ClaudeStopRefusal
+	}
+	return reason
+}
+
 // ClaudeContentHasToolUse reports whether content contains a tool_use block.
 func ClaudeContentHasToolUse(content []relaymodel.ClaudeContent) bool {
-	for _, block := range content {
-		if block.Type == claudeBlockToolUse {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(content, func(block relaymodel.ClaudeContent) bool { return block.Type == claudeBlockToolUse })
 }
 
 // ClaudeToolInputFromArguments converts upstream tool-call arguments (a JSON
@@ -188,6 +196,6 @@ func MarshalClaudeHTTPResponse(orig *http.Response, payload relaymodel.ClaudeRes
 	}
 	maps.Copy(newResp.Header, orig.Header)
 	newResp.Header.Set("Content-Type", "application/json")
-	newResp.Header.Set("Content-Length", fmt.Sprintf("%d", len(b)))
+	newResp.Header.Set("Content-Length", strconv.Itoa(len(b)))
 	return newResp, nil
 }

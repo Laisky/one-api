@@ -1,4 +1,5 @@
 import { isExpectedRequestError, markPrivateError } from '../../../../legacy/browser-sentry-privacy.mjs';
+import { validateProcessingPrices } from './model-config-processing';
 import {
   applyOtherFieldEdit,
   OTHER_OVERRIDE_KEY_BY_TYPE,
@@ -250,6 +251,8 @@ export const MODEL_CONFIG_RECOGNIZED_KEYS: ReadonlySet<string> = new Set([
   'cached_input_ratio',
   'cache_write_5m_ratio',
   'cache_write_1h_ratio',
+  'cache_write_12h_ratio',
+  'service_tiers',
   'tiers',
   'max_tokens',
   'context_length',
@@ -335,6 +338,11 @@ export const validateModelConfigs = (configStr: string): ModelConfigsValidationR
         }
       }
 
+      const processingProblem = validateProcessingPrices(modelName, configObj);
+      if (processingProblem) {
+        return processingProblem;
+      }
+
       if (configObj.time_windows !== undefined) {
         if (!Array.isArray(configObj.time_windows)) {
           return { valid: false, error: `Invalid time_windows for model "${modelName}": must be an array` };
@@ -359,6 +367,10 @@ export const validateModelConfigs = (configStr: string): ModelConfigsValidationR
             Array.isArray(windowObj.overlay)
           ) {
             return { valid: false, error: `Invalid time window ${index + 1} for model "${modelName}": overlay must be an object` };
+          }
+          const overlayProblem = validateProcessingPrices(modelName, windowObj.overlay, `time_windows[${index}].overlay.`);
+          if (overlayProblem) {
+            return overlayProblem;
           }
         }
       }
@@ -532,6 +544,7 @@ export interface BuildChannelSubmitPayloadOptions {
  *    can distinguish "clear me" from "leave me alone".
  *  - JSONC inputs are sanitised to strict JSON.
  *  - `other` and its typed config override follow applyOtherFieldEdit.
+ *  - An empty `config.live_webhook_secret` is omitted, which keeps the stored secret; null removes it.
  */
 export const buildChannelSubmitPayload = (data: ChannelForm, opts: BuildChannelSubmitPayloadOptions): Record<string, any> => {
   const { isEdit, watchType, watchConfig } = opts;
@@ -567,7 +580,12 @@ export const buildChannelSubmitPayload = (data: ChannelForm, opts: BuildChannelS
     data.config as Record<string, unknown> | undefined
   );
   payload.other = otherSubmission.other;
-  payload.config = JSON.stringify(otherSubmission.config);
+  const submittedConfig = { ...otherSubmission.config } as Record<string, unknown>;
+  if (submittedConfig.live_webhook_secret !== null && !String(submittedConfig.live_webhook_secret ?? '').trim()) {
+    // The stored secret is write-only: leaving the field empty keeps it, null removes it.
+    delete submittedConfig.live_webhook_secret;
+  }
+  payload.config = JSON.stringify(submittedConfig);
 
   // On edit, an empty key signals "leave the existing key alone". Drop the
   // field entirely so the backend's partial-update logic skips it.

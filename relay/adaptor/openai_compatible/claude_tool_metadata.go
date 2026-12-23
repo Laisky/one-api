@@ -70,24 +70,6 @@ func claudeGoogleTextBlocks(message model.Message) ([]model.ClaudeContent, bool)
 	return blocks, true
 }
 
-// recordClaudeNativePart records the next content or call position on native Claude lowering.
-// Parameters: pending owns the message, tool selects its call list, and native enables this
-// internal order carrier. It returns no values and does not change public wire metadata.
-func recordClaudeNativePart(pending *pendingOpenAIMessage, tool bool, native ...bool) {
-	if len(native) == 0 || !native[0] {
-		return
-	}
-	reference := model.NativePartReference{}
-	if tool {
-		index := len(pending.message.ToolCalls)
-		reference.ToolCallIndex = &index
-	} else {
-		index := len(pending.contentParts)
-		reference.ContentIndex = &index
-	}
-	pending.message.NativePartOrder = append(pending.message.NativePartOrder, reference)
-}
-
 // validateClaudeNativeMetadata validates the typed optional provider extension before native lowering.
 // Parameters: request is caller-owned Claude history. Returns a sanitized error for malformed
 // metadata, including fractional/overflow position values, without logging opaque signatures.

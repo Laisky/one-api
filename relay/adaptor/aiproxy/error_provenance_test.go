@@ -38,7 +38,7 @@ func TestAIProxyLibraryErrorProvenance(t *testing.T) {
 			body := `{"success":false,"errCode":` + strconv.Itoa(tc.errCode) + `,"message":"` + tc.message + `"}`
 			resp := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 
-			got, usage := Handler(c, resp)
+			got, usage := Handler(c, resp, 3, "fixture")
 			require.Nil(t, usage)
 			require.NotNil(t, got)
 			require.True(t, got.FromUpstream, "an error built from AIProxy's answer must be provider-marked")

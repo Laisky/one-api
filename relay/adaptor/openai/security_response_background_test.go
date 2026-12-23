@@ -49,7 +49,7 @@ func TestSecurityResponseNonTerminalReplyUsage(t *testing.T) {
 				}
 				require.Equal(t, 40, usage.PromptTokens, "terminal replies keep the synthesized prompt fallback")
 				require.Positive(t, usage.CompletionTokens, "terminal replies keep the synthesized completion fallback")
-				require.Empty(t, usage.BillingEstimateReason)
+				require.NotEmpty(t, usage.BillingEstimateReason, "counts that the provider did not report are labeled")
 			})
 		}
 	}
@@ -83,7 +83,7 @@ func TestSecurityResponseWSBackgroundVariants(t *testing.T) {
 			router := gin.New()
 			router.GET("/v1/responses", func(c *gin.Context) {
 				meta := &rmeta.Meta{Mode: relaymode.ResponseAPI, BaseURL: upstream.URL, APIKey: "fixture", ActualModelName: "gpt-4o-mini", UserId: 1, TokenId: 2, ChannelId: 3}
-				bizErr, _, _ := ResponseAPIWebSocketHandler(c, meta)
+				bizErr, _, _ := ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
 				done <- bizErr
 			})
 			proxy := httptest.NewServer(router)

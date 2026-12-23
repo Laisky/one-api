@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"cmp"
+	"slices"
 	"time"
 
 	glog "github.com/Laisky/go-utils/v7/log"
@@ -48,11 +50,32 @@ func (v modelDisplayView) mergesChannel() bool {
 	return v.overlay != nil && v.source == displayWindowsChannel
 }
 
-// modelDisplayRender is one rendered model and the schedule it was priced from.
+// modelDisplayRender is one model being rendered and the schedule it is priced from.
 type modelDisplayRender struct {
 	info    ModelDisplayInfo
 	source  displayWindowSource
 	windows []adaptorpkg.TimeWindow
+
+	actual string
+	view   modelDisplayView
+	// residency is the regional surcharge and convert turns a ratio into USD per
+	// million tokens, with that surcharge.
+	residency float64
+	convert   func(float64) float64
+	// tariff is the ratio-space token tariff billing prices tiers and windows
+	// from: the provider default, or the channel config wholesale.
+	tariff adaptorpkg.ModelConfig
+}
+
+// setSchedule publishes the time windows of one schedule. Parameters: source
+// names the schedule, windows are its windows and now is the display time;
+// without windows no schedule is published.
+func (r *modelDisplayRender) setSchedule(source displayWindowSource, windows []adaptorpkg.TimeWindow, baseInputPrice float64, now time.Time) {
+	r.info.TimeWindows, r.info.ActiveTimeWindow = buildTimeWindowDisplays(windows, r.tariff, baseInputPrice, now, r.convert)
+	r.source, r.windows = source, windows
+	if len(windows) == 0 {
+		r.source, r.windows = displayWindowsNone, nil
+	}
 }
 
 // modelDisplayContext carries the per-channel inputs every model render shares.
@@ -63,6 +86,7 @@ type modelDisplayContext struct {
 	convert        func(float64) float64
 	now            time.Time
 	lg             glog.Logger
+	config         model.ChannelConfig
 }
 
 // lookupDisplayOverride returns the channel entry billing prices a listed model
@@ -149,299 +173,229 @@ func (dc modelDisplayContext) buildModelDisplay(actual string, override *model.M
 // none) and view the tariff state. Returns: the rendered model, plus the base
 // view's window source and windows in billing order.
 func (dc modelDisplayContext) renderModel(actual string, override *model.ModelConfigLocal, view modelDisplayView) modelDisplayRender {
-	convertRatioToPrice := dc.convert
-	channel, adaptor, lg := dc.channel, dc.adaptor, dc.lg
-
-	var inputPrice, cachedInputPrice, cacheWrite5mPrice, cacheWrite1hPrice, outputPrice float64
-	var maxTokens int32
-	var imagePrice float64
-	var tiers []ModelDisplayTier
-	var contextLength int32
-	var maxOutputTokens int32
-	var maxReasoningTokens int32
-	var inputModalities []string
-	var outputModalities []string
-	var supportedFeatures []string
-	var supportedSampling []string
-	var supportedReasoningEfforts []string
-	var defaultReasoningEffort string
-	var quantization string
-	var huggingFaceID string
-	var description string
-	var videoPricing *VideoDisplayPricing
-	var perCallPricing *PerCallDisplayPricing
-	var perPagePricing *PerPageDisplayPricing
-	var audioPricing *AudioDisplayPricing
-	var imagePricing *ImageDisplayPricing
-	var embeddingPricing *EmbeddingDisplayPricing
-	var timeWindows []TimeWindowDisplay
-	var activeTimeWindow string
-	// windowSource and scheduleWindows record which schedule timeWindows renders.
-	windowSource := displayWindowsNone
-	var scheduleWindows []adaptorpkg.TimeWindow
-	baseCompletionRatio := 0.0
-	// tierBase is the ratio-space token tariff billing prices tiers and
-	// windows from: the provider default, or the channel config wholesale.
-	var tierBase adaptorpkg.ModelConfig
-	// providerSchedule is the provider's unwindowed token schedule (base
-	// scalars, tiers and windows) a channel entry without ratio inherits.
-	var providerSchedule adaptorpkg.ModelConfig
-
-	cfg, known := dc.defaultPricing[actual]
-	if !known {
-		// Billing falls back to the global catalog for a model the provider
-		// does not publish (relaypricing.ResolveProviderLayerConfig).
-		cfg, known = relaypricing.ResolveProviderLayerConfig(actual, adaptor)
-	}
-	if known {
-		if view.mergesProvider() {
-			cfg = relaypricing.ApplyTimeWindowOverlay(cfg, *view.overlay)
-		}
-		tierBase = displayTierBase(cfg)
-		providerSchedule = tierBase
-		providerSchedule.TimeWindows = cfg.TimeWindows
-		timeWindows, activeTimeWindow = buildTimeWindowDisplays(cfg.TimeWindows, tierBase, convertRatioToPrice(cfg.Ratio), dc.now, convertRatioToPrice)
-		if len(timeWindows) > 0 {
-			windowSource, scheduleWindows = displayWindowsProvider, cfg.TimeWindows
-		}
-		perCallPricing = buildPerCallDisplayPricing(cfg.PerCall)
-		perPagePricing = buildPerPageDisplayPricing(cfg.PerPage)
-		inputPrice = convertRatioToPrice(cfg.Ratio)
-		cachedInputPrice = inputPrice
-		if cfg.CachedInputRatio != 0 {
-			cachedInputPrice = convertRatioToPrice(cfg.CachedInputRatio)
-			if inputPrice == 0 && cfg.CachedInputRatio > 0 {
-				if lg != nil && view.overlay == nil {
-					lg.Debug("model display fell back to cached input ratio",
-						channel.Ref().AppendZap([]zap.Field{
-							zap.String("resolved_model", actual),
-							zap.Float64("cached_ratio", cfg.CachedInputRatio),
-						})...)
-				}
-				inputPrice = cachedInputPrice
-			}
-		}
-		cacheWrite5mPrice = convertRatioToPrice(cfg.CacheWrite5mRatio)
-		cacheWrite1hPrice = convertRatioToPrice(cfg.CacheWrite1hRatio)
-		baseCompletionRatio = cfg.CompletionRatio
-		outputPrice = inputPrice * cfg.CompletionRatio
-		maxTokens = cfg.MaxTokens
-		contextLength = cfg.ContextLength
-		maxOutputTokens = cfg.MaxOutputTokens
-		maxReasoningTokens = cfg.MaxReasoningTokens
-		inputModalities = append([]string(nil), cfg.InputModalities...)
-		outputModalities = append([]string(nil), cfg.OutputModalities...)
-		supportedFeatures = append([]string(nil), cfg.SupportedFeatures...)
-		supportedSampling = append([]string(nil), cfg.SupportedSamplingParameters...)
-		supportedReasoningEfforts = append([]string(nil), cfg.SupportedReasoningEfforts...)
-		defaultReasoningEffort = cfg.DefaultReasoningEffort
-		quantization = cfg.Quantization
-		huggingFaceID = cfg.HuggingFaceID
-		description = cfg.Description
-		if cfg.Image != nil {
-			imagePrice = cfg.Image.PricePerImageUsd
-			imagePricing = buildAdaptorImageDisplayPricing(cfg.Image)
-		}
-		// Tiered pricing, with billing's cumulative tier inheritance.
-		tiers = buildDisplayTiers(tierBase, convertRatioToPrice)
-		videoPricing = buildVideoDisplayPricing(cfg.Video)
-		audioPricing = buildAudioDisplayPricing(cfg.Audio)
-		embeddingPricing = buildEmbeddingDisplayPricing(cfg.Embedding, convertRatioToPrice)
-	} else {
-		inRatio := adaptor.GetModelRatio(actual)
-		compRatio := adaptor.GetCompletionRatio(actual)
-		inputPrice = convertRatioToPrice(inRatio)
-		cachedInputPrice = inputPrice
-		outputPrice = inputPrice * compRatio
-		baseCompletionRatio = compRatio
-		tierBase = adaptorpkg.ModelConfig{Ratio: inRatio, CompletionRatio: compRatio}
-		maxTokens = 0
-		imagePrice = 0
+	// A regional endpoint raises every price this function quotes: token prices as
+	// they are converted, and prices per unit once at the end.
+	residency := displayResidencyMultiplier(dc.channel, dc.config, dc.adaptor, actual)
+	r := modelDisplayRender{actual: actual, view: view, residency: residency,
+		convert: func(value float64) float64 { return dc.convert(value) * residency }}
+	dc.renderProviderLayer(&r)
+	if override != nil {
+		dc.renderChannelEntry(&r, *override)
 	}
 
-	if cfg := override; cfg != nil {
-		if cfg.MaxTokens != 0 {
-			maxTokens = cfg.MaxTokens
-		}
-		// Runtime admission prefers the channel context window when one is
-		// configured (pricing.ResolveModelConfig carries it); zero keeps the
-		// adaptor value. Apply it before the min_context_length filter.
-		if cfg.ContextLength > 0 {
-			contextLength = cfg.ContextLength
-		}
-		// Native tariffs have the same presence semantics as the billing
-		// resolvers: a present zero rate is free, not missing configuration.
-		converted := convertLocalDisplayConfig(*cfg)
-		// Token billing selects the channel config wholesale: its own tiers,
-		// already in billing order, replace the provider's and its cache
-		// prices are not inherited. An omitted ratio inherits the provider's
-		// schedule as a unit, its tiers and, without windows of its own, its
-		// windows (relaypricing.InheritProviderSchedule); an omitted
-		// completion_ratio falls back to the provider default, as relay/quota does.
-		localSchedule := displayTierBase(converted)
-		localSchedule.Embedding = converted.Embedding
-		localSchedule.TimeWindows = convertLocalDisplayTimeWindows(cfg.TimeWindows)
-		if !adaptorpkg.RequiresOperatorTariff(adaptor, actual) {
-			localSchedule = relaypricing.ResolveChannelSchedule(localSchedule, actual, adaptor)
-		}
-		baseLocalWindows := localSchedule.TimeWindows
-		if view.mergesChannel() {
-			// Billing merges the active window after schedule inheritance. An
-			// inherited window carries token prices only, so it leaves the
-			// entry's media blocks as configured.
-			localSchedule = relaypricing.ApplyTimeWindowOverlay(localSchedule, *view.overlay)
-			converted = relaypricing.ApplyTimeWindowOverlay(converted, *view.overlay)
-		}
-		// priced holds the entry's prices in this view; cfg keeps deciding
-		// which tariff kind the entry configures.
-		priced := displayTierBase(localSchedule)
-
-		if priced.Ratio != 0 {
-			prevInputPrice := inputPrice
-			inputPrice = convertRatioToPrice(priced.Ratio)
-			if priced.CachedInputRatio != 0 {
-				cachedInputPrice = convertRatioToPrice(priced.CachedInputRatio)
-			} else if cachedInputPrice == prevInputPrice {
-				// No adaptor-level cache pricing existed, follow the new input price
-				cachedInputPrice = inputPrice
-			}
-			// else: preserve the adaptor-level cachedInputPrice
-			if priced.CompletionRatio != 0 {
-				outputPrice = inputPrice * priced.CompletionRatio
-			} else if baseCompletionRatio != 0 {
-				outputPrice = inputPrice * baseCompletionRatio
-			} else if outputPrice == 0 {
-				outputPrice = inputPrice
-			}
-		} else if priced.CompletionRatio != 0 && inputPrice > 0 {
-			outputPrice = inputPrice * priced.CompletionRatio
-		}
-		if priced.CompletionRatio != 0 {
-			baseCompletionRatio = priced.CompletionRatio
-		}
-		if priced.CacheWrite5mRatio != 0 {
-			cacheWrite5mPrice = convertRatioToPrice(priced.CacheWrite5mRatio)
-		}
-		if priced.CacheWrite1hRatio != 0 {
-			cacheWrite1hPrice = convertRatioToPrice(priced.CacheWrite1hRatio)
-		}
-		if cfg.Image != nil && converted.Image != nil && converted.Image.PricePerImageUsd > 0 {
-			imagePrice = converted.Image.PricePerImageUsd
-			imagePricing = buildAdaptorImageDisplayPricing(converted.Image)
-		}
-		localTierBase := priced
-		if localTierBase.Ratio == 0 {
-			localTierBase.Ratio = tierBase.Ratio
-		}
-		if localTierBase.CompletionRatio == 0 {
-			localTierBase.CompletionRatio = tierBase.CompletionRatio
-		}
-		tierBase = localTierBase
-		tiers = buildDisplayTiers(tierBase, convertRatioToPrice)
-		// Billing resolves a channel config wholesale (pricing.ResolveModelConfig),
-		// so a channel video or embedding block replaces the adaptor block
-		// rather than merging field by field. Without one, billing falls back
-		// to the provider default already rendered above.
-		if converted.Video != nil && converted.Video.HasData() {
-			videoPricing = buildVideoDisplayPricing(converted.Video)
-		}
-		embeddingPricing = buildEmbeddingDisplayPricing(localSchedule.Embedding, convertRatioToPrice)
-		if converted.PerCall != nil && converted.PerCall.HasData() {
-			perCallPricing = buildPerCallDisplayPricing(converted.PerCall)
-		} else if perCallPricing != nil && cfg.Ratio != 0 && cfg.Video == nil {
-			// The video relay interprets a legacy scalar override as
-			// quota/call, not quota/token. Keep its native display unit.
-			perCallPricing = buildPerCallDisplayPricing(&adaptorpkg.PerCallPricingConfig{
-				UsdPerThousandCalls: priced.Ratio * 1000 / ratio.QuotaPerUsd,
-			})
-		}
-		var dropInheritedSchedule bool
-		perCallPricing, perPagePricing, dropInheritedSchedule = applyUnitTariffDisplayOverride(converted, perCallPricing, perPagePricing)
-		if dropInheritedSchedule {
-			// The local override replaces an inherited page tariff wholesale,
-			// so the provider's page-price schedule no longer applies.
-			timeWindows, activeTimeWindow = nil, ""
-			windowSource, scheduleWindows = displayWindowsNone, nil
-		}
-		if converted.Audio != nil && converted.Audio.HasData() {
-			audioPricing = buildAudioDisplayPricing(converted.Audio)
-		} else if cfg.Audio == nil && cfg.Ratio != 0 {
-			audioPricing = buildLegacyAudioTariffDisplay(audioPricing, priced.Ratio)
-		}
-		hasUnit := perCallPricing != nil || perPagePricing != nil || audioPricing != nil
-		hasMedia := videoPricing != nil || imagePricing != nil || embeddingPricing != nil
-		pricedLocal := *cfg
-		pricedLocal.CachedInputRatio = priced.CachedInputRatio
-		dropInheritedSchedule, cachedInputPrice = applyLocalTokenDisplayOverride(
-			pricedLocal, converted, inputPrice, cachedInputPrice, hasUnit, hasMedia,
-			relaypricing.UsesStrictGPTImageTokenBilling(actual), convertRatioToPrice)
-		if dropInheritedSchedule {
-			timeWindows, activeTimeWindow = nil, ""
-			windowSource, scheduleWindows = displayWindowsNone, nil
-		}
-		// The entry's own windows, or the provider windows a token entry
-		// inherits with token-only overlays.
-		if len(cfg.TimeWindows) > 0 || (!hasUnit && !hasMedia && len(baseLocalWindows) > 0) {
-			timeWindows, activeTimeWindow = buildTimeWindowDisplays(baseLocalWindows, tierBase, inputPrice, dc.now, convertRatioToPrice)
-			windowSource, scheduleWindows = displayWindowsNone, nil
-			if len(timeWindows) > 0 {
-				windowSource, scheduleWindows = displayWindowsChannel, baseLocalWindows
-			}
-		}
+	info := &r.info
+	info.ServiceTiers = buildServiceTierDisplays(r.tariff, dc.now, r.convert)
+	info.GeoMultipliers = displayGeoMultipliers(r.tariff)
+	buckets, imageBuckets := relaypricing.GPTImageTokenBucketPrices(actual)
+	imageBuckets = imageBuckets && buckets.InputTextUSD > 0 && !relaypricing.UsesStrictGPTImageTokenBilling(actual)
+	unitPriced := info.PerCallPricing != nil || info.PerPagePricing != nil
+	if unitPriced || imageBuckets {
+		info.InputPrice, info.OutputPrice, info.CachedInputPrice = 0, 0, 0
+		info.CacheWrite5mPrice, info.CacheWrite1hPrice, info.CacheWrite12hPrice = 0, 0, 0
+		info.ServiceTiers, info.GeoMultipliers, info.Tiers = nil, nil, nil
 	}
-
-	if perCallPricing != nil || perPagePricing != nil {
-		inputPrice, outputPrice, cachedInputPrice = 0, 0, 0
-		cacheWrite5mPrice, cacheWrite1hPrice = 0, 0
-		tiers = nil
-	} else if buckets, ok := relaypricing.GPTImageTokenBucketPrices(actual); ok && buckets.InputTextUSD > 0 &&
-		!relaypricing.UsesStrictGPTImageTokenBilling(actual) {
+	if imageBuckets && !unitPriced {
 		// Non-strict GPT Image token receipts settle at the published text
 		// bucket prices, whatever the channel's token tariff, with output
-		// tokens priced as image output (relaypricing.ResolveTariff).
-		inputPrice, outputPrice = buckets.InputTextUSD, buckets.OutputImageUSD
-		cachedInputPrice = inputPrice
+		// tokens priced as image output.
+		info.InputPrice, info.OutputPrice = buckets.InputTextUSD*residency, buckets.OutputImageUSD*residency
+		info.CachedInputPrice = info.InputPrice
 		if buckets.CachedInputTextUSD > 0 {
-			cachedInputPrice = buckets.CachedInputTextUSD
+			info.CachedInputPrice = buckets.CachedInputTextUSD * residency
 		}
-		cacheWrite5mPrice, cacheWrite1hPrice = 0, 0
-		tiers = nil
+	}
+	if residency != 1 && surchargeUnitPrices(residency, info) {
+		info.ResidencyMultiplier = residency
+	}
+	return r
+}
+
+// renderProviderLayer renders the tariff and metadata of the layers below the
+// channel entry: the provider's catalog entry, the global catalog for a model the
+// provider does not publish (as in billing), or the adaptor's scalar ratios.
+// Parameters: r is the render to fill.
+func (dc modelDisplayContext) renderProviderLayer(r *modelDisplayRender) {
+	cfg, known := dc.defaultPricing[r.actual]
+	if !known {
+		cfg, known = relaypricing.ResolveProviderLayerConfig(r.actual, dc.adaptor)
+	}
+	if !known {
+		cfg = adaptorpkg.ModelConfig{Ratio: dc.adaptor.GetModelRatio(r.actual), CompletionRatio: dc.adaptor.GetCompletionRatio(r.actual)}
+	} else if r.view.mergesProvider() {
+		cfg = relaypricing.ApplyTimeWindowOverlay(cfg, *r.view.overlay)
+	}
+	r.tariff = displayTierBase(cfg)
+	r.setSchedule(displayWindowsProvider, cfg.TimeWindows, r.convert(cfg.Ratio), dc.now)
+
+	info := &r.info
+	info.InputPrice = r.convert(cfg.Ratio)
+	info.CachedInputPrice = info.InputPrice
+	if cfg.CachedInputRatio != 0 {
+		info.CachedInputPrice = r.convert(cfg.CachedInputRatio)
+		if info.InputPrice == 0 && cfg.CachedInputRatio > 0 {
+			if dc.lg != nil && r.view.overlay == nil {
+				dc.lg.Debug("model display fell back to cached input ratio",
+					dc.channel.Ref().AppendZap([]zap.Field{
+						zap.String("resolved_model", r.actual),
+						zap.Float64("cached_ratio", cfg.CachedInputRatio),
+					})...)
+			}
+			info.InputPrice = info.CachedInputPrice
+		}
+	}
+	info.CacheWrite5mPrice = r.convert(cfg.CacheWrite5mRatio)
+	info.CacheWrite1hPrice = r.convert(cfg.CacheWrite1hRatio)
+	info.CacheWrite12hPrice = r.convert(cfg.CacheWrite12hRatio)
+	info.OutputPrice = info.InputPrice * cfg.CompletionRatio
+	info.Tiers = buildDisplayTiers(r.tariff, r.convert)
+	info.PerCallPricing = buildPerCallDisplayPricing(cfg.PerCall)
+	info.PerPagePricing = buildPerPageDisplayPricing(cfg.PerPage)
+	info.VideoPricing = buildVideoDisplayPricing(cfg.Video)
+	info.AudioPricing = buildAudioDisplayPricing(cfg.Audio)
+	info.EmbeddingPricing = buildEmbeddingDisplayPricing(cfg.Embedding, r.convert)
+	if cfg.Image != nil {
+		info.ImagePrice = cfg.Image.PricePerImageUsd
+		info.ImagePricing = buildAdaptorImageDisplayPricing(cfg.Image)
 	}
 
-	return modelDisplayRender{
-		info: ModelDisplayInfo{
-			ModelDisplayTariff: ModelDisplayTariff{
-				InputPrice:        inputPrice,
-				CachedInputPrice:  cachedInputPrice,
-				CacheWrite5mPrice: cacheWrite5mPrice,
-				CacheWrite1hPrice: cacheWrite1hPrice,
-				OutputPrice:       outputPrice,
-				ImagePrice:        imagePrice,
-				Tiers:             tiers,
-				VideoPricing:      videoPricing,
-				AudioPricing:      audioPricing,
-				PerCallPricing:    perCallPricing,
-				PerPagePricing:    perPagePricing,
-				ImagePricing:      imagePricing,
-				EmbeddingPricing:  embeddingPricing,
-			},
-			MaxTokens:                 maxTokens,
-			ContextLength:             contextLength,
-			MaxOutputTokens:           maxOutputTokens,
-			MaxReasoningTokens:        maxReasoningTokens,
-			InputModalities:           inputModalities,
-			OutputModalities:          outputModalities,
-			SupportedFeatures:         supportedFeatures,
-			SupportedSampling:         supportedSampling,
-			SupportedReasoningEfforts: supportedReasoningEfforts,
-			DefaultReasoningEffort:    defaultReasoningEffort,
-			Quantization:              quantization,
-			HuggingFaceID:             huggingFaceID,
-			Description:               description,
-			TimeWindows:               timeWindows,
-			ActiveTimeWindow:          activeTimeWindow,
-		},
-		source:  windowSource,
-		windows: scheduleWindows,
+	info.MaxTokens = cfg.MaxTokens
+	info.ContextLength = cfg.ContextLength
+	info.MaxOutputTokens = cfg.MaxOutputTokens
+	info.MaxReasoningTokens = cfg.MaxReasoningTokens
+	info.InputModalities = slices.Clone(cfg.InputModalities)
+	info.OutputModalities = slices.Clone(cfg.OutputModalities)
+	info.SupportedFeatures = slices.Clone(cfg.SupportedFeatures)
+	info.SupportedSampling = slices.Clone(cfg.SupportedSamplingParameters)
+	info.SupportedReasoningEfforts = slices.Clone(cfg.SupportedReasoningEfforts)
+	info.DefaultReasoningEffort = cfg.DefaultReasoningEffort
+	info.Quantization = cfg.Quantization
+	info.HuggingFaceID = cfg.HuggingFaceID
+	info.Description = cfg.Description
+}
+
+// renderChannelEntry applies the channel's own entry to a rendered provider
+// layer. Token billing selects the entry wholesale: its own tiers replace the
+// provider's and its cache prices are not inherited. An omitted ratio inherits the
+// provider's schedule as a unit, its tiers and, without windows of its own, its
+// windows (relaypricing.ResolveChannelSchedule); an omitted completion_ratio falls
+// back to the provider default. Parameters: r is the render to change and cfg the entry.
+func (dc modelDisplayContext) renderChannelEntry(r *modelDisplayRender, cfg model.ModelConfigLocal) {
+	info := &r.info
+	if cfg.MaxTokens != 0 {
+		info.MaxTokens = cfg.MaxTokens
 	}
+	// Runtime admission prefers the channel context window when one is
+	// configured; zero keeps the provider value.
+	if cfg.ContextLength > 0 {
+		info.ContextLength = cfg.ContextLength
+	}
+	converted := relaypricing.ConvertLocalModelConfig(cfg)
+	schedule := displayTierBase(converted)
+	schedule.TimeWindows = converted.TimeWindows
+	if !adaptorpkg.RequiresOperatorTariff(dc.adaptor, r.actual) {
+		schedule = relaypricing.ResolveChannelSchedule(schedule, r.actual, dc.adaptor)
+	}
+	windows := schedule.TimeWindows
+	if r.view.mergesChannel() {
+		// Billing merges the active window after schedule inheritance. An
+		// inherited window carries token prices only, so it leaves the
+		// entry's media blocks as configured.
+		schedule = relaypricing.ApplyTimeWindowOverlay(schedule, *r.view.overlay)
+		converted = relaypricing.ApplyTimeWindowOverlay(converted, *r.view.overlay)
+	}
+
+	provider := r.tariff
+	r.tariff = displayTierBase(schedule)
+	r.tariff.Ratio = cmp.Or(r.tariff.Ratio, provider.Ratio)
+	r.tariff.CompletionRatio = cmp.Or(r.tariff.CompletionRatio, provider.CompletionRatio)
+	r.setTokenPrices(schedule)
+	info.EmbeddingPricing = buildEmbeddingDisplayPricing(schedule.Embedding, r.convert)
+	if cfg.Image != nil && converted.Image != nil && converted.Image.PricePerImageUsd > 0 {
+		info.ImagePrice = converted.Image.PricePerImageUsd
+		info.ImagePricing = buildAdaptorImageDisplayPricing(converted.Image)
+	}
+	// A channel video block replaces the provider's rather than merging field by field.
+	if converted.Video.HasData() {
+		info.VideoPricing = buildVideoDisplayPricing(converted.Video)
+	}
+	if converted.PerCall.HasData() {
+		info.PerCallPricing = buildPerCallDisplayPricing(converted.PerCall)
+	} else if info.PerCallPricing != nil && cfg.Ratio != 0 && cfg.Video == nil {
+		// The video relay interprets a legacy scalar override as
+		// quota/call, not quota/token. Keep its native display unit.
+		info.PerCallPricing = buildPerCallDisplayPricing(&adaptorpkg.PerCallPricingConfig{
+			UsdPerThousandCalls: schedule.Ratio * 1000 / ratio.QuotaPerUsd,
+		})
+	}
+	var replacesPageTariff bool
+	info.PerCallPricing, info.PerPagePricing, replacesPageTariff = applyUnitTariffDisplayOverride(converted, info.PerCallPricing, info.PerPagePricing)
+	if converted.Audio.HasData() {
+		info.AudioPricing = buildAudioDisplayPricing(converted.Audio)
+	} else if relaypricing.AudioRatioOverride(r.actual, map[string]model.ModelConfigLocal{r.actual: cfg}, dc.adaptor) {
+		if audio := info.AudioPricing; audio != nil && audio.InputUnit == "" && audio.UsdPerSecond > 0 &&
+			len(info.InputModalities) > 0 && !slices.Contains(info.InputModalities, "text") {
+			// The ratio replaces the duration price of a model that only hears.
+			audio.InputUnit = "seconds"
+		}
+		info.AudioPricing = buildLegacyAudioTariffDisplay(info.AudioPricing, schedule.Ratio)
+	}
+
+	// The published schedule is the entry's own windows, or the provider windows a
+	// token entry inherits with token-only overlays. A provider schedule belongs to
+	// the tariff it prices, so an entry that replaces that tariff drops it.
+	hasUnit := info.PerCallPricing != nil || info.PerPagePricing != nil || info.AudioPricing != nil
+	hasMedia := info.VideoPricing != nil || info.ImagePricing != nil || info.EmbeddingPricing != nil
+	explicitNative := converted.PerCall != nil || converted.PerPage != nil || converted.Audio.HasData() || cfg.Ratio != 0
+	switch {
+	case len(cfg.TimeWindows) > 0, !hasUnit && !hasMedia:
+		r.setSchedule(displayWindowsChannel, windows, info.InputPrice, dc.now)
+	case replacesPageTariff, hasUnit && explicitNative:
+		r.setSchedule(displayWindowsNone, nil, 0, dc.now)
+	}
+}
+
+// setTokenPrices replaces the provider's token prices with those of the channel's
+// schedule. A cache write or a completion ratio that the schedule omits keeps the
+// provider's price, but a cache read does not: it then costs fresh input, except on a
+// strict GPT Image model, whose token settlement keeps the catalog price. Parameters:
+// schedule is the resolved channel schedule.
+func (r *modelDisplayRender) setTokenPrices(schedule adaptorpkg.ModelConfig) {
+	info := &r.info
+	previous := info.InputPrice
+	if schedule.Ratio != 0 {
+		info.InputPrice = r.convert(schedule.Ratio)
+		if r.tariff.CompletionRatio != 0 {
+			info.OutputPrice = info.InputPrice * r.tariff.CompletionRatio
+		} else if info.OutputPrice == 0 {
+			info.OutputPrice = info.InputPrice
+		}
+	} else if schedule.CompletionRatio != 0 && info.InputPrice > 0 {
+		info.OutputPrice = info.InputPrice * schedule.CompletionRatio
+	}
+	switch {
+	case !relaypricing.UsesStrictGPTImageTokenBilling(r.actual):
+		info.CachedInputPrice = info.InputPrice
+		if schedule.CachedInputRatio != 0 {
+			info.CachedInputPrice = r.convert(max(schedule.CachedInputRatio, 0))
+		}
+	case schedule.Ratio == 0:
+	case schedule.CachedInputRatio != 0:
+		info.CachedInputPrice = r.convert(schedule.CachedInputRatio)
+	case info.CachedInputPrice == previous:
+		// The provider has no price for cached input of its own.
+		info.CachedInputPrice = info.InputPrice
+	}
+	for _, write := range []struct {
+		price *float64
+		ratio float64
+	}{
+		{&info.CacheWrite5mPrice, schedule.CacheWrite5mRatio},
+		{&info.CacheWrite1hPrice, schedule.CacheWrite1hRatio},
+		{&info.CacheWrite12hPrice, schedule.CacheWrite12hRatio},
+	} {
+		if write.ratio != 0 {
+			*write.price = r.convert(write.ratio)
+		}
+	}
+	info.Tiers = buildDisplayTiers(r.tariff, r.convert)
 }

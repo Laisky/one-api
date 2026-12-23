@@ -76,8 +76,9 @@ func deepseekProModelConfig() adaptor.ModelConfig {
 // These defaults retain the immediately preceding Flash rates for the announced
 // transition, not a complete historical price archive. Image inputs use
 // upstream prompt-token usage, never generated-image pricing. Retired V3 names
-// deepseek-chat and deepseek-reasoner remain excluded. Old V4 weight/quantization
-// metadata is not attached to aliases now served by the newer V4.1 model.
+// deepseek-chat and deepseek-reasoner remain excluded and only resolve their price;
+// see TariffModelName. Old V4 weight/quantization metadata is not attached to
+// aliases now served by the newer V4.1 model.
 var ModelRatios = map[string]adaptor.ModelConfig{
 	"deepseek-flash":               deepseekFlashModelConfig("DeepSeek-V4.1-Flash-1017, the recommended multimodal Flash API name, with thinking and non-thinking modes, 1M context, and native Responses and Anthropic API support."),
 	"deepseek-v4-flash":            deepseekFlashModelConfig("Compatibility alias for DeepSeek-V4.1-Flash-1017; the original V4 Flash model is retired. Temporarily routes to the current Flash model with text and image input and current Flash prices."),

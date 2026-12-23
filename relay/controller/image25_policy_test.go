@@ -38,16 +38,6 @@ func TestGPTImage25ReservationPolicy(t *testing.T) {
 	require.NoError(t, validateStrictGPTImageBilling("dall-e-3", 0, 0, 0, 0))
 }
 
-// TestGPTImage25SignedSettlement protects refunds of unused reservations.
-// Parameters: t runs debit/refund cases. Returns: none; legacy negative deltas stay clamped.
-func TestGPTImage25SignedSettlement(t *testing.T) {
-	t.Parallel()
-	require.Equal(t, int64(-32_500), imagePostConsumeDelta("gpt-image-2.5-sunburst", 17_500, 50_000))
-	require.Zero(t, imagePostConsumeDelta("gpt-image-2.5-flare", 50_000, 50_000))
-	require.Equal(t, int64(100_000), imagePostConsumeDelta("gpt-image-2.5-flare", 150_000, 50_000))
-	require.Zero(t, imagePostConsumeDelta("dall-e-3", 17_500, 50_000))
-}
-
 // TestGPTImage25PriceOnlyOverrideKeepsRequestDefaults checks that configuring a
 // reserve does not regress Image API defaults. Parameters: t runs the assertions.
 // Returns: none; the original channel configuration must remain unmodified.

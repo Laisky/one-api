@@ -95,20 +95,26 @@ type GeneralOpenAIRequest struct {
 	// PresencePenalty is a number between -2.0 and 2.0 that penalizes
 	// new tokens based on whether they appear in the text so far,
 	// default is 0.
-	PresencePenalty  *float64        `json:"presence_penalty,omitempty" binding:"omitempty,min=-2,max=2"`
-	ResponseFormat   *ResponseFormat `json:"response_format,omitempty"`
-	Seed             float64         `json:"seed,omitempty"`
-	ServiceTier      *string         `json:"service_tier,omitempty" binding:"omitempty,oneof=default auto"`
-	Stop             any             `json:"stop,omitempty"`
-	Stream           bool            `json:"stream,omitempty"`
-	StreamOptions    *StreamOptions  `json:"stream_options,omitempty"`
-	Temperature      *float64        `json:"temperature,omitempty"`
-	TopP             *float64        `json:"top_p,omitempty"`
-	TopK             *int            `json:"top_k,omitempty"`
-	Tools            []Tool          `json:"tools,omitempty"`
-	ToolChoice       any             `json:"tool_choice,omitempty"`
-	ParallelTooCalls *bool           `json:"parallel_tool_calls,omitempty"`
-	User             string          `json:"user,omitempty"`
+	PresencePenalty *float64        `json:"presence_penalty,omitempty" binding:"omitempty,min=-2,max=2"`
+	ResponseFormat  *ResponseFormat `json:"response_format,omitempty"`
+	Seed            float64         `json:"seed,omitempty"`
+	// ServiceTier selects a processing tier. Its values differ by provider, so
+	// admission, which knows the channel's prices, accepts or refuses them.
+	ServiceTier      *string        `json:"service_tier,omitempty" binding:"omitempty,max=64"`
+	Stop             any            `json:"stop,omitempty"`
+	Stream           bool           `json:"stream,omitempty"`
+	StreamOptions    *StreamOptions `json:"stream_options,omitempty"`
+	Temperature      *float64       `json:"temperature,omitempty"`
+	TopP             *float64       `json:"top_p,omitempty"`
+	TopK             *int           `json:"top_k,omitempty"`
+	Tools            []Tool         `json:"tools,omitempty"`
+	ToolChoice       any            `json:"tool_choice,omitempty"`
+	ParallelTooCalls *bool          `json:"parallel_tool_calls,omitempty"`
+	// MaxToolCalls is the most calls of all provider-run tools together that the
+	// caller agrees to pay for. OpenAI has it only in the Responses API, OpenRouter
+	// also in Chat Completions.
+	MaxToolCalls *int64 `json:"max_tool_calls,omitempty"`
+	User         string `json:"user,omitempty"`
 	// PromptCacheKey is OpenAI's prompt_cache_key. Only a tenant-scoped value
 	// set for a native OpenAI destination is ever encoded; see PromptCacheKey.
 	PromptCacheKey PromptCacheKey `json:"prompt_cache_key,omitzero"`
@@ -168,6 +174,8 @@ type WebSearchOptions struct {
 type WebSearchFilters struct {
 	AllowedDomains    []string `json:"allowed_domains,omitempty"`
 	DisallowedDomains []string `json:"disallowed_domains,omitempty"`
+	// BlockedDomains is the exclusion list OpenAI's web_search tool documents.
+	BlockedDomains []string `json:"blocked_domains,omitempty"`
 }
 
 // UserLocation is a struct that contains the location of the user.
@@ -292,6 +300,15 @@ type ClaudeTool struct {
 	Description  string `json:"description,omitempty"`
 	InputSchema  any    `json:"input_schema,omitempty"`
 	DeferLoading *bool  `json:"defer_loading,omitempty"`
+	// MaxUses, AllowedDomains, BlockedDomains and UserLocation are the settings of
+	// Anthropic's web search tool.
+	MaxUses        *int64        `json:"max_uses,omitempty"`
+	AllowedDomains []string      `json:"allowed_domains,omitempty"`
+	BlockedDomains []string      `json:"blocked_domains,omitempty"`
+	UserLocation   *UserLocation `json:"user_location,omitempty"`
+	// CacheControl is the definition's prompt-cache breakpoint as the client sent it.
+	// Native requests keep it in their raw body; only conversions read this copy.
+	CacheControl json.RawMessage `json:"-"`
 	// TrustedDeferredLoading is set only for server-injected native MCP tools.
 	// Caller JSON cannot establish provenance or change admission authority.
 	TrustedDeferredLoading bool `json:"-"`

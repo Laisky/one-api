@@ -17,6 +17,8 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -199,6 +201,17 @@ func TestStrictGPTImageUnusableReceiptFallbackIsFlagged(t *testing.T) {
 	}
 }
 
+// catalogImageTariff returns the token prices of a strict GPT Image model on an OpenAI
+// channel without price overrides.
+func catalogImageTariff(name string) adaptor.ModelConfig {
+	return resolveStrictGPTImageUsageConfig(name, nil, nil, &openai.Adaptor{}, time.Now())
+}
+
+// strictCatalogQuote prices a receipt of a strict GPT Image model at catalogImageTariff.
+func strictCatalogQuote(name string, usage *relaymodel.Usage, group float64) strictGPTImageQuote {
+	return computeStrictGPTImageTokenQuote(usage, strictGPTImageConfiguredPrices(usage, catalogImageTariff(name)), group)
+}
+
 // TestStrictGPTImageCacheSplitFlagIsAccurate proves an omitted cache split is
 // flagged as an upper bound only when the split could change the charge: not
 // when every input token is cached, and not when both modalities share one
@@ -228,17 +241,18 @@ func TestStrictGPTImageCacheSplitFlagIsAccurate(t *testing.T) {
 // zero group multiplier never carry an estimate flag.
 func TestStrictGPTImageFinalizeFlagsFallback(t *testing.T) {
 	t.Parallel()
-	missing := finalizeImageQuota(5_000, true, "gpt-image-2.6-flare", "gpt-image-2.6-flare", nil, 1)
+	tariff := catalogImageTariff("gpt-image-2.6-flare")
+	missing := finalizeImageQuota(5_000, true, "gpt-image-2.6-flare", nil, 1, tariff)
 	require.Equal(t, int64(5_000), missing.TotalQuota)
 	require.Equal(t, strictImageConfiguredFallbackReason, missing.EstimateReason)
 
-	unusable := finalizeImageQuota(5_000, true, "gpt-image-2.6-flare", "gpt-image-2.6-flare",
-		&relaymodel.Usage{PromptTokens: 10, CompletionTokens: 0}, 1)
+	unusable := finalizeImageQuota(5_000, true, "gpt-image-2.6-flare",
+		&relaymodel.Usage{PromptTokens: 10, CompletionTokens: 0}, 1, tariff)
 	require.Equal(t, int64(5_000), unusable.TotalQuota)
 	require.Equal(t, strictImageConfiguredFallbackReason, unusable.EstimateReason)
 
-	free := finalizeImageQuota(0, true, "gpt-image-2.6-flare", "gpt-image-2.6-flare", nil, 0)
+	free := finalizeImageQuota(0, true, "gpt-image-2.6-flare", &relaymodel.Usage{PromptTokens: 10}, 0, tariff)
 	require.Empty(t, free.EstimateReason, "a free group settles nothing to flag")
-	legacy := finalizeImageQuota(20_000, true, "dall-e-3", "dall-e-3", nil, 1)
+	legacy := finalizeImageQuota(20_000, true, "dall-e-3", nil, 1, adaptor.ModelConfig{})
 	require.Empty(t, legacy.EstimateReason, "legacy per-image billing is exact operator pricing")
 }

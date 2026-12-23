@@ -25,6 +25,7 @@ var azureRetiringAudioCases = []struct {
 	{"tts-1-hd", []string{"2027-01-20"}},
 	{"tts-1-hd-1106", []string{"2027-01-20"}},
 	{"gpt-4o-mini-tts", []string{"2027-01-20", "2027-06-15"}},
+	{"gpt-4o-mini-tts-2025-03-20", []string{"2027-01-20"}},
 	{"gpt-4o-mini-tts-2025-12-15", []string{"2027-06-15"}},
 	{"whisper-1", []string{"2027-02-26"}},
 }

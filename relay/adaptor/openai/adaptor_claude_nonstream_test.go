@@ -80,3 +80,24 @@ func TestConvertNonStreamingToClaudeResponse_ConvertsChatCompletion(t *testing.T
 	require.Equal(t, "tool_1", claudeResp.Content[1].ID)
 	require.True(t, strings.Contains(string(claudeResp.Content[1].Input), "Paris"))
 }
+
+// TestConvertNonStreamingToClaudeResponseKeepsProviderMetadata verifies that a Claude client gets
+// the opaque metadata of a tool call, such as a Gemini thought signature, from a buffered Chat answer.
+func TestConvertNonStreamingToClaudeResponseKeepsProviderMetadata(t *testing.T) {
+	t.Parallel()
+
+	body := []byte(`{"id":"chatcmpl-1","model":"gemini-3-pro","choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[` +
+		`{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"},"extra_content":{"google":{"thought_signature":"c2ln"}}}]}}],` +
+		`"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`)
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}}
+
+	converted, failure := (&Adaptor{}).convertNonStreamingToClaudeResponse(nil, resp, body)
+	require.Nil(t, failure)
+	out, err := io.ReadAll(converted.Body)
+	require.NoError(t, err)
+	var claude model.ClaudeResponse
+	require.NoError(t, json.Unmarshal(out, &claude))
+	require.Len(t, claude.Content, 1)
+	require.Equal(t, "lookup", claude.Content[0].Name)
+	require.Contains(t, string(out), `"thought_signature":"c2ln"`)
+}

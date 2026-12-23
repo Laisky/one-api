@@ -478,4 +478,56 @@ describe('LogDetailsModal', () => {
     expect(screen.queryByRole('button', { name: 'Copy ID' })).not.toBeInTheDocument();
     expect(navigateMock).not.toHaveBeenCalled();
   });
+
+  /** processingLog builds a consume log whose metadata carries the supplied billing facts. */
+  const processingLog = (metadata: LogEntry['metadata']): LogEntry => ({
+    uuid: LOG_UUID,
+    type: LOG_TYPES.CONSUME,
+    created_at: 1_790_000_000,
+    model_name: 'gpt-6.2-astra',
+    quota: 1,
+    trace_id: '',
+    metadata,
+  });
+
+  it('shows 12-hour cache writes, the billed processing tier and its multiplier', async () => {
+    await act(async () => {
+      renderLogDetailsModal(
+        processingLog({ cache_write_tokens: { ephemeral_12h: 4096 }, service_tier: 'priority', processing_multiplier: 2.2 })
+      );
+    });
+
+    expect(screen.getByText('Cache Write 12h Tokens').closest('div')).toHaveTextContent('4096');
+    expect(screen.getByText('Billed Processing Tier').closest('div')).toHaveTextContent('Fast (priority)');
+    expect(screen.getByText('Price Multiplier').closest('div')).toHaveTextContent('2.2x');
+  });
+
+  it('names Claude fast speed and keeps the server name of an unknown tier', async () => {
+    const { rerender } = render(<></>);
+    for (const [tier, label] of [
+      ['speed:fast', 'Fast mode'],
+      ['reserved-capacity', 'reserved-capacity'],
+    ]) {
+      await act(async () => {
+        rerender(
+          <MemoryRouter>
+            <LogDetailsModal open onOpenChange={vi.fn()} log={processingLog({ service_tier: tier })} />
+          </MemoryRouter>
+        );
+      });
+      expect(screen.getByText('Billed Processing Tier').closest('div')).toHaveTextContent(label);
+      expect(screen.queryByText('Price Multiplier')).not.toBeInTheDocument();
+    }
+  });
+
+  it('shows no processing tier for a standard or older log', async () => {
+    await act(async () => {
+      renderLogDetailsModal(processingLog({ cache_write_tokens: { ephemeral_5m: 100 } }));
+    });
+
+    expect(screen.getByText('Cache Write 5m Tokens').closest('div')).toHaveTextContent('100');
+    expect(screen.getByText('Cache Write 12h Tokens').closest('div')).toHaveTextContent(/Tokens0$/);
+    expect(screen.queryByText('Billed Processing Tier')).not.toBeInTheDocument();
+    expect(screen.queryByText('Price Multiplier')).not.toBeInTheDocument();
+  });
 });

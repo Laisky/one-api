@@ -1,8 +1,9 @@
 package xunfeiv2_test
 
 import (
-	"github.com/Laisky/one-api/relay/adaptor/xunfeiv2"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
+	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/stretchr/testify/require"
 	"testing"
 )
@@ -11,7 +12,7 @@ import (
 // isolation and transport-specific capabilities using t. It returns nothing.
 func TestOctoberSparkTariffsAndTransport(t *testing.T) {
 	t.Parallel()
-	a := &xunfeiv2.Adaptor{}
+	a := &openai.Adaptor{ChannelType: channeltype.XunfeiV2}
 	for id, input := range map[string]float64{
 		"lite":        0,
 		"generalv3":   2,

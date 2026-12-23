@@ -108,12 +108,14 @@ func TestResponseAPIDirectStreamHandler_UpstreamDropsNoDone(t *testing.T) {
 		"data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"partial\"}\n"
 
 	apiErr, text, _ := ResponseAPIDirectStreamHandler(c, fakeUpstream(sse), relaymode.ResponseAPI)
-	require.Nil(t, apiErr)
+	require.NotNil(t, apiErr, "the caller must learn that the answer broke off")
+	require.Equal(t, "read_stream_failed", apiErr.Code)
 	require.Equal(t, "partial", text)
 
 	body := w.Body.String()
 	// When upstream drops without [DONE], the handler does NOT fabricate [DONE]
 	require.NotContains(t, body, "data: [DONE]")
+	require.Contains(t, body, "event: error\ndata: {\"type\":\"error\"", "the client gets the protocol's error event")
 }
 
 // TestResponseAPIDirectStreamHandler_UnparseableEventsSkipped verifies that
@@ -362,7 +364,8 @@ func TestResponseAPIDirectStreamHandler_EmptyStream(t *testing.T) {
 	sse := ""
 
 	apiErr, text, usage := ResponseAPIDirectStreamHandler(c, fakeUpstream(sse), relaymode.ResponseAPI)
-	require.Nil(t, apiErr)
+	require.NotNil(t, apiErr, "an empty stream is no success")
+	require.Equal(t, "read_stream_failed", apiErr.Code)
 	require.Equal(t, "", text)
 	require.Nil(t, usage)
 

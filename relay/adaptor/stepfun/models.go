@@ -327,7 +327,3 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 
 // ModelList derived from ModelRatios for backward compatibility
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
-
-// StepFunToolingDefaults notes that StepFun publishes model pricing only; no tool-specific fees are documented (verified 2026-06-13).
-// Source: https://platform.stepfun.com/docs/zh/guides/pricing/details.md
-var StepFunToolingDefaults = adaptor.ChannelToolConfig{}

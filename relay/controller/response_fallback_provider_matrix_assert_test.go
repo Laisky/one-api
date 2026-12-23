@@ -3,6 +3,7 @@ package controller
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +17,8 @@ import (
 // platforms reuse the shared Codex upstream assertions on their own wire
 // format (the provider route was already asserted, so the observation is
 // re-labelled with the family path those assertions expect); native Gemini
-// has its own decoder because it carries neither call IDs nor tool messages.
+// has its own decoder because it carries tool results as functionResponse
+// parts inside user contents rather than as tool messages.
 // Parameters: t owns assertions, p is the provider and got the observation.
 func requireProviderMatrixUpstream(t *testing.T, p providerMatrixProvider, got providerMatrixObservation) {
 	t.Helper()
@@ -38,9 +40,15 @@ type providerMatrixGeminiPart struct {
 		Data     string `json:"data"`
 	} `json:"inlineData"`
 	FunctionCall *struct {
+		ID   string          `json:"id"`
 		Name string          `json:"name"`
 		Args json.RawMessage `json:"args"`
 	} `json:"functionCall"`
+	FunctionResponse *struct {
+		ID       string          `json:"id"`
+		Name     string          `json:"name"`
+		Response json.RawMessage `json:"response"`
+	} `json:"functionResponse"`
 }
 
 // providerMatrixGeminiRequest is the subset of a native Gemini generateContent
@@ -61,9 +69,12 @@ type providerMatrixGeminiRequest struct {
 
 // decodeProviderMatrixGeminiWire normalizes a native Gemini request into the
 // shared fallbackWire shape: function declarations become tools, "model"
-// contents become assistant turns, text parts concatenate and functionCall
-// parts become calls without IDs. Parameters: t owns assertions and body is
-// the upstream request. Returns the normalized wire and the raw request.
+// contents become assistant turns, text parts concatenate, functionCall parts
+// become calls with their Developer API IDs, and a user content carrying
+// functionResponse parts becomes one "tool" turn whose results keep their IDs
+// in part order. Each functionResponse must name the function its ID called
+// earlier in the transcript. Parameters: t owns assertions and body is the
+// upstream request. Returns the normalized wire and the raw request.
 func decodeProviderMatrixGeminiWire(t *testing.T, body []byte) (fallbackWire, providerMatrixGeminiRequest) {
 	t.Helper()
 	var request providerMatrixGeminiRequest
@@ -74,7 +85,8 @@ func decodeProviderMatrixGeminiWire(t *testing.T, body []byte) (fallbackWire, pr
 			wire.Tools = append(wire.Tools, fallbackWireTool{Name: declaration.Name, Description: declaration.Description, Schema: declaration.Parameters})
 		}
 	}
-	for _, content := range request.Contents {
+	callNames := make(map[string]string)
+	for i, content := range request.Contents {
 		turn := fallbackWireTurn{Role: content.Role}
 		if turn.Role == "model" {
 			turn.Role = "assistant"
@@ -82,32 +94,62 @@ func decodeProviderMatrixGeminiWire(t *testing.T, body []byte) (fallbackWire, pr
 		for _, part := range content.Parts {
 			turn.Text += part.Text
 			if part.FunctionCall != nil {
-				turn.Calls = append(turn.Calls, fallbackWireCall{Name: part.FunctionCall.Name, Arguments: string(part.FunctionCall.Args)})
+				callNames[part.FunctionCall.ID] = part.FunctionCall.Name
+				turn.Calls = append(turn.Calls, fallbackWireCall{ID: part.FunctionCall.ID, Name: part.FunctionCall.Name, Arguments: string(part.FunctionCall.Args)})
 			}
+			if response := part.FunctionResponse; response != nil {
+				name, called := callNames[response.ID]
+				require.True(t, called, "content %d answers unknown function call %q", i, response.ID)
+				require.Equal(t, name, response.Name, "content %d function response name for call %q", i, response.ID)
+				turn.Results = append(turn.Results, fallbackWireResult{ID: response.ID, Content: providerMatrixGeminiResultOutput(t, response.Response)})
+			}
+		}
+		if len(turn.Results) > 0 {
+			require.Equal(t, "user", content.Role, "content %d: Gemini function responses travel in a user content", i)
+			require.Empty(t, turn.Text, "content %d: Gemini function responses stay in their own user content", i)
+			require.Empty(t, turn.Calls, "content %d: Gemini function responses stay in their own user content", i)
+			turn.Role = "tool"
 		}
 		wire.Turns = append(wire.Turns, turn)
 	}
 	return wire, request
 }
 
-// providerMatrixGeminiExpectedTurns derives the documented Gemini lowering of
-// codexFallbackExpectedTurns: Gemini functionCall parts carry no call IDs and
-// the native adaptor sends each tool result as a user text turn directly after
-// its call (positional pairing), so tool turns become user text and calls lose
-// their IDs. Returns the expected turns.
+// providerMatrixGeminiResultOutput decodes a native functionResponse.response
+// Struct produced for a plain-text tool result. The adaptor wraps non-object
+// text as exactly {"output": <text>}, so any other shape fails the test.
+// Parameters: t owns assertions and raw is the response object. Returns the
+// wrapped text.
+func providerMatrixGeminiResultOutput(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var response map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &response), "functionResponse.response %s", raw)
+	require.Len(t, response, 1, "functionResponse.response %s", raw)
+	output, ok := response["output"]
+	require.True(t, ok, "functionResponse.response %s has no output", raw)
+	var text string
+	require.NoError(t, json.Unmarshal(output, &text), "functionResponse.response.output %s", output)
+	return text
+}
+
+// providerMatrixGeminiExpectedTurns derives the documented native Gemini
+// (Developer API) lowering of codexFallbackExpectedTurns. Calls keep their
+// caller IDs and every completed call turn is answered by ONE user content of
+// functionResponse parts in call order (relay/adaptor/gemini/tool_history.go
+// configureToolHistory), because Gemini requires the function response parts
+// to match the parts of the function call turn they answer. Consecutive tool
+// turns of one call batch therefore merge into a single tool turn. Returns the
+// expected turns.
 func providerMatrixGeminiExpectedTurns() []fallbackWireTurn {
 	turns := codexFallbackExpectedTurns()
 	out := make([]fallbackWireTurn, 0, len(turns))
 	for _, turn := range turns {
-		if turn.Role == "tool" {
-			out = append(out, fallbackWireTurn{Role: "user", Text: turn.Results[0].Content})
+		if turn.Role == "tool" && len(out) > 0 && out[len(out)-1].Role == "tool" {
+			last := &out[len(out)-1]
+			last.Results = append(slices.Clone(last.Results), turn.Results...)
 			continue
 		}
-		var calls []fallbackWireCall
-		for _, call := range turn.Calls {
-			calls = append(calls, fallbackWireCall{Name: call.Name, Arguments: call.Arguments})
-		}
-		out = append(out, fallbackWireTurn{Role: turn.Role, Text: turn.Text, Calls: calls})
+		out = append(out, turn)
 	}
 	return out
 }
@@ -116,13 +158,14 @@ func providerMatrixGeminiExpectedTurns() []fallbackWireTurn {
 // the synthetic Codex transcript: flattened function declarations in catalog
 // order with namespace description prefixes, apply_patch reduced to one
 // required string parameter "input" carrying the grammar in its description,
-// tool_search with its own schema, and the lowered history. Gemini's
-// functionCall.args is a protobuf Struct whose numbers are doubles, so the
-// discovery cursor 9007199254740993 cannot survive as an exact literal; the
-// turn comparison is JSON-semantic for that reason. Parameters: t owns
+// tool_search with its own schema, and the lowered history with correlated
+// functionCall/functionResponse IDs. Replayed call arguments keep their
+// original number literals, so the discovery cursor 9007199254740993 must
+// appear verbatim instead of as a rounded double. Parameters: t owns
 // assertions and body is the upstream request.
 func requireProviderMatrixGeminiUpstream(t *testing.T, body []byte) {
 	t.Helper()
+	require.Contains(t, string(body), "9007199254740993", "replayed functionCall args keep exact integer literals")
 	wire, _ := decodeProviderMatrixGeminiWire(t, body)
 	require.Equal(t, codexFallbackFlatTools, fallbackWireToolNames(wire))
 	require.Equal(t, "Run a shell command", fallbackWireToolByName(t, wire, "exec_command").Description)

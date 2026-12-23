@@ -12,13 +12,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/ali"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	awsclaude "github.com/Laisky/one-api/relay/adaptor/aws/claude"
-	awscohere "github.com/Laisky/one-api/relay/adaptor/aws/cohere"
-	awsdeepseek "github.com/Laisky/one-api/relay/adaptor/aws/deepseek"
-	awsllama3 "github.com/Laisky/one-api/relay/adaptor/aws/llama3"
-	awsmistral "github.com/Laisky/one-api/relay/adaptor/aws/mistral"
-	awsopenai "github.com/Laisky/one-api/relay/adaptor/aws/openai"
-	awsqwen "github.com/Laisky/one-api/relay/adaptor/aws/qwen"
-	awswriter "github.com/Laisky/one-api/relay/adaptor/aws/writer"
+	"github.com/Laisky/one-api/relay/adaptor/aws/converse"
 	"github.com/Laisky/one-api/relay/adaptor/baidu"
 	"github.com/Laisky/one-api/relay/adaptor/cloudflare"
 	"github.com/Laisky/one-api/relay/adaptor/cohere"
@@ -29,6 +23,16 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
+
+// converseOutputLimit returns the converter entry of a Bedrock Converse family.
+// Parameters: family is the family. Returns: the entry.
+func converseOutputLimit(family *converse.Family) func(*testing.T, relaymodel.GeneralOpenAIRequest) int {
+	return func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
+		converted, err := family.ConvertRequest(defaultMaxTokensContext(), relaymode.ChatCompletions, &req)
+		require.NoError(t, err)
+		return converted.(*converse.Request).MaxTokens
+	}
+}
 
 // defaultMaxTokensConverters lists every converter that fills an output limit
 // when the client set none. Each entry converts req and returns the limit the
@@ -62,10 +66,14 @@ var defaultMaxTokensConverters = map[string]func(t *testing.T, req relaymodel.Ge
 		return chatRequest.Input.MaxTokens
 	},
 	"gemini": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return gemini.ConvertRequest(req).GenerationConfig.MaxOutputTokens
+		converted, err := gemini.ConvertNativeRequestChecked(defaultMaxTokensContext(), req)
+		require.NoError(t, err)
+		return converted.GenerationConfig.MaxOutputTokens
 	},
 	"cohere": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return cohere.ConvertRequest(req).MaxTokens
+		converted, err := cohere.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.MaxTokens
 	},
 	"cloudflare_chat": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
 		return cloudflareConvertedMaxTokens(t, relaymode.ChatCompletions, req)
@@ -74,35 +82,27 @@ var defaultMaxTokensConverters = map[string]func(t *testing.T, req relaymodel.Ge
 		return cloudflareConvertedMaxTokens(t, relaymode.Completions, req)
 	},
 	"ali": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return ali.ConvertRequest(req).Parameters.MaxTokens
+		converted, err := ali.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.Parameters.MaxTokens
 	},
 	"baidu": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return baidu.ConvertRequest(req).MaxOutputTokens
+		converted, err := baidu.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.MaxOutputTokens
 	},
 	"ollama": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return ollama.ConvertRequest(req).Options.NumPredict
+		converted, err := ollama.ConvertRequest(req)
+		require.NoError(t, err)
+		return converted.Options.NumPredict
 	},
-	"aws_llama3": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return awsllama3.ConvertRequest(req).MaxTokens
-	},
-	"aws_mistral": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return awsmistral.ConvertRequest(req).MaxTokens
-	},
-	"aws_openai": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return awsopenai.ConvertRequest(req).MaxTokens
-	},
-	"aws_cohere": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return awscohere.ConvertRequest(req).MaxTokens
-	},
-	"aws_deepseek": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return awsdeepseek.ConvertRequest(req).MaxTokens
-	},
-	"aws_qwen": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return awsqwen.ConvertRequest(req).MaxTokens
-	},
-	"aws_writer": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return awswriter.ConvertRequest(req).MaxTokens
-	},
+	"aws_llama3":   converseOutputLimit(converse.Llama3),
+	"aws_mistral":  converseOutputLimit(converse.Mistral),
+	"aws_openai":   converseOutputLimit(converse.OpenAI),
+	"aws_cohere":   converseOutputLimit(converse.Cohere),
+	"aws_deepseek": converseOutputLimit(converse.DeepSeek),
+	"aws_qwen":     converseOutputLimit(converse.Qwen),
+	"aws_writer":   converseOutputLimit(converse.Writer),
 }
 
 // cloudflareConvertedMaxTokens converts req through the production Cloudflare

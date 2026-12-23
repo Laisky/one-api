@@ -12,8 +12,8 @@ import (
 
 // AdmissionOptions names the cache creation buckets permitted by the canonical request.
 type AdmissionOptions struct {
-	CacheWrite5m, CacheWrite1h bool
-	OutputCount                int
+	CacheWrite5m, CacheWrite1h, CacheWrite12h bool
+	OutputCount                               int
 	// IncludeFlatTariff opts a verified paid-write contract into the same
 	// conservative quote even when a channel override has no context tiers.
 	// Callers retain responsibility for qualifying the provider and model.
@@ -32,15 +32,48 @@ func FlatAdmissionPromptRate(normal, group float64, cfg adaptor.ModelConfig) flo
 	return highestAdmissionInputRate(normal, group, cfg.CachedInputRatio)
 }
 
+// FlatAdmissionCacheWriteRate returns the group-adjusted input rate a flat quote
+// must reserve for a request whose cache controls let the provider bill any part
+// of the prompt as a cache write. Parameters: input carries the tariff context,
+// rate is the rate of the quote without cache controls, and write5m and write1h
+// name the permitted writes. Returns: rate raised to the costliest permitted
+// write at standard processing, which callers scale for the requested processing
+// like the rest of the quote, or rate itself without a write or for free input.
+func FlatAdmissionCacheWriteRate(input ComputeInput, rate float64, write5m, write1h bool) float64 {
+	if (!write5m && !write1h) || rate <= 0 || input.GroupRatio <= 0 {
+		return rate
+	}
+	standard := input
+	standard.ServiceTier, standard.ResidencyMultiplier = "", 0
+	standard.Usage = &relaymodel.Usage{}
+	if input.Usage != nil {
+		standard.Usage.PromptTokens = input.Usage.PromptTokens
+	}
+	cfg, known := pricing.ResolveModelConfigRatioOnly(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
+	effective := resolveTokenPricing(standard, cfg, known).effective
+	permitted := AdmissionOptions{CacheWrite5m: write5m, CacheWrite1h: write1h}
+	return highestAdmissionInputRate(rate, input.GroupRatio, permitted.writeRatios(effective)...)
+}
+
+// writeRatios returns the raw ratios of the permitted 5-minute and 1-hour cache
+// writes. Parameters: eff is the selected tariff.
+func (options AdmissionOptions) writeRatios(eff pricing.EffectivePricing) []float64 {
+	var ratios []float64
+	if options.CacheWrite5m {
+		ratios = append(ratios, eff.CacheWrite5mRatio)
+	}
+	if options.CacheWrite1h {
+		ratios = append(ratios, eff.CacheWrite1hRatio)
+	}
+	return ratios
+}
+
 // highestAdmissionInputRate compares the normal rate with the configured raw
-// cache bucket rates after group weighting. Zero inherits normal; a negative
-// rate means the cache bucket is free.
-func highestAdmissionInputRate(normal, group float64, cacheRates ...float64) float64 {
+// cache bucket ratios after group weighting (see bucketPrice).
+func highestAdmissionInputRate(normal, group float64, cacheRatios ...float64) float64 {
 	highest := normal
-	for _, rate := range cacheRates {
-		if rate != 0 {
-			highest = max(highest, max(rate, 0)*group)
-		}
+	for _, ratio := range cacheRatios {
+		highest = max(highest, bucketPrice(ratio, group, normal))
 	}
 	return highest
 }
@@ -54,6 +87,7 @@ func highestAdmissionInputRate(normal, group float64, cacheRates ...float64) flo
 // never restores provider pricing tiers suppressed by that override.
 // Unknown cache composition uses the highest input bucket rate without discounts.
 func EstimateTierAdmission(input ComputeInput, maxOutputTokens int, bufferTokens int64, options AdmissionOptions) (int64, bool, error) {
+	input = input.withResidency()
 	cfg, known := pricing.ResolveModelConfigRatioOnly(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
 	if !known || (len(cfg.Tiers) == 0 && !options.IncludeFlatTariff) {
 		return 0, false, nil
@@ -65,74 +99,81 @@ func EstimateTierAdmission(input ComputeInput, maxOutputTokens int, bufferTokens
 	if input.GroupRatio == 0 {
 		return 0, true, nil
 	}
-	if maxOutputTokens == 0 {
-		full, _ := pricing.ResolveModelConfig(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
-		provider, _ := pricing.ResolveModelMetadata(input.ModelName, input.PricingAdaptor, input.RequestTime)
-		// Channel MaxTokens may be a pricing/default estimate, not an enforced
-		// upstream limit. A request without max_output_tokens is forwarded
-		// unchanged, so its hold must at least cover the published provider
-		// output bound as well as any local override. Do not silently price
-		// provider-unbounded generation at a smaller channel estimate.
-		maxOutputTokens = max(int(full.MaxOutputTokens), int(full.MaxTokens),
-			int(provider.MaxOutputTokens), int(provider.MaxTokens))
-		if maxOutputTokens <= 0 {
-			return 0, true, errors.New("tiered request has no bounded output limit")
-		}
+	maxOutputTokens, err := AdmittedOutputTokens(input, maxOutputTokens, options.OutputCount)
+	if err != nil {
+		return 0, true, errors.WithStack(err)
 	}
-	count := options.OutputCount
-	if count == 0 {
-		count = 1
-	}
-	if count < 1 || maxOutputTokens > math.MaxInt/count {
-		return 0, true, errors.New("tier admission output count exceeds integer range")
-	}
-	maxOutputTokens *= count
 	options.CacheWrite5m = options.CacheWrite5m || input.Usage.CacheWrite5mTokens > 0
 	options.CacheWrite1h = options.CacheWrite1h || input.Usage.CacheWrite1hTokens > 0
-	prompt := promptTokensForTier(input.ModelName, input.Usage)
-	counts := []int{0, maxOutputTokens}
+	options.CacheWrite12h = options.CacheWrite12h || input.Usage.CacheWrite12hTokens > 0
+	outputs := []int{0, maxOutputTokens}
 	for _, tier := range cfg.Tiers {
 		if tier.OutputTokenThreshold > 0 && tier.OutputTokenThreshold <= maxOutputTokens {
-			counts = append(counts, tier.OutputTokenThreshold, tier.OutputTokenThreshold-1)
+			outputs = append(outputs, tier.OutputTokenThreshold, tier.OutputTokenThreshold-1)
 		}
 	}
 	highest := 0.0
-	for _, output := range counts {
-		candidate := input
-		candidate.Usage = &relaymodel.Usage{PromptTokens: prompt, CompletionTokens: output}
-		rates := resolveTokenPricing(candidate, cfg, known)
-		normal := rates.input * input.GroupRatio
-		completion := normal * rates.completion
-		cacheRates := []float64{rates.effective.CachedInputRatio}
-		if options.CacheWrite5m {
-			cacheRates = append(cacheRates, rates.effective.CacheWrite5mRatio)
-		}
-		if options.CacheWrite1h {
-			cacheRates = append(cacheRates, rates.effective.CacheWrite1hRatio)
-		}
-		inputRate := highestAdmissionInputRate(normal, input.GroupRatio, cacheRates...)
-		for _, rate := range []float64{normal, completion, inputRate} {
-			if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
-				return 0, true, errors.New("invalid tier admission ratio")
-			}
-		}
-		audioCost := 0.0
-		if input.Usage.NativeGoogleAudio != nil {
-			full := *input.Usage
-			audio := *input.Usage.NativeGoogleAudio
-			audio.CachedTokens, audio.CachedKnown = 0, true
-			full.NativeGoogleAudio = &audio
-			var unpriced bool
-			audioCost, unpriced = nativeGoogleAudioSurcharge(&full, cfg, inputRate, inputRate, 0)
-			if unpriced {
-				return 0, true, errors.New("invalid native audio admission receipt")
-			}
-		}
-		cost := float64(prompt)*inputRate + audioCost + float64(output)*completion + float64(bufferTokens)*normal
-		if math.IsNaN(cost) || math.IsInf(cost, 0) || cost < 0 || math.Ceil(cost) >= float64(math.MaxInt64) {
-			return 0, true, errors.New("tier admission quote exceeds integer range")
+	for _, output := range outputs {
+		cost, err := admissionCost(input, cfg, output, bufferTokens, options)
+		if err != nil {
+			return 0, true, errors.WithStack(err)
 		}
 		highest = max(highest, cost)
 	}
 	return int64(math.Ceil(highest)), true, nil
+}
+
+// AdmittedOutputTokens bounds the output of a whole request. Parameters: input
+// identifies the model, limit is the request's own limit per answer (0 for none)
+// and count its number of answers (0 for one). Returns: the bound, or an error when
+// nothing bounds the output or the product overflows. Channel MaxTokens may be a
+// pricing estimate, not an enforced upstream limit, so a request without a limit
+// covers the provider's published output bound as well as a local override.
+func AdmittedOutputTokens(input ComputeInput, limit, count int) (int, error) {
+	if limit == 0 {
+		full, _ := pricing.ResolveModelConfig(input.ModelName, input.ChannelModelConfigs, input.PricingAdaptor, input.RequestTime)
+		provider, _ := pricing.ResolveModelMetadata(input.ModelName, input.PricingAdaptor, input.RequestTime)
+		limit = max(int(full.MaxOutputTokens), int(full.MaxTokens), int(provider.MaxOutputTokens), int(provider.MaxTokens))
+		if limit <= 0 {
+			return 0, errors.New("tiered request has no bounded output limit")
+		}
+	}
+	if count == 0 {
+		count = 1
+	}
+	if count < 1 || limit > math.MaxInt/count {
+		return 0, errors.New("tier admission output count exceeds integer range")
+	}
+	return limit * count, nil
+}
+
+// admissionCost prices an estimate with one possible output length. Parameters:
+// input carries the prompt estimate, cfg is the resolved tariff, output the output
+// tokens, bufferTokens extra ordinary input and options the permitted cache writes.
+// Returns: the unrounded quota, or an error for invalid arithmetic.
+func admissionCost(input ComputeInput, cfg adaptor.ModelConfig, output int, bufferTokens int64, options AdmissionOptions) (float64, error) {
+	prompt := input.Usage.PromptTokensWithCache(input.ModelName)
+	candidate := input
+	// The requested speed and location reprice every token, like the requested
+	// service tier that input itself carries.
+	candidate.Usage = &relaymodel.Usage{PromptTokens: prompt, CompletionTokens: output,
+		Speed: input.Usage.Speed, InferenceGeo: input.Usage.InferenceGeo}
+	rates := resolveTokenPricing(candidate, cfg, true)
+	normal := rates.input * input.GroupRatio
+	completion := normal * rates.completion
+	inputRate := highestAdmissionInputRate(normal, input.GroupRatio, append(options.writeRatios(rates.effective), rates.effective.CachedInputRatio)...)
+	if options.CacheWrite12h {
+		inputRate = max(inputRate, cacheWrite12hPrice(rates.effective, normal, input.GroupRatio))
+	}
+	for _, rate := range []float64{normal, completion, inputRate} {
+		if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
+			return 0, errors.New("invalid tier admission ratio")
+		}
+	}
+	audioCost := admissionAudioSurcharge(input, textTokenPrices{input: inputRate, cached: inputRate, output: completion, scale: input.GroupRatio * rates.processing}, output)
+	cost := float64(prompt)*inputRate + audioCost + float64(output)*completion + float64(bufferTokens)*normal
+	if math.IsNaN(cost) || math.IsInf(cost, 0) || cost < 0 || math.Ceil(cost) >= float64(math.MaxInt64) {
+		return 0, errors.New("tier admission quote exceeds integer range")
+	}
+	return cost, nil
 }

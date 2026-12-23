@@ -60,8 +60,7 @@ func recordErrorReceiptWebSearchCalls(c *gin.Context, body []byte) {
 	if envelope.Response != nil && len(envelope.Response.Output) > 0 {
 		target = envelope.Response
 	}
-	calls, _ := deriveWebSearchInvocationCount(countWebSearchSearchActions(target.Output), target.Usage)
-	recordWebSearchInvocationCount(c, calls)
+	recordWebSearchInvocationCount(c, deriveWebSearchInvocationCount(countWebSearchSearchActions(target.Output), target.Usage))
 }
 
 // ParseErrorUsageReceipt extracts an explicit usage receipt from an OpenAI-wire

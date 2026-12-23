@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Laisky/one-api/common"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,7 +22,7 @@ func TestSanitizeRequestBodyForLoggingTruncatesStrings(t *testing.T) {
 	bytesPayload, err := json.Marshal(rawPayload)
 	require.NoError(t, err)
 
-	sanitizedPreview, truncated := sanitizeRequestBodyForLogging(bytesPayload, debugLogBodyLimit)
+	sanitizedPreview, truncated := common.SanitizePayloadForLogging(bytesPayload, debugLogBodyLimit)
 	require.LessOrEqual(t, len(sanitizedPreview), debugLogBodyLimit)
 	require.NotEmpty(t, sanitizedPreview)
 
@@ -50,7 +51,7 @@ func TestSanitizeRequestBodyForLoggingTruncatesStrings(t *testing.T) {
 func TestSanitizeRequestBodyForLoggingFallback(t *testing.T) {
 	t.Parallel()
 	payload := strings.Repeat("X", debugLogBodyLimit+500)
-	sanitized, truncated := sanitizeRequestBodyForLogging([]byte(payload), debugLogBodyLimit)
+	sanitized, truncated := common.SanitizePayloadForLogging([]byte(payload), debugLogBodyLimit)
 	require.True(t, truncated)
 	require.Len(t, sanitized, debugLogBodyLimit)
 }

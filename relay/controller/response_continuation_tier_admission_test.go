@@ -194,7 +194,7 @@ func TestSecurityResponseContinuationTierCounters(t *testing.T) {
 				require.Equal(t, owner, observed.owner)
 			}
 			if expectError {
-				held, apiErr := preConsumeResponseAPIQuota(c, request, incremental, 1, 2, false, meta)
+				held, apiErr := preConsumeResponseAPIQuota(c, request, incremental, 1, 2, false, meta, nil)
 				require.Zero(t, held)
 				require.NotNil(t, apiErr)
 				status := http.StatusBadRequest

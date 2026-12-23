@@ -3,9 +3,9 @@ package openai_compatible
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -13,39 +13,51 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/common/builtinname"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 )
 
-const (
-	claudeToolTypeWebSearch        = "web_search"
-	claudeToolTypeWebSearchPreview = "web_search_preview"
-)
+// claudeToolTypeWebSearch is the undated name of the web search tool.
+const claudeToolTypeWebSearch = "web_search"
 
 // ConvertClaudeRequest converts Claude Messages API request to OpenAI format for OpenAI-compatible adapters
 func ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	return convertClaudeRequest(c, request, false)
+	return convertClaudeRequest(c, request, claudeConversion{})
 }
 
 // ConvertClaudeRequestWithNativeMedia preserves media only for native-capable
 // transports. Other OpenAI-compatible routes retain their established contract.
 func ConvertClaudeRequestWithNativeMedia(c *gin.Context, request *model.ClaudeRequest) (any, error) {
-	return convertClaudeRequest(c, request, true)
+	return convertClaudeRequest(c, request, claudeConversion{nativeMedia: true})
 }
 
-func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMedia bool) (any, error) {
+// claudeConversion selects how much of a Claude request the provider behind the Chat
+// form can take.
+type claudeConversion struct {
+	// nativeMedia keeps media for transports with a native form of it.
+	nativeMedia bool
+	// keepTools never replaces a forced tool by a JSON schema response format. It is
+	// for a request that is converted again: that provider's API has its own rules for
+	// tools, and few of them know the format, so the tool would be lost.
+	keepTools bool
+}
+
+// convertClaudeRequest converts a Claude Messages request to Chat Completions and
+// marks the attempt as a Claude conversion. Parameters: c is the request context,
+// request the Claude request and conversion the abilities of the destination.
+// Returns: a *model.GeneralOpenAIRequest or an error for an invalid request.
+func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, conversion claudeConversion) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
-	if nativeMedia {
+	if conversion.nativeMedia {
 		if err := validateClaudeNativeMetadata(request); err != nil {
 			return nil, err
 		}
 	}
-
-	// Convert Claude Messages API request to OpenAI format first
 	openaiRequest := &model.GeneralOpenAIRequest{
 		Model:               request.Model,
 		ExtraBody:           maps.Clone(request.ExtraBody),
@@ -54,26 +66,15 @@ func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMe
 		TopP:                request.TopP,
 		Stream:              request.Stream != nil && *request.Stream,
 	}
-
-	// GeneralOpenAIRequest.Stop is `any`, and `omitempty` does not omit a non-nil
-	// interface that holds a nil slice. Assigning StopSequences unconditionally
-	// therefore put `"stop": null` on the wire for every request without stop
-	// sequences, which strict OpenAI-compatible upstreams reject, and which made
-	// aws.ValidateUnsupportedParameters report a stop parameter that was never sent.
+	// Stop is an interface: a nil slice in it would send "stop": null, which strict
+	// upstreams reject and aws.ValidateUnsupportedParameters reports.
 	if len(request.StopSequences) > 0 {
 		openaiRequest.Stop = request.StopSequences
 	}
 
-	schemaName, schemaPayload, schemaDescription, promoteStructured := detectStructuredToolSchema(request)
-	var metaInfo *meta.Meta
-	if c != nil {
-		if cached, exists := c.Get(ctxkey.Meta); exists {
-			if stored, ok := cached.(*meta.Meta); ok {
-				metaInfo = stored
-			}
-		} else if c.Request != nil && c.Request.URL != nil {
-			metaInfo = meta.GetByContext(c)
-		}
+	metaInfo := contextMeta(c)
+	if _, exists := c.Get(ctxkey.Meta); !exists && c.Request != nil && c.Request.URL != nil {
+		metaInfo = meta.GetByContext(c)
 	}
 	if isGemini4ClaudeDestination(metaInfo, request) {
 		// MCP planning consumes this canonical DTO directly, so carry native
@@ -81,102 +82,54 @@ func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMe
 		openaiRequest.OutputConfig = bytes.Clone(request.OutputConfig)
 		openaiRequest.Thinking = request.Thinking
 	}
-	if promoteStructured && (nativeMedia || structuredPromotionDisabled(metaInfo)) {
-		promoteStructured = false
-	}
-	if promoteStructured {
-		explicitFormat, err := hasExplicitGemini4OutputFormat(metaInfo, request)
-		if err != nil {
-			return nil, errors.Wrap(err, "decide Claude structured tool promotion")
-		}
-		// Keep real tools and the forced choice when a native format already
-		// specifies output constraints; implicit promotion would erase both.
-		promoteStructured = !explicitFormat
-	}
-	if promoteStructured {
-		strict := true
-		openaiRequest.ResponseFormat = &model.ResponseFormat{
-			Type: "json_schema",
-			JsonSchema: &model.JSONSchema{
-				Name:        schemaName,
-				Description: schemaDescription,
-				Schema:      schemaPayload,
-				Strict:      &strict,
-			},
-		}
-		openaiRequest.ToolChoice = nil
+	promoted, err := promoteStructuredTool(metaInfo, request, conversion)
+	if err != nil {
+		return nil, err
 	}
 
-	// Convert system message if present.
-	//
-	// Mid-array role:"system" messages (Claude Code v2.1.154+, issue #350) are
-	// already folded into adjacent turns upstream by the controller's
-	// mergeMidArraySystemMessages, so request.Messages carries no system role here
-	// and the head System field is untouched (cache-preserving).
-	if request.System != nil {
-		switch system := request.System.(type) {
-		case string:
-			if system != "" {
-				openaiRequest.Messages = append(openaiRequest.Messages, model.Message{
-					Role:    "system",
-					Content: system,
-				})
-			}
-		case []any:
-			// Extract text parts and join; ignore non-text
-			var parts []string
-			for _, block := range system {
-				if blockMap, ok := block.(map[string]any); ok {
-					if t, ok := blockMap["type"].(string); ok && t == "text" {
-						if text, exists := blockMap["text"]; exists {
-							if textStr, ok := text.(string); ok && textStr != "" {
-								parts = append(parts, textStr)
-							}
-						}
-					}
-				}
-			}
-			if len(parts) > 0 {
-				openaiRequest.Messages = append(openaiRequest.Messages, model.Message{
-					Role:    "system",
-					Content: strings.Join(parts, "\n"),
-				})
-			}
+	lowering := claudeLowering{nativeMedia: conversion.nativeMedia, cacheControl: servedByOpenRouter(metaInfo)}
+	if lowering.cacheControl {
+		if err := validateClaudeCacheControls(request.Messages); err != nil {
+			return nil, err
 		}
 	}
-
-	// Convert messages
+	// System messages inside the conversation (Claude Code v2.1.154+, issue #350) were
+	// folded into adjacent turns by the controller's mergeMidArraySystemMessages.
+	system, err := claudeSystemContent(request.System, lowering)
+	if err != nil {
+		return nil, err
+	}
+	if system != nil {
+		openaiRequest.Messages = append(openaiRequest.Messages, model.Message{Role: "system", Content: system})
+	}
 	for _, msg := range request.Messages {
-		if nativeMedia {
-			if blocks, ok := msg.Content.([]any); ok {
-				for _, raw := range blocks {
-					block, ok := raw.(map[string]any)
-					if !ok {
-						return nil, errors.New("validation failed: Claude content must contain objects")
-					}
-					if _, _, err := model.DecodeClaudeMediaPart(block); err != nil {
-						return nil, errors.Wrap(err, "validation failed: Claude media")
-					}
-				}
-				if err := validateClaudeNativeToolResults(blocks); err != nil {
-					return nil, err
-				}
+		if blocks, ok := msg.Content.([]any); ok && conversion.nativeMedia {
+			if err := validateClaudeNativeContent(blocks); err != nil {
+				return nil, err
 			}
 		}
-		converted := convertClaudeMessageToOpenAI(msg, nativeMedia)
-		openaiRequest.Messages = append(openaiRequest.Messages, converted...)
+		openaiRequest.Messages = append(openaiRequest.Messages, convertClaudeMessageToOpenAI(msg, lowering)...)
 	}
 
-	// Convert tools if present
-	if !promoteStructured && len(request.Tools) > 0 {
-		openaiRequest.Tools = ConvertClaudeToolsToChat(request.Tools)
+	if promoted != nil {
+		openaiRequest.ResponseFormat = promoted
+	} else {
+		if len(request.Tools) > 0 {
+			openaiRequest.Tools = ConvertClaudeToolsToChat(request.Tools)
+		}
+		if lowering.cacheControl {
+			for i := range openaiRequest.Tools {
+				control := request.Tools[i].CacheControl
+				openaiRequest.Tools[i].CacheControl, openaiRequest.Tools[i].ForwardedCacheControl = control, control
+			}
+		}
+		if request.ToolChoice != nil {
+			openaiRequest.ToolChoice = normalizeClaudeToolChoice(request.ToolChoice)
+		}
 	}
-
-	// Convert tool choice if present
-	if request.ToolChoice != nil {
-		openaiRequest.ToolChoice = normalizeClaudeToolChoice(request.ToolChoice)
-		if promoteStructured {
-			openaiRequest.ToolChoice = nil
+	if lowering.cacheControl {
+		if err := applyAutomaticCache(c, openaiRequest); err != nil {
+			return nil, err
 		}
 	}
 
@@ -189,191 +142,196 @@ func convertClaudeRequest(c *gin.Context, request *model.ClaudeRequest, nativeMe
 	// The reverse map stashed on c lets response handlers restore originals
 	// before forwarding to the client.
 	toolnamesafe.SanitizeRequestToolNames(c, openaiRequest)
-
 	return openaiRequest, nil
 }
 
+// claudeSystemContent converts a Claude system prompt. Parameters: system is a string or a
+// list of blocks, of which only text counts, and lowering selects whether their cache
+// breakpoints stay. Returns: the content of the Chat system message, nil without a text, or
+// an error for a malformed breakpoint.
+func claudeSystemContent(system any, lowering claudeLowering) (any, error) {
+	if blocks, ok := system.([]any); ok && lowering.cacheControl {
+		if controlled, err := claudeSystemParts(blocks); err != nil {
+			return nil, err
+		} else if controlled != nil {
+			return controlled, nil
+		}
+	}
+	if text := ClaudeSystemText(system); text != "" {
+		return text, nil
+	}
+	return nil, nil
+}
+
+// validateClaudeNativeContent checks the content blocks of a message for a provider with a
+// native form of media. Parameter blocks is the content. Returns: a "validation failed"
+// error, which callers answer with HTTP 400.
+func validateClaudeNativeContent(blocks []any) error {
+	for _, raw := range blocks {
+		block, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("validation failed: Claude content must contain objects")
+		}
+		if _, _, err := model.DecodeClaudeMediaPart(block); err != nil {
+			return errors.Wrap(err, "validation failed: Claude media")
+		}
+	}
+	return validateClaudeNativeToolResults(blocks)
+}
+
+// promoteStructuredTool replaces a forced tool that only describes the form of the answer by
+// a JSON schema response format. Parameters: metaInfo is the request meta or nil, request the
+// Claude request and conversion the abilities of the destination. Returns: the format, nil
+// when the tool stays a tool, or an error for a malformed output configuration.
+func promoteStructuredTool(metaInfo *meta.Meta, request *model.ClaudeRequest, conversion claudeConversion) (*model.ResponseFormat, error) {
+	schema := structuredToolSchema(request)
+	if schema == nil || conversion.nativeMedia || conversion.keepTools || structuredPromotionDisabled(metaInfo) {
+		return nil, nil
+	}
+	// Keep real tools and the forced choice when a native format already
+	// specifies output constraints; implicit promotion would erase both.
+	explicitFormat, err := hasExplicitGemini4OutputFormat(metaInfo, request)
+	if err != nil {
+		return nil, errors.Wrap(err, "decide Claude structured tool promotion")
+	}
+	if explicitFormat {
+		return nil, nil
+	}
+	return &model.ResponseFormat{Type: "json_schema", JsonSchema: schema}, nil
+}
+
+// structuredPromotionDisabled reports whether the destination does not take a JSON schema
+// response format. Parameter metaInfo is the request meta, which may be nil.
 func structuredPromotionDisabled(metaInfo *meta.Meta) bool {
 	if metaInfo == nil {
 		return false
 	}
-
-	lowerModel := strings.ToLower(strings.TrimSpace(metaInfo.ActualModelName))
-	switch metaInfo.ChannelType {
-	case channeltype.DeepSeek:
-		return true
-	case channeltype.OpenAICompatible:
-		if strings.Contains(lowerModel, "deepseek") {
-			return true
-		}
-	}
-
-	return false
+	return metaInfo.ChannelType == channeltype.DeepSeek ||
+		(metaInfo.ChannelType == channeltype.OpenAICompatible && strings.Contains(strings.ToLower(metaInfo.ActualModelName), "deepseek"))
 }
 
-// normalizeClaudeBuiltinToolType maps Anthropic server-tool identifiers to
-// OpenAI-compatible built-in types while preserving unknown tool names.
+// normalizeClaudeBuiltinToolType maps the web search tool, whose documented types
+// carry a version date such as web_search_20250305, to the name OpenAI-compatible
+// upstreams use. Parameters: toolType is the declared type. Returns: "web_search",
+// or the trimmed type of any other tool.
 func normalizeClaudeBuiltinToolType(toolType string) string {
-	normalized := strings.TrimSpace(toolType)
-	if normalized == "" {
-		return normalized
-	}
-
-	switch strings.ToLower(normalized) {
-	case claudeToolTypeWebSearch, claudeToolTypeWebSearchPreview:
+	if builtinname.Normalize(toolType) == claudeToolTypeWebSearch {
 		return claudeToolTypeWebSearch
-	default:
-		// Deferred tool discovery is not a web search. Keep its type so
-		// local tool planning and admission can handle it explicitly.
-		return normalized
 	}
+	// Every other type keeps its spelling, so local tool planning and admission
+	// handle it explicitly. Deferred tool discovery is not a web search.
+	return strings.TrimSpace(toolType)
 }
 
-type pendingOpenAIMessage struct {
-	message      model.Message
-	contentParts []model.MessageContent
-}
-
-func convertClaudeMessageToOpenAI(msg model.ClaudeMessage, nativeMedia ...bool) []model.Message {
+// convertClaudeMessageToOpenAI converts one Claude message. Parameters: msg is the
+// message and lowering selects what is kept beside text and tools. Returns: the Chat
+// messages in order.
+func convertClaudeMessageToOpenAI(msg model.ClaudeMessage, lowering claudeLowering) []model.Message {
 	switch content := msg.Content.(type) {
 	case string:
 		return []model.Message{{Role: msg.Role, Content: content}}
 	case []any:
-		return convertClaudeBlocks(msg.Role, content, nativeMedia...)
+		return convertClaudeBlocks(msg.Role, content, lowering)
 	default:
-		if b, err := json.Marshal(content); err == nil {
-			return []model.Message{{Role: msg.Role, Content: string(b)}}
-		}
-		return []model.Message{{Role: msg.Role, Content: ""}}
+		return []model.Message{{Role: msg.Role, Content: jsonString(content)}}
 	}
 }
 
-func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model.Message {
-	var (
-		result  []model.Message
-		pending *pendingOpenAIMessage
-	)
-
-	flush := func() {
-		if pending == nil {
-			return
-		}
-		msg := pending.message
-		if len(pending.contentParts) > 0 {
-			snapshot := make([]model.MessageContent, len(pending.contentParts))
-			copy(snapshot, pending.contentParts)
-			msg.Content = snapshot
-		}
-		if msg.Content == nil && len(msg.ToolCalls) > 0 {
-			msg.Content = ""
-		}
-		if msg.Content != nil || len(msg.ToolCalls) > 0 || msg.ToolCallId != "" {
-			result = append(result, msg)
-		}
-		pending = nil
+// jsonString returns value as JSON text, empty when it cannot be encoded.
+func jsonString(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ""
 	}
+	return string(encoded)
+}
 
-	ensurePending := func() *pendingOpenAIMessage {
-		if pending == nil {
-			pending = &pendingOpenAIMessage{message: model.Message{Role: role}}
+// convertClaudeBlocks converts the content blocks of one Claude message. Parameters:
+// role is its role, blocks its content and lowering selects what is kept beside text
+// and tools. Returns: the Chat messages in order.
+func convertClaudeBlocks(role string, blocks []any, lowering claudeLowering) []model.Message {
+	native := lowering.nativeMedia
+	var result []model.Message
+	pending := model.Message{Role: role}
+	var parts []model.MessageContent
+	// flush ends the message before a tool result, which is a message of its own.
+	flush := func() {
+		if len(parts) > 0 {
+			pending.Content = parts
+		} else if len(pending.ToolCalls) > 0 {
+			pending.Content = ""
 		}
-		return pending
+		if pending.Content != nil {
+			result = append(result, pending)
+		}
+		pending, parts = model.Message{Role: role}, nil
+	}
+	addPart := func(part model.MessageContent, block map[string]any) {
+		if native {
+			index := len(parts)
+			pending.NativePartOrder = append(pending.NativePartOrder, model.NativePartReference{ContentIndex: &index})
+		}
+		parts = append(parts, part)
+		lowering.keepBreakpoint(parts, block)
 	}
 
 	for _, raw := range blocks {
-		blockMap, ok := raw.(map[string]any)
-		if !ok {
+		block, ok := raw.(map[string]any)
+		if !ok || len(block) == 0 {
 			continue
 		}
-		bt, _ := blockMap["type"].(string)
-		if len(nativeMedia) > 0 && nativeMedia[0] {
-			if part, recognized, err := model.DecodeClaudeMediaPart(blockMap); recognized && err == nil {
-				msg := ensurePending()
-				recordClaudeNativePart(msg, false, nativeMedia...)
-				msg.contentParts = append(msg.contentParts, part)
+		if native {
+			if part, recognized, err := model.DecodeClaudeMediaPart(block); recognized && err == nil {
+				addPart(part, nil)
 				continue
 			}
 		}
-		switch bt {
+		switch kind, _ := block["type"].(string); kind {
 		case "text":
-			if text, ok := blockMap["text"].(string); ok {
-				msg := ensurePending()
-				textCopy := text
-				recordClaudeNativePart(msg, false, nativeMedia...)
-				msg.contentParts = append(msg.contentParts, model.MessageContent{Type: model.ContentTypeText, Text: &textCopy, ExtraContent: claudeNativePartMetadata(blockMap, len(nativeMedia) > 0 && nativeMedia[0])})
+			if text, ok := block["text"].(string); ok {
+				addPart(model.MessageContent{Type: model.ContentTypeText, Text: &text, ExtraContent: claudeNativePartMetadata(block, native)}, block)
 			}
 		case "image":
-			if part, ok := claudeImageBlockPart(blockMap); ok {
-				msg := ensurePending()
-				recordClaudeNativePart(msg, false, nativeMedia...)
-				msg.contentParts = append(msg.contentParts, part)
+			if part, ok := claudeImageBlockPart(block); ok {
+				addPart(part, block)
 			}
-		case "tool_use":
-			id, _ := blockMap["id"].(string)
-			name, _ := blockMap["name"].(string)
-			msg := ensurePending()
-			var argsStr string
-			if input := blockMap["input"]; input != nil {
-				if inputBytes, err := json.Marshal(input); err == nil {
-					argsStr = string(inputBytes)
-				}
+		case "tool_use", "server_tool_use":
+			call := model.Tool{Type: "function", Function: &model.Function{}}
+			call.Id, _ = block["id"].(string)
+			call.Function.Name, _ = block["name"].(string)
+			arguments := ""
+			if input := block["input"]; input != nil {
+				arguments = jsonString(input)
 			}
-			recordClaudeNativePart(msg, true, nativeMedia...)
-			msg.message.ToolCalls = append(msg.message.ToolCalls, model.Tool{
-				Id:           id,
-				Type:         "function",
-				ExtraContent: claudeNativePartMetadata(blockMap, len(nativeMedia) > 0 && nativeMedia[0]),
-				Function: &model.Function{
-					Name:      name,
-					Arguments: argsStr,
-				},
-			})
-		case "server_tool_use":
-			id, _ := blockMap["id"].(string)
-			name, _ := blockMap["name"].(string)
-			msg := ensurePending()
-			var argsStr string
-			if input := blockMap["input"]; input != nil {
-				if inputBytes, err := json.Marshal(input); err == nil {
-					argsStr = string(inputBytes)
-				}
+			call.Function.Arguments = arguments
+			if kind == "tool_use" {
+				call.ExtraContent = claudeNativePartMetadata(block, native)
 			}
-			recordClaudeNativePart(msg, true, nativeMedia...)
-			msg.message.ToolCalls = append(msg.message.ToolCalls, model.Tool{
-				Id:   id,
-				Type: "function",
-				Function: &model.Function{
-					Name:      name,
-					Arguments: argsStr,
-				},
-			})
+			if native {
+				index := len(pending.ToolCalls)
+				pending.NativePartOrder = append(pending.NativePartOrder, model.NativePartReference{ToolCallIndex: &index})
+			}
+			pending.ToolCalls = append(pending.ToolCalls, call)
 		case "thinking", "redacted_thinking":
-			// Map Claude thinking blocks to OpenAI reasoning content.
-			// Signatures are intentionally not carried over since the OpenAI
-			// format has no equivalent field; the upstream OpenAI-compatible
-			// provider will generate its own reasoning tokens.
-			if thinking, ok := blockMap["thinking"].(string); ok && thinking != "" {
-				msg := ensurePending()
-				msg.message.Thinking = &thinking
+			// Signatures are not carried over: the OpenAI format has no field for them, and
+			// the provider generates its own reasoning.
+			if thinking, _ := block["thinking"].(string); thinking != "" {
+				if earlier := pending.Thinking; earlier != nil {
+					thinking = *earlier + "\n" + thinking
+				}
+				pending.Thinking = &thinking
 			}
 		case "tool_result":
 			flush()
-			if toolMsg := convertClaudeToolResultBlock(blockMap, len(nativeMedia) > 0 && nativeMedia[0]); toolMsg != nil {
-				result = append(result, *toolMsg)
-			}
+			message := convertClaudeToolResultBlock(block, native)
+			lowering.keepToolResultBreakpoint(message, block)
+			result = append(result, *message)
 		default:
 			// Preserve unexpected blocks as JSON text to avoid silent data loss
-			if len(blockMap) > 0 {
-				msg := ensurePending()
-				if encoded, err := json.Marshal(blockMap); err == nil {
-					text := string(encoded)
-					recordClaudeNativePart(msg, false, nativeMedia...)
-					msg.contentParts = append(msg.contentParts, model.MessageContent{Type: model.ContentTypeText, Text: &text})
-				}
-			}
+			text := jsonString(block)
+			addPart(model.MessageContent{Type: model.ContentTypeText, Text: &text}, block)
 		}
 	}
-
 	flush()
 	return result
 }
@@ -381,338 +339,198 @@ func convertClaudeBlocks(role string, blocks []any, nativeMedia ...bool) []model
 // convertClaudeToolResultBlock lowers one Claude tool_result block to a Chat tool message.
 // Parameters: block is the decoded tool_result and native selects native-media routes,
 // which additionally retain media-bearing results as ordered ToolResultParts. Returns
-// the tool message, or nil for a nil block. Content always keeps the established
-// flattened text so non-native consumers observe unchanged behavior.
+// the tool message. Content always keeps the established flattened text so non-native
+// consumers observe unchanged behavior.
 func convertClaudeToolResultBlock(block map[string]any, native bool) *model.Message {
-	if block == nil {
-		return nil
-	}
-	toolCallID, _ := block["tool_call_id"].(string)
-	if toolCallID == "" {
-		toolCallID, _ = block["tool_use_id"].(string)
-	}
-	if toolCallID == "" {
-		toolCallID, _ = block["id"].(string)
-	}
-
-	contentStr := extractClaudeToolResultContent(block["content"])
-	if contentStr == "" {
-		if text, ok := block["text"].(string); ok {
-			contentStr = text
+	message := &model.Message{Role: "tool", ToolResultIsError: block["is_error"] == true}
+	for _, field := range []string{"tool_call_id", "tool_use_id", "id"} {
+		if message.ToolCallId == "" {
+			message.ToolCallId, _ = block[field].(string)
 		}
 	}
-
-	toolMsg := model.Message{
-		Role:              "tool",
-		ToolCallId:        toolCallID,
-		ToolResultIsError: block["is_error"] == true,
+	text := extractClaudeToolResultContent(block["content"])
+	if text == "" {
+		text, _ = block["text"].(string)
 	}
-	if contentStr != "" {
-		toolMsg.Content = contentStr
-	} else {
-		toolMsg.Content = ""
-	}
-	if name, ok := block["name"].(string); ok && name != "" {
-		toolMsg.Name = &name
+	message.Content = text
+	if name, _ := block["name"].(string); name != "" {
+		message.Name = &name
 	}
 	if native {
-		toolMsg.ToolResultParts = claudeToolResultParts(block["content"])
+		message.ToolResultParts = claudeToolResultParts(block["content"])
 	}
-	return &toolMsg
+	return message
 }
 
+// extractClaudeToolResultContent returns the text of a tool result. Parameter content is a
+// string or a list of blocks, of which text counts as it is and others as JSON; any other
+// value becomes JSON too.
 func extractClaudeToolResultContent(content any) string {
-	switch v := content.(type) {
+	switch value := content.(type) {
+	case nil:
+		return ""
 	case string:
-		return v
+		return value
 	case []any:
-		var builder strings.Builder
-		for _, raw := range v {
-			itemMap, ok := raw.(map[string]any)
+		var text strings.Builder
+		for _, raw := range value {
+			block, ok := raw.(map[string]any)
 			if !ok {
 				continue
 			}
-			typeStr, _ := itemMap["type"].(string)
-			if strings.EqualFold(typeStr, "text") {
-				if txt, ok := itemMap["text"].(string); ok {
-					builder.WriteString(txt)
-				}
+			if kind, _ := block["type"].(string); strings.EqualFold(kind, "text") {
+				part, _ := block["text"].(string)
+				text.WriteString(part)
 				continue
 			}
-			if encoded, err := json.Marshal(itemMap); err == nil {
-				builder.WriteString(string(encoded))
-			}
+			text.WriteString(jsonString(block))
 		}
-		return builder.String()
-	case map[string]any:
-		if encoded, err := json.Marshal(v); err == nil {
-			return string(encoded)
-		}
+		return text.String()
 	}
-	if content == nil {
-		return ""
-	}
-	if encoded, err := json.Marshal(content); err == nil {
-		return string(encoded)
-	}
-	return fmt.Sprintf("%v", content)
+	return jsonString(content)
 }
 
-// normalizeClaudeToolChoice adapts Claude tool_choice payloads to the OpenAI ChatCompletion schema.
-// Claude clients often set type=tool with a top-level name; OpenAI-compatible upstreams expect
-// type=function with the name nested under the function field.
+// normalizeClaudeToolChoice converts a Claude tool_choice to its Chat form. Parameter choice
+// is the decoded value, which stays unchanged. Returns: a string for a mode, or an object
+// with type function and the name below function, also when the caller named a tool at the
+// top level.
 func normalizeClaudeToolChoice(choice any) any {
-	switch src := choice.(type) {
-	case map[string]any:
-		typeVal, _ := src["type"].(string)
-		kind := strings.ToLower(strings.TrimSpace(typeVal))
-		// Chat uses strings for modes. An object is a named function choice.
-		switch kind {
-		case "none", "auto", "required":
-			return kind
-		case "any":
-			return "required"
-		}
-		cloned := maps.Clone(src)
-		switch kind {
-		case "tool":
-			name, _ := cloned["name"].(string)
-			var fn map[string]any
-			if existing, ok := cloned["function"].(map[string]any); ok {
-				fn = cloneMap(existing)
-			} else {
-				fn = map[string]any{}
-			}
-			if name != "" && fn["name"] == nil {
-				fn["name"] = name
-			}
-			if len(fn) > 0 {
-				cloned["function"] = fn
-			}
-			cloned["type"] = "function"
-			delete(cloned, "name")
-		case "function":
-			if name, ok := cloned["name"].(string); ok && name != "" {
-				fn, _ := cloned["function"].(map[string]any)
-				if fn == nil {
-					fn = map[string]any{}
-				}
-				if fn["name"] == nil {
-					fn["name"] = name
-				}
-				cloned["function"] = fn
-				delete(cloned, "name")
-			}
-		}
-		return cloned
-	default:
+	object, ok := choice.(map[string]any)
+	if !ok {
 		return choice
 	}
+	kind, _ := object["type"].(string)
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	name, _ := object["name"].(string)
+	converted := maps.Clone(object)
+	switch kind {
+	case "none", "auto", "required":
+		return kind
+	case "any":
+		return "required"
+	case "tool":
+		converted["type"] = "function"
+		delete(converted, "name")
+	case "function":
+		if name == "" {
+			return converted
+		}
+		delete(converted, "name")
+	default:
+		return converted
+	}
+	function, _ := object["function"].(map[string]any)
+	if function = maps.Clone(function); function == nil {
+		function = map[string]any{}
+	}
+	if name != "" && function["name"] == nil {
+		function["name"] = name
+	}
+	if len(function) > 0 {
+		converted["function"] = function
+	}
+	return converted
 }
 
-// cloneMap returns a shallow copy of a map[string]any. It avoids mutating caller state when normalizing payloads.
-func cloneMap(input map[string]any) map[string]any {
-	if input == nil {
+// structuredToolSchema recognizes a request that uses its only tool, which it forces, as a
+// description of the answer: the schema is closed, the texts ask for structured output, and
+// no tool was called yet. Parameter request is the Claude request. Returns: a copy of the
+// schema, nil for every other request.
+func structuredToolSchema(request *model.ClaudeRequest) *model.JSONSchema {
+	if len(request.Tools) != 1 || containsClaudeToolUsage(request.Messages) {
 		return nil
-	}
-	cloned := make(map[string]any, len(input))
-	maps.Copy(cloned, input)
-	return cloned
-}
-
-// detectStructuredToolSchema inspects the Claude request for the single-tool structured output pattern.
-// It returns the promoted schema name, schema payload, optional description, and a boolean indicating detection success.
-func detectStructuredToolSchema(request *model.ClaudeRequest) (string, map[string]any, string, bool) {
-	if request == nil {
-		return "", nil, "", false
-	}
-	if len(request.Tools) != 1 {
-		return "", nil, "", false
-	}
-	if containsClaudeToolUsage(request.Messages) {
-		return "", nil, "", false
 	}
 	tool := request.Tools[0]
-	choiceName, hasChoice := extractToolChoiceName(request.ToolChoice)
-	if !hasChoice || !strings.EqualFold(choiceName, tool.Name) {
-		return "", nil, "", false
+	schema, _ := tool.InputSchema.(map[string]any)
+	open, stated := schema["additionalProperties"].(bool)
+	forced := forcedToolName(request.ToolChoice)
+	if !stated || open || strings.TrimSpace(forced) == "" || !strings.EqualFold(forced, tool.Name) || !hasStructuredIntent(request, tool.Description) {
+		return nil
 	}
-	schemaMap, ok := tool.InputSchema.(map[string]any)
-	if !ok || len(schemaMap) == 0 {
-		return "", nil, "", false
-	}
-	if !schemaIndicatesStructured(schemaMap) {
-		return "", nil, "", false
-	}
-	if !hasStructuredIntent(request, tool.Description) {
-		return "", nil, "", false
-	}
-	return tool.Name, deepCopyMapAny(schemaMap), strings.TrimSpace(tool.Description), true
+	strict := true
+	return &model.JSONSchema{Name: tool.Name, Description: strings.TrimSpace(tool.Description), Schema: deepCopyJSON(schema).(map[string]any), Strict: &strict}
 }
 
-// extractToolChoiceName extracts the tool name from a Claude tool_choice payload and reports whether a name was found.
-func extractToolChoiceName(toolChoice any) (string, bool) {
-	switch v := toolChoice.(type) {
-	case string:
-		if strings.TrimSpace(v) == "" {
-			return "", false
-		}
-		return v, true
-	case map[string]any:
-		if name, ok := v["name"].(string); ok && strings.TrimSpace(name) != "" {
-			return name, true
-		}
-		if fn, ok := v["function"].(map[string]any); ok {
-			if name, ok := fn["name"].(string); ok && strings.TrimSpace(name) != "" {
-				return name, true
-			}
-		}
+// forcedToolName returns the tool that a Claude tool_choice names, empty without one.
+// Parameter choice is the decoded value.
+func forcedToolName(choice any) string {
+	if name, ok := choice.(string); ok {
+		return name
 	}
-	return "", false
+	object, _ := choice.(map[string]any)
+	if name, _ := object["name"].(string); strings.TrimSpace(name) != "" {
+		return name
+	}
+	function, _ := object["function"].(map[string]any)
+	name, _ := function["name"].(string)
+	return name
 }
 
-// containsClaudeToolUsage reports whether the Claude message list already embeds tool_use or tool_result blocks.
-// Such requests represent real tool invocation flows and should not be promoted to structured output.
+// containsClaudeToolUsage reports whether a conversation holds tool calls or their results.
+// Parameter messages is the conversation.
 func containsClaudeToolUsage(messages []model.ClaudeMessage) bool {
-	for _, msg := range messages {
-		switch content := msg.Content.(type) {
-		case []any:
-			for _, entry := range content {
-				block, ok := entry.(map[string]any)
-				if !ok {
-					continue
-				}
-				typeStr, _ := block["type"].(string)
-				if strings.EqualFold(typeStr, "tool_use") ||
-					strings.EqualFold(typeStr, "tool_result") ||
-					strings.EqualFold(typeStr, "server_tool_use") ||
-					strings.EqualFold(typeStr, "tool_search_tool_result") {
-					return true
-				}
+	for _, message := range messages {
+		blocks, _ := message.Content.([]any)
+		for _, raw := range blocks {
+			block, _ := raw.(map[string]any)
+			kind, _ := block["type"].(string)
+			switch strings.ToLower(kind) {
+			case "tool_use", "tool_result", "server_tool_use", "tool_search_tool_result":
+				return true
 			}
 		}
 	}
 	return false
 }
 
-// deepCopyMapAny creates a deep copy of a map[string]any to prevent accidental mutation of the caller-provided schema.
-func deepCopyMapAny(input map[string]any) map[string]any {
-	if input == nil {
-		return nil
-	}
-	dup := make(map[string]any, len(input))
-	for k, v := range input {
-		dup[k] = deepCopyValue(v)
-	}
-	return dup
-}
-
-// deepCopySliceAny creates a deep copy of a []any to support deepCopyMapAny recursion.
-func deepCopySliceAny(input []any) []any {
-	if input == nil {
-		return nil
-	}
-	dup := make([]any, len(input))
-	for idx, v := range input {
-		dup[idx] = deepCopyValue(v)
-	}
-	return dup
-}
-
-// deepCopyValue performs a recursive deep copy for arbitrary JSON-like structures.
-func deepCopyValue(value any) any {
-	switch typed := value.(type) {
+// deepCopyJSON returns an independent copy of a decoded JSON value.
+func deepCopyJSON(value any) any {
+	switch value := value.(type) {
 	case map[string]any:
-		return deepCopyMapAny(typed)
+		clone := maps.Clone(value)
+		for name, member := range clone {
+			clone[name] = deepCopyJSON(member)
+		}
+		return clone
 	case []any:
-		return deepCopySliceAny(typed)
-	default:
-		return typed
-	}
-}
-
-// schemaIndicatesStructured ensures the schema includes explicit structured-output hints such as additionalProperties=false.
-func schemaIndicatesStructured(schema map[string]any) bool {
-	if schema == nil {
-		return false
-	}
-	apRaw, exists := schema["additionalProperties"]
-	if !exists {
-		return false
-	}
-	ap, ok := apRaw.(bool)
-	if !ok || ap {
-		return false
-	}
-	return true
-}
-
-// hasStructuredIntent inspects request messages and tool metadata for keywords suggesting structured JSON output.
-func hasStructuredIntent(request *model.ClaudeRequest, toolDescription string) bool {
-	keywords := []string{"json", "structured", "schema", "fields"}
-	if containsKeyword(toolDescription, keywords) {
-		return true
-	}
-	if request == nil {
-		return false
-	}
-	if request.System != nil {
-		if containsKeyword(extractClaudeContentText(request.System), keywords) {
-			return true
+		clone := slices.Clone(value)
+		for i, member := range clone {
+			clone[i] = deepCopyJSON(member)
 		}
+		return clone
 	}
-	for _, msg := range request.Messages {
-		if containsKeyword(extractClaudeContentText(msg.Content), keywords) {
-			return true
-		}
-	}
-	return false
+	return value
 }
 
-// containsKeyword reports whether the provided text contains any of the keywords (case-insensitive).
-func containsKeyword(text string, keywords []string) bool {
-	if strings.TrimSpace(text) == "" {
-		return false
+// hasStructuredIntent reports whether the texts of a request ask for structured output.
+// Parameters: request is the Claude request and description the one of its tool.
+func hasStructuredIntent(request *model.ClaudeRequest, description string) bool {
+	texts := []string{description, relayadaptor.ExtractClaudeContentText(request.System)}
+	for _, message := range request.Messages {
+		texts = append(texts, relayadaptor.ExtractClaudeContentText(message.Content))
 	}
-	lower := strings.ToLower(text)
-	for _, kw := range keywords {
-		if strings.Contains(lower, kw) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(texts, func(text string) bool {
+		text = strings.ToLower(text)
+		return strings.Contains(text, "json") || strings.Contains(text, "structured") || strings.Contains(text, "schema") || strings.Contains(text, "fields")
+	})
 }
 
-// extractClaudeContentText flattens Claude content payloads to a single text blob for keyword matching.
-func extractClaudeContentText(content any) string {
-	return relayadaptor.ExtractClaudeContentText(content)
-}
-
-// HandleClaudeMessagesResponse handles Claude Messages response conversion for OpenAI-compatible adapters
-// This should be called in the adapter's DoResponse method when ClaudeMessagesConversion flag is set
+// HandleClaudeMessagesResponse relays an answer to a request that ConvertClaudeRequest
+// converted, and any other answer with handler. Parameters: c is the request context, resp
+// the provider's answer, meta the request and handler the buffered Chat handler. Returns: the
+// usage, nil for a buffered Claude answer, which the controller forwards and settles from
+// the context, and the failure if any.
 func HandleClaudeMessagesResponse(c *gin.Context, resp *http.Response, meta *meta.Meta, handler func(*gin.Context, *http.Response, int, string) (*model.ErrorWithStatusCode, *model.Usage)) (*model.Usage, *model.ErrorWithStatusCode) {
-	// Check if this is a Claude Messages conversion
-	if isClaudeConversion, exists := c.Get(ctxkey.ClaudeMessagesConversion); !exists || !isClaudeConversion.(bool) {
-		// Not a Claude Messages conversion, proceed normally
-		errWithStatus, usage := handler(c, resp, meta.PromptTokens, meta.ActualModelName)
-		return usage, errWithStatus
+	if !c.GetBool(ctxkey.ClaudeMessagesConversion) {
+		failure, usage := handler(c, resp, meta.PromptTokens, meta.ActualModelName)
+		return usage, failure
 	}
-
-	// Claude Messages conversion path
 	if meta.IsStream {
-		// Convert OpenAI-compatible SSE to Claude-native SSE, write to client, return usage
-		usage, convErr := ConvertOpenAIStreamToClaudeSSE(c, resp, meta.PromptTokens, meta.ActualModelName)
-		if convErr != nil {
-			return nil, convErr
-		}
-		return usage, nil
+		return ConvertOpenAIStreamToClaudeSSE(c, resp, meta.PromptTokens, meta.ActualModelName)
 	}
-
-	// Non-stream: convert to Claude JSON and let controller forward it
-	claudeResp, convErr := ConvertOpenAIResponseToClaudeResponse(c, resp)
-	if convErr != nil {
-		return nil, convErr
+	converted, failure := ConvertOpenAIResponseToClaudeResponse(c, resp)
+	if failure == nil {
+		c.Set(ctxkey.ConvertedResponse, converted)
 	}
-	c.Set(ctxkey.ConvertedResponse, claudeResp)
-	return nil, nil
+	return nil, failure
 }

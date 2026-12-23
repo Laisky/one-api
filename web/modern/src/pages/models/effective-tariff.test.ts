@@ -184,7 +184,21 @@ describe('extractDisplayTariff', () => {
     const tariff = extractDisplayTariff(fetchedAfterCutoff());
     expect(Object.keys(tariff).every((key) => (MODEL_DISPLAY_TARIFF_KEYS as string[]).includes(key))).toBe(true);
     expect(tariff).toEqual(solStandard());
-    expect(MODEL_DISPLAY_TARIFF_KEYS).toHaveLength(13);
+    expect(MODEL_DISPLAY_TARIFF_KEYS).toHaveLength(17);
+  });
+
+  it('treats 12-hour writes, processing tiers and location factors as prices a tariff switch replaces', () => {
+    const tariff: ModelDisplayTariffData = {
+      input_price: 8,
+      cache_write_12h_price: 20,
+      output_price: 40,
+      service_tiers: [{ tier: 'priority', multiplier: 2, input_price: 16, output_price: 80 }],
+      residency_multiplier: 1.1,
+      geo_multipliers: { us: 1.1 },
+    };
+    expect(extractDisplayTariff({ ...tariff, description: 'Astra' } as ModelDisplayData)).toEqual(tariff);
+    const replaced = applyDisplayTariff({ ...tariff, description: 'Astra' }, { input_price: 5, output_price: 30 });
+    expect(replaced).toEqual({ input_price: 5, output_price: 30, description: 'Astra' });
   });
 });
 

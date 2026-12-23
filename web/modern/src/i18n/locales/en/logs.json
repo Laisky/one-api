@@ -11,6 +11,7 @@
     },
     "description": "View and search API usage logs",
     "details": {
+      "cache_write_12h": "Cache Write 12h Tokens",
       "cache_write_1h": "Cache Write 1h Tokens",
       "cache_write_5m": "Cache Write 5m Tokens",
       "channel": "Channel",
@@ -49,6 +50,7 @@
       "no_tracing": "Tracing data is not available for this log entry.",
       "not_retained_locally": "Trace data was not retained locally. It may have been sampled out or sent to an external observability service.",
       "origin_model": "Requested Model",
+      "processing_multiplier": "Price Multiplier",
       "prompt_tokens_cached": "Prompt Tokens (cached)",
       "prompt_tokens_input": "Prompt Tokens (input)",
       "quota": "Expense",
@@ -58,6 +60,7 @@
       "request_info": "Request Information",
       "request_size": "Request Size",
       "select_hint": "Select a log entry to view full details.",
+      "service_tier": "Billed Processing Tier",
       "stream": "Stream",
       "summary": "Summary",
       "system_reset": "System Reset",
@@ -154,11 +157,14 @@
     },
     "title": "Logs",
     "tooltip": {
+      "cache_write_12h": "Cache Write (12h): {{value}}",
       "cache_write_1h": "Cache Write (1h): {{value}}",
       "cache_write_5m": "Cache Write (5m): {{value}}",
       "cached_tokens": "Cached: {{value}}",
       "input_tokens": "Input: {{value}}",
-      "output_tokens": "Output: {{value}}"
+      "output_tokens": "Output: {{value}}",
+      "processing_multiplier": "Price multiplier: {{value}}x",
+      "service_tier": "Processing tier: {{value}}"
     },
     "types": {
       "all": "All",

@@ -1,6 +1,9 @@
 package controller
 
 import (
+	"cmp"
+	"slices"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -10,103 +13,66 @@ import (
 // streamWebSearchState tracks one provider-executed web search rendered as a
 // Responses web_search_call item.
 type streamWebSearchState struct {
-	id     string
-	index  int
-	query  string
-	status string
-	done   bool
+	upstreamID string
+	id         string
+	index      int
+	query      string
+	status     string
 }
 
-// handleWebSearchCalls renders carried web searches: the first sighting emits
-// output_item.added plus the in_progress and searching events, and a terminal
-// status emits completed (on success) and output_item.done. Parameters: c is
-// the request context and calls the searches carried by one Chat delta.
-// Returns: nothing; write failures are retained in h.writeErr.
-func (h *chatToResponseStreamBridge) handleWebSearchCalls(c *gin.Context, calls []model.WebSearchCall) {
+// item renders the search as a web_search_call item.
+func (s *streamWebSearchState) item() openai.OutputItem {
+	return responseWebSearchCallItem(s.id, s.status, s.query)
+}
+
+// handleWebSearchCalls renders the web searches carried by one Chat delta of choice: the
+// first sighting emits output_item.added plus the in_progress and searching events, and a
+// terminal status emits completed (on success) and output_item.done.
+func (h *chatToResponseStreamBridge) handleWebSearchCalls(c *gin.Context, choice *responseChoiceState, calls []model.WebSearchCall) {
 	for _, call := range calls {
 		if h.writeErr != nil {
 			return
 		}
-		state := h.webSearchState(c, call)
-		if call.Query != "" {
-			state.query = call.Query
-		}
+		search := h.webSearch(c, choice, call)
+		search.query = cmp.Or(call.Query, search.query)
 		if call.Status == model.WebSearchCallCompleted || call.Status == model.WebSearchCallFailed {
-			h.finishWebSearch(c, state, call.Status)
+			h.finishWebSearch(c, search, call.Status)
 		}
 	}
 }
 
-// webSearchState returns the state for call, creating it and emitting its
-// opening events on first sight. Parameters: c is the request context and call
-// the carried search. Returns: the state.
-func (h *chatToResponseStreamBridge) webSearchState(c *gin.Context, call model.WebSearchCall) *streamWebSearchState {
-	if call.ID != "" {
-		if state, ok := h.webSearches[call.ID]; ok {
-			return state
-		}
+// webSearch returns the state of call and announces a search seen for the first time.
+func (h *chatToResponseStreamBridge) webSearch(c *gin.Context, choice *responseChoiceState, call model.WebSearchCall) *streamWebSearchState {
+	if i := slices.IndexFunc(h.webSearches, func(search *streamWebSearchState) bool {
+		return call.ID != "" && search.upstreamID == call.ID
+	}); i >= 0 {
+		return h.webSearches[i]
 	}
-	h.beforeItemAdded(c, h.choices[h.activeChoiceIndex], itemKindOther)
-	state := &streamWebSearchState{
-		id:     responseWebSearchCallID(call.ID),
-		index:  h.nextOutputIndex(),
-		query:  call.Query,
-		status: model.WebSearchCallInProgress,
+	h.closeItems(c, choice)
+	search := &streamWebSearchState{
+		upstreamID: call.ID,
+		id:         responseWebSearchCallID(call.ID),
+		index:      h.nextOutputIndex(),
+		query:      call.Query,
+		status:     model.WebSearchCallInProgress,
 	}
-	if h.webSearches == nil {
-		h.webSearches = make(map[string]*streamWebSearchState)
-	}
-	if call.ID != "" {
-		h.webSearches[call.ID] = state
-	}
-	h.webSearchOrder = append(h.webSearchOrder, state)
-
-	item := responseWebSearchCallItem(state.id, model.WebSearchCallInProgress, state.query)
-	if !h.emitEvent(c, "response.output_item.added", openai.ResponseAPIStreamEvent{
-		OutputIndex: state.index,
-		Item:        &item,
-	}) {
-		return state
-	}
-	for _, eventType := range []string{"response.web_search_call.in_progress", "response.web_search_call.searching"} {
-		if !h.emitEvent(c, eventType, openai.ResponseAPIStreamEvent{ItemId: state.id, OutputIndex: state.index}) {
-			return state
-		}
-	}
-	return state
+	h.webSearches = append(h.webSearches, search)
+	h.emitItem(c, "response.output_item.added", search.index, search.item())
+	event := openai.ResponseAPIStreamEvent{ItemId: search.id, OutputIndex: search.index}
+	h.emitEvent(c, "response.web_search_call.in_progress", event)
+	h.emitEvent(c, "response.web_search_call.searching", event)
+	return search
 }
 
-// finishWebSearch emits a search's terminal events exactly once. Parameters: c
-// is the request context, state the search and status its terminal status.
-// Returns: nothing.
-func (h *chatToResponseStreamBridge) finishWebSearch(c *gin.Context, state *streamWebSearchState, status string) {
-	if state.done {
+// finishWebSearch emits a search's terminal events once. A status other than completed is
+// reported as failed.
+func (h *chatToResponseStreamBridge) finishWebSearch(c *gin.Context, search *streamWebSearchState, status string) {
+	if search.status != model.WebSearchCallInProgress {
 		return
 	}
-	state.done = true
-	state.status = finalWebSearchCallStatus(status)
-	if state.status == model.WebSearchCallCompleted {
-		if !h.emitEvent(c, "response.web_search_call.completed", openai.ResponseAPIStreamEvent{ItemId: state.id, OutputIndex: state.index}) {
-			return
-		}
+	search.status = finalWebSearchCallStatus(status)
+	if search.status == model.WebSearchCallCompleted {
+		h.emitEvent(c, "response.web_search_call.completed", openai.ResponseAPIStreamEvent{ItemId: search.id, OutputIndex: search.index})
 	}
-	item := h.webSearchItem(state)
-	h.emitEvent(c, "response.output_item.done", openai.ResponseAPIStreamEvent{
-		OutputIndex: state.index,
-		Item:        &item,
-	})
-}
-
-// finishPendingWebSearches closes searches that never produced a result before
-// the upstream message ended; they are reported as failed. Parameters: c is
-// the request context. Returns: nothing.
-func (h *chatToResponseStreamBridge) finishPendingWebSearches(c *gin.Context) {
-	for _, state := range h.webSearchOrder {
-		h.finishWebSearch(c, state, model.WebSearchCallFailed)
-	}
-}
-
-// webSearchItem renders the final web_search_call item for state.
-func (h *chatToResponseStreamBridge) webSearchItem(state *streamWebSearchState) openai.OutputItem {
-	return responseWebSearchCallItem(state.id, state.status, state.query)
+	h.emitItem(c, "response.output_item.done", search.index, search.item())
 }

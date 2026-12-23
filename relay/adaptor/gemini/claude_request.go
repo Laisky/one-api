@@ -26,7 +26,7 @@ func convertClaudeToNativeChat(c *gin.Context, request *model.ClaudeRequest, ret
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
-	converted, err := openai_compatible.ConvertClaudeRequestWithNativeMedia(c, request)
+	converted, err := openai_compatible.ConvertClaudeRequestWithNativeMedia(c, withoutServerToolHistory(request))
 	if err != nil {
 		return nil, err
 	}
@@ -37,6 +37,9 @@ func convertClaudeToNativeChat(c *gin.Context, request *model.ClaudeRequest, ret
 	chat.ResponseFormat = claudeStructuredResponseFormat(request)
 	if chat.ResponseFormat != nil && !retainTools {
 		chat.Tools, chat.ToolChoice = nil, nil
+	}
+	if !retainTools {
+		deferGoogleToolRefusal(c, chat)
 	}
 	if len(request.OutputConfig) > 0 && string(request.OutputConfig) != "null" {
 		var controls struct {

@@ -88,7 +88,16 @@ func e2eRequireOperatorSettled(t *testing.T, env *e2eEnv, res e2eResult, before 
 	require.LessOrEqual(t, reserved, (config.PreConsumedQuota+1_000)*2+e2eMaxTokens*12, "the reservation must use the operator tariff, never native $20/$100")
 	charge, estimated := e2eOperatorCharge, false
 	if !host.receiptUsage {
-		charge = reserved
+		// The library reports no usage and is not told the output limit. Its answer is
+		// counted, a plausible hidden reasoning is added and both cost the operator price.
+		// A refused attempt before this one keeps its own refunded row.
+		rows := env.logs(t, res.RequestID)
+		require.NotEmpty(t, rows)
+		charged := rows[len(rows)-1]
+		require.Equal(t, float64(config.DefaultMaxToken), charged.Metadata["estimated_hidden_output_tokens"])
+		require.Greater(t, charged.CompletionTokens, config.DefaultMaxToken, "the visible answer counts as well")
+		charge = int64(charged.PromptTokens)*2 + int64(charged.CompletionTokens)*12
+		require.GreaterOrEqual(t, charge, reserved, "an estimate never costs less than the reservation")
 		estimated = true
 	}
 	env.requireSettled(t, res, before, charge, estimated)

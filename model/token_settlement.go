@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/Laisky/one-api/common/helper"
+	"github.com/Laisky/one-api/common/identity"
 )
 
 // SettleConsumedTokenQuota durably applies the remaining charge for work already
@@ -22,12 +23,9 @@ func SettleConsumedTokenQuota(ctx context.Context, tokenID int, userID int, quot
 	if tokenID <= 0 || userID <= 0 || quota == math.MinInt64 {
 		return errors.New("invalid consumed quota settlement")
 	}
-	token, err := GetTokenById(tokenID)
+	token, err := loadSettlementToken(ctx, tokenID, userID)
 	if err != nil {
-		return errors.Wrap(err, "load token for consumed quota settlement")
-	}
-	if token.UserId != userID {
-		return errors.New("settlement token does not belong to the billed user")
+		return err
 	}
 	if quota == 0 {
 		return nil
@@ -43,8 +41,48 @@ func SettleConsumedTokenQuota(ctx context.Context, tokenID int, userID int, quot
 	return nil
 }
 
+// permanentSettlementError marks a settlement failure that no retry can repair.
+type permanentSettlementError struct{ error }
+
+// Unwrap returns the marked error for errors.Is and errors.As.
+func (e *permanentSettlementError) Unwrap() error { return e.error }
+
+// permanentSettlement marks err as impossible to repair by a retry and returns it
+// with an unchanged message.
+func permanentSettlement(err error) error {
+	return errors.WithStack(&permanentSettlementError{error: err})
+}
+
+// isPermanentSettlementError reports whether err, or an error it wraps, was marked
+// by permanentSettlement.
+func isPermanentSettlementError(err error) bool {
+	var permanent *permanentSettlementError
+	return errors.As(err, &permanent)
+}
+
+// loadSettlementToken reads the token that pays for finished work and checks that
+// it belongs to userID. A missing token and a foreign token are permanent errors;
+// a database failure is not.
+func loadSettlementToken(ctx context.Context, tokenID int, userID int) (*Token, error) {
+	token := Token{Id: tokenID}
+	if err := DB.WithContext(ctx).First(&token, "id = ?", tokenID).Error; err != nil {
+		wrapped := errors.Wrap(identity.Tag(
+			errors.Wrapf(err, "failed to get token by id=%d", tokenID),
+			identity.NewTokenRef(tokenID, "", "")), "load token for consumed quota settlement")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, permanentSettlement(wrapped)
+		}
+		return nil, wrapped
+	}
+	if token.UserId != userID {
+		return nil, permanentSettlement(errors.New("settlement token does not belong to the billed user"))
+	}
+	return &token, nil
+}
+
 // adjustSettledQuota applies a signed debit inside tx with representability
-// guards. It permits debt, but never a partial write or integer wraparound.
+// guards. It permits debt, but never a partial write or integer wraparound. A
+// missing row or an overflow is a permanent error; a failed statement is not.
 func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 	user := tx.Model(&User{}).Where("id = ?", token.UserId)
 	if quota > 0 {
@@ -57,7 +95,7 @@ func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 		return errors.Wrap(result.Error, "settle user balance")
 	}
 	if result.RowsAffected != 1 {
-		return errors.New("missing user or user balance overflow in settlement")
+		return permanentSettlement(errors.New("missing user or user balance overflow in settlement"))
 	}
 	if token.UnlimitedQuota {
 		return nil
@@ -74,7 +112,7 @@ func adjustSettledQuota(tx *gorm.DB, token *Token, quota int64) error {
 		return errors.Wrap(result.Error, "settle token balance")
 	}
 	if result.RowsAffected != 1 {
-		return errors.New("missing token or token balance overflow in settlement")
+		return permanentSettlement(errors.New("missing token or token balance overflow in settlement"))
 	}
 	return nil
 }

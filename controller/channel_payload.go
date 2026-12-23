@@ -31,7 +31,8 @@ type channelPayloadMeta struct {
 // bindChannelPayload decodes a channel create or update request body.
 // Parameters: c carries the request whose body is read reusably. Returns: the
 // decoded channel, the raw tooling member (nil when absent), the presence of
-// the optional nullable fields, and an error when the body is not valid JSON.
+// the optional nullable fields, and an error when the body is not valid JSON or
+// its config holds an unusable webhook secret.
 func bindChannelPayload(c *gin.Context) (*model.Channel, json.RawMessage, channelPayloadMeta, error) {
 	payload := channelPayload{Channel: &model.Channel{}}
 	if err := common.UnmarshalBodyReusable(c, &payload); err != nil {
@@ -58,6 +59,9 @@ func bindChannelPayload(c *gin.Context) (*model.Channel, json.RawMessage, channe
 		if _, ok := rawFields[name]; ok {
 			nullableProvided[name] = true
 		}
+	}
+	if err := payload.Channel.NormalizeLiveWebhookSecret(); err != nil {
+		return nil, nil, channelPayloadMeta{}, errors.WithStack(err)
 	}
 	return payload.Channel, payload.Tooling, channelPayloadMeta{
 		HiddenModelsProvided:   hiddenModelsProvided,

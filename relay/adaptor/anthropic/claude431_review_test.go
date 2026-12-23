@@ -22,7 +22,6 @@ func TestClaude431ReviewNonterminalFinishReason(t *testing.T) {
 		`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tool_1","name":"lookup","input":{}}}`,
 		`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}`,
 		`{"type":"message_delta","delta":{},"usage":{"output_tokens":2}}`,
-		`{"type":"ping"}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
 			t.Parallel()
@@ -30,7 +29,7 @@ func TestClaude431ReviewNonterminalFinishReason(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 			var event StreamResponse
 			require.NoError(t, json.Unmarshal([]byte(raw), &event))
-			chunk, _ := StreamResponseClaude2OpenAI(c, &event)
+			chunk := streamChunk(c, &event)
 			require.NotNil(t, chunk)
 			require.Len(t, chunk.Choices, 1)
 			require.Nil(t, chunk.Choices[0].FinishReason)
@@ -44,7 +43,7 @@ func TestClaude431ReviewNonterminalFinishReason(t *testing.T) {
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		var event StreamResponse
 		require.NoError(t, json.Unmarshal([]byte(`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}}`), &event))
-		chunk, _ := StreamResponseClaude2OpenAI(c, &event)
+		chunk := streamChunk(c, &event)
 		require.NotNil(t, chunk.Choices[0].FinishReason)
 		require.Equal(t, "tool_calls", *chunk.Choices[0].FinishReason)
 	})

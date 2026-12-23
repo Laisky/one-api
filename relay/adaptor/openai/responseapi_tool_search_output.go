@@ -19,11 +19,16 @@ func (o *OutputItem) UnmarshalJSON(data []byte) error {
 		outputItemWire
 		Arguments json.RawMessage `json:"arguments"`
 		Tools     json.RawMessage `json:"tools"`
+		Output    json.RawMessage `json:"output"`
+		Error     json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return errors.Wrap(err, "decode response output item")
 	}
 	decoded := OutputItem(raw.outputItemWire)
+	if err := decoded.decodeResult(raw.Output, raw.Error); err != nil {
+		return err
+	}
 	if decoded.Type == "tool_search_call" {
 		// Codex rust-v0.163.0 models tool-search arguments as serde_json::Value.
 		// Retain its exact JSON number/string/object shape, including null in

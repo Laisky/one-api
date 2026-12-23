@@ -17,7 +17,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Unit tests for OCRRequest / OCRResponse model serialization
+// Unit tests for OCRRequest model serialization
 // ---------------------------------------------------------------------------
 
 func TestOCRRequest_JSONSerialization(t *testing.T) {
@@ -70,68 +70,6 @@ func TestOCRRequest_JSONSerialization(t *testing.T) {
 		assert.Equal(t, false, m["need_layout_visualization"])
 		assert.Equal(t, float64(1), m["start_page_id"])
 		assert.Equal(t, float64(5), m["end_page_id"])
-	})
-}
-
-func TestOCRResponse_JSONDeserialization(t *testing.T) {
-	t.Parallel()
-
-	t.Run("full response from API", func(t *testing.T) {
-		raw := `{
-			"id": "task-abc123",
-			"created": 1700000000,
-			"model": "glm-ocr",
-			"md_results": "# Title\n\nSome parsed text",
-			"request_id": "req-xyz",
-			"usage": {
-				"prompt_tokens": 100,
-				"completion_tokens": 200,
-				"total_tokens": 300,
-				"prompt_tokens_details": {
-					"cached_tokens": 10
-				}
-			}
-		}`
-		var resp OCRResponse
-		require.NoError(t, json.Unmarshal([]byte(raw), &resp))
-
-		assert.Equal(t, "task-abc123", resp.ID)
-		assert.Equal(t, int64(1700000000), resp.Created)
-		assert.Equal(t, "glm-ocr", resp.Model)
-		assert.Equal(t, "# Title\n\nSome parsed text", resp.MdResults)
-		assert.Equal(t, "req-xyz", resp.RequestID)
-		assert.Equal(t, 100, resp.Usage.PromptTokens)
-		assert.Equal(t, 200, resp.Usage.CompletionTokens)
-		assert.Equal(t, 300, resp.Usage.TotalTokens)
-		require.NotNil(t, resp.Usage.PromptTokensDetails)
-		assert.Equal(t, 10, resp.Usage.PromptTokensDetails.CachedTokens)
-	})
-
-	t.Run("minimal response without optional fields", func(t *testing.T) {
-		raw := `{
-			"md_results": "Hello",
-			"usage": {
-				"prompt_tokens": 10,
-				"completion_tokens": 5,
-				"total_tokens": 15
-			}
-		}`
-		var resp OCRResponse
-		require.NoError(t, json.Unmarshal([]byte(raw), &resp))
-
-		assert.Equal(t, "Hello", resp.MdResults)
-		assert.Equal(t, "", resp.ID)
-		assert.Equal(t, int64(0), resp.Created)
-		assert.Equal(t, 15, resp.Usage.TotalTokens)
-		assert.Nil(t, resp.Usage.PromptTokensDetails)
-	})
-
-	t.Run("old content field is not deserialized", func(t *testing.T) {
-		// Ensure the old "content" field does NOT populate MdResults
-		raw := `{"content": "should be ignored", "md_results": "correct value", "usage": {}}`
-		var resp OCRResponse
-		require.NoError(t, json.Unmarshal([]byte(raw), &resp))
-		assert.Equal(t, "correct value", resp.MdResults)
 	})
 }
 

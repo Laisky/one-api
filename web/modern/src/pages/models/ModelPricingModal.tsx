@@ -12,20 +12,32 @@ import type { PerPagePricingData } from './PerPagePricing';
 
 // ---- Types matching the backend ModelDisplayInfo ----
 
+/** TokenPriceData holds the token prices of one tariff row, in USD per 1M tokens. */
+export interface TokenPriceData {
+  input_price: number;
+  cached_input_price?: number;
+  /** Shortest cache lifetime: 5 minutes for Claude models, 30 minutes for OpenAI models. */
+  cache_write_5m_price?: number;
+  cache_write_1h_price?: number;
+  cache_write_12h_price?: number;
+  output_price: number;
+}
+
 /**
  * ModelDisplayTariffData is one complete display price list, mirroring the
  * backend ModelDisplayTariff: what billing charges while one tariff state is in
  * effect, either the base schedule or a time window while it is the first match.
  * Token prices are USD per 1M tokens; flat-unit fields carry their own units.
  */
-export interface ModelDisplayTariffData {
-  input_price: number;
-  cached_input_price?: number;
-  cache_write_5m_price?: number;
-  cache_write_1h_price?: number;
-  output_price: number;
+export interface ModelDisplayTariffData extends TokenPriceData {
   image_price?: number;
   tiers?: TierData[];
+  /** Prices of the provider processing tiers a request can use instead of standard processing. */
+  service_tiers?: ServiceTierData[];
+  /** Factor of the channel's regional endpoint, already included in every price. */
+  residency_multiplier?: number;
+  /** Factor over all token prices by requested inference location, not included in any price. */
+  geo_multipliers?: Record<string, number>;
   video_pricing?: VideoPricingData;
   audio_pricing?: AudioPricingData;
   image_pricing?: ImagePricingData;
@@ -59,16 +71,30 @@ export interface ModelDisplayData extends ModelDisplayTariffData {
   inactive_base_pricing?: ModelDisplayTariffData;
 }
 
-interface TierData {
-  input_price: number;
-  output_price: number;
-  cached_input_price?: number;
-  cache_write_5m_price?: number;
-  cache_write_1h_price?: number;
+/** TierData holds the prices billed from one token threshold on. */
+export interface TierData extends TokenPriceData {
   input_token_threshold: number;
   output_token_threshold?: number;
   /** Complete embedding block billing applies from this tier's entry point (embedding models only). */
   embedding_pricing?: EmbeddingPricingData;
+}
+
+/**
+ * ServiceTierData holds the prices billed for one provider processing tier. They already include the
+ * multiplier and are what billing charges now, so the UI never derives them.
+ */
+export interface ServiceTierData extends TokenPriceData {
+  /** Canonical tier name: priority (sold by OpenAI as Fast), flex, ultrafast, speed:fast, or another server value. */
+  tier: string;
+  /** Factor over the standard token prices. */
+  multiplier: number;
+  /** The tier's prices above the model's token thresholds. */
+  tiers?: TierData[];
+  /** The provider publishes no price above the long-context threshold, so the prices in tiers are estimates. */
+  context_tiers_unpriced?: boolean;
+  /** RFC 3339 instant from which changed_multiplier replaces multiplier. */
+  changes_at?: string;
+  changed_multiplier?: number;
 }
 
 interface VideoPricingData {
@@ -83,7 +109,12 @@ interface AudioPricingData extends AudioInputTariff {
   completion_token_ratio?: number;
   prompt_tokens_per_second?: number;
   completion_tokens_per_second?: number;
+  /** USD per active second of a duration-priced model. */
   usd_per_second?: number;
+  /** USD per paused (standby) second of a duration-priced session; absent or zero is unpriced, never free. */
+  paused_usd_per_second?: number;
+  /** USD surcharge per active second with video input, added to usd_per_second; absent or zero is unpriced, never free. */
+  video_input_usd_per_second?: number;
 }
 
 interface ImagePricingData {
@@ -133,6 +164,7 @@ interface TimeWindowOverlayData {
   cached_input_price?: number;
   cache_write_5m_price?: number;
   cache_write_1h_price?: number;
+  cache_write_12h_price?: number;
   output_price?: number;
   tiers?: TierData[];
   video_pricing?: VideoPricingData;

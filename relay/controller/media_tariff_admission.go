@@ -55,7 +55,7 @@ func mediaTariffAdmission(c *gin.Context, info *meta.Meta, fallback int64, stage
 	if !found || base.PricingProvenance == nil {
 		return fallback, nil
 	}
-	_, overrides := getChannelModelPricingFromContext(c)
+	overrides := getChannelModelConfigs(c)
 	cfg, _ := pricing.ResolveModelConfig(info.ActualModelName, overrides, provider, info.StartTime)
 	if err := pricing.ValidateTariffProvenance(cfg, info.StartTime); err != nil {
 		return 0, openai.ErrorWrapper(err, "unresolved_media_tariff", http.StatusBadRequest)
@@ -73,7 +73,7 @@ func mediaTariffAdmission(c *gin.Context, info *meta.Meta, fallback int64, stage
 	if err := validateSingleGenerationRequest(c); err != nil {
 		return 0, openai.ErrorWrapper(err, "unbounded_generation_request", http.StatusBadRequest)
 	}
-	quote, err := pricing.GenerationQuota(tariff, c.GetFloat64(ctxkey.ChannelRatio))
+	quote, err := pricing.GenerationQuota(tariff, billedGroupFor(c, info).Ratio)
 	if err != nil {
 		return 0, openai.ErrorWrapper(err, "invalid_generation_tariff", http.StatusBadRequest)
 	}

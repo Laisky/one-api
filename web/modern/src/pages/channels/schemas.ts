@@ -60,6 +60,9 @@ export const createChannelSchema = (tr?: SchemaTranslationFn) => {
         endpoint_urls: z.record(z.string(), z.string()).optional(),
         mcp_tool_blacklist: z.array(z.string()).optional(),
         custom_headers: z.record(z.string(), z.string()).optional(),
+        // OpenAI (type 1): the write-only signing secret of the GPT-Live webhook. The server never
+        // returns it, so empty means "keep the stored one" and null removes it.
+        live_webhook_secret: z.string().nullable().optional(),
         // iFlytek Spark (type 18): APPID|APISecret|APIKey
         spark_app_id: z.string().optional(),
         spark_api_secret: z.string().optional(),

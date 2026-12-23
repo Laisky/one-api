@@ -95,6 +95,24 @@ A few types can store one setting in two places: the legacy `other` column and a
 
 The editor field shows the effective value (the `config` key when it is non-empty, otherwise `other`). Saving without touching the field leaves both values unchanged. Typing a new value writes it to `other` and, when the `config` key is present, to that key as well, so the relay uses what you typed. Clearing the field clears `other` and removes the `config` key. The shared contract and its backend regression test are `test/testdata/channel_other_override_cases.json` and `router/e2e_channel_other_override_test.go`.
 
+#### GPT-Live Instant Connect webhook
+
+GPT-Live over WebSocket, WebRTC and SIP needs no extra setup. Instant Connect (`POST /v1/live/connections` and its refresh, `POST /v1/live/connections/{id}`) does: a browser starts such a session later without another request to the gateway, and OpenAI reports it only through a webhook. The gateway therefore issues tickets only on a native OpenAI channel whose webhook is known to work.
+
+1. Save the OpenAI channel, open it again and copy the **Webhook URL**: `https://<gateway>/v1/live/webhooks/<channel UUID>`. OpenAI must be able to reach it over HTTPS.
+2. In the OpenAI project that owns the channel's API key, create a webhook with this URL for the event `live.transport.connected`. OpenAI shows the signing secret once.
+3. Enter the secret in **Webhook Signing Secret** and save. It is write-only: the API and the editor report only that one is stored. An empty field keeps it.
+4. Send a test event from the OpenAI dashboard. The first correctly signed `live.transport.connected` event enables tickets on the channel. A changed secret needs a new one.
+
+Behaviour to know:
+
+- **Without a proven webhook** ticket requests answer HTTP 503 `live_webhook_not_ready`. All other GPT-Live requests keep working. With several channels, a ticket uses one whose webhook is proven.
+- **Tickets** cost nothing and hold no quota. When one is created or refreshed, the payer's balance must cover the first minute of its session together with that of every other ticket the payer can still use; an API key with its own limit must also cover its own tickets. Otherwise the request answers HTTP 403 `insufficient_quota`. A ticket counts until its session starts or it expires (after 2 hours if OpenAI states no expiry). Refreshing it takes no second share, but if OpenAI answers with a replacement, the earlier ticket counts until it expires. `session` is required; a ticket for a server-started session is refused, because the gateway could not meter it.
+- **Sessions** started from a ticket are billed like every other GPT-Live session, once, however often OpenAI repeats the webhook. A payer whose balance is used up by then has the session closed and pays for what it used.
+- **A late webhook** still bills the session. If OpenAI no longer knows it, the charge is an estimate over the time in which it can have run, at most 2 hours 5 minutes, and is labelled as such in the consume log.
+- **A silent webhook** is detected: when a WebRTC session created with `POST /v1/live/sessions` is not announced within 10 minutes, the hourly check stops issuing tickets on that channel. The next delivery enables them again.
+- **Before you delete the channel, remove the secret or delete the webhook**, wait until the issued tickets have expired. Sessions that start afterwards cannot be reported to the gateway and are not billed.
+
 ### 2.3 Advanced JSON Fields
 
 | Field                         | Purpose                                                                                                                                                                                                  |
@@ -310,6 +328,9 @@ The following table shows the **default** endpoints supported by each channel ty
 | **Audio Transcription** (`/v1/audio/transcriptions`) | ✅     | ✅    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 | **Images** (`/v1/images/generations`)                | ✅     | ✅    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
 | **Video** (`/v1/videos`)                             | ✅     | ❌    | ✅                | ❌     | ❌     | ❌          | ❌        | ❌     |
+| **Decisions** (`/v1/decisions`)                      | ✅     | ❌    | ❌                | ❌     | ❌     | ❌          | ❌        | ❌     |
+| **Realtime** (`/v1/realtime`, `/v1/realtime/calls`)  | ✅     | ✅    | ❌                | ❌     | ❌     | ❌          | ✅†       | ✅†    |
+| **Realtime Translation** (`/v1/realtime/translations`) | ✅   | ✅    | ❌                | ❌     | ❌     | ❌          | ❌        | ❌     |
 
 The Azure column describes Azure OpenAI deployments. With an Azure Speech endpoint set, Audio Speech for models mapped to a Speech target uses Azure Speech instead; see [Azure Speech migration](./azure-speech-migration.md).
 
@@ -318,6 +339,8 @@ _Notes:_
 - ✅ = Supported by default
 - ❌ = Not supported by default
 - \* = OpenAI-Compatible Response API support depends on the `API Format` configuration. Endpoint support means the gateway accepts the format; native Responses state such as `previous_response_id`, `conversation`, and persisted `store` requires upstream support.
+- † = Google's native Live protocol over WebSocket only; calls over WebRTC and SIP (`/v1/realtime/calls`) need an OpenAI or Azure channel
+- An Azure channel serves Realtime at `{base}/openai/v1/realtime`, and the mapped model is the deployment name. Azure channels that use the default endpoints and list a Realtime model take part in Realtime routing; a channel with a saved endpoint list keeps that list
 - Administrators can override these defaults on a per-channel basis
 
 ### 11.4 OpenAI-Compatible Channel Behavior

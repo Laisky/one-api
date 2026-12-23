@@ -14,22 +14,23 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/internal/streambridgetest"
 )
 
-// cohereUpstreamStream returns a canned Cohere streaming body. Cohere emits
-// newline-delimited JSON objects (one per SSE line, no "event:"/"data:" prefix):
-// a stream-start, one text-generation per token, then a stream-end carrying
-// usage + finish reason. This mirrors the wire format parsed by
-// StreamResponseCohere2OpenAI / StreamHandler.
+// cohereUpstreamStream returns a v2 stream with one content-delta per token and the
+// usage in message-end. Parameters: tokens are the text pieces. Returns: the SSE body.
 func cohereUpstreamStream(tokens []string) string {
 	var b strings.Builder
-	b.WriteString(`{"is_finished":false,"event_type":"stream-start","generation_id":"gen-1"}` + "\n")
+	event := func(name, data string) { b.WriteString("event: " + name + "\ndata: " + data + "\n\n") }
+	event("message-start", `{"id":"gen-1","type":"message-start","delta":{"message":{"role":"assistant","content":[],"tool_plan":"","tool_calls":[],"citations":[]}}}`)
+	event("content-start", `{"type":"content-start","index":0,"delta":{"message":{"content":{"type":"text","text":""}}}}`)
 	for _, tok := range tokens {
-		b.WriteString(`{"is_finished":false,"event_type":"text-generation","text":"` + tok + `"}` + "\n")
+		event("content-delta", `{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"`+tok+`"}}}}`)
 	}
-	b.WriteString(`{"is_finished":true,"event_type":"stream-end","finish_reason":"COMPLETE",` +
-		`"response":{"finish_reason":"COMPLETE","meta":{"tokens":{"input_tokens":7,"output_tokens":3}}}}` + "\n")
+	event("content-end", `{"type":"content-end","index":0}`)
+	event("message-end", `{"type":"message-end","delta":{"finish_reason":"COMPLETE","usage":{"billed_units":{"input_tokens":7,"output_tokens":3},"tokens":{"input_tokens":70,"output_tokens":4}}}}`)
 	return b.String()
 }
 
+// newCohereStreamResponse wraps a stream body in a provider response. Parameters: body
+// is the SSE text. Returns: the HTTP response.
 func newCohereStreamResponse(body string) *http.Response {
 	return &http.Response{
 		StatusCode: http.StatusOK,
@@ -38,6 +39,8 @@ func newCohereStreamResponse(body string) *http.Response {
 	}
 }
 
+// newCohereStreamCtx builds a Responses request context. Parameters: t is the test.
+// Returns: the context and its recorder.
 func newCohereStreamCtx(t *testing.T) (*gin.Context, *httptest.ResponseRecorder) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -59,7 +62,7 @@ func TestStreamHandler_RoutesThroughRewriter(t *testing.T) {
 
 	resp := newCohereStreamResponse(cohereUpstreamStream([]string{"Hello", " world"}))
 
-	errResp, usage := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, 5, "command-r")
 	require.Nil(t, errResp)
 	require.NotNil(t, usage)
 	require.Equal(t, 7, usage.PromptTokens)
@@ -84,7 +87,7 @@ func TestStreamHandler_EmitsChatCompletionChunks(t *testing.T) {
 
 	resp := newCohereStreamResponse(cohereUpstreamStream([]string{"Hello", " world"}))
 
-	errResp, usage := StreamHandler(c, resp)
+	errResp, usage := StreamHandler(c, resp, 5, "command-r")
 	require.Nil(t, errResp)
 	require.NotNil(t, usage)
 	require.Equal(t, 7, usage.PromptTokens)

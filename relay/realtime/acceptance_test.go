@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestReviewCacheLowerBoundMatchesEnumeration independently enumerates every
+// TestReviewCacheUpperBoundMatchesEnumeration independently enumerates every
 // admissible cache allocation, including preallocated buckets and cache premiums.
-// It verifies the minimum calculation without using Cost as its own oracle.
-func TestReviewCacheLowerBoundMatchesEnumeration(t *testing.T) {
+// It verifies the maximum calculation without using Cost as its own oracle.
+func TestReviewCacheUpperBoundMatchesEnumeration(t *testing.T) {
 	for _, rates := range []Rates{
 		{Text: 4, Audio: 32, Image: 5, CachedText: .4, CachedAudio: .4, CachedImage: .5},
 		{Text: 10, Audio: 1, Image: 2, CachedText: 12, CachedAudio: 4, CachedImage: 8},
@@ -22,7 +22,7 @@ func TestReviewCacheLowerBoundMatchesEnumeration(t *testing.T) {
 			record := Record{Tokens: Tokens{Input: 9, Text: 3, Audio: 3, Image: 3,
 				CachedText: 1, CachedImage: 1, CachedUnallocated: unknown}}
 			before := record
-			want := math.Inf(1)
+			want := math.Inf(-1)
 			for text := int64(1); text <= 3; text++ {
 				for audio := int64(0); audio <= 3; audio++ {
 					for image := int64(1); image <= 3; image++ {
@@ -32,7 +32,7 @@ func TestReviewCacheLowerBoundMatchesEnumeration(t *testing.T) {
 						candidate := float64(3-text)*rates.Text + float64(text)*rates.CachedText +
 							float64(3-audio)*rates.Audio + float64(audio)*rates.CachedAudio +
 							float64(3-image)*rates.Image + float64(image)*rates.CachedImage
-						want = math.Min(want, candidate)
+						want = math.Max(want, candidate)
 					}
 				}
 			}

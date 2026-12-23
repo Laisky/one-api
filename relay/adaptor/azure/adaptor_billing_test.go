@@ -29,13 +29,17 @@ func TestPricingCatalogsAreDisjoint(t *testing.T) {
 	merged := a.GetDefaultModelPricing()
 	// These native additions have no independently verified numeric Foundry
 	// tariff. Their deliberate exclusion must not mask any other lost entry.
-	excluded := []string{"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-cyber", "gpt-image-2.6-sunburst", "gpt-image-2.6-flare"}
+	excluded := []string{"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-cyber", "gpt-6.2-cyber", "gpt-image-2.6-sunburst", "gpt-image-2.6-flare",
+		"gpt-live-1.2", "gpt-live-1.1", "gpt-live-1",
+		"gpt-5.5-cyber-preview", "gpt-rosalind-research", "gpt-rosalind-discovery", "gpt-6-rosalind", "omni-moderation-csam-latest",
+		"gpt-6-astra-law", "gpt-6.2-astra-law", "gpt-6.3-astra-law", "gpt-6-astra-healthcare", "gpt-6-luna-healthcare",
+		"gpt-6.1-sol-healthcare", "gpt-6.1-terra-healthcare", "gpt-6.2-astra-healthcare", "gpt-6.2-sol-healthcare", "gpt-6.3-astra-healthcare"}
 	for _, name := range excluded {
 		require.Contains(t, openai.ModelRatios, name)
 		require.NotContains(t, merged, name)
 	}
-	require.Equal(t, len(openai.ModelRatios)+len(anthropic.ModelRatios)-len(excluded), len(merged),
-		"merged pricing must retain both catalogs except the explicitly unverified host tariffs")
+	require.Equal(t, len(openai.ModelRatios)+len(anthropic.ModelRatios)+len(FoundryFastClaudeModels)-len(excluded), len(merged),
+		"merged pricing must retain both catalogs except the explicitly unverified host tariffs, and add the fast-speed deployments")
 }
 
 // TestEveryAdvertisedModelBillsAtItsFamilyRate quantifies billing correctness for
@@ -53,7 +57,13 @@ func TestEveryAdvertisedModelBillsAtItsFamilyRate(t *testing.T) {
 		modelRatio := a.GetModelRatio(name)
 		completionRatio := a.GetCompletionRatio(name)
 
-		if meta.IsClaudeModelName(name) {
+		if base, fast := FoundryFastClaudeModels[name]; fast {
+			// Foundry's fast-speed deployments cost twice the standard model.
+			require.InDeltaf(t, 2*ant.GetModelRatio(base), modelRatio, 1e-12,
+				"fast Claude deployment %q must bill at twice the Anthropic model ratio", name)
+			require.Equalf(t, ant.GetCompletionRatio(base), completionRatio,
+				"fast Claude deployment %q must keep the Anthropic completion ratio", name)
+		} else if meta.IsClaudeModelName(name) {
 			// Every Foundry Claude model is token-priced, so its ratio must be positive
 			// AND must match the Anthropic catalog exactly.
 			require.Greaterf(t, modelRatio, 0.0, "Claude model %q must have a positive model ratio", name)

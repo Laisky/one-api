@@ -23,16 +23,12 @@ var (
 // https://platform.minimax.cn/docs/pricing/overview
 // https://platform.minimax.cn/docs/api-reference/text-openai-api
 // https://platform.minimax.cn/docs/api-reference/text-chat-openai
-// Native MiniMax transport is not implemented by this catalogue-only adaptor.
+// Native MiniMax transport is not implemented, and neither is its web_search, which
+// MiniMax sells for CNY 0.03 a call: no default price here means unpriced, not free.
 var ModelRatios = adaptor.JoinModelCatalogs(minimaxMSeriesModels(), minimaxLegacyModels())
 
 // ModelList retains the compatibility list derived from the complete catalogue.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
-
-// MinimaxToolingDefaults remains empty because native server-tool transport is
-// not implemented here. MiniMax publishes a separate CNY 0.03 web_search fee;
-// omitting its default is not a claim that server-side search is free.
-var MinimaxToolingDefaults = adaptor.ChannelToolConfig{}
 
 const minimaxM2RetirementNotice = " Pay-as-you-go access closes to new users on 2026-10-19 and retires on 2026-11-18. The 2026-10-19 M3.1 Flash Preview rerouting applies only to M Plan/Token Plan subscriptions, not ordinary API keys."
 

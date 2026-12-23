@@ -16,6 +16,7 @@ import (
 // pricing adaptor (may be nil) and at the request time. Returns the limits, 0
 // when unknown.
 func ModelOutputLimits(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (maxOutput, contextLength int) {
+	modelName = entryName(modelName, channelConfigs, provider)
 	if local, ok := channelConfigs[modelName]; ok {
 		maxOutput, contextLength = int(local.MaxTokens), int(local.ContextLength)
 	}

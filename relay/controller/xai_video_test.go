@@ -115,7 +115,7 @@ func TestXAIVideoBillingHTTP(t *testing.T) {
 		{"override", `"duration":5,"resolution":"720p","image":{"url":"https://example.com/a.png"}`, 200, 510000, 1, false, false, true},
 		{"upstream_403", `"duration":5`, 403, 0, 1, false, false, false},
 		{"upstream_429", `"duration":5`, 429, 0, 1, false, false, false},
-		{"upstream_503", `"duration":5`, 503, 0, 1, false, false, false},
+		{"upstream_503", `"duration":5`, 503, 200000, 1, false, false, false}, // the job may exist
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			balance := int64(10000000)

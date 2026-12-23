@@ -97,6 +97,7 @@ func (s *liveToolState) accept(raw []byte) ([]liveCall, error) {
 	defer s.mu.Unlock()
 	seen := make(map[string]bool, len(e.Response.Responses))
 	calls := make([]liveCall, 0, len(e.Response.Responses))
+	var streaming []string
 	for _, r := range e.Response.Responses {
 		id, name, err := liveResponseIdentity(r)
 		if err != nil {
@@ -106,8 +107,19 @@ func (s *liveToolState) accept(raw []byte) ([]liveCall, error) {
 		if !exists || seen[id] || (name != "" && name != call.name) {
 			return nil, errors.Wrap(ErrLiveProtocol, "unrequested Live function response")
 		}
+		var more bool
+		if raw, ok := r["willContinue"]; ok && json.Unmarshal(raw, &more) != nil {
+			return nil, refuseLive("toolResponse.functionResponses.willContinue", "must be a boolean")
+		}
+		if more {
+			streaming = append(streaming, id)
+		}
 		seen[id] = true
 		calls = append(calls, call)
+	}
+	for _, id := range streaming {
+		// The function goes on: its call stays open until a response without willContinue.
+		delete(seen, id)
 	}
 	for id := range seen {
 		delete(s.pending, id)

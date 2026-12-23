@@ -5,8 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
@@ -39,6 +37,15 @@ type ModelConfig struct {
 	// CacheWrite1hRatio specifies price per input token written to a 1-hour cache window.
 	// If zero, falls back to normal input Ratio. Negative means free (not expected in production).
 	CacheWrite1hRatio float64 `json:"cache_write_1h_ratio,omitempty"`
+	// CacheWrite12hRatio specifies price per input token written to a 12-hour cache window.
+	// Zero means the lifetime has no published price, never that it is free.
+	CacheWrite12hRatio float64 `json:"cache_write_12h_ratio,omitempty"`
+	// ServiceTiers prices provider processing tiers (canonical names, see
+	// CanonicalServiceTier) relative to this standard tariff.
+	ServiceTiers map[string]ServiceTierPricing `json:"service_tiers,omitempty"`
+	// GeoMultipliers scales every token rate for a provider-reported inference
+	// location, such as {"us": 1.1}. An unlisted location has no surcharge.
+	GeoMultipliers map[string]float64 `json:"geo_multipliers,omitempty"`
 	// Tiers contains tiered pricing data. If present, the first tier is the base
 	// Ratio/CompletionRatio/Cached* fields in this struct. Elements must be sorted
 	// by input and output thresholds and represent the 2nd+ tiers.
@@ -130,6 +137,8 @@ func (cfg ModelConfig) Clone() ModelConfig {
 	if cfg.Embedding != nil {
 		clone.Embedding = cfg.Embedding.Clone()
 	}
+	clone.ServiceTiers = maps.Clone(cfg.ServiceTiers)
+	clone.GeoMultipliers = maps.Clone(cfg.GeoMultipliers)
 	if cfg.PerCall != nil {
 		clone.PerCall = cfg.PerCall.Clone()
 	}
@@ -304,8 +313,9 @@ type VideoPricingConfig struct {
 	PerSecondUsd float64 `json:"per_second_usd,omitempty"`
 	// BaseResolution identifies the resolution treated as multiplier 1. Empty means unspecified.
 	BaseResolution string `json:"base_resolution,omitempty"`
-	// ResolutionMultipliers scales the base price for specific resolutions. Keys should be
-	// normalized via normalizeResolutionKey and values must be positive.
+	// ResolutionMultipliers scales the base price for specific resolutions; values must be
+	// positive. ResolveMultiplier charges a stated resolution that is neither listed here nor
+	// the BaseResolution at the highest of them.
 	ResolutionMultipliers map[string]float64 `json:"resolution_multipliers,omitempty"`
 	// OutputTokenRatio prices realtime VIDEO output tokens (a Gemini Live
 	// avatar) as a multiple of the text input Ratio, the same convention as
@@ -347,56 +357,6 @@ func (cfg *VideoPricingConfig) Clone() *VideoPricingConfig {
 	return clone
 }
 
-// EffectiveMultiplier resolves the multiplier for the supplied resolution.
-// It first normalizes the key to handle orientation swaps (e.g., 720x1280 vs 1280x720)
-// and falls back to the raw trimmed key if no normalized match is present.
-func (cfg *VideoPricingConfig) EffectiveMultiplier(resolution string) float64 {
-	if cfg == nil {
-		return 1
-	}
-	normalized := normalizeResolutionKey(resolution)
-	if normalized != "" && len(cfg.ResolutionMultipliers) > 0 {
-		if multiplier, ok := cfg.ResolutionMultipliers[normalized]; ok && multiplier > 0 {
-			return multiplier
-		}
-	}
-	trimmed := strings.TrimSpace(strings.ToLower(resolution))
-	if trimmed != "" && len(cfg.ResolutionMultipliers) > 0 {
-		if multiplier, ok := cfg.ResolutionMultipliers[trimmed]; ok && multiplier > 0 {
-			return multiplier
-		}
-	}
-	if cfg.BaseResolution != "" {
-		base := normalizeResolutionKey(cfg.BaseResolution)
-		if base != "" && base == normalized {
-			return 1
-		}
-	}
-	return 1
-}
-
-func normalizeResolutionKey(value string) string {
-	trimmed := strings.TrimSpace(strings.ToLower(value))
-	if trimmed == "" {
-		return ""
-	}
-	parts := strings.FieldsFunc(trimmed, func(r rune) bool {
-		return r == 'x' || r == '*' || r == '\u00D7'
-	})
-	if len(parts) != 2 {
-		return trimmed
-	}
-	width, err1 := strconv.Atoi(parts[0])
-	height, err2 := strconv.Atoi(parts[1])
-	if err1 != nil || err2 != nil || width <= 0 || height <= 0 {
-		return trimmed
-	}
-	if width < height {
-		width, height = height, width
-	}
-	return strconv.Itoa(width) + "x" + strconv.Itoa(height)
-}
-
 // ModelRatioTier describes pricing for a token-usage tier. It overrides the base
 // ModelConfig when both non-zero thresholds are met. Zero values for pricing
 // fields mean "inherit from base"; negative cached ratios mean free tokens.
@@ -413,6 +373,9 @@ type ModelRatioTier struct {
 	// Cache-write prices for this tier (optional)
 	CacheWrite5mRatio float64 `json:"cache_write_5m_ratio,omitempty"`
 	CacheWrite1hRatio float64 `json:"cache_write_1h_ratio,omitempty"`
+	// CacheWrite12hRatio prices 12-hour cache writes in this tier; zero keeps
+	// the base price's multiple of the input price at this tier's input price.
+	CacheWrite12hRatio float64 `json:"cache_write_12h_ratio,omitempty"`
 
 	// The minimum input‑token count at which this tier becomes applicable
 	InputTokenThreshold int `json:"input_token_threshold"`
@@ -464,6 +427,17 @@ type AudioPricingConfig struct {
 	PromptTokensPerSecond     float64 `json:"prompt_tokens_per_second,omitempty"`
 	CompletionTokensPerSecond float64 `json:"completion_tokens_per_second,omitempty"`
 	UsdPerSecond              float64 `json:"usd_per_second,omitempty"`
+	// PausedUsdPerSecond is the USD per billable second while a duration-priced
+	// session's inference is paused (standby); zero means paused time is
+	// unpriced, never free.
+	PausedUsdPerSecond float64 `json:"paused_usd_per_second,omitempty"`
+	// VideoInputUsdPerSecond is the USD surcharge per billable active second
+	// while the session carries video input; added to UsdPerSecond for those
+	// seconds. Zero means a video-input surcharge is unpriced, never free.
+	VideoInputUsdPerSecond float64 `json:"video_input_usd_per_second,omitempty"`
+	// SpokenReplyTextFree sells the text tokens of a reply at nothing when the reply also
+	// has audio tokens. Reasoning and tokens without a modality stay charged.
+	SpokenReplyTextFree bool `json:"spoken_reply_text_free,omitempty"`
 }
 
 // HasData reports whether the audio configuration carries any non-zero metadata.
@@ -472,7 +446,7 @@ func (cfg *AudioPricingConfig) HasData() bool {
 		return false
 	}
 	return cfg.PromptRatio != 0 || cfg.CompletionRatio != 0 || cfg.PromptTokensPerSecond != 0 ||
-		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0
+		cfg.CompletionTokensPerSecond != 0 || cfg.UsdPerSecond != 0 || cfg.PausedUsdPerSecond != 0 || cfg.VideoInputUsdPerSecond != 0 || cfg.InputUnit != "" || cfg.InputPriceUsd != 0 || cfg.MinimumBillableSeconds != 0 || cfg.BillingIncrementSeconds != 0 || cfg.SpokenReplyTextFree
 }
 
 // Clone returns a copy of the audio pricing configuration.

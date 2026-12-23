@@ -98,7 +98,7 @@ func runSystemOne(c *gin.Context) (result *typesafe.Response, usage *relaymodel.
 		return nil, nil, openai.ErrorWrapper(errors.New("TypeSafe requires known flat input-token pricing"), "unsupported_typesafe_pricing", http.StatusBadRequest)
 	}
 	inputRatio := pricing.ResolveModelRatioAt(request.Model, configs, inputOverrides, provider, m.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
+	groupRatio := billedGroupFor(c, m).Ratio
 	reserved, err := typesafe.InputQuota(typesafe.AdmissionInputTokens, inputRatio, groupRatio)
 	if err != nil {
 		return nil, nil, openai.ErrorWrapper(err, "invalid_typesafe_pricing", http.StatusBadRequest)
@@ -142,9 +142,12 @@ func runSystemOne(c *gin.Context) (result *typesafe.Response, usage *relaymodel.
 	return result, usage, apiErr
 }
 
-// settleSystemOne applies only final-minus-reserved to durable balances. A known
-// debit failure leaves the provisional record unresolved and prevents success
-// output. Log/cache failures after a successful debit never trigger another debit.
+// settleSystemOne applies only final-minus-reserved to durable balances. A debit
+// that the database refuses for the moment is saved, or held in memory, for the
+// recovery worker, which then also does the bookkeeping; the result is delivered. A
+// debit that can never be made leaves the provisional record unresolved, returns an
+// error and prevents success output. Log/cache failures after a successful debit
+// never trigger another debit.
 func settleSystemOne(c *gin.Context, m *metalib.Meta, usage *relaymodel.Usage, reserved int64,
 	inputRatio, groupRatio float64, provisionalID int) error {
 	lg := gmw.GetLogger(c)
@@ -154,13 +157,6 @@ func settleSystemOne(c *gin.Context, m *metalib.Meta, usage *relaymodel.Usage, r
 	}
 	ctx, cancel := context.WithTimeout(relayctx.Detach(c), 30*time.Second)
 	defer cancel()
-	if err := model.SettleConsumedTokenQuota(ctx, m.TokenId, m.UserId, total-reserved); err != nil {
-		return errors.Wrap(err, "settle TypeSafe input charge; retained reservation requires reconciliation")
-	}
-	markBillingReconciled(c)
-	if err := model.CacheUpdateUserQuota(ctx, m.UserId); err != nil {
-		lg.Warn("refresh TypeSafe user quota cache failed after settlement", zap.Error(err))
-	}
 	entry := &model.Log{
 		UserId: m.UserId, ChannelId: m.ChannelId, ModelName: m.ActualModelName,
 		OriginModelName: m.OriginModelName, ElapsedTime: helper.CalcElapsedTime(m.StartTime),
@@ -181,6 +177,23 @@ func settleSystemOne(c *gin.Context, m *metalib.Meta, usage *relaymodel.Usage, r
 		}
 		entry.Metadata["upstream_request_id"] = upstreamID
 	}
+	deferred, err := model.SettleQuotaWithRecovery(ctx, model.QuotaDebit{
+		UserID: m.UserId, TokenID: m.TokenId, ChannelID: m.ChannelId, Amount: total - reserved, TotalQuota: total,
+		RequestID: entry.RequestId, ProvisionalLogID: provisionalID, CountUsage: total > 0,
+	}, entry, nil)
+	if err != nil {
+		return errors.Wrap(err, "settle TypeSafe input charge; retained reservation requires reconciliation")
+	}
+	markBillingReconciled(c)
+	if deferred {
+		// Recovery owns the charge and all bookkeeping, so the paid result is delivered.
+		return nil
+	}
+	ctx, cancelBookkeeping := model.QuotaBookkeepingContext(ctx)
+	defer cancelBookkeeping()
+	if err := model.CacheUpdateUserQuota(ctx, m.UserId); err != nil {
+		lg.Warn("refresh TypeSafe user quota cache failed after settlement", zap.Error(err))
+	}
 	if provisionalID > 0 {
 		err := model.ReconcileConsumeLogDetailed(ctx, provisionalID, model.ConsumeLogReconcileDetail{
 			FinalQuota: total, Content: entry.Content, PromptTokens: entry.PromptTokens,
@@ -197,10 +210,6 @@ func settleSystemOne(c *gin.Context, m *metalib.Meta, usage *relaymodel.Usage, r
 		model.UpdateUserUsedQuotaAndRequestCountWithContext(ctx, m.UserId, total)
 		model.UpdateChannelUsedQuotaWithContext(ctx, m.ChannelId, total)
 	}
-	if entry.RequestId != "" {
-		if err := model.UpdateUserRequestCostQuotaByRequestID(m.UserId, entry.RequestId, total); err != nil {
-			lg.Error("record TypeSafe request cost failed after settlement", zap.Error(err))
-		}
-	}
+	settleRequestCost(ctx, m.UserId, entry.RequestId, total)
 	return nil
 }

@@ -69,7 +69,7 @@ func BenchmarkStringBuilderLarge(b *testing.B) {
 
 	for b.Loop() {
 		var responseTextBuilder strings.Builder
-		responseTextBuilder.Grow(LargeBuilderCapacity)
+		responseTextBuilder.Grow(64 << 10)
 		for _, chunk := range chunks {
 			responseTextBuilder.WriteString(chunk)
 		}
@@ -185,7 +185,7 @@ func BenchmarkEnhancedVsOriginal(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			var responseTextBuilder strings.Builder
-			responseTextBuilder.Grow(LargeBuilderCapacity)
+			responseTextBuilder.Grow(64 << 10)
 
 			hasProcessedThinkTag := false
 			for _, chunk := range chunks {

@@ -342,10 +342,10 @@ func TestSecurityNativeResponseWebSocketKnownContinuationAdmission(t *testing.T)
 				require.Greater(t, actualCharge, tokenBalance, "expanded provider usage must exceed the finite token budget")
 				// Exercise the exact stateful policy (including enabled/pricing and
 				// the handshake credit) that the live WebSocket handler installs.
-				policy := newResponseWSTierFunding(template, meta, 17000)
-				added, quoted, quoteErr := policy.additionalQuote(context.Background(), wire)
-				t.Logf("opaque tier diagnostic scenario=%s enabled=%t added=%d quote=%d reserved=%d err=%v", scenario, policy.enabled, added, quoted, policy.reserved, quoteErr)
-				require.True(t, policy.enabled)
+				policy := newResponseWSTurns(template, meta, 17000)
+				added, quoteErr := policy.quote(context.Background(), wire, false)
+				t.Logf("opaque tier diagnostic scenario=%s enabled=%t added=%d quote=%d reserved=%d err=%v", scenario, policy.tiered, added, policy.admitted.quota, policy.reserved, quoteErr)
+				require.True(t, policy.tiered)
 				require.NoError(t, quoteErr)
 				require.Positive(t, added, "provider-resolved input must exceed the provisional handshake funding")
 			}

@@ -15,6 +15,9 @@ It is aligned with the current implementation in `controller/`, `model/`, and `r
     - [Final Quota Formula](#final-quota-formula)
     - [Tier and Cache Behavior](#tier-and-cache-behavior)
     - [How Tier Pricing Is Defined](#how-tier-pricing-is-defined)
+    - [Processing Tiers and Regional Endpoints](#processing-tiers-and-regional-endpoints)
+    - [Requests That Another Model Answers](#requests-that-another-model-answers)
+    - [Incomplete or Inconsistent Provider Usage](#incomplete-or-inconsistent-provider-usage)
   - [Settings Reference by Admin Page](#settings-reference-by-admin-page)
     - [Channels Page (Billing-Related Fields)](#channels-page-billing-related-fields)
       - [Model Configs Property Reference](#model-configs-property-reference)
@@ -101,7 +104,7 @@ Tooling cost is appended **after** token cost and is already in quota units.
 - Cache semantics:
   - negative cached/cache-write ratio => free
   - zero cache-write ratio => fallback to normal input ratio
-- Cache-write token buckets (`cache_write_5m`, `cache_write_1h`) are capped so they do not exceed non-cached prompt tokens.
+- Cache reads and cache writes (`cache_write_5m`, which also holds OpenAI's 30-minute writes, `cache_write_1h` and `cache_write_12h`) are part of the prompt tokens in OpenAI-format usage. If a provider reports more of them than prompt tokens, every prompt token is billed once, the dearest classes keep their counts and the cheapest ones give way. The log then carries `billing_estimate_reason: "cache_buckets_exceed_prompt"`.
 
 ### How Tier Pricing Is Defined
 
@@ -146,6 +149,86 @@ Important implementation constraints:
 2. Channel persisted `model_configs` supports cache and tier fields (`cached_input_ratio`, `cache_write_5m_ratio`, `cache_write_1h_ratio`, `tiers`).
 3. Channel overrides can define tier tables directly. When channel base `ratio`/`completion_ratio` is omitted, runtime falls back to resolved three-layer base values and still applies tier/cache overrides. When the base `ratio` is set, a tier's own `ratio` and `completion_ratio` still apply to the whole request at or above its threshold.
 
+**Claude Sonnet 4 and 4.5.** A request whose prompt exceeds 200,000 tokens, cache reads and writes included, pays twice the input and cache prices and 1.5 times the output price for all of its tokens: USD 6 and 22.50 per million on the Claude API and Foundry, and for Claude Sonnet 4.5 also on Vertex AI, where exactly 200,000 tokens already pay it. Anthropic ended the 1M-token window of these models on 2026-04-30 and refuses such prompts since, so the price matters only for an endpoint that still accepts them. A channel's own price without `tiers` is charged as it is. Bedrock channels, and Vertex AI channels for Claude Sonnet 4, refuse the `context-1m-*` beta with a `400`, because their price lists have no such price.
+
+### Processing Tiers and Regional Endpoints
+
+A request's `service_tier` (`fast`/`priority`, `flex`, `ultrafast`) multiplies the model's token prices. The reservation covers the requested tier, and the charge follows the tier the provider reports.
+
+- **OpenAI and Azure** sell only the tiers in their catalogs or in the channel's `service_tiers`. A request for any other tier is refused with HTTP 400 before dispatch.
+- **Every other provider** receives the caller's tier unchanged and is never refused for it. The charge is:
+
+  | Tier in the provider's response | Price |
+  | --- | --- |
+  | Standard (`default`, `standard`) | Standard price |
+  | A paid tier, requested or not | That tier's price |
+  | None | The requested tier's price |
+
+  The tier's price is the first of: the channel's `service_tiers`, the provider's catalog, the multiplier OpenAI publishes for the same model ID, and the highest multiplier OpenAI publishes for that tier (2.5 for `priority`, 6 for `ultrafast`). OpenAI's `flex` discount is never assumed.
+- A charge that the response or a configured price does not confirm is marked as estimated in the consume log, with `billing_estimate_reason: "service_tier_price_unconfirmed"`.
+- If you know that a provider charges nothing extra for a tier, state it in the model's `model_configs` entry: `"service_tiers": {"priority": {"multiplier": 1}}`. The same field sets a provider's real multiplier or a `flex` discount.
+- A provider that reports the cost of each request (OpenRouter) is billed the standard price or the reported cost, whichever is higher. The table above applies only when the cost is missing.
+- **Mistral** charges 1.75 times the list price of input, cached input and output for `priority`. The price applies to every Mistral chat model, because Mistral lists none; an account without the tier gets an error from Mistral. `auto` reserves the priority price, and the reported tier decides the charge.
+- An adaptor that cannot forward `service_tier` to its provider bills the standard price.
+
+An OpenAI channel whose base URL is a data-residency host (such as `https://eu.api.openai.com`) pays OpenAI's 10% surcharge on models released on or after 2026-03-05. OpenAI states the surcharge per endpoint and model without exempting any price, so it applies to tokens, images, audio, video, session time and hosted tools alike. An operator's own price is surcharged too; to keep a price that already includes it, divide it by 1.1.
+
+A Mistral channel whose base URL is a regional host (`https://api.eu.mistral.ai` or `https://api.us.mistral.ai`) pays Mistral's 10% surcharge in the same way, on every model and unit.
+
+Vertex AI publishes prices 1.1 times the global ones for its other locations: for Claude 4.5 and later models, and for Gemini 3 and later models. The gateway sends Gemini 2.5 and later to the global location, so only an endpoint URL of the channel that names another location (`.../locations/us-central1/...`) pays more. Live models cost their listed price everywhere. Google's promotional prices that are paid back as credits are not deducted from the prices of Gemini speech.
+
+### Incomplete or Inconsistent Provider Usage
+
+A charge that the provider's usage does not fully determine is the highest plausible amount, and its consume log says so: `billing_estimated: true`, `estimated_charge: true` and a `billing_estimate_reason`.
+
+**Tokens that only `total_tokens` contains.** In OpenAI's format `completion_tokens` includes reasoning, and `total_tokens` is the prompt plus the completion. Some providers differ. xAI Chat Completions reports 32 prompt and 9 completion tokens with 94 reasoning tokens and a total of 135. The missing tokens are added before billing, and the client sees the corrected counters:
+
+| Tokens missing from both counters | Billed as |
+| --- | --- |
+| Equal to the reported cache reads or writes | Input, at their cache price |
+| Audio input that the provider reports only in seconds | Audio input; a price per second charges the seconds instead |
+| Equal to the reported reasoning tokens | Output |
+| Anything else | Output, labeled `unattributed_total_tokens_charged_as_output` |
+
+A provider whose counters already add up is never changed, so reasoning inside `completion_tokens` is charged once.
+
+**Missing counters.** A count that the provider reports is always used. A missing one is derived from `total_tokens` when the other is known, and otherwise counted from the answer: text, reasoning text and tool-call arguments. The prompt, with its images and files, is the count made at admission. Such a charge is never below the reservation.
+
+**Embeddings without a token count.** The gateway's own count plus a quarter is charged, labeled `embedding_usage_not_reported`, because the tokenizers of providers can count more. Cloudflare Workers AI states the cost of each answer in a header instead, and the tokens behind that cost are charged without a label.
+
+**Recordings sold by their length.** When a chat provider states no readable number of seconds, the gateway measures the recordings of the request. If it cannot, because the client sent a link for example, the audio tokens of the receipt decide, or else the longest recording that fits the model's context. Such a charge is labeled `audio_duration_unknown_at_longest_recording`.
+
+**Asking for the counters.** Many OpenAI-compatible providers send the usage of a stream only on request. While `ENFORCE_INCLUDE_USAGE` is on, which is the default, the gateway sets `stream_options.include_usage` for them, also for requests that arrive as Claude Messages or Responses. The usage usually arrives in one more chunk with an empty `choices` list. On Cloudflare, Groq, Moonshot, NVIDIA and xAI channels a Chat client receives that chunk only if it set the option itself; the other channels forward it to every client. Mistral and Cerebras do not document the option and are not asked. For a stream that it converts from another format the gateway also records what it delivered, so a stream without counters, or one that breaks, still costs the text, reasoning and tool-call arguments that reached it.
+
+**Output that nobody can see.** When a stream breaks or an answer has no usage, a model may have reasoned without showing it. The charge then adds a plausible amount of hidden output, recorded as `estimated_hidden_output_tokens`:
+
+- The amount is the larger of `DEFAULT_MAX_TOKEN` (2048) and the seconds since the request started times the provider's highest output speed: 200 tokens per second, 1000 for Groq and 3000 for Cerebras. With several choices it is multiplied by their number.
+- Visible and hidden output together never exceed the output limit that the provider received, or else the model's maximum. xAI's limit does not cover reasoning, so the model's maximum applies there.
+- Nothing is added for a model that does not reason, a request that turns reasoning off, or a provider that streams its full reasoning text (DeepSeek, Moonshot, Zhipu, Z.ai, Alibaba, MiniMax, SiliconFlow, StepFun, Baidu). On other channels, reasoning that the answer showed counts as full text, except where providers show only a summary (OpenAI, Azure, xAI, OpenRouter, Gemini, Vertex AI, Anthropic, AWS Claude, Doubao). A model unknown to the catalogs counts as reasoning only if the request asks for it.
+- If neither the usage nor any part of the answer arrived, the same amount stands for the whole output of any model. A model that does not reason costs the reservation instead when the client set an output limit.
+
+**The reservation as a lower bound.** An estimate never costs less than the reservation, with one exception. When the client set no output limit, the reservation of a tiered model covers the model's maximum output, for example 128,000 tokens. A stream that broke after 50 tokens costs its input, those tokens and the hidden output above instead. Background Responses always keep the whole reservation, because they continue after the connection ends. Unfinished turns of a Responses WebSocket follow the same rules.
+
+**Refunds.** A request that the provider refused (for example HTTP 400, 401, 403, 404 or 429), or never received, is refunded in full. HTTP 408, 409, 424 and 499 are not refusals, because the provider may have worked before it sent them. After another failure without any usage the reservation stays charged. When the request is retried on another channel, the failed attempt is free if the provider reported the error itself. If its answer was lost or unusable, it stays charged as an estimate, and the log names the reason (`abandoned_attempt_...`). The same HTTP 5xx error is therefore free when another channel takes over and charged when none is left. A stream that ends before its first event costs its input and the plausible output described above, and the client gets HTTP 502 when no other channel answers. A stream that breaks after it started ends with an error event. The part that arrived stays charged as an estimate, because its token counts are not final. The first round of a gateway tool loop follows the same rules; an error in a later round leaves the earlier rounds and tool calls charged.
+
+**DeepSeek's content review.** A request can ask DeepSeek to review its content with `"safety_check": {"level": "high"}`, in all three API formats. DeepSeek bills the input of a request that this review refuses (HTTP 400 `Content Exists Risk`) at the price of cached input, so it stays charged at that price and is not retried on another channel. DeepSeek's error states no tokens: the gateway counts them, and the log carries `billing_estimate_reason: "refused_input_not_reported"`. The same error without the review is free. The tokens of the review itself are part of the reported output.
+
+### Requests That Another Model Answers
+
+A provider can answer with another model than the requested one, and it bills the model that answered. The gateway reads the `model` of each answer and charges the dearer of the two for the same usage:
+
+- A date suffix, `-latest`, a provider or publisher prefix, and upper or lower case do not make another model.
+- The served model needs a price on this channel: yours, or the provider's catalog. Another provider's price is never used. Without a price, the requested model's price stands and one warning is logged.
+- Your own price for the requested model stays in force, unless you also set one for the served model, or the requested name is a router.
+- When the served model decides the charge, the log entry keeps the requested model and states `served_model` with `billing_estimate_reason: served_model_price`.
+
+**Routers.** A name that lets the provider pick any model has no price of its own. `model-router*`, `auto`, `<publisher>/auto` and `auto-model-*` are refused until you set a price for that name in the channel's `model_configs`. A request then costs at least that price.
+
+- **Azure model router:** Azure adds a routing fee per million input tokens and does not publish its amount in the documentation. The gateway cannot know it, so include it in the price you set.
+- **Volcengine Ark endpoints (`ep-...`):** these stay usable without a price, because most of them serve one fixed model. They cost the dearer of the price that applies to the name today and the price of the model Ark names in its answer. If the answer repeats the `ep-...` name, only the first price applies, so set a price for endpoints of expensive models.
+
+**Choice of models.** `models`, `fallbacks`, `providerOptions.gateway.models` and `routing_config.models` are forwarded in Chat, Responses and Claude Messages requests. The channel's model mapping applies to each name. The token must be allowed to use each name, and each needs a price on this channel unless the provider reports its cost (OpenRouter); otherwise the request fails with HTTP 400. The hold covers the dearest name. `"fallbacks": "default"` names none and lets Anthropic retry once, so its hold adds the dearest model that Anthropic permits for the requested one. The charge is that of the model that answered, or that of the dearest name (`model_choice_upper_bound`) when the answer names none of them. `preset` is accepted only where the provider reports its cost.
+
 ## Settings Reference by Admin Page
 
 ### Channels Page (Billing-Related Fields)
@@ -171,11 +254,13 @@ In Modern UI (`web/modern/src/pages/channels`), billing-relevant fields are:
      - `cached_input_ratio`
      - `cache_write_5m_ratio`
      - `cache_write_1h_ratio`
+     - `cache_write_12h_ratio`
+     - `service_tiers`
      - `tiers`
      - `time_windows`
      - `max_tokens`
      - `video` (`per_second_usd`, `base_resolution`, `resolution_multipliers`)
-     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`)
+     - `audio` (`prompt_ratio`, `completion_ratio`, `prompt_tokens_per_second`, `completion_tokens_per_second`, `usd_per_second`, `paused_usd_per_second`, `video_input_usd_per_second`, `spoken_reply_text_free`)
      - `image` (`price_per_image_usd`, `prompt_ratio`, size/quality multipliers, min/max images, etc.)
      - `embedding` (`text_token_ratio`, modality token ratios, direct USD-per-unit fields)
    - Example:
@@ -207,6 +292,13 @@ Per-model object keys currently accepted/persisted by channel config (`model.Mod
 - `cached_input_ratio` (`number`): cached-read input price ratio.
 - `cache_write_5m_ratio` (`number`, `>=0`): cache-write 5m price ratio. Zero falls back to normal input price.
 - `cache_write_1h_ratio` (`number`, `>=0`): cache-write 1h price ratio. Zero falls back to normal input price.
+- `cache_write_12h_ratio` (`number`, `>=0`): cache-write 12h price ratio. When omitted, the provider's write-to-input proportion applies to the entry's own input price; without one, a 12h write is charged at 2.5x input and recorded as an estimate.
+- `service_tiers` (`object`): prices of the provider's processing tiers, keyed by tier name (`priority`, also accepted as `fast`; `flex`; `ultrafast`; or a provider-specific name). Each tier multiplies the entry's token prices, in every context tier and time window. When omitted, the provider's published multipliers apply to the entry's own price; when present, they replace all of them. A requested tier without a price is refused with HTTP 400 on OpenAI and Azure channels and billed at an estimate elsewhere; see [Processing tiers and regional endpoints](#processing-tiers-and-regional-endpoints).
+  - `multiplier` (`number`, `>0`, required)
+  - `cached_input_multiplier` (`number`, `>0`, optional): replaces `multiplier` for cache reads.
+  - `context_cached_input_multiplier` (`number`, `>0`, optional): replaces it for cache reads in context tiers.
+  - `context_tiers_unpriced` (`boolean`, optional): the provider publishes no price in context tiers, so charges there are recorded as estimates.
+  - `changes_at` (RFC 3339) and `changed_multiplier` (`number`, `>0`), together: a scheduled price change.
 - `tiers` (`array`): tiered pricing entries, each containing:
   - `input_token_threshold` (`integer`, `>=0`)
   - `output_token_threshold` (`integer`, `>=0`, optional)
@@ -215,6 +307,7 @@ Per-model object keys currently accepted/persisted by channel config (`model.Mod
   - `cached_input_ratio` (`number`, optional)
   - `cache_write_5m_ratio` (`number`, optional)
   - `cache_write_1h_ratio` (`number`, optional)
+  - `cache_write_12h_ratio` (`number`, optional)
 - `time_windows` (`array`): ordered wall-clock pricing overlays evaluated at request start time before tiers.
   - `name` (`string`, optional): display/audit label.
   - `timezone` (`string`, optional): IANA timezone. Empty defaults to `UTC`; daylight-saving changes follow that zone's local wall clock.
@@ -227,12 +320,19 @@ Per-model object keys currently accepted/persisted by channel config (`model.Mod
   - `per_second_usd` (`number`, `>=0`): base USD/sec equivalent metadata.
   - `base_resolution` (`string`): normalized resolution key (e.g. `1280x720`).
   - `resolution_multipliers` (`map[string]number>0`): resolution multipliers.
-- `audio` (`object`):
-  - `prompt_ratio` (`number`, `>=0`)
-  - `completion_ratio` (`number`, `>=0`)
-  - `prompt_tokens_per_second` (`number`, `>=0`)
-  - `completion_tokens_per_second` (`number`, `>=0`)
-  - `usd_per_second` (`number`, `>=0`)
+- `audio` (`object`): applies to audio tokens of chat, Responses, Claude Messages, native Gemini, audio endpoint and Realtime requests, whatever the response format.
+  - `prompt_ratio` (`number`, `>=0`): price of an audio input token as a multiple of the text input price. When omitted, a built-in entry that lists audio input charges audio like text; any other model is charged 16 times the text input price, or the text output price if that is higher, and the consume log records `billing_estimate_reason` `unpriced_modality_at_dearest_rate:audio`.
+  - `completion_ratio` (`number`, `>=0`): price of an audio output token as a multiple of the audio input price. When omitted, 2 is assumed and recorded in the same way.
+  - A model that sells text and audio at one price needs `prompt_ratio` 1 and a `completion_ratio` equal to the text `completion_ratio`. Its charges are then exact and carry no estimate label.
+  - `prompt_tokens_per_second` (`number`, `>=0`): converts the duration of uploaded audio to tokens when the provider reports no usage.
+  - `completion_tokens_per_second` (`number`, `>=0`): converts speech or a transcript to output tokens when the provider reports no usage. A speech or transcription model with this rate is billed per token.
+  - `usd_per_second` (`number`, `>=0`): price of a second of audio. On `/v1/audio/transcriptions` and `/v1/audio/translations` it is the recording, and on `/v1/audio/speech` the generated speech. A chat model with this price and no `prompt_ratio`, such as `voxtral-small-2507`, charges its recordings by the second and its text by the token. The duration is the one the provider reports, or else the one the gateway measures in the request. A recording that nobody can measure, such as a link, is charged by the reported audio tokens or as the longest one the model's context holds, and the consume log records `billing_estimate_reason` `audio_duration_unknown_at_longest_recording`.
+  - `spoken_reply_text_free` (`boolean`): the text tokens of a reply that also has audio tokens cost nothing, as for `qwen3.5-omni-plus`. Reasoning, tokens without a modality and replies without audio stay charged. An `audio` object of a channel replaces the built-in one, so state it again there.
+  - An audio endpoint refuses a model without any price with HTTP 503 (`model_pricing_not_configured`) before the provider is called, for example `cohere-transcribe-03-2026`. To serve such a model free, state it: `{"input_unit": "seconds", "input_price_usd": 0, "input_price_quantity": 60}`, or `characters` for speech.
+  - An entry with a `ratio` and no `audio` object replaces the price of an audio endpoint and always means **quota per token**: one second is `prompt_tokens_per_second` tokens (10 when the model states none), after the minimum duration and the increment. For speech it is quota per character, or per byte for a model sold by bytes. It is never a price per second, minute or hour; use `usd_per_second` for that. Example: `whisper-1` with `{"ratio": 5}` costs 5 × 10 = 50 quota ($0.0001) per second. The consume log names this unit, and also the catalogue price when the ratio is cheaper.
+  - A `ratio` that only repeats the built-in one is not such a price: the audio endpoint keeps the published price. The same holds for the outdated defaults that earlier releases stored through "load defaults", such as `0.0555` and `0.02` for Groq's `whisper-large-v3` and `whisper-large-v3-turbo`. No action is needed; the price list shows the price in effect.
+  - `paused_usd_per_second` (`number`, `>=0`): USD per paused (standby) second of a duration-priced session such as GPT-Live. Zero or omitted never means free: when `usd_per_second` is set, paused seconds are billed at that active rate, an upper bound the consume log records in `billing_estimate_reason` as `paused_duration_priced_at_active_rate`.
+  - `video_input_usd_per_second` (`number`, `>=0`): USD surcharge per active second that carries video input, added to `usd_per_second` for those seconds (GPT-Live 1.2: `0.02/60`, so a video second costs `$0.07/min`). OpenAI reports no video duration, so a GPT-Live WebRTC session whose SDP answer accepts video bills the surcharge on every active second, an upper bound the consume log records in `billing_estimate_reason` as `video_input_surcharge_on_all_active_seconds`. Zero or omitted means the surcharge is unpriced, never free: video seconds keep the funded estimate instead of settling at the audio-only rate.
 - `image` (`object`):
   - `price_per_image_usd` (`number`, `>=0`)
   - `prompt_ratio` (`number`, `>=0`)
@@ -657,6 +757,7 @@ Two-phase example:
 
 4. **Tool allowlist and pricing are coupled at runtime**
    - Built-in tools are considered allowed only when pricing metadata exists (provider default or channel override), then whitelist further restricts.
+   - What the search, Maps, code and URL tools of Gemini models cost: [Google's tools on Gemini and Vertex AI](../manual/chat_hosted_tool_billing.md#googles-tools-on-gemini-and-vertex-ai).
 
 5. **Streaming billing is incremental and can cut off mid-stream when quota runs out**
    - Flush interval defaults to 3 seconds and is configurable by `STREAMING_BILLING_INTERVAL`.

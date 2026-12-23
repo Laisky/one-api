@@ -24,10 +24,9 @@ func TestDecodeGeminiUsageKeepsExplicitVideoOutput(t *testing.T) {
 			`"responseTokensDetails":[{"modality":"VIDEO","tokenCount":100}]}`, 100, 100, 100, 0},
 		{"avatar with speech", `{"promptTokenCount":10,"responseTokenCount":100,"totalTokenCount":110,` +
 			`"responseTokensDetails":[{"modality":"AUDIO","tokenCount":40},{"modality":"VIDEO","tokenCount":60}]}`, 100, 60, 60, 0},
-		// Thinking beyond attributed text is reclassified from unallocated output,
-		// exactly as before; the video subset shrinks to what remains.
-		{"thoughts reclassified", `{"promptTokenCount":10,"responseTokenCount":100,"totalTokenCount":110,"thoughtsTokenCount":30,` +
-			`"responseTokensDetails":[{"modality":"VIDEO","tokenCount":100}]}`, 100, 70, 70, 30},
+		// Thinking is charged besides the avatar tokens, never taken out of them.
+		{"thoughts besides avatar", `{"promptTokenCount":10,"responseTokenCount":100,"totalTokenCount":110,"thoughtsTokenCount":30,` +
+			`"responseTokensDetails":[{"modality":"VIDEO","tokenCount":100}]}`, 130, 100, 100, 30},
 		// A repeated VIDEO entry was never rejected for output; it still is not.
 		{"split video entries", `{"promptTokenCount":10,"responseTokenCount":100,"totalTokenCount":110,` +
 			`"responseTokensDetails":[{"modality":"VIDEO","tokenCount":30},{"modality":"VIDEO","tokenCount":20}]}`, 100, 100, 50, 0},

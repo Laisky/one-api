@@ -7,12 +7,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
-
-	"github.com/Laisky/errors/v2"
-	"github.com/gorilla/websocket"
-
-	"github.com/Laisky/one-api/model"
 )
 
 // liveModalities is one direction of a Live receipt, by modality, in tokens.
@@ -24,7 +18,7 @@ func (m liveModalities) total() int64 { return m.Text + m.Audio + m.Image + m.Vi
 // liveModalityReceipt returns a terminal native receipt whose modality details
 // close exactly. Parameters: prompt and response are the token counts.
 // Returns: the provider frame.
-func liveModalityReceipt(prompt, response liveModalities) []byte {
+func liveModalityReceipt(prompt, response liveModalities) string {
 	details := func(m liveModalities) string {
 		var parts []string
 		for _, item := range []struct {
@@ -38,7 +32,7 @@ func liveModalityReceipt(prompt, response liveModalities) []byte {
 		return "[" + strings.Join(parts, ",") + "]"
 	}
 	p, r := prompt.total(), response.total()
-	return fmt.Appendf(nil, `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":%d,"responseTokenCount":%d,"totalTokenCount":%d,"promptTokensDetails":%s,"responseTokensDetails":%s}}`,
+	return fmt.Sprintf(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":%d,"responseTokenCount":%d,"totalTokenCount":%d,"promptTokensDetails":%s,"responseTokensDetails":%s}}`,
 		p, r, p+r, details(prompt), details(response))
 }
 
@@ -143,84 +137,4 @@ func liveFrameKind(data []byte) string {
 		return "tool"
 	}
 	return "other"
-}
-
-// liveProviderFrame is one client frame the loopback provider read, with the
-// quota already debited from the user and token when it arrived.
-type liveProviderFrame struct {
-	Kind                  string
-	JSON                  string
-	UserDebit, TokenDebit int64
-}
-
-// liveRecorder is a scripted provider: it records every client frame with the
-// durable reservation in force on arrival and, after the n-th frame, sends the
-// frames scripted for n. Fields are guarded by mu.
-type liveRecorder struct {
-	mu                  sync.Mutex
-	userStart, tokStart int64
-	after               map[int][][]byte
-	// final, when positive, ends the provider session after the frames
-	// scripted for that client frame count, as a provider closing the socket.
-	final  int
-	frames []liveProviderFrame
-	errs   []error
-}
-
-// newLiveRecorder scripts a provider for the fixture ledger. Parameters:
-// userStart and tokenStart are the seeded balances and after maps a 1-based
-// client frame count to the provider frames sent once it is read. Returns: the
-// recorder.
-func newLiveRecorder(userStart, tokenStart int64, after map[int][][]byte) *liveRecorder {
-	return &liveRecorder{userStart: userStart, tokStart: tokenStart, after: after}
-}
-
-// serve implements liveBudgetServe. Parameters: conn is the provider socket.
-// Returns: nil when the gateway ends the session.
-func (r *liveRecorder) serve(conn *websocket.Conn) error {
-	for n := 1; ; n++ {
-		_, data, err := conn.ReadMessage()
-		if err != nil {
-			return nil
-		}
-		frame := liveProviderFrame{Kind: liveFrameKind(data), JSON: string(data)}
-		var user model.User
-		var token model.Token
-		userErr := model.DB.Select("quota").First(&user, 9601).Error
-		tokenErr := model.DB.Select("remain_quota").First(&token, 9602).Error
-		r.mu.Lock()
-		if userErr != nil || tokenErr != nil {
-			r.errs = append(r.errs, errors.Errorf("read ledger on frame %d: %v %v", n, userErr, tokenErr))
-		}
-		frame.UserDebit, frame.TokenDebit = r.userStart-user.Quota, r.tokStart-token.RemainQuota
-		r.frames = append(r.frames, frame)
-		outputs := r.after[n]
-		r.mu.Unlock()
-		for _, output := range outputs {
-			if err := conn.WriteMessage(websocket.TextMessage, output); err != nil {
-				return nil
-			}
-		}
-		if n == r.final {
-			return nil
-		}
-	}
-}
-
-// snapshot returns the recorded frames and errors. Parameters: none.
-// Returns: copies.
-func (r *liveRecorder) snapshot() ([]liveProviderFrame, []error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]liveProviderFrame(nil), r.frames...), append([]error(nil), r.errs...)
-}
-
-// kinds returns the recorded frame kinds. Parameters: none. Returns: kinds.
-func (r *liveRecorder) kinds() []string {
-	frames, _ := r.snapshot()
-	kinds := make([]string, 0, len(frames))
-	for _, frame := range frames {
-		kinds = append(kinds, frame.Kind)
-	}
-	return kinds
 }

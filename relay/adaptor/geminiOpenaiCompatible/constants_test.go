@@ -262,7 +262,7 @@ func TestGemini35FlashGAPricing(t *testing.T) {
 	require.EqualValues(t, 1_048_576, cfg.ContextLength)
 	require.EqualValues(t, 65536, cfg.MaxOutputTokens)
 	require.Equal(t, "medium", cfg.DefaultReasoningEffort)
-	require.Contains(t, geminiWebSearchModels, "gemini-3.5-flash")
+	require.Contains(t, cfg.SupportedFeatures, "web_search")
 }
 
 // TestGemini36FlashPricing verifies the current Gemini 3.6 Flash promotional pricing
@@ -279,7 +279,7 @@ func TestGemini36FlashPricing(t *testing.T) {
 	require.EqualValues(t, 1_048_576, cfg.ContextLength)
 	require.EqualValues(t, 65536, cfg.MaxOutputTokens)
 	require.Equal(t, "medium", cfg.DefaultReasoningEffort)
-	require.Contains(t, geminiWebSearchModels, "gemini-3.6-flash")
+	require.Contains(t, cfg.SupportedFeatures, "web_search")
 }
 
 // TestGemini35FlashLitePricing verifies Gemini 3.5 Flash-Lite pricing from Google Cloud Agent Platform.
@@ -295,7 +295,7 @@ func TestGemini35FlashLitePricing(t *testing.T) {
 	require.EqualValues(t, 1_048_576, cfg.ContextLength)
 	require.EqualValues(t, 65536, cfg.MaxOutputTokens)
 	require.Equal(t, "minimal", cfg.DefaultReasoningEffort)
-	require.Contains(t, geminiWebSearchModels, "gemini-3.5-flash-lite")
+	require.Contains(t, cfg.SupportedFeatures, "web_search")
 }
 
 // TestGemini20FlashCloudPricing verifies Gemini 2.0 Flash uses Google Cloud pricing.

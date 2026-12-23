@@ -50,24 +50,13 @@ func responseFallbackLowersToClaude(meta *metalib.Meta) bool {
 	}
 }
 
-// responseFallbackReplaysClaudeThinking reports whether gateway Claude
-// thinking blocks may reach the upstream: only when the request is lowered by
-// the Claude Messages converter, their sole consumer. The meta parameter
-// carries the resolved upstream; the return value is false for every
-// non-Claude Chat upstream.
-func responseFallbackReplaysClaudeThinking(meta *metalib.Meta) bool {
-	return responseFallbackLowersToClaude(meta)
-}
-
 // applyClaudeThinkingReplayPolicy strips gateway Claude thinking blocks from a
 // lowered fallback request unless the upstream replays them, so non-Claude
-// upstreams never receive Claude provider state. Parameters: c is the request
+// upstreams never receive Claude provider state. Only the Claude Messages converter
+// consumes the blocks. Parameters: c is the request
 // context, meta the resolved upstream, input the Responses input it was lowered
 // from (for diagnostics) and request the lowered Chat request, mutated in place.
 func applyClaudeThinkingReplayPolicy(c *gin.Context, meta *metalib.Meta, input []any, request *relaymodel.GeneralOpenAIRequest) {
-	if request == nil {
-		return
-	}
 	lg := gmw.GetLogger(c)
 	if config.DebugEnabled {
 		if stats := openai.InspectResponseClaudeThinkingEnvelopes(input); stats.Valid+stats.Ignored > 0 {
@@ -77,7 +66,7 @@ func applyClaudeThinkingReplayPolicy(c *gin.Context, meta *metalib.Meta, input [
 			)
 		}
 	}
-	if responseFallbackReplaysClaudeThinking(meta) {
+	if responseFallbackLowersToClaude(meta) {
 		return
 	}
 	var stripped int
@@ -113,9 +102,9 @@ func stripClaudeThinkingBlocks(messages []relaymodel.Message) ([]relaymodel.Mess
 }
 
 // responseIncludesReasoningEncryptedContent reports whether the client asked for
-// encrypted reasoning state via include. A nil request returns false.
+// encrypted reasoning state via include.
 func responseIncludesReasoningEncryptedContent(request *openai.ResponseAPIRequest) bool {
-	return request != nil && slices.Contains(request.Include, responseIncludeReasoningEncryptedContent)
+	return slices.Contains(request.Include, responseIncludeReasoningEncryptedContent)
 }
 
 // newClaudeThinkingReasoningItem renders one Claude thinking block as a
@@ -140,38 +129,36 @@ func newClaudeThinkingReasoningItem(lg glog.Logger, id string, block relaymodel.
 	return item
 }
 
-// newClaudeThinkingReasoningID mints a Responses reasoning item ID.
-func newClaudeThinkingReasoningID() string {
+// newReasoningTextItem renders plain reasoning text as a reasoning item with a summary and
+// a content part.
+func newReasoningTextItem(id, status, text string) openai.OutputItem {
+	return openai.OutputItem{
+		Id:      id,
+		Type:    "reasoning",
+		Status:  status,
+		Content: []openai.OutputContent{{Type: "reasoning_text", Text: text}},
+		Summary: []openai.OutputContent{{Type: "summary_text", Text: text}},
+	}
+}
+
+// newReasoningID mints a Responses reasoning item ID.
+func newReasoningID() string {
 	return "rs_" + random.GetRandomString(16)
 }
 
-// clientVisibleResponseOutput returns outputs as the client may see them: when
-// include asks for encrypted reasoning the slice is returned unchanged,
-// otherwise gateway Claude envelopes are removed from reasoning items (state
-// persistence keeps them). Parameters: outputs are the full items and include
-// reports the client's opt-in. A copy is made only when an item changes.
+// clientVisibleResponseOutput returns the items as the client may see them, see
+// clientVisibleOutputItem. The items themselves, which state persistence keeps, do not
+// change.
 func clientVisibleResponseOutput(outputs []openai.OutputItem, include bool) []openai.OutputItem {
-	if include {
-		return outputs
-	}
-	var visible []openai.OutputItem
-	for i := range outputs {
-		if outputs[i].Type != "reasoning" || !relaymodel.IsClaudeThinkingEnvelope(outputs[i].EncryptedContent) {
-			continue
-		}
-		if visible == nil {
-			visible = slices.Clone(outputs)
-		}
-		visible[i].EncryptedContent = ""
-	}
-	if visible == nil {
-		return outputs
+	visible := slices.Clone(outputs)
+	for i := range visible {
+		visible[i] = clientVisibleOutputItem(visible[i], include)
 	}
 	return visible
 }
 
-// clientVisibleOutputItem applies clientVisibleResponseOutput to one item.
-// The item parameter is the full item and include the client's opt-in.
+// clientVisibleOutputItem returns item without the gateway's Claude envelope, unless the
+// client opted in to encrypted reasoning through include.
 func clientVisibleOutputItem(item openai.OutputItem, include bool) openai.OutputItem {
 	if !include && item.Type == "reasoning" && relaymodel.IsClaudeThinkingEnvelope(item.EncryptedContent) {
 		item.EncryptedContent = ""

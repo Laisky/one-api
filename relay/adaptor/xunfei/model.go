@@ -13,6 +13,14 @@ type Functions struct {
 	Text []model.Function `json:"text,omitempty"`
 }
 
+// ChatTool is the setting of a tool that iFlytek runs itself.
+type ChatTool struct {
+	Type      string `json:"type"`
+	WebSearch struct {
+		Enable bool `json:"enable"`
+	} `json:"web_search"`
+}
+
 type ChatRequest struct {
 	Header struct {
 		AppId string `json:"app_id"`
@@ -24,6 +32,8 @@ type ChatRequest struct {
 			TopK        int      `json:"top_k,omitempty"`
 			MaxTokens   int      `json:"max_tokens,omitempty"`
 			Auditing    bool     `json:"auditing,omitempty"`
+			// Tools holds the settings of the provider's own tools.
+			Tools []ChatTool `json:"tools,omitempty"`
 		} `json:"chat"`
 	} `json:"parameter"`
 	Payload struct {

@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Laisky/errors/v2"
-	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/model"
@@ -40,7 +38,9 @@ type liveToolFloorCase struct {
 // any interruption, is covered by that turn's receipt; every other result
 // needs a receipt for a turn that starts after it, and without one the session
 // settles at the measured receipts plus the result's input estimate instead of
-// serving the result unbilled. Parameters: t owns real loopback sockets and
+// serving the result unbilled. A result that is not silent makes the provider go
+// on, so when the connection then breaks, the turn it may have started costs what
+// was reserved for it: the conversation read again and the output allowance. Parameters: t owns real loopback sockets and
 // the in-memory user/token ledger. Returns: none.
 func TestGeminiLiveFunctionResultReceiptFloor(t *testing.T) {
 	const measured = int64(30_000)
@@ -81,107 +81,74 @@ func runLiveToolFloorCase(t *testing.T, tc liveToolFloorCase, measured int64) {
 	response := liveToolResponse(`"response":{"result":"` + strings.Repeat("x", 40_000) + `"` + scheduling + `}`)
 	require.True(t, json.Valid([]byte(response)), "the native function response is valid JSON")
 
-	received := make(chan string, 1)
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: tc.balance, TokenQuota: tc.balance, Group: 1}, func(conn *websocket.Conn) error {
-		if _, _, err := conn.ReadMessage(); err != nil {
-			return errors.Wrap(err, "read initial input")
-		}
-		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"toolCall":{"functionCalls":[{"id":"call-1","name":"lookup","args":{}}]}}`)); err != nil {
-			return errors.Wrap(err, "issue function call")
-		}
-		if tc.closeFirst {
-			if err := conn.WriteMessage(websocket.TextMessage, liveReceiptFrame(8000, 0, 0, 12000, 0, 0)); err != nil {
-				return errors.Wrap(err, "complete the calling turn")
-			}
-		}
-		_, raw, err := conn.ReadMessage()
-		if err != nil {
-			received <- ""
-			return nil
-		}
-		received <- string(raw)
-		if tc.continuation {
-			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"serverContent":{"modelTurn":{"parts":[{"text":"looked up"}]}}}`)); err != nil {
-				return errors.Wrap(err, "continue after the result")
-			}
-		}
-		if tc.interrupt {
-			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"serverContent":{"interrupted":true}}`)); err != nil {
-				return errors.Wrap(err, "interrupt the calling turn")
-			}
-		}
-		if !tc.closeFirst {
-			if err := conn.WriteMessage(websocket.TextMessage, liveReceiptFrame(8000, 0, 0, 12000, 0, 0)); err != nil {
-				return errors.Wrap(err, "complete the calling turn")
-			}
-		}
-		if tc.laterReceipt {
-			if err := conn.WriteMessage(websocket.TextMessage, liveReceiptFrame(60000, 0, 0, 1, 0, 0)); err != nil {
-				return errors.Wrap(err, "complete a turn that starts after the result")
-			}
-		}
-		return nil // Disconnect after the scripted receipts, without invented usage.
-	})
-	conn := env.connectSetup(setup)
-	require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(liveTextFrame(600))))
-	_, call, err := conn.ReadMessage()
-	require.NoError(t, err)
-	require.Contains(t, string(call), "call-1")
+	receipt := liveReceiptFrame(8000, 0, 0, 12000, 0, 0)
+	calls, answers := []string{liveLookupCall}, []string{}
 	if tc.closeFirst {
-		_, receipt, err := conn.ReadMessage()
-		require.NoError(t, err)
-		require.Contains(t, string(receipt), `"turnComplete":true`)
+		calls = append(calls, receipt)
 	}
-	require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(response)))
+	if tc.continuation {
+		answers = append(answers, `{"serverContent":{"modelTurn":{"parts":[{"text":"looked up"}]}}}`)
+	}
+	if tc.interrupt {
+		answers = append(answers, liveInterrupted)
+	}
+	if !tc.closeFirst {
+		answers = append(answers, receipt)
+	}
+	if tc.laterReceipt {
+		answers = append(answers, liveReceiptFrame(60000, 0, 0, 1, 0, 0))
+	}
+	// The provider disconnects after the scripted receipts, without invented usage.
+	env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: tc.balance, Script: map[int][]string{1: calls, 2: answers}, Final: 2}, nil)
+	conn := env.connect(setup)
+	sendLive(t, conn, liveTextFrame(600))
+	for _, frame := range calls {
+		_, got, err := conn.ReadMessage()
+		require.NoError(t, err)
+		require.Equal(t, frame, string(got))
+	}
+	sendLive(t, conn, response)
 	reason := awaitClose(conn, 3*time.Second)
-	env.finish()
-	got := <-received
-	require.Equal(t, tc.forwarded, got != "", "provider dispatch decision")
+	row := env.settled()
+	frames := env.received()
+	require.Equal(t, tc.forwarded, len(frames) == 2, "provider dispatch decision")
 	if tc.forwarded {
-		require.True(t, got == response, "funded result is forwarded unchanged")
+		require.True(t, frames[1].JSON == response, "funded result is forwarded unchanged")
 	} else {
 		require.Equal(t, liveQuotaCloseReason, reason)
 	}
-
-	logs := env.consumeLogs()
-	require.Len(t, logs, 1)
-	user, token := env.balances()
-	require.Equal(t, user, token, "finite token and owner settle the same amount")
-	require.GreaterOrEqual(t, user, int64(0))
-	for _, rows := range logs {
-		require.Len(t, rows, 1, "session settles once")
-		row := rows[0]
-		require.EqualValues(t, tc.balance-user, row.Quota)
-		rawAudit, err := json.Marshal(row.Metadata["realtime_usage"])
-		require.NoError(t, err)
-		var audit realtime.AuditSnapshot
-		require.NoError(t, json.Unmarshal(rawAudit, &audit))
-		receipts := 1
-		if tc.laterReceipt {
-			receipts = 2
-		}
-		require.Equal(t, receipts, audit.ReceiptCount)
-		require.Len(t, audit.SampleRecords, receipts)
-		require.EqualValues(t, 8000, audit.SampleRecords[0].Tokens.Input)
-		require.EqualValues(t, 12000, audit.SampleRecords[0].Tokens.Output)
-
-		t.Logf("forwarded=%t charge=%d observed=%v complete=%v estimated=%v reserved=%v user=%d token=%d", got != "", row.Quota, row.Metadata["realtime_observed_quota"], row.Metadata["realtime_billing_complete"], row.Metadata[model.LogMetadataKeyEstimatedCharge], row.Metadata["realtime_budget_reserved"], user, token)
-		if tc.estimated {
-			want := measured + int64(math.Ceil(float64(len(response))*liveBudgetTextQuotaPerToken))
-			require.EqualValues(t, want, row.Quota, "completed receipt plus the unreceipted result's input evidence is retained")
-			require.GreaterOrEqual(t, int64(row.Quota), measured+int64(math.Ceil(40_000.0/4*liveBudgetTextQuotaPerToken)), "independent weak token bound is retained")
-			require.LessOrEqual(t, float64(row.Quota), row.Metadata["realtime_budget_reserved"].(float64), "estimated charge never exceeds prepaid reservation")
-			require.EqualValues(t, measured, row.Metadata["realtime_observed_quota"], "prior measured receipt stays authoritative")
-			require.Equal(t, false, row.Metadata["realtime_billing_complete"])
-			require.Equal(t, true, row.Metadata[model.LogMetadataKeyEstimatedCharge])
-			continue
-		}
-		want := measured
-		if tc.laterReceipt {
-			want = int64(math.Ceil(float64(measured) + liveReceiptQuota(60000, 0, 0, 1, 0, 0)))
-		}
-		require.EqualValues(t, want, row.Quota, "complete receipts refund unused headroom")
-		require.Equal(t, true, row.Metadata["realtime_billing_complete"])
-		require.Nil(t, row.Metadata[model.LogMetadataKeyEstimatedCharge])
+	rawAudit, err := json.Marshal(row.Metadata["realtime_usage"])
+	require.NoError(t, err)
+	var audit realtime.AuditSnapshot
+	require.NoError(t, json.Unmarshal(rawAudit, &audit))
+	receipts := 1
+	if tc.laterReceipt {
+		receipts = 2
 	}
+	require.Equal(t, receipts, audit.ReceiptCount)
+	require.Len(t, audit.SampleRecords, receipts)
+	require.EqualValues(t, 8000, audit.SampleRecords[0].Tokens.Input)
+	require.EqualValues(t, 12000, audit.SampleRecords[0].Tokens.Output)
+
+	if tc.estimated {
+		unseen := 0.0
+		if scheduling == "" {
+			unseen = 20_000*1.5 + 3_000*6
+		}
+		want := measured + int64(math.Ceil(float64(len(response))*liveBudgetTextQuotaPerToken+unseen))
+		require.EqualValues(t, want, row.Quota, "completed receipt plus the unreceipted result's input evidence is retained")
+		require.GreaterOrEqual(t, int64(row.Quota), measured+int64(math.Ceil(40_000.0/4*liveBudgetTextQuotaPerToken)), "independent weak token bound is retained")
+		require.LessOrEqual(t, float64(row.Quota), row.Metadata["realtime_budget_reserved"].(float64), "estimated charge never exceeds prepaid reservation")
+		require.EqualValues(t, measured, row.Metadata["realtime_observed_quota"], "prior measured receipt stays authoritative")
+		require.Equal(t, false, row.Metadata["realtime_billing_complete"])
+		require.Equal(t, true, row.Metadata[model.LogMetadataKeyEstimatedCharge])
+		return
+	}
+	want := measured
+	if tc.laterReceipt {
+		want = int64(math.Ceil(float64(measured) + liveReceiptQuota(60000, 0, 0, 1, 0, 0)))
+	}
+	require.EqualValues(t, want, row.Quota, "complete receipts refund unused headroom")
+	require.Equal(t, true, row.Metadata["realtime_billing_complete"])
+	require.Nil(t, row.Metadata[model.LogMetadataKeyEstimatedCharge])
 }

@@ -27,7 +27,7 @@ type responseWSFrameOutcome struct {
 	bizErr    *rmodel.ErrorWithStatusCode
 }
 
-// runResponseWSFrame opens a client socket to ResponseAPIWebSocketHandler bound
+// runResponseWSFrame opens a client socket to ResponseAPIWebSocketHandlerWithAdmission bound
 // to owner (1,2) on channel 3 with model gpt-4o-mini, sends frame, and returns
 // the client-observed result plus every frame the provider received.
 func runResponseWSFrame(t *testing.T, frame string) responseWSFrameOutcome {
@@ -40,7 +40,7 @@ func runResponseWSFrame(t *testing.T, frame string) responseWSFrameOutcome {
 	router := gin.New()
 	router.GET("/v1/responses", func(c *gin.Context) {
 		meta := &rmeta.Meta{Mode: relaymode.ResponseAPI, BaseURL: upstream.URL, APIKey: "fixture", OriginModelName: "gpt-4o-mini", ActualModelName: "gpt-4o-mini", UserId: 1, TokenId: 2, ChannelId: 3}
-		bizErr, _, _ := ResponseAPIWebSocketHandler(c, meta)
+		bizErr, _, _ := ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
 		done <- bizErr
 	})
 	proxy := httptest.NewServer(router)

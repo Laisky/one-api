@@ -217,7 +217,8 @@ Create `common/graceful/graceful.go`:
 - Retry loop mid‑flight: If shutdown occurs while `Relay` is retrying channels, `Server.Shutdown` will let the current handler return; we must still run `processChannelRelayError` and billing cleanup under `GoCritical`.
 - Pre‑consume refunds: Must be tracked as critical tasks; otherwise refunds may be lost.
 - DB closing: Close DB after `Drain()` so final writes succeed.
-- Idempotency: `UpdateUserRequestCostQuotaByRequestID` is idempotent per `(user_id, request_id)` and safe to retry. This helps correctness even if we re‑attempt after restarts (future improvement: a dead‑letter/retry queue for billing failures is noted as TODO in code).
+- Idempotency: `UpdateUserRequestCostQuotaByRequestID` is idempotent per `(user_id, request_id)` and safe to retry. This helps correctness when recovery re‑attempts after restarts.
+- Failed settlements: a charge that the database refuses after the provider has delivered is retried for a few seconds, then saved in `quota_debits` and applied exactly once by the recovery worker (see “Saved settlements” in `docs/model-protocol-support-20260922.md`). When it cannot be saved either, it stays in a bounded in‑process queue. The `settlement_outbox` shutdown step saves that queue one last time; it runs after `background_tasks`, because draining billing tasks can still add to the queue, and after `retention_workers`, which joins the worker that empties it. It has its own 10‑second deadline, so a drain that used up `SHUTDOWN_TIMEOUT_SEC` does not cost the charges it waited for, and it touches no database when the queue is empty. Every settlement that still cannot be saved is logged as `CRITICAL` with all fields needed to charge it by hand.
 
 ## 7) Validation Plan
 
@@ -247,7 +248,7 @@ Create `common/graceful/graceful.go`:
 
 ## 10) Future Enhancements
 
-- Dead‑letter queue for billing/logging failures (already hinted by TODOs) to guarantee eventual consistency across restarts even if DB hiccups occur during shutdown.
+- Extend saved settlements to the remaining direct refunds: returning a reservation (`ReturnPreConsumedQuota`, conservative and cross‑channel retry refunds) still only logs a failure. Settlements of finished work are saved and recovered.
 - Persist in‑flight request metadata in Redis to survive node termination (optional).
 - Per‑request max execution time guard for pathological upstream streams.
 

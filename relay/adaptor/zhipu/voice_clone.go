@@ -2,12 +2,12 @@ package zhipu
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
@@ -35,12 +35,9 @@ func (a *Adaptor) ConvertVoiceCloneRequest(_ *gin.Context, request *model.VoiceC
 // Returns: a business error when Zhipu reports failure, nil otherwise, along
 // with nil usage (voice cloning is billed per call, not per token).
 func (a *Adaptor) DoVoiceCloneResponse(c *gin.Context, resp *http.Response, _ *meta.Meta) (*model.Usage, *model.ErrorWithStatusCode) {
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, openai.ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
-	}
-	if err = resp.Body.Close(); err != nil {
-		return nil, openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError)
+	body, failed := nativeapi.ReadBody(resp)
+	if failed != nil {
+		return nil, failed
 	}
 
 	var maybeError struct {
@@ -52,15 +49,7 @@ func (a *Adaptor) DoVoiceCloneResponse(c *gin.Context, resp *http.Response, _ *m
 	if len(body) > 0 {
 		if unmarshalErr := json.Unmarshal(body, &maybeError); unmarshalErr == nil {
 			if maybeError.Error != nil && maybeError.Error.Message != "" {
-				return nil, &model.ErrorWithStatusCode{
-					Error: model.Error{
-						Message:  maybeError.Error.Message,
-						Type:     model.ErrorTypeZhipu,
-						Code:     maybeError.Error.Code,
-						RawError: errors.New(maybeError.Error.Message),
-					},
-					StatusCode: resp.StatusCode,
-				}
+				return nil, model.NewUpstreamError(resp.StatusCode, maybeError.Error.Message, model.ErrorTypeZhipu, maybeError.Error.Code)
 			}
 		}
 	}
@@ -84,7 +73,7 @@ func (a *Adaptor) DoVoiceCloneResponse(c *gin.Context, resp *http.Response, _ *m
 		}
 	}
 	c.Writer.WriteHeader(resp.StatusCode)
-	if _, err = c.Writer.Write(body); err != nil {
+	if _, err := c.Writer.Write(body); err != nil {
 		return nil, openai.ErrorWrapper(err, "write_response_body_failed", http.StatusInternalServerError)
 	}
 	return nil, nil

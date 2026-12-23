@@ -62,10 +62,7 @@ func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) (*BatchEmbeddin
 	model := fmt.Sprintf("models/%s", request.Model)
 
 	for i, content := range contents {
-		requests[i] = EmbeddingRequest{
-			Model:   model,
-			Content: content,
-		}
+		requests[i] = EmbeddingRequest{Model: model, Content: content, OutputDimensionality: request.Dimensions}
 	}
 
 	return &BatchEmbeddingRequest{

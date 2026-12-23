@@ -3,8 +3,6 @@ package controller
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
@@ -14,8 +12,8 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	applog "github.com/Laisky/one-api/common/logger"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -36,14 +34,6 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return openai.ErrorWrapper(err, "invalid_response_api_request", http.StatusBadRequest)
 	}
 
-	var channelRecord *model.Channel
-	if channelModel, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := channelModel.(*model.Channel); ok {
-			channelRecord = channel
-		}
-	}
-
-	// get & validate Response API request
 	responseAPIRequest, err := getAndValidateResponseAPIRequest(c)
 	if err != nil {
 		if errors.Is(err, openai.ErrResponseBackgroundUnsupported) {
@@ -72,7 +62,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return openai.ErrorWrapper(err, "tool_billing_not_supported", http.StatusBadRequest)
 	}
 
-	requestAdaptor := relay.GetAdaptor(meta.APIType)
+	channel, requestAdaptor := attemptChannel(c), relay.GetAdaptor(meta.APIType)
 	if requestAdaptor == nil {
 		return openai.ErrorWrapper(errors.New("invalid api type"), "invalid_api_type", http.StatusBadRequest)
 	}
@@ -84,7 +74,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		}
 	}
 
-	if hasMCP, err := hasMCPBuiltinsInResponseRequest(c, meta, channelRecord, requestAdaptor, responseAPIRequest); err != nil {
+	if hasMCP, err := hasMCPBuiltinsInResponseRequest(c, meta, channel, requestAdaptor, responseAPIRequest); err != nil {
 		return openai.ErrorWrapper(err, "mcp_tool_registry_failed", http.StatusBadRequest)
 	} else if hasMCP {
 		lg.Debug("response api request routed through chat fallback for MCP tools",
@@ -93,11 +83,6 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		)
 		return relayResponseAPIThroughChat(c, meta, responseAPIRequest)
 	}
-
-	// duplicated
-	// if reqBody, ok := c.Get(ctxkey.KeyRequestBody); ok {
-	// 	lg.Debug("get response api request", zap.ByteString("body", reqBody.([]byte)))
-	// }
 
 	// Route channels without native Response API support through the ChatCompletion fallback
 	if !supportsNativeResponseAPI(meta) {
@@ -109,218 +94,126 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return relayResponseAPIThroughChat(c, meta, responseAPIRequest)
 	}
 
-	// Map model name for pass-through: record origin and apply mapped model
-	meta.OriginModelName = responseAPIRequest.Model
-	responseAPIRequest.Model = metalib.GetMappedModelName(meta.OriginModelName, meta.ModelMapping)
-	meta.ActualModelName = responseAPIRequest.Model
-	metalib.Set2Context(c, meta)
+	responseAPIRequest.Model = meta.ActualModelName
 	c.Set(ctxkey.ConvertedRequest, responseAPIRequest)
-
-	// Resolve a conversation selector under owner scope before the native call. A
-	// native provider can never continue a gateway conversation, so the owner's
-	// conversation diverts to the hydrating fallback and every other selector
-	// fails closed; no conversation ID is ever forwarded upstream.
-	if divert, gwErr := resolveNativeConversation(c, meta, responseAPIRequest); gwErr != nil {
-		return gwErr
-	} else if divert {
-		return relayResponseAPIThroughChat(c, meta, responseAPIRequest)
+	if choiceErr := planAttemptFields(c, meta); choiceErr != nil {
+		return choiceErr
 	}
-	// Resolve a gateway previous_response_id against provider affinity before the
-	// native call (ST-021, Section 5.6 step 4). Same-provider continuations are
-	// rewritten to the upstream handle in place; a gateway parent that cannot be
-	// honored on this native provider diverts to the hydrating fallback path. Done
-	// before pre-consume so a divert bills once, on the path that actually runs.
-	if divert, gwErr := resolveNativePreviousResponse(c, meta, responseAPIRequest); gwErr != nil {
-		return gwErr
-	} else if divert {
-		return relayResponseAPIThroughChat(c, meta, responseAPIRequest)
+
+	// Resolve the state selectors under owner scope before the reservation, so that a turn
+	// this provider cannot continue is billed once, by the hydrating fallback that runs it.
+	for _, resolve := range []func(*gin.Context, *metalib.Meta, *openai.ResponseAPIRequest) (bool, *relaymodel.ErrorWithStatusCode){
+		resolveNativeConversation, resolveNativePreviousResponse,
+	} {
+		if divert, refusal := resolve(c, meta, responseAPIRequest); refusal != nil {
+			return refusal
+		} else if divert {
+			responseAPIRequest.Model = meta.OriginModelName // the fallback maps it itself
+			return relayResponseAPIThroughChat(c, meta, responseAPIRequest)
+		}
 	}
 	// Snapshot the pre-call state so the native result can be committed with its
 	// upstream handle after completion (ST-021). No-op when the feature is inactive.
 	capturePendingStateCommit(c, meta, responseAPIRequest)
 
-	if pruned := tooling.PruneDisallowedResponseBuiltins(responseAPIRequest, meta, channelRecord, requestAdaptor); len(pruned) > 0 {
+	if pruned := tooling.PruneDisallowedResponseBuiltins(responseAPIRequest, meta, channel, requestAdaptor); len(pruned) > 0 {
 		for _, name := range pruned {
 			delete(requestedBuiltins, name)
 		}
 		lg.Debug("pruned disallowed response builtins", zap.Strings("tools", pruned), zap.String("model", responseAPIRequest.Model))
 	}
-	quotes, err := tooling.BuiltinToolQuotes(gmw.Ctx(c), responseAPIRequest.Model, meta, channelRecord, requestAdaptor, requestedBuiltins)
+	quotes, err := tooling.BuiltinToolQuotes(gmw.Ctx(c), responseAPIRequest.Model, meta, channel, requestAdaptor, requestedBuiltins)
 	if err != nil {
 		return openai.ErrorWrapper(err, builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
 	tooling.RecordConservativeDeepSeekTools(c, meta, quotes, nil)
 	// Validate every surviving tool, including types unknown to the builtin
-	// registry, before reserving quota. The wire boundary repeats this check.
-	if err := validateNativeResponseToolBilling(responseAPIRequest.Tools); err != nil {
-		return openai.ErrorWrapper(err, "tool_billing_not_supported", http.StatusBadRequest)
+	// registry, before reserving quota. The wire boundary repeats the type check.
+	hostedPolicy := tooling.HostedToolPolicy{Channel: channel, ChannelType: meta.ChannelType, Provider: requestAdaptor, At: meta.StartTime,
+		Residency: adaptor.ModelResidency(requestAdaptor, meta)}
+	if code, err := admitNativeResponseTools(gmw.Ctx(c), hostedPolicy, responseAPIRequest.Model, responseAPIRequest.Tools, requestedResponseTools(c)); err != nil {
+		return openai.ErrorWrapper(err, code, http.StatusBadRequest)
 	}
 
-	// get channel model ratio
-	channelModelRatio, channelCompletionRatio := getChannelRatios(c)
-	channelModelConfigs := getChannelModelConfigs(c)
+	prices := resolveAttemptPrices(c, meta, responseAPIRequest.Model)
+	ratio := prices.inputRatio()
+	outputRatio := ratio * prices.completionRatio
+	background := responseAPIRequest.Background != nil && *responseAPIRequest.Background
 
-	// get model ratio using three-layer pricing system
-	pricingAdaptor := resolvePricingAdaptor(meta)
-	modelRatio := pricing.ResolveModelRatioAt(responseAPIRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	completionRatio := pricing.ResolveCompletionRatioAt(responseAPIRequest.Model, channelModelConfigs, channelCompletionRatio, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-
-	ratio := modelRatio * groupRatio
-	outputRatio := ratio * completionRatio
-	backgroundEnabled := responseAPIRequest.Background != nil && *responseAPIRequest.Background
-
-	// Tiered requests and metered prompt-cache contracts quote and dispatch
+	// A request whose controls decide its price is quoted from and dispatched as
 	// the same normalized bytes. Other flat pricing retains its order.
-	var preparedBody []byte
-	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
-	if promptCacheContractFor(meta, responseAPIRequest.Model).completeAdmission(tierConfig) {
-		preparedBody, err = prepareResponseTierBody(c, meta, responseAPIRequest, requestAdaptor)
-		if err != nil {
-			return wrapConvertRequestError(err)
+	var body []byte
+	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, prices.configs, resolvePricingAdaptor(meta), meta.StartTime)
+	prepared := responseAPIRequest.ServiceTier != nil || promptCacheContractFor(meta, responseAPIRequest.Model).pricedByPreparedRequest(tierConfig)
+	if prepared {
+		if body, err = getResponseAPIRequestBody(c, meta, responseAPIRequest); err != nil {
+			return wrapConvertRequestError(errors.Wrap(err, "prepare tiered Responses provider body"))
 		}
 	}
 
-	// pre-consume quota based on estimated input tokens
 	promptTokens := getResponseAPIPromptTokens(gmw.Ctx(c), responseAPIRequest)
 	meta.PromptTokens = promptTokens
-	preConsumedQuota, bizErr := preConsumeResponseAPIQuota(c, responseAPIRequest, promptTokens, ratio, outputRatio, backgroundEnabled, meta, preparedBody)
+	preConsumedQuota, bizErr := preConsumeResponseAPIQuota(c, responseAPIRequest, promptTokens, ratio, outputRatio, background, meta, body)
 	if bizErr != nil {
-		// The returned error is logged once by the relay outcome at its
-		// status-derived level; this DEBUG line only adds admission context.
-		lg.Debug("preConsumeResponseAPIQuota failed",
-			zap.String("err_msg", bizErr.Message),
-			zap.Int("status_code", bizErr.StatusCode))
+		logAdmissionFailure(c, "preConsumeResponseAPIQuota", bizErr)
 		return bizErr
 	}
 	markPreConsumed(c, preConsumedQuota)
 	defer billingAuditSafetyNet(c)
-
-	// Record provisional consume log immediately so that every pre-consume has an
-	// audit trail, even if post-billing never runs (e.g., handler blocks, panics).
-	provisionalLogId := recordProvisionalLog(c, meta, responseAPIRequest.Model, preConsumedQuota)
-	c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
+	c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, meta, responseAPIRequest.Model, preConsumedQuota))
 
 	requestAdaptor.Init(meta)
-
-	// get request body - for Response API, we pass through directly without conversion,
-	// but ensure mapped model is used in the outgoing JSON
-	var requestBody io.Reader
-	if len(preparedBody) > 0 {
-		requestBody = bytes.NewReader(preparedBody)
-	} else {
-		requestBody, err = getResponseAPIRequestBody(c, meta, responseAPIRequest, requestAdaptor)
-		if err != nil {
+	if !prepared {
+		if body, err = getResponseAPIRequestBody(c, meta, responseAPIRequest); err != nil {
 			return wrapConvertRequestError(err)
 		}
 	}
-
-	// for debug
-	requestBodyBytes, _ := io.ReadAll(requestBody)
-	// Attempt to log outgoing model for diagnostics without printing the entire payload
-	var outgoing struct {
-		Model string `json:"model"`
-	}
-	_ = json.Unmarshal(requestBodyBytes, &outgoing)
 	lg.Debug("prepared Response API upstream request",
 		zap.String("origin_model", meta.OriginModelName),
 		zap.String("mapped_model", meta.ActualModelName),
-		zap.String("outgoing_model", outgoing.Model),
 	)
-	requestBody = bytes.NewBuffer(requestBodyBytes)
 
-	// do request
-	resp, err := requestAdaptor.DoRequest(c, meta, requestBody)
+	resp, err := requestAdaptor.DoRequest(c, meta, bytes.NewBuffer(body))
 	if err != nil {
-		// Refund pre-consumed quota since the upstream request failed before any tokens were consumed
-		if !(c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded) &&
-			retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "transport_uncertain")) {
-			scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), doRequestRefundReason(err))
-		}
-		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
+		settleDispatchFailure(c, preConsumedQuota, meta.TokenId, err)
+		return wrapDoRequestError(err)
 	}
-	upstreamCapture := wrapUpstreamResponse(resp)
-	// Immediately record a provisional request cost even if pre-consume was skipped (trusted path)
-	// using the estimated base quota; reconcile when usage arrives.
-	{
-		quotaId := c.GetInt(ctxkey.Id)
-		requestId := c.GetString(ctxkey.RequestId)
-		promptQuota := float64(promptTokens) * ratio
-		completionQuota := 0.0
-		if responseAPIRequest.MaxOutputTokens != nil {
-			completionQuota = float64(*responseAPIRequest.MaxOutputTokens) * outputRatio
-		}
-		estimated := int64(promptQuota + completionQuota)
-		if len(preparedBody) > 0 {
-			estimated = max(estimated, preConsumedQuota)
-		}
-		if estimated <= 0 {
-			estimated = preConsumedQuota
-		}
-		if requestId == "" {
-			lg.Warn("request id missing when recording provisional user request cost")
-		} else if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, estimated); err != nil {
-			lg.Warn("record provisional user request cost failed", zap.Error(err), zap.String("request_id", requestId))
-		}
+	upstreamCapture, receipt := wrapUpstreamResponse(resp), observeAnswerReceipt(resp)
+	tooling.ObserveHostedTools(c, meta, resp)
+	answer := observeAnswer(meta, resp)
+	cost := float64(promptTokens) * ratio
+	if responseAPIRequest.MaxOutputTokens != nil {
+		cost += float64(*responseAPIRequest.MaxOutputTokens) * outputRatio
 	}
+	estimated := int64(cost)
+	if prepared || estimated <= 0 {
+		estimated = max(estimated, preConsumedQuota)
+	}
+	recordRequestCost(c, estimated)
 
-	// Check for HTTP errors. A provider error carrying a usage receipt is paid
-	// work: settle it below instead of refunding or replaying the attempt.
-	var paidErrorUsage *relaymodel.Usage
-	if resp.StatusCode != http.StatusOK {
-		paidErrorUsage = paidUpstreamErrorUsage(c, meta, requestAdaptor, resp)
-	}
-	if paidErrorUsage == nil && resp.StatusCode != http.StatusOK {
-		// A provider may have executed paid Search/Fetch before returning an
-		// error without final usage. Retain the funded floor and audit it.
-		if retainDeepSeekToolAttempt(c, preConsumedQuota, meta.TokenId, "upstream_http_error") {
-			return RelayErrorHandlerWithContext(c, resp)
-		}
-		recordUpstreamClientRejection(c, resp.StatusCode)
-		scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "upstream_http_error")
-		// Reconcile provisional record to 0 since upstream returned error
-		quotaId := c.GetInt(ctxkey.Id)
-		requestId := c.GetString(ctxkey.RequestId)
-		if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, 0); err != nil {
-			lg.Warn("update user request cost to zero failed", zap.Error(err))
-		}
-		return RelayErrorHandlerWithContext(c, resp)
-	}
-
-	// do response
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
+	// A provider error carrying a usage receipt is paid work: settle it below
+	// instead of refunding or replaying the attempt.
 	var usage *relaymodel.Usage
 	var respErr *relaymodel.ErrorWithStatusCode
-	if paidErrorUsage != nil {
-		usage, respErr = paidErrorUsage, RelayErrorHandlerWithContext(c, resp)
-	} else if supportsDeepSeekNativeResponseAPI(meta) {
-		// The dedicated DeepSeek adaptor handles Chat Completions responses. V4
-		// Flash's native Responses endpoint must retain its SSE/JSON wire format,
-		// especially plaintext reasoning items replayed after tool calls.
-		if meta.IsStream {
-			var responseText string
-			respErr, responseText, usage = openai.ResponseAPIDirectStreamHandler(c, resp, meta.Mode)
-			if usage == nil || usage.TotalTokens == 0 {
-				usage = openai.ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens)
+	if resp.StatusCode != http.StatusOK {
+		if usage = paidUpstreamErrorUsage(c, meta, requestAdaptor, resp); usage == nil {
+			if releaseRefusedAttempt(c, meta, resp, preConsumedQuota) {
+				clearProvisionalCost(c)
 			}
-			openai.AnnotateResponseStreamUsage(c, usage)
-		} else {
-			respErr, usage = openai.ResponseAPIDirectHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
+			return RelayErrorHandlerWithContext(c, resp)
 		}
+		respErr = RelayErrorHandlerWithContext(c, resp)
 	} else {
-		usage, respErr = requestAdaptor.DoResponse(c, resp, meta)
+		usage, respErr = readNativeResponse(c, meta, requestAdaptor, resp, receipt)
 	}
+	answer.attach(c, meta, usage)
 	lg.Debug("response api DoResponse returned",
 		append(responseAPIErrorLogFields(usage != nil, respErr),
 			zap.String("model", meta.ActualModelName),
 			zap.String("request_id", c.GetString(ctxkey.RequestId)),
 		)...,
 	)
-	if upstreamCapture != nil {
-		logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "response_api")
-	} else {
-		logUpstreamResponseFromBytes(lg, resp, nil, "response_api")
-	}
+	logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "response_api")
 	if respErr != nil {
 		// Missing usage after provider success cannot establish that a paid
 		// DeepSeek tool was not executed. Preserve the admitted charge floor.
@@ -332,7 +225,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 				zap.Int64("pre_consumed_quota", preConsumedQuota),
 				zap.String("request_id", c.GetString(ctxkey.RequestId)),
 			)
-			scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "do_response_failed_without_usage")
+			scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "do_response_failed_without_usage")
 			return respErr
 		}
 		lg.Debug("response api DoResponse failed but usage available, proceeding to billing",
@@ -340,59 +233,45 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			zap.Int("completion_tokens", usage.CompletionTokens),
 			zap.String("request_id", c.GetString(ctxkey.RequestId)),
 		)
-		// Fall through to billing with available usage
 	}
 
-	// Commit the native Responses result to gateway state so its upstream id is
-	// retrievable over HTTP and can back a same-provider continuation or a
-	// stateless-client checkpoint (ST-021). Runs on the same completion fact as
-	// billing; no-op when the feature is inactive or store=false.
 	commitNativeResponseState(c, meta)
 
 	applyOutputImageCharges(c, &usage, meta)
-	applyOutputAudioCharges(c, &usage, meta)
-	applyOutputVideoCharges(c, &usage, meta)
-	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channelRecord, requestAdaptor)
+	tooling.ApplyBuiltinToolCharges(c, &usage, meta, channel, requestAdaptor)
 
-	// post-consume quota
-	quotaId := c.GetInt(ctxkey.Id)
-	requestId := c.GetString(ctxkey.RequestId)
-
-	// Mark billing as reconciled since we are guaranteed to run post-billing.
-	// This prevents the deferred billingAuditSafetyNet from firing a false alarm.
-	markBillingReconciled(c)
-
-	// detachForBilling hands the goroutine a non-cancelled, c-free context that also
-	// carries a snapshot of the request's billing identifiers (request id, provisional
-	// log id, trace id, tool summary). postConsumeResponseAPIQuota reads those from the
-	// snapshot, so it never dereferences c after gin recycles it.
-	runPostBillingWithTimeout(detachForBilling(c), "postBilling", lg, postBillingTimeoutInfo{
-		userID:              meta.UserId,
-		channelID:           meta.ChannelId,
-		model:               responseAPIRequest.Model,
-		requestID:           requestId,
-		startTime:           meta.StartTime,
-		estimatedQuota:      func() float64 { return float64(usage.PromptTokens+usage.CompletionTokens) * ratio },
-		guardTimeoutLog:     func() bool { return true },
-		logMessage:          "CRITICAL BILLING TIMEOUT",
-		includeElapsedField: true,
-	}, func(ctx context.Context) {
-		quota := postConsumeResponseAPIQuota(ctx, usage, meta, responseAPIRequest, preConsumedQuota, modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio)
-		// Reconcile request cost with final quota (override provisional pre-consumed value)
-		if requestId == "" {
-			lg.Warn("request id missing when finalizing user request cost")
-		} else if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, quota); err != nil {
-			lg.Error("update user request cost failed", zap.Error(err), zap.String("request_id", requestId))
-		}
+	// A failure after the provider receipt (a broken client connection or an
+	// interrupted provider stream) is settled and still reported, so the relay
+	// controller records the failed attempt and does not replay paid work.
+	settleAttempt(c, meta, responseAPIRequest.Model, usage, respErr, prices.tokenEstimate(usage), func(ctx context.Context) int64 {
+		return postConsumeResponseAPIQuota(ctx, usage, meta, responseAPIRequest.Model, preConsumedQuota, prices)
 	})
-
-	// A failure observed after the provider receipt (a broken downstream
-	// connection, a cancelled client or an interrupted provider stream) has just
-	// been settled. Report it, like the other relay helpers, so the relay
-	// controller logs and measures the failed attempt instead of recording a
-	// success; the settlement marker vetoes a paid cross-channel replay.
-	markResponseSettlement(c, usage, respErr)
 	return respErr
+}
+
+// readNativeResponse passes a successful provider answer to the client. Parameters: c and
+// meta are the attempt, provider reads its answer resp and receipt observes the usage.
+// Returns: the usage and the failure, either of which may be nil.
+func readNativeResponse(c *gin.Context, meta *metalib.Meta, provider adaptor.Adaptor, resp *http.Response, receipt *answerReceipt) (*relaymodel.Usage, *relaymodel.ErrorWithStatusCode) {
+	if usage, failure := awaitStreamOpening(c, meta, resp, receipt); failure != nil {
+		// The client got nothing. Without a usage the retry policy owns the reservation.
+		return usage, failure
+	}
+	if !supportsDeepSeekNativeResponseAPI(meta) {
+		usage, failure := provider.DoResponse(c, resp, meta)
+		return receipt.recover(c, usage, failure), failure
+	}
+	// The dedicated DeepSeek adaptor handles Chat Completions responses. V4 Flash's native
+	// Responses endpoint must retain its SSE/JSON wire format, especially plaintext
+	// reasoning items replayed after tool calls.
+	if !meta.IsStream {
+		failure, usage := openai.ResponseAPIDirectHandler(c, resp, meta.PromptTokens, meta.ActualModelName)
+		return usage, failure
+	}
+	failure, text, usage := openai.ResponseAPIDirectStreamHandler(c, resp, meta.Mode)
+	usage = openai.CompleteStreamUsage(c, usage, text, meta)
+	openai.AnnotateResponseStreamUsage(c, usage)
+	return usage, failure
 }
 
 // responseAPIErrorLogFields describes a DoResponse outcome for the DEBUG trace.

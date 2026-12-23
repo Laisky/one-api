@@ -67,6 +67,12 @@ func main() {
 	// logger.Logger.Fatal below calls os.Exit and no defer would run anyway.
 	workerCtx, stopBackgroundWorkers := context.WithCancel(ctx)
 	controller.SetDashboardAggregateLifecycleContext(workerCtx)
+	// GPT-Live sessions end before the in-flight drain (the live_sessions step), which
+	// would otherwise wait for hour-long WebSocket sessions. Shutdown releases WebRTC
+	// sessions and calls for adoption by another instance, and closes and settles
+	// WebSocket sessions, whose connection ends with this process.
+	liveCtx, stopLiveSessions := context.WithCancel(workerCtx)
+	controller.SetLiveSessionLifecycleContext(liveCtx)
 
 	// Started after the enhanced logger is installed: the worker captures the
 	// logger it will use for the life of the process, and starting it earlier
@@ -168,6 +174,8 @@ func main() {
 	if config.IsMasterNode {
 		model.StartBackgroundWorker(workerCtx, model.RunQuotaRefundRecovery)
 	}
+	// Every replica saves the settlements that only its own memory still holds.
+	model.StartBackgroundWorker(workerCtx, model.RunQuotaDebitOutbox)
 	mcp.StartAutoSync(workerCtx)
 	if config.ChannelTestFrequency > 0 {
 		model.StartBackgroundWorker(workerCtx, func(ctx context.Context) {
@@ -206,6 +214,10 @@ func main() {
 	// Initialize global pricing manager
 	relay.InitializeGlobalPricing()
 	asyncvideo.StartWorkers(workerCtx, relaycontroller.ResolveAsyncVideoProvider, config.AsyncVideoWorkers)
+	// Every replica (not only the master) resumes or settles GPT-Live sessions whose
+	// owning instance stopped renewing its database lease.
+	// It stops with the sessions, so this instance does not adopt the ones it releases.
+	model.StartBackgroundWorker(liveCtx, controller.RunLiveSessionRecovery)
 
 	// Initialize HTTP server
 	server := gin.New()
@@ -290,7 +302,7 @@ func main() {
 	defer cancel()
 
 	runShutdownSequence(shutdownCtx, logger.Logger,
-		newShutdownSequence(srv, pprofSrv, otelProviders, config.BatchUpdateEnabled, stopBackgroundWorkers))
+		newShutdownSequence(srv, pprofSrv, otelProviders, config.BatchUpdateEnabled, stopLiveSessions, stopBackgroundWorkers))
 }
 
 // shutdownStep is one stage of the ordered graceful shutdown sequence.
@@ -315,24 +327,35 @@ type shutdownStep struct {
 //
 // Order and the reason for it:
 //  1. stop_admissions       — flip the draining flag so nothing new is accepted.
-//  2. http_server           — drain in-flight HTTP handlers.
-//  3. pprof_server          — drain the profiling listener.
-//  4. batch_updater         — stop the quota batch updater and queue its final flush.
-//  5. background_tasks      — join billing/refund and other critical producers.
-//  6. retention_workers     — cancel the periodic background workers and join the
+//  2. live_sessions         — end or release GPT-Live sessions, which last up to two
+//     hours unless they are told to end. The following steps may use the whole
+//     shutdown budget, and until then a session would neither be metered by its
+//     successor nor settled. Its end is joined by background_tasks and
+//     retention_workers.
+//  3. http_server           — drain in-flight HTTP handlers.
+//  4. pprof_server          — drain the profiling listener.
+//  5. batch_updater         — stop the quota batch updater and queue its final flush.
+//  6. background_tasks      — join billing/refund and other critical producers.
+//  7. retention_workers     — cancel the periodic background workers and join the
 //     retention cleaners, so no sweep is still deleting rows when the sinks and
 //     then the database close underneath it.
-//  7. trace_sinks           — close the consuming sinks only once every producer
+//  8. settlement_outbox     — save the settlements that are still only in memory.
+//     It follows background_tasks because billing tasks queue settlements while
+//     they drain, and retention_workers because that joins the worker which saves
+//     them during normal operation.
+//  9. trace_sinks           — close the consuming sinks only once every producer
 //     above has stopped emitting; closing them earlier makes traces emitted by a
 //     draining background or billing task count as dropped_closed.
-//  8. otel_providers        — flush the exporters that the sinks handed data to.
-//  9. database              — close the handles everything above was writing through.
+//  10. otel_providers       — flush the exporters that the sinks handed data to.
+//  11. database             — close the handles everything above was writing through.
 //
 // Parameters:
 //   - srv: the API HTTP server; must not be nil.
 //   - pprofSrv: the pprof listener, or nil when pprof is disabled.
 //   - otelProviders: the OpenTelemetry provider bundle, or nil when disabled.
 //   - batchUpdateEnabled: whether the quota batch updater was started.
+//   - stopLiveSessions: cancels the context of the GPT-Live sessions and their
+//     recovery; nil is tolerated like stopBackgroundWorkers.
 //   - stopBackgroundWorkers: cancels the context shared by the periodic
 //     background workers; nil is tolerated so a test can build the sequence
 //     without starting any.
@@ -344,6 +367,7 @@ func newShutdownSequence(
 	pprofSrv *http.Server,
 	otelProviders *telemetry.ProviderBundle,
 	batchUpdateEnabled bool,
+	stopLiveSessions context.CancelFunc,
 	stopBackgroundWorkers context.CancelFunc,
 ) []shutdownStep {
 	return []shutdownStep{
@@ -352,6 +376,18 @@ func newShutdownSequence(
 			failureLog: "failed to stop admissions",
 			run: func(context.Context) error {
 				graceful.SetDraining()
+				return nil
+			},
+		},
+		{
+			name:       "live_sessions",
+			failureLog: "failed to stop GPT-Live sessions",
+			run: func(context.Context) error {
+				// Their settlement and release are joined by background_tasks, which
+				// waits for the WebSocket handlers, and by retention_workers.
+				if stopLiveSessions != nil {
+					stopLiveSessions()
+				}
 				return nil
 			},
 		},
@@ -419,6 +455,15 @@ func newShutdownSequence(
 					controller.WaitForDashboardAggregateWork(ctx),
 					logger.WaitForRetentionWorkers(ctx),
 				), "stop retention workers")
+			},
+		},
+		{
+			name:       "settlement_outbox",
+			failureLog: "settlements were not saved before exit",
+			run: func(ctx context.Context) error {
+				// It has its own short deadline: a drain that used up the shutdown
+				// budget must not cost the charges it was waiting for.
+				return errors.Wrap(model.FlushQuotaDebitOutbox(ctx), "flush settlement outbox")
 			},
 		},
 		{

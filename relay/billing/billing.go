@@ -13,6 +13,7 @@ import (
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/common/metrics"
 	"github.com/Laisky/one-api/model"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // billingOpsTimeout is the maximum time allowed for all database operations
@@ -23,6 +24,28 @@ const billingOpsTimeout = 60 * time.Second
 
 // postConsumeQuotaWithLogFn lets tests capture the generated log entry without hitting the DB.
 var postConsumeQuotaWithLogFn = PostConsumeQuotaWithLog
+
+// settlementHandoff is what PostConsumeQuotaDetailed and PostConsumeQuotaWithLog
+// tell each other through the context. It keeps the signature that all other callers
+// use while a deferred settlement still takes the tool log rows with it.
+type settlementHandoff struct {
+	// tools is the tool usage whose rows are written after the consume log.
+	tools *model.ToolUsageSummary
+	// skipRequestCost is set for traffic that never has a request-cost row.
+	skipRequestCost bool
+	// deferred is set when recovery owns the settlement and all of its log rows.
+	deferred bool
+}
+
+// settlementHandoffKey is the context key of a *settlementHandoff.
+type settlementHandoffKey struct{}
+
+// writesNoRequestCost reports whether traffic of the given user API format has no
+// request-cost row: realtime sessions are billed per event and never write one.
+func writesNoRequestCost(userAPIFormat string) bool {
+	return userAPIFormat == relaymode.String(relaymode.Realtime) ||
+		userAPIFormat == relaymode.String(relaymode.RealtimeTranslation)
+}
 
 // withIdentity returns a logger that is guaranteed to carry the user/token/channel
 // identity of the billed request.
@@ -67,8 +90,10 @@ func derefString(value *string) string {
 
 // PostConsumeQuotaWithLog settles quota for completed work, refreshes the user
 // cache, and records or reconciles a consume log and aggregates. Settlement may
-// create debt. Invalid arguments or a failed durable balance update are logged
-// and leave the consume log unfinished; this function does not return an error.
+// create debt. This function does not return an error: invalid arguments and a
+// charge that can never be made are logged and leave the consume log unfinished. A
+// charge that the database refused for the moment is saved, and the recovery worker
+// later makes it and does all of the bookkeeping; see model.SettleQuotaWithRecovery.
 // The caller must provide a populated log entry and may identify a provisional
 // log to reconcile.
 func PostConsumeQuotaWithLog(ctx context.Context, tokenId int, quotaDelta int64, totalQuota int64, logEntry *model.Log, provisionalLogId ...int) {
@@ -115,8 +140,24 @@ func PostConsumeQuotaWithLog(ctx context.Context, tokenId int, quotaDelta int64,
 		return
 	}
 
+	// Force quota onto log entry for consistency
+	logEntry.Quota = int(totalQuota)
+	var provLogID int
+	if len(provisionalLogId) > 0 {
+		provLogID = provisionalLogId[0]
+	}
+	handoff, _ := ctx.Value(settlementHandoffKey{}).(*settlementHandoff)
+	if handoff == nil {
+		handoff = &settlementHandoff{}
+	}
+
 	// Consume remaining quota
-	if err := model.SettleConsumedTokenQuota(ctx, tokenId, logEntry.UserId, quotaDelta); err != nil {
+	deferred, err := model.SettleQuotaWithRecovery(ctx, model.QuotaDebit{
+		UserID: logEntry.UserId, TokenID: tokenId, ChannelID: logEntry.ChannelId,
+		Amount: quotaDelta, TotalQuota: totalQuota, RequestID: logEntry.RequestId,
+		ProvisionalLogID: provLogID, CountUsage: totalQuota > 0, SkipRequestCost: handoff.skipRequestCost,
+	}, logEntry, handoff.tools)
+	if err != nil {
 		lg.Error("CRITICAL: upstream request was sent but billing failed - unbilled request detected",
 			zap.Error(err),
 			zap.String("model", logEntry.ModelName),
@@ -128,6 +169,16 @@ func PostConsumeQuotaWithLog(ctx context.Context, tokenId int, quotaDelta int64,
 		metrics.Recorder().RecordBillingOperation(billingStartTime, "post_consume_with_log", false, logEntry.UserId, logEntry.ChannelId, logEntry.ModelName, float64(totalQuota))
 		return
 	}
+	if deferred {
+		// Recovery owns the charge and every log row. The provisional log stays
+		// provisional until the money has moved.
+		handoff.deferred = true
+		metrics.Recorder().RecordBillingError("database_error", "settlement_deferred", logEntry.UserId, logEntry.ChannelId, logEntry.ModelName)
+		metrics.Recorder().RecordBillingOperation(billingStartTime, "post_consume_with_log", false, logEntry.UserId, logEntry.ChannelId, logEntry.ModelName, float64(totalQuota))
+		return
+	}
+	ctx, cancelBookkeeping := model.QuotaBookkeepingContext(ctx)
+	defer cancelBookkeeping()
 	if err := model.CacheUpdateUserQuota(ctx, logEntry.UserId); err != nil {
 		lg.Warn("user quota cache update failed - billing completed successfully",
 			zap.Error(err),
@@ -138,15 +189,8 @@ func PostConsumeQuotaWithLog(ctx context.Context, tokenId int, quotaDelta int64,
 		billingSuccess = false
 	}
 
-	// Force quota onto log entry for consistency
-	logEntry.Quota = int(totalQuota)
-
 	// If a provisional log entry was created at pre-consume time, reconcile it
 	// with the final billing data instead of creating a new log entry.
-	var provLogID int
-	if len(provisionalLogId) > 0 {
-		provLogID = provisionalLogId[0]
-	}
 	if provLogID > 0 {
 		if err := model.ReconcileConsumeLogDetailed(ctx, provLogID, model.ConsumeLogReconcileDetail{
 			FinalQuota:         totalQuota,
@@ -377,12 +421,15 @@ func PostConsumeQuotaDetailed(detail QuotaConsumeDetail) {
 		zap.String("trace_id", detail.TraceId),
 	)
 
-	postConsumeQuotaWithLogFn(detail.Ctx, detail.TokenId, detail.QuotaDelta, detail.TotalQuota, entry, detail.ProvisionalLogId)
+	handoff := &settlementHandoff{tools: detail.ToolUsageSummary, skipRequestCost: writesNoRequestCost(detail.UserAPIFormat)}
+	postConsumeQuotaWithLogFn(context.WithValue(detail.Ctx, settlementHandoffKey{}, handoff),
+		detail.TokenId, detail.QuotaDelta, detail.TotalQuota, entry, detail.ProvisionalLogId)
 
 	// Emit tool invocation log rows so dashboard tool charts (which aggregate
 	// strictly on type=LogTypeTool) reflect built-in tool usage. The originating
-	// model consume row remains as-is; tool rows are siblings of it.
-	if detail.ToolUsageSummary != nil {
+	// model consume row remains as-is; tool rows are siblings of it. A deferred
+	// settlement carries them along, and recovery writes them with the consume log.
+	if detail.ToolUsageSummary != nil && !handoff.deferred {
 		model.RecordToolLogs(detail.Ctx, entry, detail.ToolUsageSummary)
 	}
 }

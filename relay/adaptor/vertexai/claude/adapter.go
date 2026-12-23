@@ -32,6 +32,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		// Model:            claudeReq.Model,
 		Messages:      claudeReq.Messages,
 		System:        claudeReq.System,
+		CacheControl:  claudeReq.CacheControl,
 		MaxTokens:     claudeReq.MaxTokens,
 		Temperature:   claudeReq.Temperature,
 		TopP:          claudeReq.TopP,
@@ -42,6 +43,7 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		OutputConfig:  claudeReq.OutputConfig,
 		ToolChoice:    claudeReq.ToolChoice,
 		StopSequences: claudeReq.StopSequences,
+		Speed:         claudeReq.Speed,
 	}
 
 	if req.Temperature != nil && req.TopP != nil {

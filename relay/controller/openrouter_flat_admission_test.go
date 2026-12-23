@@ -32,8 +32,7 @@ func TestOpenRouterFlatPromptCacheAdmission(t *testing.T) {
 		m := &metalib.Meta{ChannelType: host, APIType: channeltype.ToAPIType(host), ActualModelName: name,
 			Mode: relaymode.ChatCompletions, StartTime: time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)}
 		for _, prompt := range []int{100_000, 272_001} {
-			quote, cache, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: prompt},
-				4, 5, nil, 1, local, nil, m)
+			quote, cache, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: prompt}, attemptPrices{modelRatio: 4, completionRatio: 5, groupRatio: 1, configs: local}, m, request)
 			require.NoError(t, err)
 			inputRate := int64(4)
 			if host == channeltype.OpenRouter {
@@ -43,7 +42,7 @@ func TestOpenRouterFlatPromptCacheAdmission(t *testing.T) {
 				"host %d must retain its effective flat tariff at %d tokens", host, prompt)
 			require.Equal(t, host == channeltype.OpenRouter, cache.write5m)
 			require.False(t, cache.write1h)
-			require.False(t, cache.pinExplicit)
+			require.False(t, cache.write12h)
 		}
 	}
 
@@ -52,8 +51,7 @@ func TestOpenRouterFlatPromptCacheAdmission(t *testing.T) {
 		`{"prompt_cache_options":{"ttl":"12h"},"messages":[{"role":"user","content":"hi"}]}`,
 		`{"messages":[{"role":"user","content":[{"type":"text","text":"hi","prompt_cache_breakpoint":{"ttl":"12h"}}]}]}`,
 	} {
-		quote, _, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: 100_000},
-			4, 5, nil, 1, local, nil, m, json.RawMessage(raw))
+		quote, _, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: 100_000}, attemptPrices{modelRatio: 4, completionRatio: 5, groupRatio: 1, configs: local}, m, json.RawMessage(raw))
 		require.Error(t, err)
 		require.True(t, adaptor.IsUnbillableRequestControl(err))
 		require.EqualValues(t, -1, quote, "a flat override cannot skip prepared cache-control validation")
@@ -83,7 +81,7 @@ func TestOpenRouterFlatPreparedResponsesAdmission(t *testing.T) {
 			m.OriginModelName, m.ActualModelName = name, name
 			var request openai.ResponseAPIRequest
 			require.NoError(t, json.Unmarshal([]byte(tc.body), &request))
-			prepared, err := prepareResponseTierBody(c, m, &request, resolvePricingAdaptor(m))
+			prepared, err := getResponseAPIRequestBody(c, m, &request)
 			if tc.refused {
 				// The shared contract validates prompt-cache controls while
 				// preparing the qualified host's body, before any quote.
@@ -160,31 +158,31 @@ func TestOpenRouterFlatMCPAndWebSocketAdmission(t *testing.T) {
 	c, _, _ := protocolContext(t, channeltype.OpenRouter, name, "/v1/responses", "{}", "", 1_000_000, 1, false, &local)
 	m := metalib.GetByContext(c)
 	m.OriginModelName, m.ActualModelName = name, name
-	round, aggregate, err := quoteMCPTierRoundQuota(c, m, name, 100_000, 1, 1, []byte(`{"messages":[{"role":"user","content":"hello"}]}`),
+	round, aggregate, err := quotePreparedRound(c, m, name, 100_000, 1, 1, []byte(`{"messages":[{"role":"user","content":"hello"}]}`),
 		&relaymodel.Usage{PromptTokens: 25, CompletionTokens: 7, ToolsCost: 11})
 	require.NoError(t, err)
 	require.EqualValues(t, 500_020, round)
 	require.EqualValues(t, 100_025*5+8*20+11, aggregate)
-	_, _, err = quoteMCPTierRoundQuota(c, m, name, 100_000, 1, 1,
+	_, _, err = quotePreparedRound(c, m, name, 100_000, 1, 1,
 		[]byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"hello","prompt_cache_breakpoint":{"ttl":"12h"}}]}]}`), nil)
 	require.True(t, adaptor.IsUnbillableRequestControl(err))
 
-	funding := newResponseWSTierFunding(c, m, 0)
-	require.True(t, funding.enabled)
+	turns := newResponseWSTurns(c, m, 0)
+	require.True(t, turns.tiered)
 	frame := []byte(`{"type":"response.create","model":"openai/gpt-6.2-astra","input":"hello","max_output_tokens":1}`)
-	added, quoted, err := funding.additionalQuote(gmw.Ctx(c), frame)
+	added, err := turns.quote(gmw.Ctx(c), frame, false)
 	require.NoError(t, err)
 	var request openai.ResponseAPIRequest
 	require.NoError(t, json.Unmarshal(frame, &request))
 	prompt := getResponseAPIPromptTokens(gmw.Ctx(c), &request)
-	require.Equal(t, int64(prompt*5+20), quoted)
-	require.Equal(t, quoted, added)
-	_, _, err = funding.additionalQuote(gmw.Ctx(c), []byte(`{"type":"response.create","model":"openai/gpt-6.2-astra","input":[{"role":"user","content":[{"type":"input_text","text":"hello","prompt_cache_breakpoint":{"ttl":"12h"}}]}],"max_output_tokens":1}`))
+	require.Equal(t, int64(prompt*5+20), turns.admitted.quota)
+	require.Equal(t, turns.admitted.quota, added)
+	_, err = turns.quote(gmw.Ctx(c), []byte(`{"type":"response.create","model":"openai/gpt-6.2-astra","input":[{"role":"user","content":[{"type":"input_text","text":"hello","prompt_cache_breakpoint":{"ttl":"12h"}}]}],"max_output_tokens":1}`), false)
 	require.True(t, adaptor.IsUnbillableRequestControl(err))
-	require.Zero(t, funding.quoted)
-	require.Zero(t, funding.reserved)
+	require.Zero(t, turns.quoted)
+	require.Zero(t, turns.reserved)
 
 	c.Set(ctxkey.Channel, channeltype.OpenAICompatible)
 	m.ChannelType = channeltype.OpenAICompatible
-	require.False(t, newResponseWSTierFunding(c, m, 0).enabled, "other hosts retain flat admission behavior")
+	require.False(t, newResponseWSTurns(c, m, 0).tiered, "other hosts retain flat admission behavior")
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/relay/meta"
+	"github.com/Laisky/one-api/relay/model"
 )
 
 // TestDoResponseForwardsBodyAndReturnsOpenAIUsage verifies proxied OpenAI responses remain unchanged while usage is billed.
@@ -33,13 +34,13 @@ func TestDoResponseForwardsBodyAndReturnsOpenAIUsage(t *testing.T) {
 
 // TestProxyUsageFromResponseSupportsResponseAPIAndClaudeUsage verifies proxy billing handles all supported API usage formats.
 func TestProxyUsageFromResponseSupportsResponseAPIAndClaudeUsage(t *testing.T) {
-	responseAPIUsage := proxyUsageFromResponse([]byte(`{"usage":{"input_tokens":7,"output_tokens":11,"total_tokens":18}}`), nil)
+	responseAPIUsage := proxiedUsage(t, `{"usage":{"input_tokens":7,"output_tokens":11,"total_tokens":18}}`, nil)
 	require.NotNil(t, responseAPIUsage)
 	require.Equal(t, 7, responseAPIUsage.PromptTokens)
 	require.Equal(t, 11, responseAPIUsage.CompletionTokens)
 	require.Equal(t, 18, responseAPIUsage.TotalTokens)
 
-	claudeUsage := proxyUsageFromResponse([]byte(`{"usage":{"input_tokens":13,"output_tokens":17}}`), nil)
+	claudeUsage := proxiedUsage(t, `{"usage":{"input_tokens":13,"output_tokens":17}}`, nil)
 	require.NotNil(t, claudeUsage)
 	require.Equal(t, 13, claudeUsage.PromptTokens)
 	require.Equal(t, 17, claudeUsage.CompletionTokens)
@@ -55,7 +56,7 @@ func TestProxyUsageFromResponseParsesStreamingUsage(t *testing.T) {
 		``,
 	}, "\n")
 
-	usage := proxyUsageFromResponse([]byte(stream), &meta.Meta{PromptTokens: 5, ActualModelName: "gpt-4o-mini"})
+	usage := proxiedUsage(t, stream, &meta.Meta{PromptTokens: 5, ActualModelName: "gpt-4o-mini"})
 
 	require.NotNil(t, usage)
 	require.Equal(t, 5, usage.PromptTokens)
@@ -65,13 +66,28 @@ func TestProxyUsageFromResponseParsesStreamingUsage(t *testing.T) {
 
 // TestProxyUsageFromResponseFallsBackToPromptAndCompletionEstimate verifies missing upstream usage does not become zero billing.
 func TestProxyUsageFromResponseFallsBackToPromptAndCompletionEstimate(t *testing.T) {
-	body := []byte(`{"choices":[{"message":{"content":"hello world"}}]}`)
+	body := `{"choices":[{"message":{"content":"hello world"}}]}`
 
-	usage := proxyUsageFromResponse(body, &meta.Meta{PromptTokens: 9, ActualModelName: "gpt-4o-mini"})
+	usage := proxiedUsage(t, body, &meta.Meta{PromptTokens: 9, ActualModelName: "gpt-4o-mini"})
 
 	require.NotNil(t, usage)
 	require.Equal(t, 9, usage.PromptTokens)
 	require.Greater(t, usage.TotalTokens, 9)
+}
+
+// proxiedUsage forwards body, which is a stream unless it is a JSON object, and returns the
+// usage it is charged by. Parameters: m describes the request or is nil.
+func proxiedUsage(t *testing.T, body string, m *meta.Meta) *model.Usage {
+	t.Helper()
+	contentType := "text/event-stream"
+	if strings.HasPrefix(body, "{") {
+		contentType = "application/json"
+	}
+	ctx, recorder := proxyTestContext()
+	usage, failure := forwardProxyResponse(ctx, proxyHTTPResponse(body, contentType), m)
+	require.Nil(t, failure)
+	require.Equal(t, body, recorder.Body.String())
+	return usage
 }
 
 // proxyTestContext creates a Gin test context and response recorder.

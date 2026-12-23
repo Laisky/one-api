@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,10 @@ const responseEmptyToolOutputText = "(empty tool output)"
 // responseFallbackToolSummaryLimit bounds each loaded-tool line in a lowered
 // tool_search_output so a large catalog cannot dominate the tool result text.
 const responseFallbackToolSummaryLimit = 160
+
+// responseLoweredToolset is the member of a lowered function_call that holds the client
+// toolset of the call, which the client states as its namespace.
+const responseLoweredToolset = "toolset_name"
 
 // lowerResponseFallbackToolItems rewrites Responses history items that have no
 // Chat Completions counterpart into the function_call / function_call_output /
@@ -85,6 +90,13 @@ func lowerResponseFallbackToolItems(input ResponseAPIInput, catalog *ResponseFal
 			namespace, _ := item["namespace"].(string)
 			name, _ := item["name"].(string)
 			_, hasNamespace := item["namespace"]
+			if catalog.isToolsetCall(namespace, name) {
+				clone := cloneResponseInputItem(item)
+				delete(clone, "namespace")
+				clone[responseLoweredToolset] = namespace
+				lowered = append(lowered, clone)
+				continue
+			}
 			flat := catalog.FlatName(namespace, name)
 			if !hasNamespace && flat == name {
 				lowered = append(lowered, raw)
@@ -603,36 +615,31 @@ func validResponseReasoningEffort(effort string) bool {
 	}
 }
 
+// responseHasCacheControl reports whether an assistant message carries a
+// prompt-cache breakpoint, which joining its text parts would lose.
+func responseHasCacheControl(message *model.Message) bool {
+	parts, _ := message.Content.([]model.MessageContent)
+	return slices.ContainsFunc(parts, func(part model.MessageContent) bool { return len(part.CacheControl) > 0 })
+}
+
 // mergeAssistantTurnText folds an assistant message item into the open
 // assistant tool-call message of the same turn. Parameters: target is the open
-// assistant message, msg the lowered assistant item, pendingReasoning staged
-// reasoning that belongs to this turn. Text is joined with a newline; staged
-// reasoning attaches when the turn has none yet and is then cleared.
-func mergeAssistantTurnText(target *model.Message, msg *model.Message, pendingReasoning *string) {
-	if target == nil || msg == nil {
-		return
-	}
-	if responseHasGoogleTextMetadata(target) || responseHasGoogleTextMetadata(msg) {
+// assistant message and msg the lowered assistant item. Text is joined with a
+// newline; reasoning attaches when the turn has none yet. It returns nothing.
+func mergeAssistantTurnText(target, msg *model.Message) {
+	if responseHasGoogleTextMetadata(target) || responseHasGoogleTextMetadata(msg) ||
+		responseHasCacheControl(target) || responseHasCacheControl(msg) {
 		target.Content = append(responseGoogleMessageParts(target), responseGoogleMessageParts(msg)...)
 		target.ExtraContent = nil
 	} else if text := msg.StringContent(); text != "" {
 		if existing := target.StringContent(); existing != "" {
-			target.Content = existing + "\n" + text
-		} else {
-			target.Content = text
+			text = existing + "\n" + text
 		}
+		target.Content = text
 	}
-	reasoning := ""
-	if msg.ReasoningContent != nil {
-		reasoning = *msg.ReasoningContent
-	}
-	if reasoning == "" && pendingReasoning != nil {
-		reasoning = *pendingReasoning
-	}
-	if reasoning != "" && (target.ReasoningContent == nil || *target.ReasoningContent == "") {
-		target.ReasoningContent = &reasoning
-	}
-	if pendingReasoning != nil {
-		*pendingReasoning = ""
+	if target.ReasoningContent == nil || *target.ReasoningContent == "" {
+		if msg.ReasoningContent != nil && *msg.ReasoningContent != "" {
+			target.ReasoningContent = msg.ReasoningContent
+		}
 	}
 }

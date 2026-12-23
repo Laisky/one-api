@@ -1,11 +1,8 @@
 package aws
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -32,20 +29,6 @@ func invokeError(err error) *relaymodel.ErrorWithStatusCode {
 	return wrapped
 }
 
-// decodeInvokeJSON decodes a validated JSON value while preserving numeric tool
-// arguments. It returns decoding errors instead of rounding numbers to float64.
-func decodeInvokeJSON(raw []byte, destination any) error {
-	if !json.Valid(raw) {
-		return errors.New("invalid Claude response JSON")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(destination); err != nil {
-		return errors.Wrap(err, "decode Claude response")
-	}
-	return nil
-}
-
 // Handler executes one non-streaming Claude Invoke request. It returns the last
 // verified receipt even when response conversion or client delivery fails, so
 // the existing controller can settle consumed tokens rather than refund them.
@@ -58,12 +41,10 @@ func Handler(c *gin.Context, client *bedrockruntime.Client, modelName string) (r
 	if err != nil {
 		return invokeError(err), nil
 	}
-	started := time.Now()
 	utils.MarkInvocation(c)
 	response, err := client.InvokeModel(gmw.Ctx(c), &bedrockruntime.InvokeModelInput{
 		ModelId: aws.String(target), Accept: aws.String("application/json"), ContentType: aws.String("application/json"), Body: body,
 	})
-	utils.UpdateRegionHealthMetrics(client.Options().Region, err == nil, time.Since(started), err)
 	if err != nil {
 		return utils.InvocationError(c, err), nil
 	}
@@ -78,89 +59,58 @@ func Handler(c *gin.Context, client *bedrockruntime.Client, modelName string) (r
 	if response == nil {
 		return invokeError(errors.New("missing Claude Invoke response")), nil
 	}
-	logger := gmw.GetLogger(c)
-	logger.Debug("received AWS Claude Invoke response", zap.Int("body_bytes", len(response.Body)))
+	gmw.GetLogger(c).Debug("received AWS Claude Invoke response", zap.Int("body_bytes", len(response.Body)))
 	var envelope struct {
 		Type  string          `json:"type"`
+		Model string          `json:"model"`
 		Usage json.RawMessage `json:"usage"`
 		Error anthropic.Error `json:"error"`
 	}
-	if err := decodeInvokeJSON(response.Body, &envelope); err != nil {
+	if !json.Valid(response.Body) {
+		return invokeError(errors.New("invalid Claude response JSON")), nil
+	}
+	if err := json.Unmarshal(response.Body, &envelope); err != nil {
+		return invokeError(errors.Wrap(err, "decode Claude response")), nil
+	}
+	usage, complete, err := anthropic.MessageUsage(c, envelope.Model, envelope.Usage)
+	if err != nil {
 		return invokeError(err), nil
 	}
-	var receipt invokeUsageReceipt
-	if err := receipt.apply(envelope.Usage); err != nil {
-		return invokeError(err), nil
-	}
-	usage = receipt.snapshot()
 	if envelope.Type != "message" || envelope.Error.Type != "" {
 		return invokeError(errors.New("Claude Invoke returned an error or invalid message envelope")), usage
 	}
-	if receipt.input == nil || receipt.output == nil {
+	if !complete {
 		return invokeError(errors.New("Claude Invoke response has no complete token receipt")), usage
 	}
-	var encoded []byte
+	var answer []byte
 	if c.GetBool(ctxkey.ClaudeMessagesNative) {
-		var native map[string]json.RawMessage
-		if err := json.Unmarshal(response.Body, &native); err != nil {
-			return invokeError(errors.Wrap(err, "decode native Claude response")), usage
-		}
-		name, err := json.Marshal(modelName)
-		if err != nil {
-			return invokeError(errors.Wrap(err, "encode Claude model name")), usage
-		}
-		native["model"] = name
-		encoded, err = json.Marshal(native)
-		if err != nil {
-			return invokeError(errors.Wrap(err, "encode native Claude response")), usage
-		}
+		answer, err = nativeAnswer(response.Body, modelName)
 	} else {
-		var message anthropic.Response
-		if err := decodeInvokeJSON(response.Body, &message); err != nil {
-			return invokeError(err), usage
-		}
-		converted := anthropic.ResponseClaude2OpenAI(c, &message)
-		converted.Model, converted.Usage = modelName, *usage
-		encoded, err = json.Marshal(converted)
-		if err != nil {
-			return invokeError(errors.Wrap(err, "encode Claude chat response")), usage
-		}
+		answer, err = anthropic.ConvertAnswer(c, response.Body, modelName, usage)
+	}
+	if err != nil {
+		return invokeError(err), usage
 	}
 	c.Header("Content-Type", "application/json")
 	c.Status(http.StatusOK)
-	n, err := c.Writer.Write(encoded)
-	if err != nil {
-		return invokeError(errors.Wrap(err, "write Claude response")), usage
-	}
-	if n != len(encoded) {
-		return invokeError(errors.WithStack(io.ErrShortWrite)), usage
+	if err := anthropic.WriteAnswer(c, answer); err != nil {
+		return invokeError(err), usage
 	}
 	return nil, usage
 }
 
-// invokeResponseWriter records downstream failures even when an existing
-// Responses bridge swallows a writer error. It is local to one request.
-type invokeResponseWriter struct {
-	gin.ResponseWriter
-	err error
-}
-
-// Write forwards a byte slice and retains the first failed or short write.
-func (w *invokeResponseWriter) Write(p []byte) (int, error) {
-	if w.err != nil {
-		return 0, w.err
+// nativeAnswer names the requested model in a native answer and keeps every other field.
+// Parameters: raw is the answer and name the model. Returns: the new JSON.
+func nativeAnswer(raw []byte, name string) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, errors.Wrap(err, "decode native Claude response")
 	}
-	n, err := w.ResponseWriter.Write(p)
-	if err == nil && n != len(p) {
-		err = io.ErrShortWrite
-	}
+	encoded, err := json.Marshal(name)
 	if err != nil {
-		w.err = errors.Wrap(err, "write Claude stream")
+		return nil, errors.Wrap(err, "encode Claude model name")
 	}
-	return n, w.err
-}
-
-// WriteString forwards a string through Write so bridge writes are checked too.
-func (w *invokeResponseWriter) WriteString(s string) (int, error) {
-	return w.Write([]byte(s))
+	fields["model"] = encoded
+	answer, err := json.Marshal(fields)
+	return answer, errors.Wrap(err, "encode native Claude response")
 }

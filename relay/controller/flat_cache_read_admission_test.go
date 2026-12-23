@@ -224,12 +224,12 @@ func TestFlatCacheReadAdmissionUsesEffectiveCatalog(t *testing.T) {
 					if api == "chat" {
 						req := &relaymodel.GeneralOpenAIRequest{Model: tc.modelName}
 						var err *relaymodel.ErrorWithStatusCode
-						held, err = preConsumeQuota(c, req, &relaymodel.Usage{PromptTokens: promptTokens}, normal, output, rates, 1, configs, completions, meta)
+						held, err = preConsumeQuota(c, req, &relaymodel.Usage{PromptTokens: promptTokens}, attemptPrices{modelRatio: normal, completionRatio: output, groupRatio: 1, channelModelRatio: rates, channelCompletionRatio: completions, configs: configs}, meta)
 						require.Nil(t, err)
 					} else {
 						req := &openai.ResponseAPIRequest{Model: tc.modelName}
 						var err *relaymodel.ErrorWithStatusCode
-						held, err = preConsumeResponseAPIQuota(c, req, promptTokens, normal, normal*output, false, meta)
+						held, err = preConsumeResponseAPIQuota(c, req, promptTokens, normal, normal*output, false, meta, nil)
 						require.Nil(t, err)
 					}
 					require.Equal(t, want, held)

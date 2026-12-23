@@ -448,6 +448,9 @@ func migrateDB() error {
 	if err = DB.AutoMigrate(&QuotaRefund{}); err != nil {
 		return errors.Wrap(err, "migrate pending quota refunds")
 	}
+	if err = DB.AutoMigrate(&QuotaDebit{}); err != nil {
+		return errors.Wrap(err, "migrate saved settlements")
+	}
 	if err = DB.AutoMigrate(&TokenTransaction{}); err != nil {
 		return errors.Wrapf(err, "failed to migrate TokenTransaction")
 	}
@@ -462,6 +465,9 @@ func migrateDB() error {
 	}
 	if err = DB.AutoMigrate(&AsyncTaskBinding{}); err != nil {
 		return errors.Wrapf(err, "failed to migrate AsyncTaskBinding")
+	}
+	if err = DB.AutoMigrate(&LiveSession{}, &LiveConnection{}, &LiveWebhook{}); err != nil {
+		return errors.Wrap(err, "migrate GPT-Live sessions")
 	}
 	if err = DB.AutoMigrate(&MCPServer{}); err != nil {
 		if !shouldIgnoreDuplicateColumn(err, "priority") {

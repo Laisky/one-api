@@ -6,6 +6,8 @@ Goal: Add first-class support for the OpenAI Realtime API via pass-through proxy
 
 Scope (Phase 1): WebSocket transport only, pass-through of events and media (text/audio). WebRTC and ephemeral token minting are explicitly out of scope for the initial release; see Future Work.
 
+Update 2026-12-22: calls over WebRTC and SIP are served at `/v1/realtime/calls` and metered through the provider's server-side WebSocket; ephemeral tokens stay refused. See "POST /v1/realtime/calls" in `docs/manuals/api_references.md`.
+
 ## User Story
 
 As a developer building low-latency, multimodal voice agents:
@@ -53,6 +55,9 @@ Key principles:
       handshake carrying both a protocol api key and an Authorization header with
       "You must only send one of protocol api key and Authorization header", which
       breaks every browser call. The same rule applies to the Responses WebSocket proxy.
+      Toward the caller, both upgrades confirm the first of the remaining subprotocols,
+      because a browser closes a connection that confirms none of those it offered, and
+      never the one that carries the key.
     - `OpenAI-Beta`: forwarded only when the client explicitly sent it. The relay must
       not default `realtime=v1`. OpenAI removed the Realtime beta interface on
       2026-05-12 and its GA migration guide says to drop the header; sending it
@@ -73,13 +78,26 @@ Key principles:
 - Upstream query policy: the gateway builds the provider's handshake query from its own
   decisions only. `/v1/realtime` forwards the mapped `model` and one normalized `intent`
   (`transcription` when requested); every other caller query parameter is dropped, including
-  `call_id` (attaching to an existing WebRTC/SIP call that this gateway never authorized or
-  billed) and Azure-style `deployment` / `api-version` (the channel configuration decides
-  those). A client that relied on `call_id` sideband attach through one-api therefore gets a
-  fresh session. The Responses WebSocket proxy forwards only a `model` hint rewritten to the
-  mapped model. Every provider WebSocket URL (OpenAI realtime, Responses WebSocket, Gemini
+  Azure-style `deployment` / `api-version` (the channel configuration decides those). A
+  request with `call_id` never becomes a new session: it connects to that WebRTC or SIP call
+  if the caller started it through this gateway, and is refused otherwise. The Responses WebSocket proxy forwards only a `model` hint rewritten to the
+  mapped model, and no query at all when the caller sent none. Every provider WebSocket URL (OpenAI realtime, Responses WebSocket, Gemini
   Live) is validated before dialing: `ws`/`wss` only, no userinfo, no fragment; a malformed
   channel URL fails with 502 instead of falling back to a default host.
+
+- A Responses WebSocket is bound to one model, like a Realtime session, but its handshake
+  need not name it: OpenAI's endpoint takes no query parameters, and its SDKs send none.
+  `Distribute` then binds no channel (`ctxkey.ResponseWSDeferredChannelSelection`).
+  `controller.Relay` upgrades the caller, reads the first `response.create` within
+  `openai.ResponseWSFirstEventTimeout`, and `middleware.SelectResponseWebSocketChannel`
+  applies the allow-list, group, pinned-channel, transport and rate-limit rules to its
+  `model`. When the event continues a stored response of the caller
+  (`previous_response_id`), the channel that holds it is selected and is the only one
+  tried, because no other provider can continue it. The usual relay loop follows: the held caller (`openai.ResponseWSClient`) and its
+  unread first event survive a failed attempt, so another channel can be tried, and a final
+  failure is sent as an `error` event. The relay still refuses a connection without a bound
+  model (`response_websocket_missing_model_query`), so no turn runs unpriced. A model in the
+  handshake keeps the old order: selection and reservation before the upgrade.
 
 - Transcription sessions (`?intent=transcription`) are forwarded **without** a `model`
   query parameter. The caller still names a model for routing and billing, but the
@@ -213,7 +231,7 @@ ws.onclose = console.log;
 
 ## Future Work
 
-- WebRTC proxying: Support browser peer connections. This implies session bootstrap endpoints, TURN/ICE negotiation pass-through, and possibly media relaying.
+- WebRTC proxying: done on 2026-12-22 without relaying media; the gateway forwards the SDP offer and meters the call through a server-side connection.
 - Ephemeral token minting: Provide a one-api endpoint to mint one-api–scoped ephemeral tokens, not OpenAI ones, to ensure billing/logging still flow through one-api.
 - Fine-grained rate limits: Per-message/byte quotas for sustained sessions.
 - Enhanced usage heuristics: Optional fallback billing when upstream does not emit usage (configurable caps, duration-based heuristics).

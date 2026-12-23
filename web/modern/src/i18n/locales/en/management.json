@@ -207,6 +207,10 @@
           "label": "Completions"
         },
         "custom_url_badge": "custom URL",
+        "decisions": {
+          "description": "The Decisions API answers up to 400 questions about one shared input with scored choices. It is passed through to OpenAI unchanged, is not streamed, and bills input tokens only.",
+          "label": "Decisions"
+        },
         "default_badge": "default",
         "edit_endpoint": "View docs and edit endpoint URL",
         "embeddings": {
@@ -223,6 +227,10 @@
           "label": "Image Generation"
         },
         "label": "Supported Endpoints",
+        "live": {
+          "description": "The GPT-Live API runs low-latency voice sessions at /v1/live/sessions: a WebSocket (GET; the model is chosen in the first session.start message) or WebRTC session creation (POST with an SDP offer). WebRTC sessions are metered and controlled through a server-side sideband; SIP and session-control endpoints are rejected.",
+          "label": "GPT-Live"
+        },
         "modal": {
           "description": "Description",
           "example": "cURL Example",
@@ -241,8 +249,12 @@
           "label": "OCR / Layout Parsing"
         },
         "realtime": {
-          "description": "The Realtime API enables low-latency, bidirectional communication via WebSocket. Ideal for voice assistants and real-time interactive applications.",
+          "description": "The Realtime API enables low-latency, bidirectional communication via WebSocket, and via WebRTC or SIP calls on OpenAI and Azure channels. Ideal for voice assistants and real-time interactive applications.",
           "label": "Realtime"
+        },
+        "realtime_translation": {
+          "description": "The Realtime Translation API turns live speech into translated speech and text over WebSocket. It is billed by audio duration. WebRTC calls and client secrets are rejected because their audio cannot be metered.",
+          "label": "Realtime Translation"
         },
         "rerank": {
           "description": "The Rerank API reorders a list of documents based on their relevance to a query. Useful for improving search results and retrieval-augmented generation (RAG) systems.",
@@ -328,6 +340,20 @@
         "label": "API Key",
         "placeholder": "Please enter your API key"
       },
+      "live_webhook": {
+        "copy_url": "Copy webhook URL",
+        "description": "Instant Connect tickets (POST /v1/live/connections) are refused until a signed OpenAI webhook reaches this gateway, because only the webhook reports the sessions they start. Other GPT-Live sessions do not need it.",
+        "heading": "GPT-Live Instant Connect (optional)",
+        "keep_secret": "Keep secret",
+        "remove_secret": "Remove secret",
+        "removing_note": "The stored secret is removed when you save. Sessions started from tickets that are still valid can then no longer be billed, so wait until they have expired.",
+        "secret_help": "The secret that OpenAI shows once when the webhook is created (whsec_...). It is stored write-only. A new secret must be confirmed by a new test event.",
+        "secret_label": "Webhook Signing Secret",
+        "secret_stored_placeholder": "A secret is stored; leave empty to keep it",
+        "url_after_create": "Create the channel first, then open it again to get its webhook URL.",
+        "url_help": "In the OpenAI project of this API key, create a webhook with this URL for the live.transport.connected event. Save its signing secret here, then send a test event from the OpenAI dashboard.",
+        "url_label": "Webhook URL"
+      },
       "loading": "Loading channel...",
       "mcp": {
         "blacklist_add": "Add",
@@ -337,7 +363,7 @@
       },
       "model_configs": {
         "format_error": "Unable to format model_configs: {{error}}",
-        "help": "Unified per-model settings. Fields: ratio (input pricing multiplier), completion_ratio (output multiplier), max_tokens (limit). Comments (// and /* */) and trailing commas are allowed.",
+        "help": "Unified per-model settings. Fields: ratio (input pricing multiplier), completion_ratio (output multiplier), max_tokens (limit), cache_write_5m_ratio, cache_write_1h_ratio and cache_write_12h_ratio (cache write prices), service_tiers (multipliers of processing tiers such as priority, flex, ultrafast or speed:fast). Comments (// and /* */) and trailing commas are allowed.",
         "invalid": "Invalid model configs format",
         "invalid_short": "✗ Invalid Config",
         "label": "Model Configs (JSON)",
@@ -549,6 +575,11 @@
         "invalid_json_title": "Invalid JSON",
         "mapping_keys_not_supported": "These mapping keys are not in Supported Models, so requests to these aliases will be rejected: {{models}}",
         "mapping_targets_not_recognized": "These mapping targets are not recognized as models for this channel: {{entries}}",
+        "model_configs_field_boolean": "Model \"{{model}}\": {{field}} must be true or false",
+        "model_configs_field_non_negative": "Model \"{{model}}\": {{field}} must be a non-negative number",
+        "model_configs_field_object": "Model \"{{model}}\": {{field}} must be an object",
+        "model_configs_field_positive": "Model \"{{model}}\": {{field}} must be a positive number",
+        "model_configs_field_time": "Model \"{{model}}\": {{field}} must be a time such as 2027-03-01T08:00:00Z",
         "model_configs_message": "Model Configs are invalid.",
         "model_configs_title": "Invalid configs",
         "model_configs_unrecognized_keys": "Model \"{{model}}\" has no recognized configuration keys (unknown: {{keys}})",

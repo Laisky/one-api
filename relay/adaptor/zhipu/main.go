@@ -17,6 +17,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/helper"
 	commonsse "github.com/Laisky/one-api/common/sse"
+	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/constant"
@@ -145,150 +146,86 @@ func streamMetaResponseZhipu2OpenAI(zhipuResponse *StreamMetaResponse) (*openai.
 	return &response, &zhipuResponse.Usage
 }
 
+// StreamHandler converts a stream of the legacy v3 API to Chat Completions chunks. The text
+// comes in "data:" lines, which are not JSON, and the usage in the final "meta:" line.
+// Parameters: c is the request context and resp the provider stream. Returns: a relay error
+// or nil, and the usage to charge, nil when the stream stopped before its end.
 func StreamHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
-	var usage *model.Usage
 	lg := gmw.GetLogger(c)
+	var usage *model.Usage
 	lineReader := commonsse.NewLineReader(resp.Body, commonsse.DefaultLineBufferSize)
-
 	common.SetEventStreamHeaders(c)
 
-	var streamErr error
-	providerEnded := false
+	var readErr error
+	ended := false
 	for {
 		line, err := lineReader.Next()
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
+			if !errors.Is(err, io.EOF) {
+				readErr = err
 			}
-
-			streamErr = err
 			break
 		}
-
+		text := line.Text()
 		if line.Oversized {
-			payloadBytes, err := io.ReadAll(line.Large)
+			payload, err := io.ReadAll(line.Large)
 			if err != nil {
-				streamErr = err
+				readErr = err
 				break
 			}
-			response := streamResponseZhipu2OpenAI(string(payloadBytes))
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("error marshalling oversized stream response", zap.Error(err))
-			}
-			continue
+			text = "data:" + string(payload)
 		}
 
-		lineText := line.Text()
-		if len(lineText) < 5 {
-			continue
-		}
-		if strings.HasPrefix(lineText, "data:") {
-			response := streamResponseZhipu2OpenAI(lineText[5:])
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("error marshalling stream response", zap.Error(err))
-			}
-		} else if strings.HasPrefix(lineText, "meta:") {
-			metaSegment := lineText[5:]
-			var zhipuResponse StreamMetaResponse
-			if err := json.Unmarshal([]byte(metaSegment), &zhipuResponse); err != nil {
+		var chunk *openai.ChatCompletionsStreamResponse
+		if answer, isData := strings.CutPrefix(text, "data:"); isData {
+			chunk = streamResponseZhipu2OpenAI(answer)
+		} else if last, isMeta := strings.CutPrefix(text, "meta:"); isMeta {
+			var event StreamMetaResponse
+			if err := json.Unmarshal([]byte(last), &event); err != nil {
 				lg.Error("error unmarshalling stream response", zap.Error(err))
 				continue
 			}
-			providerEnded = true
-			response, zhipuUsage := streamMetaResponseZhipu2OpenAI(&zhipuResponse)
-			if err := openai_compatible.RenderStreamChunkWithBridge(c, response); err != nil {
-				lg.Error("error marshalling stream response", zap.Error(err))
-			}
-			usage = zhipuUsage
+			ended = true
+			chunk, usage = streamMetaResponseZhipu2OpenAI(&event)
+		} else {
+			continue
 		}
+		chunk.Model = openai_compatible.ResponseModelName(c, chunk.Model)
+		nativeapi.RenderChunk(c, chunk)
 	}
-
-	if streamErr != nil {
-		lg.Error("error reading stream", zap.Error(streamErr))
+	if failed := nativeapi.EndStream(c, resp, readErr, ended, usage); failed != nil {
+		return failed, nil
 	}
-	// A read error or EOF before the provider's end event is an interruption;
-	// report it so a Claude client never sees the stream as complete.
-	if streamErr != nil || !providerEnded {
-		openai_compatible.MarkStreamInterrupted(c)
-	}
-
-	openai_compatible.FinalizeStreamWithBridge(c, usage)
-
-	err := resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-
 	return nil, usage
 }
 
+// Handler converts a buffered answer of the legacy v3 API to a chat completion. Parameters:
+// c is the request context and resp the provider answer. Returns: any error, and the usage
+// to charge, nil when the provider refused the request or its answer was lost.
 func Handler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var zhipuResponse Response
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = json.Unmarshal(responseBody, &zhipuResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeapi.ReadJSON(resp, &zhipuResponse); failed != nil {
+		return failed, nil
 	}
 	if !zhipuResponse.Success {
-		return &model.ErrorWithStatusCode{
-			Error: model.Error{
-				Message:  zhipuResponse.Msg,
-				Type:     model.ErrorTypeZhipu,
-				Param:    "",
-				Code:     zhipuResponse.Code,
-				RawError: errors.New(zhipuResponse.Msg),
-			},
-			StatusCode: resp.StatusCode,
-		}, nil
+		return model.NewUpstreamError(resp.StatusCode, zhipuResponse.Msg, model.ErrorTypeZhipu, zhipuResponse.Code), nil
 	}
 	fullTextResponse := responseZhipu2OpenAI(&zhipuResponse)
-	fullTextResponse.Model = "chatglm"
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	fullTextResponse.Model = openai_compatible.ResponseModelName(c, "chatglm")
+	openai.CompleteAnswerUsage(c, fullTextResponse)
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
+// EmbeddingsHandler converts an embedding answer. Parameters: c is the request context and
+// resp the provider answer. Returns: any error, and the usage to charge, nil when the
+// answer was lost.
 func EmbeddingsHandler(c *gin.Context, resp *http.Response) (*model.ErrorWithStatusCode, *model.Usage) {
 	var zhipuResponse EmbeddingResponse
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return openai.ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = resp.Body.Close()
-	if err != nil {
-		return openai.ErrorWrapper(err, "close_response_body_failed", http.StatusInternalServerError), nil
-	}
-	err = json.Unmarshal(responseBody, &zhipuResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "unmarshal_response_body_failed", http.StatusInternalServerError), nil
+	if failed := nativeapi.ReadJSON(resp, &zhipuResponse); failed != nil {
+		return failed, nil
 	}
 	fullTextResponse := embeddingResponseZhipu2OpenAI(&zhipuResponse)
-	jsonResponse, err := json.Marshal(fullTextResponse)
-	if err != nil {
-		return openai.ErrorWrapper(err, "marshal_response_body_failed", http.StatusInternalServerError), nil
-	}
-	c.Writer.Header().Set("Content-Type", "application/json")
-	c.Writer.WriteHeader(resp.StatusCode)
-	_, err = c.Writer.Write(jsonResponse)
-	if err != nil {
-		return openai.ErrorWrapper(errors.WithStack(err), "write_response_body_failed", http.StatusInternalServerError), &fullTextResponse.Usage
-	}
-	return nil, &fullTextResponse.Usage
+	return nativeapi.WriteJSON(c, resp.StatusCode, fullTextResponse), &fullTextResponse.Usage
 }
 
 func isOCRModel(modelName string) bool {

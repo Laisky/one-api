@@ -172,8 +172,9 @@ func TestConservativeRefund_DBAccounting_ConcurrentMix(t *testing.T) {
 	// pool-recycling race is covered separately by the *_ConcurrentPoolRecycling tests.
 	sqlDB, err := model.DB.DB()
 	require.NoError(t, err)
+	previousMaxOpen := sqlDB.Stats().MaxOpenConnections
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { sqlDB.SetMaxOpenConns(config.SQLMaxOpenConns) })
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(previousMaxOpen) })
 
 	// Deduct all pre-consumes serially (the deduction itself is not under test).
 	for i := 0; i < total; i++ {

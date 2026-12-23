@@ -34,8 +34,19 @@ const (
 	AsyncVideos
 	// MuAsyncVideos is MuAPI's native submit/poll capability, not legacy Videos.
 	MuAsyncVideos
+	// Live is for GPT-Live sessions over /v1/live (the WebSocket transport at
+	// GET /v1/live/sessions, whose model arrives in the first session.start frame).
+	Live
+	// Decisions is for OpenAI's standalone Decisions API (POST /v1/decisions).
+	Decisions
+	// RealtimeTranslation is for OpenAI Realtime translation sessions over WebSocket
+	// (GET /v1/realtime/translations), which are billed by audio duration.
+	RealtimeTranslation
 )
 
+// String returns the stable snake_case name of a relay mode, used for logs,
+// metrics labels and billing traces. Parameters: mode is a relay mode constant.
+// Returns: the mode name, or "unknown" for an unrecognized mode.
 func String(mode int) string {
 	switch mode {
 	case ChatCompletions:
@@ -80,6 +91,12 @@ func String(mode int) string {
 		return "async_videos"
 	case MuAsyncVideos:
 		return "mu_async_videos"
+	case Live:
+		return "live"
+	case Decisions:
+		return "decisions"
+	case RealtimeTranslation:
+		return "realtime_translation"
 	default:
 		return "unknown"
 	}

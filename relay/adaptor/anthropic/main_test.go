@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -909,7 +908,7 @@ func TestConvertRequest_ThinkingBlocksConversion(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	// Create a proper test context with a request
 	req := httptest.NewRequest("POST", "/v1/chat/completions?thinking=true", nil)
@@ -984,12 +983,11 @@ func TestConvertRequest_ThinkingBlocksConversion(t *testing.T) {
 	}
 
 	// Pre-cache a signature to ensure thinking block is created (not fallback)
-	tokenIDStr := getTokenIDFromRequest(12345)
 	conversationID := generateConversationID(openaiRequest.Messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
 	testSignature := "test_signature_123"
 
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	claudeRequest, err := ConvertRequest(c, openaiRequest)
 	require.NoError(t, err)
@@ -1047,7 +1045,7 @@ func TestConvertRequest_ThinkingBlocksWithComplexContent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	// Create a proper test context with a request
 	req := httptest.NewRequest("POST", "/v1/chat/completions?thinking=true", nil)
@@ -1126,12 +1124,11 @@ func TestConvertRequest_ThinkingBlocksWithComplexContent(t *testing.T) {
 	}
 
 	// Pre-cache a signature to ensure thinking block is created (not fallback)
-	tokenIDStr := getTokenIDFromRequest(12345)
 	conversationID := generateConversationID(openaiRequest.Messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
 	testSignature := "test_signature_123"
 
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	claudeRequest, err := ConvertRequest(c, openaiRequest)
 	require.NoError(t, err)
@@ -1251,7 +1248,7 @@ func TestConvertRequest_BugScenario_FullWorkflow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	// Create a test context with thinking parameter
 	req := httptest.NewRequest("POST", "/v1/chat/completions?thinking=true", nil)
@@ -1304,12 +1301,11 @@ func TestConvertRequest_BugScenario_FullWorkflow(t *testing.T) {
 	}
 
 	// Pre-cache a signature to ensure thinking block is created (not fallback)
-	tokenIDStr := getTokenIDFromRequest(12345)
 	conversationID := generateConversationID(firstRequest.Messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
 	testSignature := "test_signature_123"
 
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	// First request should work (this was working in the bug report)
 	claudeRequest1, err := ConvertRequest(c, firstRequest)
@@ -1384,10 +1380,10 @@ func TestConvertRequest_BugScenario_FullWorkflow(t *testing.T) {
 
 	// Pre-cache a signature for the second request too
 	conversationID2 := generateConversationID(secondRequest.Messages)
-	cacheKey2 := generateSignatureKey(tokenIDStr, conversationID2, 1, 0) // messageIndex=1 for assistant message
+	cacheKey2 := signatureKey(12345, conversationID2, 1, 0) // messageIndex=1 for assistant message
 	testSignature2 := "test_signature_456"
 
-	GetSignatureCache().Store(cacheKey2, testSignature2)
+	signatureCache.SetDefault(cacheKey2, testSignature2)
 
 	// Second request should now work (this was failing before the fix)
 	claudeRequest2, err := ConvertRequest(c, secondRequest)
@@ -1504,200 +1500,4 @@ func TestConvertClaudeRequest_DirectPassthrough(t *testing.T) {
 	// The result should be the original request (though it won't be used for marshaling)
 	// Since the interface returns any, we just verify it's not nil and the flags are set correctly
 	assert.NotNil(t, result, "result should not be nil")
-}
-
-func TestConvertClaudeRequest_ClearsTopPWhenTemperatureProvided(t *testing.T) {
-	c := newThinkingContext(t, "/v1/messages")
-
-	claudeRequest := model.ClaudeRequest{
-		Model:       "claude-3.5-sonnet",
-		MaxTokens:   2048,
-		Messages:    []model.ClaudeMessage{{Role: "user", Content: "hello"}},
-		Temperature: float64Ptr(0.6),
-		TopP:        float64Ptr(0.5),
-	}
-
-	converted, err := ConvertClaudeRequest(c, claudeRequest)
-	require.NoError(t, err)
-	require.NotNil(t, converted)
-
-	assert.NotNil(t, converted.Temperature, "temperature should be preserved")
-	assert.Nil(t, converted.TopP, "top_p should be cleared when temperature is provided")
-}
-
-func TestConvertClaudeRequest_ClaudeOpus47StripsSamplingAndRewritesThinking(t *testing.T) {
-	c := newThinkingContext(t, "/v1/messages")
-
-	claudeRequest := model.ClaudeRequest{
-		Model:     "claude-opus-4-7",
-		MaxTokens: 8192,
-		Messages:  []model.ClaudeMessage{{Role: "user", Content: "hello"}},
-		Thinking: &model.Thinking{
-			Type:         "enabled",
-			BudgetTokens: model.IntPtr(4096),
-		},
-		Temperature: float64Ptr(0.6),
-		TopP:        float64Ptr(0.5),
-		TopK:        intPtr(16),
-	}
-
-	converted, err := ConvertClaudeRequest(c, claudeRequest)
-	require.NoError(t, err)
-	require.NotNil(t, converted)
-	require.NotNil(t, converted.Thinking)
-
-	assert.Nil(t, converted.Temperature, "temperature should be stripped for Claude Opus 4.7")
-	assert.Nil(t, converted.TopP, "top_p should be stripped for Claude Opus 4.7")
-	assert.Nil(t, converted.TopK, "top_k should be stripped for Claude Opus 4.7")
-	assert.Equal(t, "adaptive", converted.Thinking.Type)
-	assert.Nil(t, converted.Thinking.BudgetTokens, "budget_tokens should be stripped for Claude Opus 4.7")
-}
-
-func TestConvertClaudeRequest_PreservesThinkingAndSignature(t *testing.T) {
-	t.Parallel()
-	c := newThinkingContext(t, "/v1/messages")
-
-	signature := "ErQCCkYICxgCKkAshzhbP3C4+/base64=="
-	thinkingText := "I need to think about <html> & special chars"
-
-	claudeRequest := model.ClaudeRequest{
-		Model:     "claude-opus-4-6",
-		MaxTokens: 8192,
-		Messages: []model.ClaudeMessage{
-			{Role: "user", Content: "Hello"},
-			{
-				Role: "assistant",
-				Content: []any{
-					map[string]any{
-						"type":      "thinking",
-						"thinking":  thinkingText,
-						"signature": signature,
-					},
-					map[string]any{
-						"type": "text",
-						"text": "Hi there!",
-					},
-				},
-			},
-			{Role: "user", Content: "Follow up"},
-		},
-	}
-
-	converted, err := ConvertClaudeRequest(c, claudeRequest)
-	require.NoError(t, err)
-	require.NotNil(t, converted)
-
-	// Message 1 (index 1) is the assistant message with thinking block
-	assistantMsg := converted.Messages[1]
-	require.Len(t, assistantMsg.Content, 2)
-
-	// First content block should be thinking with signature preserved
-	thinkingBlock := assistantMsg.Content[0]
-	assert.Equal(t, "thinking", thinkingBlock.Type)
-	require.NotNil(t, thinkingBlock.Thinking)
-	assert.Equal(t, thinkingText, *thinkingBlock.Thinking)
-	require.NotNil(t, thinkingBlock.Signature)
-	assert.Equal(t, signature, *thinkingBlock.Signature)
-
-	// Second content block should be text
-	textBlock := assistantMsg.Content[1]
-	assert.Equal(t, "text", textBlock.Type)
-	assert.Equal(t, "Hi there!", textBlock.Text)
-}
-
-func TestConvertClaudeRequest_PreservesToolUseFields(t *testing.T) {
-	t.Parallel()
-	c := newThinkingContext(t, "/v1/messages")
-
-	claudeRequest := model.ClaudeRequest{
-		Model:     "claude-opus-4-6",
-		MaxTokens: 1024,
-		Messages: []model.ClaudeMessage{
-			{
-				Role: "assistant",
-				Content: []any{
-					map[string]any{
-						"type":  "tool_use",
-						"id":    "toolu_123",
-						"name":  "get_weather",
-						"input": map[string]any{"location": "NYC"},
-					},
-				},
-			},
-			{
-				Role: "user",
-				Content: []any{
-					map[string]any{
-						"type":        "tool_result",
-						"tool_use_id": "toolu_123",
-						"content":     "Sunny, 72°F",
-					},
-				},
-			},
-		},
-	}
-
-	converted, err := ConvertClaudeRequest(c, claudeRequest)
-	require.NoError(t, err)
-
-	// Assistant message with tool_use
-	toolUseBlock := converted.Messages[0].Content[0]
-	assert.Equal(t, "tool_use", toolUseBlock.Type)
-	assert.Equal(t, "toolu_123", toolUseBlock.Id)
-	assert.Equal(t, "get_weather", toolUseBlock.Name)
-	assert.NotNil(t, toolUseBlock.Input)
-
-	// User message with tool_result
-	toolResultBlock := converted.Messages[1].Content[0]
-	assert.Equal(t, "tool_result", toolResultBlock.Type)
-	assert.Equal(t, "toolu_123", toolResultBlock.ToolUseId)
-	assert.Equal(t, "Sunny, 72°F", toolResultBlock.Content)
-}
-
-func TestConvertClaudeRequest_PreservesMultipleThinkingSignatures(t *testing.T) {
-	t.Parallel()
-	c := newThinkingContext(t, "/v1/messages")
-
-	claudeRequest := model.ClaudeRequest{
-		Model:     "claude-opus-4-6",
-		MaxTokens: 8192,
-		Messages: []model.ClaudeMessage{
-			{Role: "user", Content: "Q1"},
-			{
-				Role: "assistant",
-				Content: []any{
-					map[string]any{"type": "thinking", "thinking": "thought1", "signature": "sig1=="},
-					map[string]any{"type": "text", "text": "A1"},
-				},
-			},
-			{Role: "user", Content: "Q2"},
-			{
-				Role: "assistant",
-				Content: []any{
-					map[string]any{"type": "thinking", "thinking": "thought2", "signature": "sig2=="},
-					map[string]any{"type": "text", "text": "A2"},
-					map[string]any{"type": "tool_use", "id": "t1", "name": "fn", "input": map[string]any{}},
-				},
-			},
-		},
-	}
-
-	converted, err := ConvertClaudeRequest(c, claudeRequest)
-	require.NoError(t, err)
-
-	// First assistant (index 1): thinking + text
-	msg1 := converted.Messages[1]
-	require.Len(t, msg1.Content, 2)
-	assert.Equal(t, "thinking", msg1.Content[0].Type)
-	require.NotNil(t, msg1.Content[0].Signature)
-	assert.Equal(t, "sig1==", *msg1.Content[0].Signature)
-
-	// Second assistant (index 3): thinking + text + tool_use
-	msg3 := converted.Messages[3]
-	require.Len(t, msg3.Content, 3)
-	assert.Equal(t, "thinking", msg3.Content[0].Type)
-	require.NotNil(t, msg3.Content[0].Signature)
-	assert.Equal(t, "sig2==", *msg3.Content[0].Signature)
-	assert.Equal(t, "tool_use", msg3.Content[2].Type)
-	assert.Equal(t, "t1", msg3.Content[2].Id)
 }

@@ -104,6 +104,7 @@ The original author stopped maintaining the project, leaving critical PRs and ne
       - [Support gpt-image family for image generation \& edits](#support-gpt-image-family-for-image-generation--edits)
       - [Support o3-mini \& o3 \& o4-mini \& gpt-4.1 \& o3-pro \& reasoning content](#support-o3-mini--o3--o4-mini--gpt-41--o3-pro--reasoning-content)
       - [Support OpenAI Response API](#support-openai-response-api)
+      - [Support gpt-6 family](#support-gpt-6-family)
       - [Support gpt-5 family](#support-gpt-5-family)
       - [Support o3-deep-research \& o4-mini-deep-research](#support-o3-deep-research--o4-mini-deep-research)
       - [Support Codex Cli](#support-codex-cli)
@@ -123,6 +124,7 @@ The original author stopped maintaining the project, leaving critical PRs and ne
       - [Support GCP Vertex gloabl region and gemini-2.5-pro-preview-06-05](#support-gcp-vertex-gloabl-region-and-gemini-25-pro-preview-06-05)
       - [Support gemini-2.5-flash-image-preview \& imagen-4 series](#support-gemini-25-flash-image-preview--imagen-4-series)
       - [Support gemini-3 family](#support-gemini-3-family)
+      - [Support Gemini speech](#support-gemini-speech)
       - [Support Gemini Live (native WebSocket)](#support-gemini-live-native-websocket)
       - [Deprecated Models](#deprecated-models-1)
     - [OpenCode Support](#opencode-support)
@@ -1028,7 +1030,7 @@ Response:
 
 #### Support OpenAI Response API
 
-Also support websocket for OpenAI Response API.
+Also support websocket for OpenAI Response API. OpenAI's SDKs work without changes: the model may come from the first `response.create` event or from `?model=`. See [Responses WebSocket](docs/manuals/api_references.md#responses-websocket).
 
 ```sh
 curl --location 'https://oneapi.laisky.com/v1/responses' \
@@ -1071,21 +1073,56 @@ Response:
 }
 ```
 
+#### Support gpt-6 family
+
+- **GPT-6.3**: gpt-6.3-astra
+- **GPT-6.2**: gpt-6.2-astra / gpt-6.2-sol / gpt-6.2-cyber (Daybreak Red trusted access, Responses API only)
+- **GPT-6.1**: gpt-6.1-sol / gpt-6.1-terra
+- **GPT-6**: gpt-6-astra / gpt-6-sol / gpt-6-luna / gpt-6-cyber (Daybreak Red trusted access)
+- **GPT-6 for Healthcare** (separate approval, Responses API only): gpt-6.3-astra-healthcare / gpt-6.2-astra-healthcare / gpt-6.2-sol-healthcare / gpt-6.1-sol-healthcare / gpt-6.1-terra-healthcare / gpt-6-astra-healthcare / gpt-6-luna-healthcare
+- **GPT-6 for Law** (separate approval, Responses API only): gpt-6.3-astra-law / gpt-6.2-astra-law / gpt-6-astra-law
+- **Life sciences** (trusted access, Responses API only): gpt-6-rosalind / gpt-rosalind-research / gpt-rosalind-discovery
+
+GPT-6 tool calling uses the Responses API; one-api converts Chat Completions and Claude Messages requests automatically. gpt-6.3-astra also accepts audio input, billed at 20 input tokens per second, and persistent reasoning.
+
+`service_tier` works on Chat Completions, Responses and the Responses WebSocket for every OpenAI model: each tier OpenAI sells for the model (`fast`/`priority`, `flex`, `ultrafast`) is reserved at that tier's price and billed at the tier OpenAI reports, `auto` is reserved at the most expensive one, and a tier without a price is refused. Third-party OpenAI-compatible channels receive the tier unchanged and are billed as described in [billing.md](docs/manuals/billing.md#processing-tiers-and-regional-endpoints). Regional endpoints (such as `https://eu.api.openai.com`) include OpenAI's 10% surcharge on every price, and 12-hour prompt-cache writes are billed at their own rate.
+
+`POST /v1/decisions` passes OpenAI's Decisions API through unchanged for gpt-6-luna on native OpenAI channels. It bills input tokens only; output tokens are free.
+
 #### Support gpt-5 family
 
 - **GPT-5.6** — Sol / Terra / Luna tiers (`gpt-5.6` aliases to `gpt-5.6-sol`; adds the new `max` reasoning effort): gpt-5.6 / gpt-5.6-sol / gpt-5.6-terra / gpt-5.6-luna
-- **GPT-5.5**: gpt-5.5 / gpt-5.5-pro / gpt-5.5-2026-04-23
+- **GPT-5.5**: gpt-5.5 / gpt-5.5-pro / gpt-5.5-2026-04-23 / gpt-5.5-cyber-preview (trusted access, retires 2027-02-01)
 - **GPT-5.4**: gpt-5.4 / gpt-5.4-2026-03-05 / gpt-5.4-mini / gpt-5.4-nano / gpt-5.4-pro
 - **GPT-5.3**: gpt-5.3-codex / ~~gpt-5.3-chat-latest~~ (retires 2026-08-10)
 - **GPT-5.2**: gpt-5.2 / gpt-5.2-2025-12-11 / gpt-5.2-pro / gpt-5.2-pro-2025-12-11 / ~~gpt-5.2-codex~~ (retires 2026-07-23)
 - **GPT-5.1**: gpt-5.1 / gpt-5.1-2025-11-13 / gpt-5.1-codex / gpt-5.1-codex-mini / gpt-5.1-codex-max / ~~gpt-5.1-chat-latest~~ (retires 2026-07-23)
 - **GPT-5**: gpt-5 / gpt-5-2025-08-07 / gpt-5-mini / gpt-5-mini-2025-08-07 / gpt-5-nano / gpt-5-nano-2025-08-07 / gpt-5-pro / gpt-5-pro-2025-10-06 / ~~gpt-5-chat-latest~~ / ~~gpt-5-codex~~ (retire 2026-07-23)
 - **ChatGPT alias**: chat-latest — rolling alias to the latest Instant model used in ChatGPT
+- **Transcription with speakers**: gpt-4o-transcribe-diarize
+- **Text to speech** (retires 2027-01-06): gpt-4o-mini-tts / gpt-4o-mini-tts-2025-12-15 / gpt-4o-mini-tts-2025-03-20 / tts-1 / tts-1-hd
+- **Moderation**: omni-moderation-latest / omni-moderation-csam-latest (separate approval)
 
 ##### Realtime models
 
-- gpt-realtime-2.1 / gpt-realtime-2.1-mini / gpt-realtime-2 / gpt-realtime-1.5 / gpt-realtime (alias) / gpt-realtime-mini / gpt-realtime-translate / gpt-realtime-whisper
+- gpt-realtime-2.1 / gpt-realtime-2.1-mini / gpt-realtime-2 (retires 2027-06-01) / gpt-realtime-1.5 / gpt-realtime (alias) / gpt-realtime-mini / gpt-realtime-translate / gpt-realtime-whisper
 - ~~gpt-4o-realtime-preview~~ / ~~gpt-4o-realtime-preview-2025-06-03~~ / ~~gpt-4o-mini-realtime-preview~~ / ~~gpt-4o-mini-realtime-preview-2024-12-17~~ (GPT-4o realtime previews retired upstream 2026-05-07)
+- Speech translation (`gpt-realtime-translate`) runs over WebSocket at `/v1/realtime/translations`, and streaming transcription (`gpt-realtime-whisper`) at `/v1/realtime?intent=transcription`. Both are funded ahead and billed by audio duration. OpenAI reports no usage for translation, so its charge is an estimate: the longer of source and translated audio. WebRTC calls and client secrets for translation are refused because they cannot be metered.
+- **Calls over WebRTC and SIP** (OpenAI and Azure channels): `POST /v1/realtime/calls` takes the browser's SDP offer and returns the answer; `POST /v1/realtime/calls/{id}/accept`, `/reject`, `/refer` and `/hangup` control phone calls, and `GET /v1/realtime?call_id=` connects your own server to a running call. The gateway connects to every call before anyone can speak, meters it from the provider's reports, hangs it up when the quota ends and settles it even after a crash. Ephemeral keys (`/v1/realtime/client_secrets`, `/sessions`) are refused, because calls started with them cannot be metered.
+- A realtime session that breaks off is charged one labelled estimate for each response that was requested but never acknowledged. Refused requests and orderly closes are free.
+
+##### GPT-Live
+
+- gpt-live-1.2 / gpt-live-1.1 / ~~gpt-live-1~~ (retires 2027-06-01; use gpt-live-1.1)
+- **WebSocket** — `GET /v1/live/sessions` with the one-api key; send `session.start` as the first frame (no query parameters are needed; the channel is selected from `session.model`).
+- **WebRTC** — your server calls `POST /v1/live/sessions` with `{"session":{...},"transport":{"type":"webrtc","sdp":"<offer>"}}` and returns the SDP answer to the browser. one-api locks the browser data channel to events that cannot change what is billed; send `session.update` through your own sideband instead.
+- **Instant Connect** — `POST /v1/live/connections` issues a ticket that lets a browser start a WebRTC session without another request to one-api. It needs a channel whose OpenAI webhook is configured and verified, because the webhook is what starts the metering; see [channels.md](docs/manuals/channels.md).
+- **Phone calls (SIP)** — `POST /v1/live/sessions` with `transport.type: "sip"` places a call. Answer or decline a call that your OpenAI webhook announced with `POST /v1/live/sessions/{id}/accept` or `/reject`; transfer or end it with `/refer` or `/hangup`.
+- **Existing sessions** — `GET /v1/live/sessions/{id}/attach` opens your own sideband, `GET` (WebSocket) or `POST` (WebRTC) `/fork` continues an ended session as a new, separately billed one, and `GET /v1/live/sessions/{id}/content` downloads its recording. Only the user who started a session can reach it, and another API key of that user needs permission for the session's model.
+- **Limits** — a session is funded about one minute ahead, and one with delegated Responses also holds the price of the next backend call. It is closed when the quota runs out or after 2 hours; a WebRTC or SIP session is closed through OpenAI's sideband, so while that is unreachable it can run on, and its time is still charged. Active WebRTC and SIP sessions survive a gateway restart; WebSocket sessions are closed and settled.
+- **Session time** is billed per second from OpenAI's usage reports: $0.05/min active, $0.02/min standby. A gpt-live-1.2 WebRTC session whose SDP answer accepts video adds $0.02/min to every active second (an upper bound, because OpenAI reports no video duration).
+- **Delegated Responses** are billed at the backend model's own token, service-tier and hosted-tool prices, and Decisions at gpt-6-luna input prices. Settings without a price on the channel are refused. A session keeps the prices it started with, even when its channel is edited or deleted meanwhile.
+- **Unobserved usage** is charged as a labelled estimate, never dropped: the input of the backend warm-up that OpenAI runs before the first delegated response, elapsed time when the final report is missing, the largest possible call when a backend receipt is missing, and assumed backend calls, tool uses and Decisions for the time in which the connection to OpenAI was lost for more than 3 seconds. The longest possible call is charged when OpenAI's answer to an outbound SIP call was lost, or when the channel of a running session was deleted.
 
 #### Support o3-deep-research & o4-mini-deep-research
 
@@ -1304,7 +1341,16 @@ To use it:
 
 ![](https://s3.laisky.com/uploads/2025/09/claude-sonnet-4-5.png)
 
-~~claude-opus-4-0~~ (retired 2026-06-15) / ~~claude-opus-4-1~~ (retires 2026-08-05) / claude-opus-4-5 / claude-opus-4-6 / claude-opus-4-7 / claude-opus-4-8 / claude-opus-5 / ~~claude-sonnet-4-0~~ (retired 2026-06-15) / claude-sonnet-4-5 / claude-sonnet-4-6 / claude-sonnet-5 / claude-haiku-4-5
+~~claude-opus-4-0~~ (retired 2026-06-15) / ~~claude-opus-4-1~~ (retires 2026-08-05) / claude-opus-4-5 (retires 2027-01-22) / claude-opus-4-6 / claude-opus-4-7 / claude-opus-4-8 / ~~claude-sonnet-4-0~~ (retired 2026-06-15) / ~~claude-sonnet-4-5~~ (retired on the Claude API 2026-11-30) / claude-sonnet-4-6 / claude-haiku-4-5
+
+Claude 5.x: claude-opus-5 / claude-opus-5-5 / claude-opus-5-6 / claude-sonnet-5 / claude-sonnet-5-5 / claude-sonnet-5-6 / claude-haiku-5-5 / claude-fable-5 / claude-fable-5-1 / claude-fable-5-2 / claude-mythos-5 / claude-mythos-5-1 / claude-mythos-5-2
+
+Price-changing Claude options are billed from Anthropic's receipt in the Messages, Chat and Responses formats:
+
+- **Fast mode** (`speed: "fast"`, 2x): claude-opus-5 / claude-opus-5-5 / claude-fable-5-2 / claude-mythos-5-2 on the Claude API, and claude-opus-5-6 / claude-fable-5-2 / claude-mythos-5-2 on Vertex AI. On Azure AI Foundry, deploy the matching `-fast` model instead. Other combinations are refused with HTTP 400 before dispatch.
+- **US-only inference** (`inference_geo: "us"`, 1.1x): Claude 4.6 and later on the Claude API.
+- **Regional endpoints** (1.1x, AWS GovCloud 1.2x): Claude 4.5 and later on Vertex AI and Bedrock, from the channel's region or inference profile. A price override that already includes this surcharge must drop it.
+- **Fallbacks and the advisor tool** (Messages on the Claude API): every attempt is billed at the price of the model that ran it.
 
 ### Google (Gemini & Vertex) Features
 
@@ -1328,12 +1374,20 @@ To use it:
 
 Support gemini-3.1-pro-preview / gemini-3.1-pro-preview-customtools / ~~gemini-3-pro-preview~~ (retired 2026-03-09) / ~~gemini-3-pro-image-preview~~ (retired 2026-06-25) / gemini-3-flash-preview / ~~gemini-3.1-flash-image-preview~~ (retired 2026-06-25) / ~~gemini-3.1-flash-lite-preview~~ (retired 2026-05-25)
 
+#### Support Gemini speech
+
+Text to speech on `/v1/audio/speech` ([details](relay/adaptor/gemini/tts/README.md)):
+
+- Gemini Developer API: gemini-3.8-flash-tts / gemini-3.8-flash-lite-tts / gemini-3.1-flash-tts-preview / gemini-2.5-flash-preview-tts / gemini-2.5-pro-preview-tts
+- Vertex AI: gemini-3.8-flash-tts / gemini-3.8-flash-lite-tts / gemini-3.1-flash-tts-preview / gemini-2.5-flash-tts / gemini-2.5-pro-tts / gemini-2.5-flash-lite-preview-tts
+
 #### Support Gemini Live (native WebSocket)
 
 Native Live sessions on `/v1/realtime`, billed per modality from provider receipts ([docs/gemini-live.md](docs/gemini-live.md)):
 
-- Gemini Developer API: gemini-3.8-live / gemini-3.8-live-extended-thinking / gemini-3.1-flash-live-preview / gemini-3.5-live-translate-preview / gemini-3.5-transcribe-live
-- Vertex AI: gemini-3.8-live / gemini-live-2.5-flash-native-audio (retires 2026-12-13) / gemini-3.5-live-translate-preview / gemini-3.5-transcribe-live
+- Gemini Developer API: gemini-live-1 / gemini-4-live / gemini-4-live-translate / gemini-transcribe-live-1 / gemini-3.8-live / gemini-3.8-live-extended-thinking / gemini-3.1-flash-live-preview / gemini-3.5-live-translate-preview / gemini-3.5-transcribe-live
+- Vertex AI: gemini-3.8-live / ~~gemini-live-2.5-flash-native-audio~~ (retired 2026-12-13) / gemini-3.5-live-translate-preview / gemini-3.5-transcribe-live / gemini-transcribe-live-1
+- Session resumption, and Google's built-in tools (Search, Maps, code execution, URL context), which the channel's tool settings allow and price
 
 #### Deprecated Models
 

@@ -35,6 +35,8 @@ type clientPromptCacheControls struct {
 	// invalidBreakpoints distinguishes an invalid client marker from a valid one
 	// that the provider's request format cannot represent.
 	invalidBreakpoints bool
+	// extendedBreakpoints reports a breakpoint with the 12-hour lifetime.
+	extendedBreakpoints bool
 }
 
 // loadClientPromptCacheControls decodes the original client body's root
@@ -65,51 +67,53 @@ func loadClientPromptCacheControls(c *gin.Context) (clientPromptCacheControls, e
 			}
 		}
 		if controls.present {
-			count, countErr := promptCacheBreakpointCount(root)
-			controls.breakpoints, controls.invalidBreakpoints = count, countErr != nil
+			markers, markersErr := promptCacheBreakpoints(root)
+			controls.breakpoints, controls.invalidBreakpoints = markers.Breakpoints, markersErr != nil
+			controls.extendedBreakpoints = markers.Extended
 		}
 	}
 	c.Set(clientPromptCacheOptionsCtxKey, controls)
 	return controls, nil
 }
 
-// promptCacheBreakpointCount counts explicit prompt_cache_breakpoint markers
+// promptCacheBreakpoints summarizes the explicit prompt_cache_breakpoint markers
 // in a Chat or Responses root through OpenAI's bounded structural scanner:
 // Chat messages plus Responses input, tools and prompt. Caller data such as
 // tool schemas and string content is never interpreted. Parameter root is not
-// modified. It returns the count or the scanner's validation error.
-func promptCacheBreakpointCount(root map[string]json.RawMessage) (int, error) {
+// modified. It returns the count and lifetime of the markers alone, or the
+// scanner's validation error.
+func promptCacheBreakpoints(root map[string]json.RawMessage) (openai.PromptCacheWriteIntent, error) {
 	probe := map[string]json.RawMessage{}
-	for _, key := range []string{"input", "tools", "prompt"} {
+	for _, key := range []string{"input", "tools", "prompt", "messages"} {
 		if value, ok := root[key]; ok {
 			probe[key] = value
 		}
 	}
-	intent, err := openai.InspectPromptCacheWriteIntentRoot(probe)
+	intent, err := promptCacheWriteIntent(probe)
 	if err != nil {
-		return 0, errors.Wrap(err, "inspect Responses cache breakpoints")
+		return openai.PromptCacheWriteIntent{}, errors.Wrap(err, "inspect cache breakpoints")
 	}
-	count := intent.Breakpoints
-	if messages, ok := root["messages"]; ok {
-		chat, err := openai.InspectPromptCacheWriteIntentRoot(map[string]json.RawMessage{"input": messages})
-		if err != nil {
-			return 0, errors.Wrap(err, "inspect Chat cache breakpoints")
-		}
-		count += chat.Breakpoints
-	}
-	return count, nil
+	return intent, nil
+}
+
+// promptCacheBreakpointCount counts the markers promptCacheBreakpoints reads.
+// Parameter root is not modified. It returns the count or the scanner's
+// validation error.
+func promptCacheBreakpointCount(root map[string]json.RawMessage) (int, error) {
+	markers, err := promptCacheBreakpoints(root)
+	return markers.Breakpoints, err
 }
 
 // scopePromptCacheOptionsRoot makes a provider root carry exactly the
 // forwardable form of the client's prompt_cache_options for one destination.
 // Parameters: root is the final provider object (mutated in place), client is
-// the client's raw value and forward reports whether the destination's
-// promptCacheContract honors the control. A destination that does not honor it
-// never receives the key. Otherwise the value is validated (an unsupported
-// mode or an unmetered lifetime such as 12h is refused as an unbillable
-// request control) and reduced to the metered mode, ttl and prewarm controls.
-// It returns whether root changed, or the refusal.
-func scopePromptCacheOptionsRoot(root map[string]json.RawMessage, client json.RawMessage, forward bool) (bool, error) {
+// the client's raw value, forward reports whether the destination's
+// promptCacheContract honors the control and extended whether it sells 12h
+// writes. A destination that does not honor it never receives the key. Otherwise
+// the value is validated (an unsupported mode or an unmetered lifetime is refused
+// as an unbillable request control) and reduced to the metered mode, ttl and
+// prewarm controls. It returns whether root changed, or the refusal.
+func scopePromptCacheOptionsRoot(root map[string]json.RawMessage, client json.RawMessage, forward, extended bool) (bool, error) {
 	changed := false
 	for key := range root {
 		if key != promptCacheOptionsRootKey && common.JSONKeyMatches(key, promptCacheOptionsRootKey) {
@@ -120,7 +124,7 @@ func scopePromptCacheOptionsRoot(root map[string]json.RawMessage, client json.Ra
 	sanitized, keep := json.RawMessage(nil), false
 	if forward {
 		var err error
-		if sanitized, keep, err = openai.SanitizePromptCacheOptions(client); err != nil {
+		if sanitized, keep, err = openai.SanitizePromptCacheOptions(client, extended); err != nil {
 			return false, errors.Wrap(err, "validate prompt_cache_options")
 		}
 	}
@@ -177,7 +181,8 @@ func applyClientPromptCacheOptions(c *gin.Context, meta *metalib.Meta, body []by
 				zap.Int("client_breakpoints", client.breakpoints))
 		}
 	}
-	changed, err := scopePromptCacheOptionsRoot(root, client.raw, forward)
+	contract := promptCacheContractFor(meta, meta.ActualModelName)
+	changed, err := scopePromptCacheOptionsRoot(root, client.raw, forward, contract.extended)
 	if err != nil {
 		return nil, errors.Wrap(err, "scope provider prompt-cache controls")
 	}
@@ -208,7 +213,8 @@ func clientPromptCacheControlsFor(c *gin.Context, meta *metalib.Meta) (clientPro
 	default:
 		return clientPromptCacheControls{}, false, nil
 	}
-	if !resolvePromptCacheContract(meta.ChannelType, meta.ActualModelName).forwardsPromptCacheOptions() {
+	contract := promptCacheContractFor(meta, meta.ActualModelName)
+	if !contract.forwardsPromptCacheOptions() {
 		return clientPromptCacheControls{}, false, nil
 	}
 	client, err := loadClientPromptCacheControls(c)
@@ -221,14 +227,17 @@ func clientPromptCacheControlsFor(c *gin.Context, meta *metalib.Meta) (clientPro
 	if client.present {
 		// An invalid control is refused on every route, exactly as native
 		// Responses refuses it, before survival of breakpoints is considered.
-		if _, _, err := openai.SanitizePromptCacheOptions(client.raw); err != nil {
+		if _, _, err := openai.SanitizePromptCacheOptions(client.raw, contract.extended); err != nil {
 			return clientPromptCacheControls{}, false, errors.Wrap(err, "validate client prompt_cache_options")
 		}
 		if client.invalidBreakpoints {
 			// The scanner can include the client's raw TTL in its error. Use
 			// a stable refusal instead of echoing arbitrary request data.
 			return clientPromptCacheControls{}, false, adaptor.UnbillableRequestControl(
-				errors.New("invalid prompt_cache_breakpoint; use an object with the default 30m TTL"))
+				errors.New("invalid prompt_cache_breakpoint; use an object with a 30m or 12h TTL"))
+		}
+		if client.extendedBreakpoints && !contract.extended {
+			return clientPromptCacheControls{}, false, errors.WithStack(openai.ErrExtendedLifetimeUnsupported())
 		}
 	}
 	return client, true, nil

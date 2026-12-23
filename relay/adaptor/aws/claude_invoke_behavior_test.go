@@ -251,3 +251,30 @@ func TestClaudeInvokeStreamFailuresDoNotComplete(t *testing.T) {
 		})
 	}
 }
+
+// TestClaudeInvokeStreamDiffersFromHTTP pins what a converted Bedrock stream does unlike
+// Claude's own API: the error event stays out of the answer, the last chunk has no usage
+// and the blocks of Claude's own tools are not hidden.
+func TestClaudeInvokeStreamDiffersFromHTTP(t *testing.T) {
+	t.Parallel()
+	run := func(events ...string) (*claudeInvokeHarness, *relaymodel.ErrorWithStatusCode) {
+		h := newClaudeInvokeHarness(t, true, claudeEventFrames(t, events...), "test-region-1")
+		h.prepareChat(t)
+		_, failure := h.adaptor.DoResponse(h.context, nil, h.meta)
+		return h, failure
+	}
+	h, failure := run(claudeInvokeStart, `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`)
+	require.NotNil(t, failure)
+	require.NotContains(t, h.recorder.Body.String(), "overloaded_error")
+
+	h, failure = run(claudeInvokeStart,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"tool_search_tool_regex","input":{}}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"weather\"}"}}`,
+		`{"type":"content_block_stop","index":0}`, claudeInvokeDelta, claudeInvokeStop)
+	require.Nil(t, failure)
+	body := h.recorder.Body.String()
+	require.Contains(t, body, `{\"query\":\"weather\"}`)
+	require.Contains(t, body, `"finish_reason":"stop"`)
+	require.NotContains(t, body, `"usage"`)
+	require.Equal(t, 1, strings.Count(body, "data: [DONE]"))
+}

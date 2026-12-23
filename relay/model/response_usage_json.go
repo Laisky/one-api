@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Laisky/one-api/common"
 )
 
 const responseUsageJSONPartLimit = 256
@@ -27,24 +29,24 @@ type responseUsageJSONDelta struct {
 }
 
 // jsonUsageKeys returns bounded index and hashed-ID aliases for one JSON content part.
-func (a *ResponseUsageAccumulator) jsonUsageKeys(root map[string]json.RawMessage) (string, string) {
+func (a *ResponseUsageAccumulator) jsonUsageKeys(root common.JSONObject) (string, string) {
 	output, _ := a.counter(root, "output_index")
 	content, _ := a.counter(root, "content_index")
 	index := "i:" + strconv.Itoa(output) + ":" + strconv.Itoa(content)
-	id := responseUsageString(root["item_id"])
+	id := responseUsageString(root.Get("item_id"))
 	if id == "" {
 		return index, ""
 	}
 	digest := sha256.Sum256([]byte(id))
 	alias := "d:" + hex.EncodeToString(digest[:]) + ":" + strconv.Itoa(content)
-	if root["output_index"] == nil {
+	if root.Get("output_index") == nil {
 		return alias, ""
 	}
 	return index, alias
 }
 
 // observeJSONText merges per-item deltas and snapshots within fixed text and identity budgets.
-func (a *ResponseUsageAccumulator) observeJSONText(root map[string]json.RawMessage, text string, snapshot bool) {
+func (a *ResponseUsageAccumulator) observeJSONText(root common.JSONObject, text string, snapshot bool) {
 	if text == "" {
 		return
 	}
@@ -141,27 +143,23 @@ func (a *ResponseUsageAccumulator) completionEvidence() (string, int) {
 }
 
 // consumeResponseBlocks supplies output/content indices and item IDs for complete JSON blocks.
-func (a *ResponseUsageAccumulator) consumeResponseBlocks(item map[string]json.RawMessage, outputIndex int, snapshot bool) {
-	var blocks []map[string]json.RawMessage
-	if json.Unmarshal(item["content"], &blocks) != nil {
-		return
-	}
-	for contentIndex, block := range blocks {
-		if responseUsageString(block["type"]) != "output_json" {
+func (a *ResponseUsageAccumulator) consumeResponseBlocks(item common.JSONObject, outputIndex int, snapshot bool) {
+	eachJSONObject(item.Get("content"), nil, func(contentIndex int, block common.JSONObject) {
+		if responseUsageString(block.Get("type")) != "output_json" {
 			a.consumeBlock(block, snapshot)
-			continue
+			return
 		}
-		fields := map[string]json.RawMessage{
-			"output_index":  json.RawMessage(strconv.Itoa(outputIndex)),
-			"content_index": json.RawMessage(strconv.Itoa(contentIndex)),
-			"item_id":       item["id"],
+		fields := common.JSONObject{
+			{Name: []byte("output_index"), Value: json.RawMessage(strconv.Itoa(outputIndex))},
+			{Name: []byte("content_index"), Value: json.RawMessage(strconv.Itoa(contentIndex))},
+			{Name: []byte("item_id"), Value: item.Get("id")},
 		}
-		text := responseUsageRawJSON(block["json"])
+		text := responseUsageRawJSON(block.Get("json"))
 		if text == "" {
-			text = responseUsageString(block["text"])
+			text = responseUsageString(block.Get("text"))
 		}
 		a.observeJSONText(fields, text, snapshot)
-	}
+	})
 }
 
 // appendJSONEvidence appends one prefix without exceeding the final tokenizer text budget.

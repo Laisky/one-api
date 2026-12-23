@@ -2,11 +2,13 @@ package openai_compatible
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -16,47 +18,77 @@ import (
 	"github.com/Laisky/one-api/common/errkind"
 	"github.com/Laisky/one-api/common/render"
 	commonsse "github.com/Laisky/one-api/common/sse"
-	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
-	"github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
 // ConvertOpenAIResponseToClaudeResponse converts an OpenAI-compatible response
-// (Chat Completions or Response API) into Claude Messages JSON http.Response.
+// (Chat Completions or Response API) into Claude Messages JSON http.Response. A body
+// without an answer (no choices, or a failed response without output) becomes the error
+// that it states, or is returned unchanged, which the controller reports as unusable.
 func ConvertOpenAIResponseToClaudeResponse(c *gin.Context, resp *http.Response) (*http.Response, *relaymodel.ErrorWithStatusCode) {
 	body, err, closeErr := readAndCloseResponseBody(c, resp)
 	if err != nil {
 		return nil, ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
 	}
 	if closeErr != nil {
-		logger := gmw.GetLogger(c)
-		logger.Debug("failed to close upstream response body after buffered conversion read", zap.Error(closeErr))
+		gmw.GetLogger(c).Debug("failed to close upstream response body after buffered conversion read", zap.Error(closeErr))
 	}
 
-	// 1) Try Response API format first
 	var responseAPIResp responseAPIResponse
-	if err := json.Unmarshal(body, &responseAPIResp); err == nil && responseAPIResp.Object == "response" {
+	if err := json.Unmarshal(body, &responseAPIResp); err == nil && responseAPIResp.Object == "response" &&
+		(len(responseAPIResp.Output) > 0 || responseAPIResp.Status != "failed") {
 		claudeResp := responseAPIResponseToClaude(c, &responseAPIResp)
 		claudeResp.Usage = PresentConvertedClaudeUsage(c, responseAPIUsageToUsage(responseAPIResp.Usage), responseAPIResp.Model)
 		return MarshalClaudeHTTPResponse(resp, claudeResp)
 	}
 
-	// 2) Fallback: Chat Completions format
-	var chatResp chatTextResponse
-	if err := json.Unmarshal(body, &chatResp); err == nil && len(chatResp.Choices) > 0 {
-		claudeResp := chatResponseToClaude(c, &chatResp)
-		claudeResp.Usage = PresentConvertedClaudeUsage(c, &chatResp.Usage, chatResp.Model)
-		return MarshalClaudeHTTPResponse(resp, claudeResp)
+	return ConvertChatBodyToClaudeResponse(c, resp, body)
+}
+
+// ConvertChatBodyToClaudeResponse is ConvertOpenAIResponseToClaudeResponse for a body that is
+// no Responses answer. Parameters: c is the request context, resp the provider's response,
+// whose status and headers the result keeps, and body its body. Returns: the Claude answer, or
+// the failure that the body states.
+func ConvertChatBodyToClaudeResponse(c *gin.Context, resp *http.Response, body []byte) (*http.Response, *relaymodel.ErrorWithStatusCode) {
+	var chat chatTextResponse
+	if err := json.Unmarshal(body, &chat); err == nil && len(chat.Choices) > 0 {
+		answer := chatResponseToClaude(c, &chat)
+		chat.Usage.RestateFromTotal()
+		chat.Usage.NormalizeCachedTokens()
+		chat.Usage.NormalizeCacheWriteTokens()
+		answer.Usage = PresentConvertedClaudeUsage(c, &chat.Usage, chat.Model)
+		return MarshalClaudeHTTPResponse(resp, answer)
 	}
 
-	// 3) Unknown format – return original payload (controller may handle error)
+	// No answer: report the stated error, or return the original payload
 	SetConvertedClaudeUsage(c, nil)
+	if failure := ReportedFailure(body); failure != nil {
+		return nil, failure
+	}
 	newResp := &http.Response{
 		StatusCode: resp.StatusCode,
 		Header:     resp.Header.Clone(),
 		Body:       io.NopCloser(bytes.NewReader(body)),
 	}
 	return newResp, nil
+}
+
+// ReportedFailure returns the error that a provider states in a success answer that holds
+// no message, for a client that would otherwise see an empty success. Parameters: body is
+// the raw answer. Returns: the provider's error as HTTP 502, or nil when body states none.
+func ReportedFailure(body []byte) *relaymodel.ErrorWithStatusCode {
+	var envelope struct {
+		Error *relaymodel.Error `json:"error"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil || envelope.Error == nil || envelope.Error.Message == "" {
+		return nil
+	}
+	failure := &relaymodel.ErrorWithStatusCode{Error: *envelope.Error, StatusCode: http.StatusBadGateway}
+	failure.FromUpstream = true
+	if failure.RawError == nil {
+		failure.RawError = errors.New("the provider reported a failure in a success answer")
+	}
+	return failure
 }
 
 // SetConvertedClaudeUsage records usage as the authoritative OpenAI-semantics
@@ -78,12 +110,8 @@ func SetConvertedClaudeUsage(c *gin.Context, usage *relaymodel.Usage) {
 // Parameters: c is the request context (may be nil) and upstreamModel the model
 // the upstream echoed. Returns: the model name used to interpret cache buckets.
 func ConvertedClaudeUsageModel(c *gin.Context, upstreamModel string) string {
-	if c != nil {
-		if raw, ok := c.Get(ctxkey.Meta); ok {
-			if requestMeta, valid := raw.(*meta.Meta); valid && requestMeta != nil && requestMeta.ActualModelName != "" {
-				return requestMeta.ActualModelName
-			}
-		}
+	if requestMeta := contextMeta(c); requestMeta != nil && requestMeta.ActualModelName != "" {
+		return requestMeta.ActualModelName
 	}
 	return upstreamModel
 }
@@ -97,6 +125,7 @@ func ConvertedClaudeUsageModel(c *gin.Context, upstreamModel string) string {
 // the measured upstream receipt (may be nil), and upstreamModel the model the
 // upstream echoed. Returns: the Claude usage object for the response body.
 func PresentConvertedClaudeUsage(c *gin.Context, usage *relaymodel.Usage, upstreamModel string) relaymodel.ClaudeUsage {
+	DeclarePromptCache(c, usage)
 	receipt := relaymodel.ConvertedClaudeBillingUsage(usage)
 	SetConvertedClaudeUsage(c, receipt)
 	if c != nil && receipt != nil {
@@ -125,8 +154,13 @@ func responseAPIUsageToUsage(r *responseAPIUsage) *relaymodel.Usage {
 		CacheWrite1hTokens: r.CacheWrite1hTokens,
 	}
 	if r.InputTokensDetails != nil {
-		usage.PromptTokensDetails = &relaymodel.UsagePromptTokensDetails{CachedTokens: r.InputTokensDetails.CachedTokens}
+		usage.PromptTokensDetails = &relaymodel.UsagePromptTokensDetails{
+			CachedTokens: r.InputTokensDetails.CachedTokens, AudioTokens: r.InputTokensDetails.AudioTokens,
+			TextTokens: r.InputTokensDetails.TextTokens, ImageTokens: r.InputTokensDetails.ImageTokens,
+		}
 	}
+	usage.CompletionTokensDetails = r.OutputTokensDetails
+	usage.RestateFromTotal()
 	return usage
 }
 
@@ -136,44 +170,32 @@ func responseAPIUsageToUsage(r *responseAPIUsage) *relaymodel.Usage {
 // turn requests tools. Usage is filled by the caller through
 // PresentConvertedClaudeUsage.
 func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymodel.ClaudeResponse {
-	out := relaymodel.ClaudeResponse{
-		ID:      ClaudeMessageID(r.Id),
-		Type:    "message",
-		Role:    "assistant",
-		Model:   r.Model,
-		Content: []relaymodel.ClaudeContent{},
-	}
+	out := NewClaudeAnswer(r.Id, r.Model)
 
-	ids := NewClaudeToolIDAllocator()
 	for _, item := range r.Output {
 		switch item.Type {
 		case "message":
 			if strings.EqualFold(item.Role, "assistant") {
 				for _, part := range item.Content {
-					if text := responseAPIContentText(part); text != "" {
-						out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: text})
-					}
+					out.Refused = out.Refused || part.Refusal != ""
+					out.AddText(responseAPIContentText(part))
 				}
 			}
 		case "reasoning":
 			for _, s := range item.Summary {
-				if s.Type == "summary_text" && s.Text != "" {
-					out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: s.Text})
+				if s.Type == "summary_text" {
+					out.AddThinking(s.Text)
 				}
 			}
-		case "function_call":
-			// Restore any sanitized name so the client sees the original
-			// identifier it submitted.
-			callID := item.CallId
-			if callID == "" {
-				callID = item.Id
+			for _, part := range item.Content {
+				if part.Type == "reasoning_text" {
+					out.AddThinking(part.Text)
+				}
 			}
-			out.Content = append(out.Content, relaymodel.ClaudeContent{
-				Type:  claudeBlockToolUse,
-				ID:    ids.Allocate(callID),
-				Name:  toolnamesafe.RestoreToolName(c, item.Name),
-				Input: ClaudeToolInput(c, item.Name, item.Arguments),
-			})
+		case "mcp_list_tools", "mcp_call", "mcp_approval_request":
+			out.AddText(item.mcpText())
+		case "function_call":
+			out.AddToolUse(c, cmp.Or(item.CallId, item.Id), item.Name, item.Arguments, nil)
 		}
 	}
 
@@ -181,8 +203,7 @@ func responseAPIResponseToClaude(c *gin.Context, r *responseAPIResponse) relaymo
 	if r.IncompleteDetails != nil {
 		incompleteReason = r.IncompleteDetails.Reason
 	}
-	out.StopReason = FinalizeClaudeStopReason(ClaudeStopReasonFromResponseStatus(r.Status, incompleteReason), ClaudeContentHasToolUse(out.Content))
-	return out
+	return out.Finish(ClaudeStopReasonFromResponseStatus(r.Status, incompleteReason))
 }
 
 // responseAPIContentText returns the client-visible text of a Responses message part.
@@ -190,6 +211,8 @@ func responseAPIContentText(content responseAPIContent) string {
 	switch strings.ToLower(strings.TrimSpace(content.Type)) {
 	case "output_text", "input_text", "text":
 		return strings.TrimSpace(content.Text)
+	case "refusal":
+		return strings.TrimSpace(string(content.Refusal))
 	case "output_json":
 		if len(content.JSON) > 0 {
 			return strings.TrimSpace(string(content.JSON))
@@ -205,58 +228,35 @@ func responseAPIContentText(content responseAPIContent) string {
 // to a tool_use block with a valid unique id and an object input. Usage is
 // filled by the caller through PresentConvertedClaudeUsage.
 func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.ClaudeResponse {
-	out := relaymodel.ClaudeResponse{
-		ID:      ClaudeMessageID(r.Id),
-		Type:    "message",
-		Role:    "assistant",
-		Model:   r.Model,
-		Content: []relaymodel.ClaudeContent{},
-	}
+	out := NewClaudeAnswer(r.Id, r.Model)
 
-	ids := NewClaudeToolIDAllocator()
 	stopReason := ""
 	for _, choice := range r.Choices {
-		if thinking := ChatMessageThinking(choice.Message); thinking != "" {
-			out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockThinking, Thinking: thinking})
-		}
-
+		out.AddThinking(ChatMessageThinking(choice.Message))
 		choiceStart := len(out.Content)
 
 		if blocks, native := claudeGoogleTextBlocks(choice.Message); native {
 			out.Content = append(out.Content, blocks...)
-		} else if choice.Message.Content != nil {
+		} else {
 			switch content := choice.Message.Content.(type) {
 			case string:
-				if content != "" {
-					out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: content})
-				}
+				out.AddText(content)
 			case []relaymodel.MessageContent:
 				for _, part := range content {
-					if part.Type == "text" && part.Text != nil && *part.Text != "" {
-						out.Content = append(out.Content, relaymodel.ClaudeContent{Type: claudeBlockText, Text: *part.Text})
+					if part.Type == "text" && part.Text != nil {
+						out.AddText(*part.Text)
 					}
 				}
 			}
 		}
-
-		// Tool calls -> tool_use blocks; restore any sanitized name so the
-		// client sees the original identifier it submitted.
-		if len(choice.Message.ToolCalls) > 0 {
-			toolnamesafe.RestoreToolCallNames(c, choice.Message.ToolCalls)
-			for _, tc := range choice.Message.ToolCalls {
-				name := ""
-				var args any
-				if tc.Function != nil {
-					name, args = tc.Function.Name, tc.Function.Arguments
-				}
-				out.Content = append(out.Content, relaymodel.ClaudeContent{
-					Type:         claudeBlockToolUse,
-					ID:           ids.Allocate(tc.Id),
-					Name:         name,
-					Input:        ClaudeToolInput(c, name, args),
-					ExtraContent: tc.ExtraContent,
-				})
+		out.Refused = out.Refused || choice.Message.Refusal != ""
+		out.AddText(string(choice.Message.Refusal))
+		for _, call := range choice.Message.ToolCalls {
+			function := call.Function
+			if function == nil {
+				function = &relaymodel.Function{}
 			}
+			out.AddToolUse(c, call.Id, function.Name, function.Arguments, call.ExtraContent)
 		}
 
 		copy(out.Content[choiceStart:], claudePositionedBlocks(out.Content[choiceStart:]))
@@ -266,8 +266,7 @@ func chatResponseToClaude(c *gin.Context, r *chatTextResponse) relaymodel.Claude
 		}
 	}
 
-	out.StopReason = FinalizeClaudeStopReason(stopReason, ClaudeContentHasToolUse(out.Content))
-	return out
+	return out.Finish(stopReason)
 }
 
 // claudePositionedBlocks restores one choice's text/tool order only for a complete gateway position permutation.
@@ -347,11 +346,11 @@ func ConvertOpenAIStreamToClaudeSSE(c *gin.Context, resp *http.Response, promptT
 			}
 			payload = strings.TrimSpace(string(payloadBytes))
 		} else {
-			lineText := line.Text()
-			if !strings.HasPrefix(lineText, "data:") {
+			data, isData := strings.CutPrefix(line.Text(), "data:")
+			if !isData {
 				continue
 			}
-			payload = strings.TrimSpace(strings.TrimPrefix(lineText, "data:"))
+			payload = strings.TrimSpace(data)
 		}
 		if payload == "[DONE]" {
 			upstreamDone = true
@@ -372,6 +371,7 @@ func ConvertOpenAIStreamToClaudeSSE(c *gin.Context, resp *http.Response, promptT
 	// conservatively from what was observed.
 	usage := usageReader.finish(!upstreamDone && !tr.settledByReceipt(), promptTokens,
 		func(text string) int { return CountTokenText(text, modelName) })
+	DeclarePromptCache(c, usage)
 
 	switch {
 	case em.Failed():
@@ -383,8 +383,9 @@ func ConvertOpenAIStreamToClaudeSSE(c *gin.Context, resp *http.Response, promptT
 	default:
 		// The Claude Messages API does not use [DONE]; the stream simply closes
 		// after message_stop. If upstream dropped without any completion signal,
-		// do not fabricate a stop reason or message_stop (honest proxy).
-		lg.Warn("upstream stream ended without a completion signal, not emitting message_delta/message_stop for Claude SSE conversion")
+		// do not fabricate a stop reason or message_stop: report the failure.
+		lg.Warn("upstream stream ended without a completion signal; emitted Claude error event instead of message_stop")
+		em.Fail("api_error", "The provider's stream ended before the answer was complete")
 	}
 	if dropped := em.Dropped(); dropped > 0 {
 		lg.Debug("suppressed out-of-order Claude stream events", zap.Int("dropped", dropped))

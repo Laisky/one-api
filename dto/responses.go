@@ -133,6 +133,7 @@ type ChannelResponse struct {
 	ModelMapping           *string `json:"model_mapping"`
 	Priority               *int64  `json:"priority"`
 	Config                 string  `json:"config"`
+	LiveWebhookSecretSet   bool    `json:"live_webhook_secret_set,omitempty"`
 	SystemPrompt           *string `json:"system_prompt"`
 	RateLimit              *int    `json:"ratelimit"`
 	TestingModel           *string `json:"testing_model"`

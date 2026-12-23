@@ -1,7 +1,6 @@
 package zhipu
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/Laisky/one-api/relay/model"
@@ -80,16 +79,4 @@ type OCRRequest struct {
 	NeedLayoutVisualization *bool  `json:"need_layout_visualization,omitempty"`
 	StartPageID             *int   `json:"start_page_id,omitempty"`
 	EndPageID               *int   `json:"end_page_id,omitempty"`
-}
-
-type OCRResponse struct {
-	ID                  string          `json:"id"`
-	Created             int64           `json:"created"`
-	Model               string          `json:"model"`
-	MdResults           string          `json:"md_results"`
-	LayoutDetails       json.RawMessage `json:"layout_details,omitempty"`
-	LayoutVisualization json.RawMessage `json:"layout_visualization,omitempty"`
-	DataInfo            json.RawMessage `json:"data_info,omitempty"`
-	RequestID           string          `json:"request_id"`
-	Usage               model.Usage     `json:"usage"`
 }

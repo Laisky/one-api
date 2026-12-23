@@ -97,7 +97,7 @@ func TestClaude431ReviewWireIsolation(t *testing.T) {
 				require.NoError(t, json.Unmarshal([]byte(payload), &request))
 				m := meta.GetByContext(c)
 				m.Mode = relaymode.ChatCompletions
-				_, _, failure = doChatRequestOnce(c, m, &openrouter.Adaptor{}, &request)
+				_, _, failure = chatRoundOnce(c, m, &openrouter.Adaptor{}, &request)
 				require.NotEmpty(t, request.OutputConfig)
 				require.NotEmpty(t, request.Thinking.ExtraFields)
 			}

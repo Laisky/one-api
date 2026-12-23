@@ -1,7 +1,6 @@
 package gemini
 
 import (
-	"context"
 	"testing"
 
 	"github.com/Laisky/one-api/relay/model"
@@ -23,8 +22,7 @@ func TestNativeSystemInstructionCapability(t *testing.T) {
 func TestNativeSystemInstructionFallbackControl(t *testing.T) {
 	for _, name := range []string{"gemini-4-future-unknown", "gemini-omni-1.2-flash", "unknown"} {
 		request := model.GeneralOpenAIRequest{Model: name, Messages: []model.Message{{Role: "system", Content: "Instruction"}, {Role: "user", Content: "Question"}}}
-		converted, err := convertRequest(context.Background(), request, false)
-		require.NoError(t, err)
+		converted := convertNative(t, request)
 		require.Nil(t, converted.SystemInstruction)
 		require.Len(t, converted.Contents, 3)
 		require.Equal(t, "Instruction", converted.Contents[0].Parts[0].Text)

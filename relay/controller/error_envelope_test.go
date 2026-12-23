@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -62,6 +63,27 @@ func TestRelayErrorEnvelopeMetadata(t *testing.T) {
 	}
 }
 
+// TestRelayErrorEnvelopeErrorList requires the message and code of the first
+// readable entry of Cloudflare's "errors" list, after every other known shape,
+// and nothing of an entry that is not in that form.
+func TestRelayErrorEnvelopeErrorList(t *testing.T) {
+	const secret = "internal-account-123"
+	upstream, defaultCode := string(model.ErrorTypeUpstream), "bad_response_status_code"
+	generic := func(body string) string {
+		return fmt.Sprintf("upstream returned HTTP 429 with an unrecognized error body (%d bytes)", len(body))
+	}
+	strange := `{"errors":["` + secret + `",{"message":{"account":"` + secret + `"}},7,null]}`
+	object := `{"errors":{"message":"` + secret + `"}}`
+	runRelayErrorEnvelopeCases(t, []relayErrorEnvelopeCase{
+		{"cloudflare", `{"errors":[{"message":"AiError: This model is deprecated","code":5028}],"success":false,"result":{},"messages":[]}`, "AiError: This model is deprecated", upstream, "429", float64(5028), false},
+		{"first_readable_entry", `{"errors":[{"code":1},{"message":"second","code":2},{"message":"third","code":3}]}`, "second", upstream, "429", float64(2), false},
+		{"entry_without_code", `{"errors":[{"message":"capacity","code":{"account":"` + secret + `"}}]}`, "capacity", upstream, "429", defaultCode, false},
+		{"after_other_shapes", `{"message":"capacity","errors":[{"message":"listed","code":7}]}`, "capacity", upstream, "429", defaultCode, false},
+		{"unreadable_entries", strange, generic(strange), upstream, "429", defaultCode, false},
+		{"not_a_list", object, generic(object), upstream, "429", defaultCode, false},
+	})
+}
+
 // TestRelayErrorEnvelopeTolerantMetadata is the regression suite for optional
 // provider metadata whose JSON kind differs from the OpenAI string contract. A
 // readable message must survive; the unusable field is treated as absent instead
@@ -101,4 +123,40 @@ func TestRelayErrorEnvelopeTolerantMetadata(t *testing.T) {
 		require.NotContains(t, got.Param, secret)
 		require.False(t, got.MessageContainsRawBody)
 	}
+}
+
+// TestRelayErrorOfSuccessDocument requires that a document of an HTTP 200 answer whose code
+// states a success is not taken for a failure report, which would make its attempt free,
+// and that every member of a failure outweighs such a code.
+func TestRelayErrorOfSuccessDocument(t *testing.T) {
+	for body, failure := range map[string]string{
+		`{"code":0,"msg":"success","data":{}}`:               "",
+		`{"code":"0","message":"done"}`:                      "",
+		`{"code":200,"msg":"ok"}`:                            "",
+		`{"code":"Success"}`:                                 "",
+		`{"code":"","message":""}`:                           "",
+		`{"code":0,"error":{"message":"overloaded"}}`:        "overloaded",
+		`{"code":0,"error":"overloaded"}`:                    "overloaded",
+		`{"code":0,"error_msg":"overloaded"}`:                "overloaded",
+		`{"code":0,"errors":[{"message":"overloaded"}]}`:     "overloaded",
+		`{"code":"","message":"overloaded"}`:                 "overloaded",
+		`{"code":4000,"msg":"overloaded"}`:                   "overloaded",
+		`{"code":"InvalidParameter","message":"overloaded"}`: "overloaded",
+		`{"message":"overloaded"}`:                           "overloaded",
+	} {
+		t.Run(body, func(t *testing.T) {
+			got := RelayErrorHandler(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))})
+			if failure == "" {
+				require.Equal(t, codeBadResponseStatus, got.Code)
+				require.Contains(t, got.Message, "unrecognized")
+				return
+			}
+			require.NotEqual(t, codeBadResponseStatus, got.Code)
+			require.Equal(t, failure, got.Message)
+		})
+	}
+	// The same code in an HTTP error is that error's code.
+	got := RelayErrorHandler(&http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(strings.NewReader(`{"code":0,"msg":"overloaded"}`))})
+	require.Equal(t, "overloaded", got.Message)
+	require.EqualValues(t, 0, got.Code)
 }

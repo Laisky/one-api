@@ -39,7 +39,7 @@ func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
 		return nil
 	}
 	// Inspect both the current invocation key and the canonical key set by conversion.
-	override := awsClaude.AwsClaudeModelTransArn(c, nil)
+	override := awsClaude.AwsClaudeModelTransArn(c)
 	if strings.TrimSpace(override) == "" {
 		override = channel.GetInferenceProfileArnMapWithContext(gmw.Ctx(c))[name]
 	}

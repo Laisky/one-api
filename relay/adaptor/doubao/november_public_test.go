@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/doubao"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
@@ -53,7 +54,11 @@ func TestNovemberArkKimiPricingAndMedia(t *testing.T) {
 	url, err := a.GetRequestURL(m)
 	require.NoError(t, err)
 	require.Equal(t, "https://ark.cn-beijing.volces.com/api/v3/chat/completions", url)
-	for _, deferred := range []string{"deepseek-v4-1-flash-261017", "deepseek-v4-1-flash-economy-261017"} {
-		require.NotContains(t, a.GetModelList(), deferred, "completion-time tariffs are not request-start pricing windows")
+	for _, model := range []string{"deepseek-v4-1-flash-261017", "deepseek-v4-1-flash-economy-261017"} {
+		require.Contains(t, a.GetModelList(), model)
+		windows := a.GetDefaultModelPricing()[model].TimeWindows
+		require.Len(t, windows, 1, model)
+		require.Equal(t, []adaptor.ClockRange{{Start: "08:00", End: "12:00"}, {Start: "13:00", End: "18:00"}}, windows[0].Ranges,
+			"Ark prices by completion time, so the peak starts an hour early at request-start time")
 	}
 }

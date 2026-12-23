@@ -29,7 +29,7 @@ func setupTestContext() *gin.Context {
 }
 
 func TestConvertRequest_DefaultMaxTokensWithThinking(t *testing.T) {
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -50,91 +50,36 @@ func TestConvertRequest_DefaultMaxTokensWithThinking(t *testing.T) {
 	require.Equal(t, expectedBudget, *claudeRequest.Thinking.BudgetTokens, "Expected budget tokens to match")
 }
 
-func TestStreamResponseClaude2OpenAI_ThinkingDelta(t *testing.T) {
-	// Initialize signature cache
-	InitSignatureCache(time.Hour)
-
+// TestStreamChunk covers the reasoning and the text of converted content events. A signature
+// never reaches a Chat client.
+func TestStreamChunk(t *testing.T) {
 	c := setupTestContext()
-
-	// Test thinking_delta event
-	thinkingText := "Let me think about this..."
-	claudeResponse := &StreamResponse{
-		Type: "thinking_delta",
-		Delta: &Delta{
-			Thinking: &thinkingText,
-		},
+	reasoning, signature := "Let me think about this...", "signature_abc123"
+	for name, tc := range map[string]struct {
+		event     StreamResponse
+		content   string
+		reasoning *string
+	}{
+		"thinking delta":  {event: StreamResponse{Type: "content_block_delta", Delta: &Delta{Type: "thinking_delta", Thinking: &reasoning}}, reasoning: &reasoning},
+		"signature delta": {event: StreamResponse{Type: "content_block_delta", Delta: &Delta{Type: "signature_delta", Signature: &signature}}},
+		"thinking block": {event: StreamResponse{Type: "content_block_start",
+			ContentBlock: &Content{Type: "thinking", Thinking: &reasoning, Signature: &signature}}, reasoning: &reasoning},
+		"text delta": {event: StreamResponse{Type: "content_block_delta", Delta: &Delta{Text: "Hello world"}}, content: "Hello world"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			chunk := streamChunk(c, &tc.event)
+			require.Len(t, chunk.Choices, 1)
+			delta := chunk.Choices[0].Delta
+			require.Equal(t, tc.content, delta.Content)
+			require.Equal(t, tc.reasoning, delta.ReasoningContent)
+			require.Nil(t, delta.Signature)
+		})
 	}
-
-	openaiResponse, response := StreamResponseClaude2OpenAI(c, claudeResponse)
-
-	require.NotNil(t, openaiResponse, "Expected OpenAI response")
-	require.Nil(t, response, "Expected nil response for thinking_delta")
-	require.NotEmpty(t, openaiResponse.Choices, "Expected at least one choice")
-
-	choice := openaiResponse.Choices[0]
-	require.NotNil(t, choice.Delta.ReasoningContent, "Expected reasoning content to be set")
-	require.Equal(t, thinkingText, *choice.Delta.ReasoningContent, "Expected reasoning content to match")
-}
-
-func TestStreamResponseClaude2OpenAI_SignatureDelta(t *testing.T) {
-	// Initialize signature cache
-	InitSignatureCache(time.Hour)
-
-	c := setupTestContext()
-
-	// Test signature_delta event
-	signatureText := "signature_abc123"
-	claudeResponse := &StreamResponse{
-		Type: "signature_delta",
-		Delta: &Delta{
-			Signature: &signatureText,
-		},
-	}
-
-	openaiResponse, response := StreamResponseClaude2OpenAI(c, claudeResponse)
-
-	require.NotNil(t, openaiResponse, "Expected OpenAI response")
-	require.Nil(t, response, "Expected nil response for signature_delta")
-	require.NotEmpty(t, openaiResponse.Choices, "Expected at least one choice")
-
-	choice := openaiResponse.Choices[0]
-	// Signature should not be exposed in the OpenAI response
-	require.Nil(t, choice.Delta.Signature, "Signature should not be exposed to OpenAI client")
-}
-
-func TestStreamResponseClaude2OpenAI_ContentBlockWithSignature(t *testing.T) {
-	// Initialize signature cache
-	InitSignatureCache(time.Hour)
-
-	c := setupTestContext()
-
-	// Test content_block_start with thinking and signature
-	thinkingText := "Let me analyze this..."
-	signatureText := "signature_def456"
-	claudeResponse := &StreamResponse{
-		Type: "content_block_start",
-		ContentBlock: &Content{
-			Type:      "thinking",
-			Thinking:  &thinkingText,
-			Signature: &signatureText,
-		},
-	}
-
-	openaiResponse, response := StreamResponseClaude2OpenAI(c, claudeResponse)
-
-	require.NotNil(t, openaiResponse, "Expected OpenAI response")
-	require.Nil(t, response, "Expected nil response for content_block_start")
-	require.NotEmpty(t, openaiResponse.Choices, "Expected at least one choice")
-
-	choice := openaiResponse.Choices[0]
-	require.NotNil(t, choice.Delta.ReasoningContent, "Expected reasoning content to be set")
-	require.Equal(t, thinkingText, *choice.Delta.ReasoningContent, "Expected reasoning content to match thinking text")
-	require.Nil(t, choice.Delta.Signature, "Signature should not be exposed to OpenAI client")
 }
 
 func TestResponseClaude2OpenAI_ThinkingWithSignature(t *testing.T) {
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -171,7 +116,7 @@ func TestResponseClaude2OpenAI_ThinkingWithSignature(t *testing.T) {
 
 func TestResponseClaude2OpenAI_RedactedThinking(t *testing.T) {
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -206,10 +151,9 @@ func TestResponseClaude2OpenAI_RedactedThinking(t *testing.T) {
 
 func TestConvertRequest_ThinkingBlockOrdering(t *testing.T) {
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
-	tokenIDStr := getTokenIDFromRequest(12345)
 
 	// Create a request with thinking content
 	reasoningText := "Let me think step by step..."
@@ -231,9 +175,9 @@ func TestConvertRequest_ThinkingBlockOrdering(t *testing.T) {
 
 	// Pre-cache a signature to ensure thinking block is created (not fallback)
 	conversationID := generateConversationID(textRequest.Messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 for assistant message
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 for assistant message
 	testSignature := "test_signature_123"
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	claudeRequest, err := ConvertRequest(c, textRequest)
 	require.NoError(t, err, "Failed to convert request")
@@ -287,34 +231,11 @@ func TestBackwardCompatibility_WithoutThinking(t *testing.T) {
 	require.Equal(t, "text", assistantMessage.Content[0].Type, "Expected text content")
 }
 
-func TestBackwardCompatibility_StreamingWithoutThinking(t *testing.T) {
-	// Test that streaming responses without thinking work unchanged
-	c := setupTestContext()
-
-	claudeResponse := &StreamResponse{
-		Type: "content_block_delta",
-		Delta: &Delta{
-			Text: "Hello world",
-		},
-	}
-
-	openaiResponse, response := StreamResponseClaude2OpenAI(c, claudeResponse)
-
-	require.NotNil(t, openaiResponse, "Expected OpenAI response")
-	require.Nil(t, response, "Expected nil response for content_block_delta")
-	require.NotEmpty(t, openaiResponse.Choices, "Expected at least one choice")
-
-	choice := openaiResponse.Choices[0]
-	require.Equal(t, "Hello world", choice.Delta.Content, "Expected content 'Hello world'")
-	require.Nil(t, choice.Delta.ReasoningContent, "Expected no reasoning content for non-thinking response")
-}
-
 func TestSignatureCachingIntegration(t *testing.T) {
 	// Test full signature caching flow: response -> cache -> request
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
-	tokenIDStr := getTokenIDFromRequest(12345)
 
 	// Step 1: Process a Claude response with thinking and signature
 	thinkingText := "I need to analyze this carefully..."
@@ -353,8 +274,8 @@ func TestSignatureCachingIntegration(t *testing.T) {
 		{Role: "assistant", Content: responseText, ReasoningContent: &thinkingText},
 		{Role: "user", Content: "Follow-up question"},
 	})
-	cacheKey := generateSignatureKey(tokenIDStr, followUpConversationID, 1, 0) // messageIndex=1 for assistant message
-	GetSignatureCache().Store(cacheKey, signatureText)
+	cacheKey := signatureKey(12345, followUpConversationID, 1, 0) // messageIndex=1 for assistant message
+	signatureCache.SetDefault(cacheKey, signatureText)
 
 	// Step 3: Create a follow-up request that includes the thinking content
 	followUpRequest := model.GeneralOpenAIRequest{
@@ -388,7 +309,7 @@ func TestSignatureCachingIntegration(t *testing.T) {
 
 func TestMultipleThinkingBlocks(t *testing.T) {
 	// Test handling of multiple thinking blocks in a single response
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -428,52 +349,35 @@ func TestMultipleThinkingBlocks(t *testing.T) {
 	require.Equal(t, expectedReasoning, *choice.Message.ReasoningContent, "Expected combined reasoning")
 }
 
+// TestCacheExpiration checks that a signature is restored until it expires.
 func TestCacheExpiration(t *testing.T) {
-	// Test that expired signatures are not restored
-	InitSignatureCache(50 * time.Millisecond) // Very short TTL
-
-	c := setupTestContext()
-	tokenIDStr := getTokenIDFromRequest(12345)
-
-	// Cache a signature
-	conversationID := "test_conv"
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 0, 0)
-	GetSignatureCache().Store(cacheKey, "expired_signature")
-
-	// Wait for expiration
-	time.Sleep(100 * time.Millisecond)
-
-	// Try to restore signature
-	reasoningText := "Some thinking..."
-	followUpRequest := model.GeneralOpenAIRequest{
+	reasoning := "Some thinking..."
+	request := model.GeneralOpenAIRequest{
 		Model:     "claude-4-sonnet", // Model that supports thinking
 		MaxTokens: 2048,              // Must be > 1024 for thinking
 		Messages: []model.Message{
 			{Role: "user", Content: "Test"},
-			{
-				Role:             "assistant",
-				Content:          "Response",
-				ReasoningContent: &reasoningText,
-			},
+			{Role: "assistant", Content: "Response", ReasoningContent: &reasoning},
 		},
 	}
+	signatureCache.Flush()
+	signatureCache.Set(signatureKey(12345, generateConversationID(request.Messages), 1, 0), "signed", 50*time.Millisecond)
 
-	claudeRequest, err := ConvertRequest(c, followUpRequest)
-	require.NoError(t, err, "Failed to convert request")
+	restored, err := ConvertRequest(setupTestContext(), request)
+	require.NoError(t, err)
+	require.Equal(t, "thinking", restored.Messages[1].Content[0].Type)
+	require.Equal(t, "signed", *restored.Messages[1].Content[0].Signature)
 
-	// Signature should not be restored due to expiration
-	assistantMessage := claudeRequest.Messages[1]
-	if len(assistantMessage.Content) > 0 {
-		thinkingBlock := assistantMessage.Content[0]
-		if thinkingBlock.Type == "thinking" {
-			require.Nil(t, thinkingBlock.Signature, "Expired signature should not be restored")
-		}
-	}
+	time.Sleep(100 * time.Millisecond)
+	expired, err := ConvertRequest(setupTestContext(), request)
+	require.NoError(t, err)
+	require.Equal(t, "text", expired.Messages[1].Content[0].Type)
+	require.Nil(t, expired.Messages[1].Content[0].Signature)
 }
 
 func TestSignatureFallbackMechanism(t *testing.T) {
 	// Test that thinking content is converted to <think> format when signature is not cached
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -497,32 +401,28 @@ func TestSignatureFallbackMechanism(t *testing.T) {
 	require.GreaterOrEqual(t, len(claudeRequest.Messages), 2, "Expected at least 2 messages")
 
 	assistantMessage := claudeRequest.Messages[1]
-	require.NotEmpty(t, assistantMessage.Content, "Expected assistant message to have content")
+	require.Len(t, assistantMessage.Content, 1, "the answer is sent once")
 
 	// Should have text content with <think> prefix, not a thinking block
 	textContent := assistantMessage.Content[0]
 	require.Equal(t, "text", textContent.Type, "Expected text content")
-
-	expectedPrefix := fmt.Sprintf("<think>%s</think>\n\n", reasoningText)
-	require.True(t, strings.HasPrefix(textContent.Text, expectedPrefix), "Expected text to start with thinking prefix")
-	require.Contains(t, textContent.Text, "The answer is 42.", "Expected original response text to be preserved")
+	require.Equal(t, fmt.Sprintf("<think>%s</think>\n\nThe answer is 42.", reasoningText), textContent.Text)
 }
 
 func TestSignatureFallbackWithCachedSignature(t *testing.T) {
 	// Test that proper thinking blocks are used when signature is cached
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
-	tokenIDStr := getTokenIDFromRequest(12345)
 
 	// Pre-cache a signature
 	messages := []model.Message{
 		{Role: "user", Content: "What is the solution?"},
 	}
 	conversationID := generateConversationID(messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 for assistant message
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 for assistant message
 	testSignature := "cached_signature_123"
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	// Create a request with thinking content
 	reasoningText := "Let me analyze this step by step..."
@@ -560,7 +460,7 @@ func TestSignatureFallbackWithCachedSignature(t *testing.T) {
 
 func TestSignatureFallbackEmptyTextContent(t *testing.T) {
 	// Test fallback when there's no existing text content
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -595,7 +495,7 @@ func TestSignatureFallbackEmptyTextContent(t *testing.T) {
 
 func TestSignatureFallbackMultipleTextBlocks(t *testing.T) {
 	// Test that fallback prepends to the first text block when multiple exist
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -643,7 +543,7 @@ func TestSignatureFallbackMultipleTextBlocks(t *testing.T) {
 
 func TestBackwardCompatibilityWithFallback(t *testing.T) {
 	// Test that the fallback mechanism doesn't break existing functionality
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	gin.SetMode(gin.TestMode)
 
@@ -675,7 +575,7 @@ func TestBackwardCompatibilityWithFallback(t *testing.T) {
 
 func TestSignatureFallbackDisablesThinking(t *testing.T) {
 	// Test that thinking parameter is disabled when fallback mode is used
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
 
@@ -720,19 +620,18 @@ func TestSignatureFallbackDisablesThinking(t *testing.T) {
 
 func TestSignatureFallbackKeepsThinkingWhenSignatureRestored(t *testing.T) {
 	// Test that thinking parameter is kept when signature is successfully restored
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	c := setupTestContext()
-	tokenIDStr := getTokenIDFromRequest(12345)
 
 	// Pre-cache a signature
 	messages := []model.Message{
 		{Role: "user", Content: "What is the solution?"},
 	}
 	conversationID := generateConversationID(messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 for assistant message
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 for assistant message
 	testSignature := "cached_signature_123"
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	// Create a request with thinking enabled and reasoning content
 	reasoningText := "Let me analyze this step by step..."

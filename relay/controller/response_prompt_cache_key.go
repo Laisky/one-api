@@ -1,10 +1,7 @@
 package controller
 
 import (
-	"bytes"
 	"encoding/json"
-
-	"github.com/Laisky/errors/v2"
 
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -20,22 +17,6 @@ const promptCacheKeyRootKey = "prompt_cache_key"
 // place) and key is the typed request's key. It returns whether root changed,
 // or an error when the scoped value cannot be encoded.
 func syncResponsePromptCacheKey(root map[string]json.RawMessage, key relaymodel.PromptCacheKey) (bool, error) {
-	existing, exists := root[promptCacheKeyRootKey]
 	forwarded := key.Forwarded()
-	if forwarded == "" {
-		if exists {
-			delete(root, promptCacheKeyRootKey)
-			return true, nil
-		}
-		return false, nil
-	}
-	encoded, err := json.Marshal(forwarded)
-	if err != nil {
-		return false, errors.Wrap(err, "encode scoped prompt_cache_key")
-	}
-	if exists && bytes.Equal(existing, encoded) {
-		return false, nil
-	}
-	root[promptCacheKeyRootKey] = encoded
-	return true, nil
+	return syncRootField(root, promptCacheKeyRootKey, forwarded, forwarded != "")
 }

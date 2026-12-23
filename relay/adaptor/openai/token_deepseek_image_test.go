@@ -20,7 +20,7 @@ func TestCountImageTokens_DeepSeekVisionUsesDocumentedUpperBound(t *testing.T) {
 
 	for _, detail := range []string{"", "auto", "low", "high", "original"} {
 		t.Run(detail, func(t *testing.T) {
-			got, err := countImageTokens(
+			got, err := CountImageTokens(
 				"https://example.com/image.webp",
 				detail,
 				"deepseek-v4-flash-vision-exp",

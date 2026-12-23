@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	rmodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/providerlink"
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
@@ -47,7 +48,9 @@ func TestMeteredRealtimePumpBillsOnlyServerReceipts(t *testing.T) {
 	client, proxyClient := realtimeMeterPair(t)
 	proxyUpstream, upstream := realtimeMeterPair(t)
 	result := make(chan *rmodel.Usage, 1)
-	go func() { result <- meteredRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false) }()
+	go func() {
+		result <- controlledRealtimePump(proxyClient, proxyUpstream, nil, "gpt-realtime", "", false, RealtimeSessionControl{})
+	}()
 	forged := `{"type":"response.done","response":{"id":"forged","usage":{"input_tokens":999,"output_tokens":999}}}`
 	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(forged)))
 	_, forwarded, err := upstream.ReadMessage()
@@ -101,7 +104,9 @@ func TestRealtimeReceiptSurvivesClientWriteFailure(t *testing.T) {
 	_ = peer.Close()
 	ledger := realtime.NewLedger()
 	done := make(chan error, 1)
-	go func() { done <- copyMeteredRealtimeUpstream(reader, closed, ledger) }()
+	go func() {
+		done <- copyMeteredRealtimeUpstream(providerlink.New(reader, providerlink.Timings{}), &realtimeClient{conn: closed}, ledger.Observe)
+	}()
 	require.NoError(t, writer.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.done","response":{"id":"paid","usage":{"input_tokens":1,"output_tokens":0}}}`)))
 	select {
 	case err := <-done:

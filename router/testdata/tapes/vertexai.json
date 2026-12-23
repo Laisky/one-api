@@ -1,0 +1,2625 @@
+{
+ "chat": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     }
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"text\": \"Hi\",\n",
+     "            \"thoughtSignature\": \"AY89a18W3Ma2ZYoi11kz8PS/KIDu4l2aJy0tY6CFnaVsmZ9jmy+zwTq47yiGSxnenP6Gv8CZX4QcL6LtojH09Nsb6ze4Jyt4aHjsLEgfBogh9XsAPIZrocFB+GsHzkZrkfOZY7lZ30/8Uar8eha+7O2QFd9Eglevi3JrM8ydlcKWEW5JnFOjSa2qFbzQY4CmKrz+ZpPQJfcRCqz1kGXc\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\",\n",
+     "      \"safetyRatings\": [\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HATE_SPEECH\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 7.905365e-06,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.019610465\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 4.099442e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HARASSMENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.6117032e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.3700992e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        }\n",
+     "      ]\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 5,\n",
+     "    \"candidatesTokenCount\": 1,\n",
+     "    \"totalTokenCount\": 6,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 5\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 1\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:32:48.762198Z\",\n",
+     "  \"responseId\": \"sBYra9bCLuf7sbwPwaKFuAY\"\n",
+     "}\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"model\":\"gemini-3.1-flash-lite\",\"object\":\"chat.completion\",\"created\":0,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi\",\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a18W3Ma2ZYoi11kz8PS/KIDu4l2aJy0tY6CFnaVsmZ9jmy+zwTq47yiGSxnenP6Gv8CZX4QcL6LtojH09Nsb6ze4Jyt4aHjsLEgfBogh9XsAPIZrocFB+GsHzkZrkfOZY7lZ30/8Uar8eha+7O2QFd9Eglevi3JrM8ydlcKWEW5JnFOjSa2qFbzQY4CmKrz+ZpPQJfcRCqz1kGXc\"}}},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":1,\"total_tokens\":6}}"
+    ]
+   }
+  ]
+ },
+ "chat_error": {
+  "recorded": "2026-12-23",
+  "exchanges": null,
+  "answers": [
+   {
+    "status": 500,
+    "lines": [
+     "{\"error\":{\"message\":\"convert request failed: cannot found vertex chat adaptor for model glm-tape-missing (id1)\",\"type\":\"one_api_error\",\"param\":\"\",\"code\":\"convert_request_failed\"}}"
+    ]
+   }
+  ]
+ },
+ "chat_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     }
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"Hi\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:49.942263Z\",\"responseId\": \"sRYra7fBOeqKsbwP2Y75qAE\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"AY89a1/EFD3iyOwNornhaY++bJQD+996qNLJ2+WYRIts4Wz+mFeC6SOw/YLCZNNCYnNGuFXGoKIpeHuXwE39lyiy65aJkN88iN7bNt8oG6jf+vd/rxfuRKDazg0e9tTvxhVvm51L2KBvEQ3Fc6P6klBeTNE3GAdxFLsZ72RzoJNJ8oSHFuc+msIlsRKGG8raiurRPOQtEGaZq/6gir8=\"}]},\"finishReason\": \"STOP\",\"safetyRatings\": [{\"category\": \"HARM_CATEGORY_HATE_SPEECH\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 7.905365e-06,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.019610465},{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 4.099442e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_HARASSMENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.6117032e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.3700992e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"}]}],\"usageMetadata\": {\"promptTokenCount\": 5,\"candidatesTokenCount\": 1,\"totalTokenCount\": 6,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 5}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 1}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:49.942263Z\",\"responseId\": \"sRYra7fBOeqKsbwP2Y75qAE\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gemini-3.1-flash-lite\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gemini-3.1-flash-lite\",\"choices\":[{\"index\":0,\"delta\":{\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a1/EFD3iyOwNornhaY++bJQD+996qNLJ2+WYRIts4Wz+mFeC6SOw/YLCZNNCYnNGuFXGoKIpeHuXwE39lyiy65aJkN88iN7bNt8oG6jf+vd/rxfuRKDazg0e9tTvxhVvm51L2KBvEQ3Fc6P6klBeTNE3GAdxFLsZ72RzoJNJ8oSHFuc+msIlsRKGG8raiurRPOQtEGaZq/6gir8=\"}},\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}]}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"functionCall\": {\"name\": \"get_weather\",\"args\": {\"city\": \"Paris\"},\"id\": \"call_11564357201121504241\"},\"thoughtSignature\": \"AY89a19YDEXTAh+n3E+zM0BFAvLeCw1+Ooro4l8Pch7UKB5yeq47Tgsv1ZPmn05u3Pd3asK5CoaQXyMlJalZB+kWTDq0AK37pm4Iclk2lIkzHpwOwo1rK7hYErEKumWjj8YTemYpZFm4jeSs7SQxmU/P9ehtP3JN+d2fs7b99NvvB7+PEK6C9hvHMs33CCqh8f6GIOK3Y3O2kWNrJgw=\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:50.931411Z\",\"responseId\": \"shYra9PsOMPisbwPmY3XUQ\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\"}]},\"finishReason\": \"STOP\"}],\"usageMetadata\": {\"promptTokenCount\": 41,\"candidatesTokenCount\": 16,\"totalTokenCount\": 57,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 41}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 16}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:50.931411Z\",\"responseId\": \"shYra9PsOMPisbwPmY3XUQ\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "thoughtSignature": "AY89a19YDEXTAh+n3E+zM0BFAvLeCw1+Ooro4l8Pch7UKB5yeq47Tgsv1ZPmn05u3Pd3asK5CoaQXyMlJalZB+kWTDq0AK37pm4Iclk2lIkzHpwOwo1rK7hYErEKumWjj8YTemYpZFm4jeSs7SQxmU/P9ehtP3JN+d2fs7b99NvvB7+PEK6C9hvHMs33CCqh8f6GIOK3Y3O2kWNrJgw=",
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "city": "Paris"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "get_weather",
+          "response": {
+           "celsius": 21,
+           "sky": "clear"
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"The weather in Paris\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:51.775734Z\",\"responseId\": \"sxYra7asL-nGl7oP-tCH-Qo\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \" is clear with a temperature of 21°C.\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:51.775734Z\",\"responseId\": \"sxYra7asL-nGl7oP-tCH-Qo\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"AY89a18Qzhf72xAZ4qn1IWaieAVLYf+pFoZVZP6AarNdcvYLTAKi7REbvugCEnkNPudXIr2CqmC2WQc7NLqzrkew3Cb158OQEDqee1LlE8AtLAAxYaJBRCa/c+mSEidOUcv2mNeOrMW7VnJCEWsgyzDJ6XpW1iy4Pa3+/dRA+3h3nN6FXajSR+8tq3wkLfMn77z6dp4Rchi9o0O6Bto=\"}]},\"finishReason\": \"STOP\",\"safetyRatings\": [{\"category\": \"HARM_CATEGORY_HATE_SPEECH\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.494689e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.004938811},{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 0.0005720943,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_HARASSMENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 4.3341806e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.020650864},{\"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.1347668e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.014495432}]}],\"usageMetadata\": {\"promptTokenCount\": 63,\"candidatesTokenCount\": 16,\"totalTokenCount\": 79,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 63}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 16}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:51.775734Z\",\"responseId\": \"sxYra7asL-nGl7oP-tCH-Qo\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gemini-3.1-flash-lite\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a19YDEXTAh+n3E+zM0BFAvLeCw1+Ooro4l8Pch7UKB5yeq47Tgsv1ZPmn05u3Pd3asK5CoaQXyMlJalZB+kWTDq0AK37pm4Iclk2lIkzHpwOwo1rK7hYErEKumWjj8YTemYpZFm4jeSs7SQxmU/P9ehtP3JN+d2fs7b99NvvB7+PEK6C9hvHMs33CCqh8f6GIOK3Y3O2kWNrJgw=\"}},\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"index\":0}]}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gemini-3.1-flash-lite\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"tool_calls\"}]}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gemini-3.1-flash-lite\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"The weather in Paris\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gemini-3.1-flash-lite\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\" is clear with a temperature of 21°C.\"}}]}\n",
+     "\n",
+     "data: {\"id\":\"id1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gemini-3.1-flash-lite\",\"choices\":[{\"index\":0,\"delta\":{\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a18Qzhf72xAZ4qn1IWaieAVLYf+pFoZVZP6AarNdcvYLTAKi7REbvugCEnkNPudXIr2CqmC2WQc7NLqzrkew3Cb158OQEDqee1LlE8AtLAAxYaJBRCa/c+mSEidOUcv2mNeOrMW7VnJCEWsgyzDJ6XpW1iy4Pa3+/dRA+3h3nN6FXajSR+8tq3wkLfMn77z6dp4Rchi9o0O6Bto=\"}},\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":\"stop\"}]}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "chat_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"functionCall\": {\n",
+     "              \"name\": \"get_weather\",\n",
+     "              \"args\": {\n",
+     "                \"city\": \"Paris\"\n",
+     "              },\n",
+     "              \"id\": \"call_3440936822619556948\"\n",
+     "            },\n",
+     "            \"thoughtSignature\": \"AY89a1+B4YRTVzRHB081gNVIGJN4nIIGVdrt2D0ar/vdg0Nd7fey2eMlV36XzDyqTxGJbzAu7USJ58I5puwoBLl1C2hWYViAwB5bMafDhHBF2WR1vRaeGrcxrD4cxtCjYuR550KpV7l71Sox8jhlRUoMIH/WO03gGO1c4XwYOhhFYtzoBKvQYmx/g2YzQXt7uX3iBL2Zb1M/mGisBMw=\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\"\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 41,\n",
+     "    \"candidatesTokenCount\": 16,\n",
+     "    \"totalTokenCount\": 57,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 41\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 16\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:32:52.962771Z\",\n",
+     "  \"responseId\": \"tBYra9PhOtSSl7oP1N_cgAs\"\n",
+     "}\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "thoughtSignature": "AY89a1+B4YRTVzRHB081gNVIGJN4nIIGVdrt2D0ar/vdg0Nd7fey2eMlV36XzDyqTxGJbzAu7USJ58I5puwoBLl1C2hWYViAwB5bMafDhHBF2WR1vRaeGrcxrD4cxtCjYuR550KpV7l71Sox8jhlRUoMIH/WO03gGO1c4XwYOhhFYtzoBKvQYmx/g2YzQXt7uX3iBL2Zb1M/mGisBMw=",
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "city": "Paris"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "get_weather",
+          "response": {
+           "celsius": 21,
+           "sky": "clear"
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"text\": \"The weather in Paris is clear with a temperature of 21°C.\",\n",
+     "            \"thoughtSignature\": \"AY89a18J9xgIgpVhrWN52K0bf6zkxvSINBRviPw7pavMdrTihilXpAwn0tog5CfIHK9mCDTRVNCU+s4lbNvkaWVT2NEUX6uezW/WyHHzkyjqROCVfHx084oRnEw13wbPvqXjvZU8ldnRu9Kpnk1ShxqtjCFvEYK6gzCjePlVjDiNbD+DD9bjyCvsHqT6wZIvx3VxYLR3xRr7ap8XT9I=\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\",\n",
+     "      \"safetyRatings\": [\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HATE_SPEECH\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.494689e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.004938811\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 0.0005720943,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HARASSMENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 4.3341806e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.020650864\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.1347668e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.014495432\n",
+     "        }\n",
+     "      ]\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 63,\n",
+     "    \"candidatesTokenCount\": 16,\n",
+     "    \"totalTokenCount\": 79,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 63\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 16\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:32:53.470855Z\",\n",
+     "  \"responseId\": \"tRYra8feHOOqotQPpvmh6Qc\"\n",
+     "}\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"model\":\"gemini-3.1-flash-lite\",\"object\":\"chat.completion\",\"created\":0,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a1+B4YRTVzRHB081gNVIGJN4nIIGVdrt2D0ar/vdg0Nd7fey2eMlV36XzDyqTxGJbzAu7USJ58I5puwoBLl1C2hWYViAwB5bMafDhHBF2WR1vRaeGrcxrD4cxtCjYuR550KpV7l71Sox8jhlRUoMIH/WO03gGO1c4XwYOhhFYtzoBKvQYmx/g2YzQXt7uX3iBL2Zb1M/mGisBMw=\"}},\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":41,\"completion_tokens\":16,\"total_tokens\":57}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"model\":\"gemini-3.1-flash-lite\",\"object\":\"chat.completion\",\"created\":0,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"The weather in Paris is clear with a temperature of 21°C.\",\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a18J9xgIgpVhrWN52K0bf6zkxvSINBRviPw7pavMdrTihilXpAwn0tog5CfIHK9mCDTRVNCU+s4lbNvkaWVT2NEUX6uezW/WyHHzkyjqROCVfHx084oRnEw13wbPvqXjvZU8ldnRu9Kpnk1ShxqtjCFvEYK6gzCjePlVjDiNbD+DD9bjyCvsHqT6wZIvx3VxYLR3xRr7ap8XT9I=\"}}},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":63,\"completion_tokens\":16,\"total_tokens\":79}}"
+    ]
+   }
+  ]
+ },
+ "embedding": {
+  "recorded": "2026-12-23T00:35:07Z",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.us.rep.googleapis.com/v1/projects/tape-project/locations/us/publishers/google/models/gemini-embedding-2:countTokens",
+    "request": {
+     "contents": [
+      {
+       "parts": [
+        {
+         "text": "a cat"
+        }
+       ]
+      },
+      {
+       "parts": [
+        {
+         "text": "a dog"
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"totalTokens\": 5,\n",
+     "  \"totalBillableCharacters\": 8,\n",
+     "  \"promptTokensDetails\": [\n",
+     "    {\n",
+     "      \"modality\": \"TEXT\",\n",
+     "      \"tokenCount\": 5\n",
+     "    }\n",
+     "  ]\n",
+     "}\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://aiplatform.us.rep.googleapis.com/v1/projects/tape-project/locations/us/publishers/google/models/gemini-embedding-2:batchEmbedContents",
+    "request": {
+     "requests": [
+      {
+       "content": {
+        "parts": [
+         {
+          "text": "a cat"
+         }
+        ]
+       },
+       "outputDimensionality": 128
+      },
+      {
+       "content": {
+        "parts": [
+         {
+          "text": "a dog"
+         }
+        ]
+       },
+       "outputDimensionality": 128
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"embeddings\": [\n",
+     "    {\n",
+     "      \"values\": [\n",
+     "        -0.04492408,\n",
+     "        -0.009890853,\n",
+     "        -0.00322089,\n",
+     "        -0.058676798,\n",
+     "        -0.00076572323,\n",
+     "        -0.06296939,\n",
+     "        0.03691978,\n",
+     "        -0.0005865239,\n",
+     "        -0.032446895,\n",
+     "        -0.11606005,\n",
+     "        0.056709297,\n",
+     "        0.040101565,\n",
+     "        -0.0011577121,\n",
+     "        0.008662844,\n",
+     "        0.034744307,\n",
+     "        -0.07860667,\n",
+     "        0.06215736,\n",
+     "        -0.023962012,\n",
+     "        -0.09362752,\n",
+     "        -0.015943231,\n",
+     "        0.01986784,\n",
+     "        -0.071910866,\n",
+     "        0.047598977,\n",
+     "        -0.0013240038,\n",
+     "        -0.02376854,\n",
+     "        0.025189634,\n",
+     "        -0.068559,\n",
+     "        0.006067148,\n",
+     "        -0.02621917,\n",
+     "        0.39751655,\n",
+     "        0.02505746,\n",
+     "        -0.03297773,\n",
+     "        0.011403768,\n",
+     "        -0.059309248,\n",
+     "        0.008269526,\n",
+     "        -0.09298121,\n",
+     "        -0.009833065,\n",
+     "        -0.006017039,\n",
+     "        -0.012467944,\n",
+     "        0.01529138,\n",
+     "        0.027791588,\n",
+     "        0.0031396707,\n",
+     "        -0.0649844,\n",
+     "        0.027348673,\n",
+     "        -0.07234373,\n",
+     "        -0.0708132,\n",
+     "        0.027539952,\n",
+     "        -0.047898695,\n",
+     "        0.046627972,\n",
+     "        -0.021905772,\n",
+     "        0.073630884,\n",
+     "        -0.012197036,\n",
+     "        0.05169712,\n",
+     "        0.011198415,\n",
+     "        0.05245524,\n",
+     "        0.03446969,\n",
+     "        0.009985038,\n",
+     "        -0.06656489,\n",
+     "        -0.077327825,\n",
+     "        -0.011842325,\n",
+     "        -0.048923526,\n",
+     "        -0.014205942,\n",
+     "        0.07797208,\n",
+     "        -0.033048403,\n",
+     "        -0.014677657,\n",
+     "        0.036718667,\n",
+     "        0.07612943,\n",
+     "        0.057187792,\n",
+     "        -0.006228575,\n",
+     "        0.035283897,\n",
+     "        -0.13041097,\n",
+     "        -0.021459227,\n",
+     "        -0.003447188,\n",
+     "        -0.019104786,\n",
+     "        0.012145315,\n",
+     "        -0.09562317,\n",
+     "        0.067082606,\n",
+     "        0.011798884,\n",
+     "        -0.100053445,\n",
+     "        0.02838705,\n",
+     "        0.070775375,\n",
+     "        0.030567022,\n",
+     "        -0.06561595,\n",
+     "        -0.064697035,\n",
+     "        -0.06258586,\n",
+     "        -0.01373775,\n",
+     "        -0.018226719,\n",
+     "        -0.074840225,\n",
+     "        0.022419386,\n",
+     "        -0.06346019,\n",
+     "        -0.119408496,\n",
+     "        0.05566036,\n",
+     "        -0.0075941524,\n",
+     "        -0.024309436,\n",
+     "        0.039222777,\n",
+     "        0.018618068,\n",
+     "        -0.005254699,\n",
+     "        0.08851142,\n",
+     "        0.061677903,\n",
+     "        -0.023171814,\n",
+     "        -0.0484672,\n",
+     "        -0.026026078,\n",
+     "        -0.033268213,\n",
+     "        0.022656878,\n",
+     "        0.0752892,\n",
+     "        0.02998777,\n",
+     "        0.04743472,\n",
+     "        0.028723966,\n",
+     "        0.014162766,\n",
+     "        0.038498797,\n",
+     "        -0.030547228,\n",
+     "        -0.7082412,\n",
+     "        0.035038512,\n",
+     "        0.02406707,\n",
+     "        -0.081033215,\n",
+     "        -0.16347031,\n",
+     "        -0.059967253,\n",
+     "        0.027714407,\n",
+     "        0.03717697,\n",
+     "        0.0038116032,\n",
+     "        -0.033069286,\n",
+     "        0.028784364,\n",
+     "        -0.08034318,\n",
+     "        -0.006540871,\n",
+     "        -0.100480266,\n",
+     "        -0.027949018,\n",
+     "        0.102437235,\n",
+     "        0.05064358\n",
+     "      ]\n",
+     "    },\n",
+     "    {\n",
+     "      \"values\": [\n",
+     "        0.024513138,\n",
+     "        0.008099724,\n",
+     "        -0.022474194,\n",
+     "        -0.06893636,\n",
+     "        0.0059225475,\n",
+     "        -0.041058626,\n",
+     "        0.06306601,\n",
+     "        0.023287907,\n",
+     "        0.022820998,\n",
+     "        -0.14751107,\n",
+     "        0.014724165,\n",
+     "        0.05204729,\n",
+     "        -0.018158564,\n",
+     "        0.0078066313,\n",
+     "        0.018797517,\n",
+     "        -0.034956437,\n",
+     "        0.02146906,\n",
+     "        0.031923566,\n",
+     "        -0.058236577,\n",
+     "        -0.07314008,\n",
+     "        -0.06560804,\n",
+     "        -0.018837143,\n",
+     "        0.00084924686,\n",
+     "        -0.01576363,\n",
+     "        -0.014346078,\n",
+     "        -0.042850032,\n",
+     "        -0.018302906,\n",
+     "        -0.033574175,\n",
+     "        0.00024991593,\n",
+     "        0.34841582,\n",
+     "        -0.03667209,\n",
+     "        -0.020804139,\n",
+     "        -0.03015718,\n",
+     "        -0.044573292,\n",
+     "        0.07080076,\n",
+     "        -0.06796383,\n",
+     "        0.007796663,\n",
+     "        0.002560712,\n",
+     "        -0.054778315,\n",
+     "        -0.04113008,\n",
+     "        -0.059020314,\n",
+     "        -0.074510366,\n",
+     "        -0.038805936,\n",
+     "        0.06281843,\n",
+     "        -0.07547974,\n",
+     "        -0.037407193,\n",
+     "        -0.037647903,\n",
+     "        -0.020364983,\n",
+     "        0.021149741,\n",
+     "        -0.016490234,\n",
+     "        -0.022112211,\n",
+     "        -0.00077623245,\n",
+     "        0.0687243,\n",
+     "        0.05897831,\n",
+     "        0.07074685,\n",
+     "        0.025032688,\n",
+     "        0.049374554,\n",
+     "        -0.027526168,\n",
+     "        -0.052655466,\n",
+     "        0.027107272,\n",
+     "        -0.031528343,\n",
+     "        -0.052321203,\n",
+     "        0.0064358106,\n",
+     "        -0.05862341,\n",
+     "        -0.091457926,\n",
+     "        0.03039052,\n",
+     "        -0.009175657,\n",
+     "        0.011586667,\n",
+     "        -0.020458724,\n",
+     "        0.053045638,\n",
+     "        -0.09728618,\n",
+     "        0.010971512,\n",
+     "        -0.0142638665,\n",
+     "        -0.003009565,\n",
+     "        -0.017052758,\n",
+     "        -0.05591362,\n",
+     "        -0.011077669,\n",
+     "        0.025598,\n",
+     "        -0.05669773,\n",
+     "        -0.011675836,\n",
+     "        0.041432604,\n",
+     "        -0.025481896,\n",
+     "        -0.11162973,\n",
+     "        -0.041936934,\n",
+     "        -0.016143713,\n",
+     "        -0.08428264,\n",
+     "        -0.019803494,\n",
+     "        -0.07279898,\n",
+     "        -0.011152966,\n",
+     "        -0.032559205,\n",
+     "        -0.068194434,\n",
+     "        0.031739328,\n",
+     "        -0.032948863,\n",
+     "        -0.05114365,\n",
+     "        -0.0069221947,\n",
+     "        0.065088056,\n",
+     "        -0.004424695,\n",
+     "        0.17403503,\n",
+     "        -0.017686127,\n",
+     "        -0.0018249637,\n",
+     "        -0.06989492,\n",
+     "        0.005530677,\n",
+     "        0.0025584532,\n",
+     "        0.10295556,\n",
+     "        0.006427707,\n",
+     "        0.055351216,\n",
+     "        -0.0020176445,\n",
+     "        -0.0007903708,\n",
+     "        0.018030167,\n",
+     "        0.0016829708,\n",
+     "        -0.019986104,\n",
+     "        -0.7481573,\n",
+     "        -0.04229717,\n",
+     "        0.0062454385,\n",
+     "        -0.016522855,\n",
+     "        -0.14157122,\n",
+     "        -0.070554756,\n",
+     "        -0.0075954213,\n",
+     "        0.067268744,\n",
+     "        0.04565893,\n",
+     "        -0.07339588,\n",
+     "        0.014935311,\n",
+     "        -0.0007333242,\n",
+     "        0.028505199,\n",
+     "        -0.12145043,\n",
+     "        -0.08387557,\n",
+     "        0.04648957,\n",
+     "        -0.027686577\n",
+     "      ]\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 4,\n",
+     "    \"totalTokenCount\": 4,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 4\n",
+     "      }\n",
+     "    ]\n",
+     "  }\n",
+     "}\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"object\":\"list\",\"data\":[{\"object\":\"embedding\",\"index\":0,\"embedding\":[-0.04492408,-0.009890853,-0.00322089,-0.058676798,-0.00076572323,-0.06296939,0.03691978,-0.0005865239,-0.032446895,-0.11606005,0.056709297,0.040101565,-0.0011577121,0.008662844,0.034744307,-0.07860667,0.06215736,-0.023962012,-0.09362752,-0.015943231,0.01986784,-0.071910866,0.047598977,-0.0013240038,-0.02376854,0.025189634,-0.068559,0.006067148,-0.02621917,0.39751655,0.02505746,-0.03297773,0.011403768,-0.059309248,0.008269526,-0.09298121,-0.009833065,-0.006017039,-0.012467944,0.01529138,0.027791588,0.0031396707,-0.0649844,0.027348673,-0.07234373,-0.0708132,0.027539952,-0.047898695,0.046627972,-0.021905772,0.073630884,-0.012197036,0.05169712,0.011198415,0.05245524,0.03446969,0.009985038,-0.06656489,-0.077327825,-0.011842325,-0.048923526,-0.014205942,0.07797208,-0.033048403,-0.014677657,0.036718667,0.07612943,0.057187792,-0.006228575,0.035283897,-0.13041097,-0.021459227,-0.003447188,-0.019104786,0.012145315,-0.09562317,0.067082606,0.011798884,-0.100053445,0.02838705,0.070775375,0.030567022,-0.06561595,-0.064697035,-0.06258586,-0.01373775,-0.018226719,-0.074840225,0.022419386,-0.06346019,-0.119408496,0.05566036,-0.0075941524,-0.024309436,0.039222777,0.018618068,-0.005254699,0.08851142,0.061677903,-0.023171814,-0.0484672,-0.026026078,-0.033268213,0.022656878,0.0752892,0.02998777,0.04743472,0.028723966,0.014162766,0.038498797,-0.030547228,-0.7082412,0.035038512,0.02406707,-0.081033215,-0.16347031,-0.059967253,0.027714407,0.03717697,0.0038116032,-0.033069286,0.028784364,-0.08034318,-0.006540871,-0.100480266,-0.027949018,0.102437235,0.05064358]},{\"object\":\"embedding\",\"index\":1,\"embedding\":[0.024513138,0.008099724,-0.022474194,-0.06893636,0.0059225475,-0.041058626,0.06306601,0.023287907,0.022820998,-0.14751107,0.014724165,0.05204729,-0.018158564,0.0078066313,0.018797517,-0.034956437,0.02146906,0.031923566,-0.058236577,-0.07314008,-0.06560804,-0.018837143,0.00084924686,-0.01576363,-0.014346078,-0.042850032,-0.018302906,-0.033574175,0.00024991593,0.34841582,-0.03667209,-0.020804139,-0.03015718,-0.044573292,0.07080076,-0.06796383,0.007796663,0.002560712,-0.054778315,-0.04113008,-0.059020314,-0.074510366,-0.038805936,0.06281843,-0.07547974,-0.037407193,-0.037647903,-0.020364983,0.021149741,-0.016490234,-0.022112211,-0.00077623245,0.0687243,0.05897831,0.07074685,0.025032688,0.049374554,-0.027526168,-0.052655466,0.027107272,-0.031528343,-0.052321203,0.0064358106,-0.05862341,-0.091457926,0.03039052,-0.009175657,0.011586667,-0.020458724,0.053045638,-0.09728618,0.010971512,-0.0142638665,-0.003009565,-0.017052758,-0.05591362,-0.011077669,0.025598,-0.05669773,-0.011675836,0.041432604,-0.025481896,-0.11162973,-0.041936934,-0.016143713,-0.08428264,-0.019803494,-0.07279898,-0.011152966,-0.032559205,-0.068194434,0.031739328,-0.032948863,-0.05114365,-0.0069221947,0.065088056,-0.004424695,0.17403503,-0.017686127,-0.0018249637,-0.06989492,0.005530677,0.0025584532,0.10295556,0.006427707,0.055351216,-0.0020176445,-0.0007903708,0.018030167,0.0016829708,-0.019986104,-0.7481573,-0.04229717,0.0062454385,-0.016522855,-0.14157122,-0.070554756,-0.0075954213,0.067268744,0.04565893,-0.07339588,0.014935311,-0.0007333242,0.028505199,-0.12145043,-0.08387557,0.04648957,-0.027686577]}],\"model\":\"gemini-embedding\",\"usage\":{\"prompt_tokens\":4,\"total_tokens\":4,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0,\"text_tokens\":4,\"image_tokens\":0}}}"
+    ]
+   }
+  ]
+ },
+ "messages": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     }
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"text\": \"Hi\",\n",
+     "            \"thoughtSignature\": \"AY89a18Coj0swCA/oPvmICCUKsQHZfNKtXPt+3EkoWSbPX4c7vvk8HDTCparYZwJ99+8zfGW0mpmR+ubADbWiSsDR+2yVvBzhPFs1MXZnyzX05zkN9fW3hXi6H3ua66jVr7Za+/inNB1i0BtQLgLazR4V6S4pP8P8jSr/4W6nWwr4KADPneKvIA1833Btqi6Ou6K+uehwrcArxRFTeY=\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\",\n",
+     "      \"safetyRatings\": [\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HATE_SPEECH\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 7.905365e-06,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.019610465\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 4.099442e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HARASSMENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.6117032e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.3700992e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        }\n",
+     "      ]\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 5,\n",
+     "    \"candidatesTokenCount\": 1,\n",
+     "    \"totalTokenCount\": 6,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 5\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 1\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:32:55.965697Z\",\n",
+     "  \"responseId\": \"txYra8H4OtybotQP_6XK4Ac\"\n",
+     "}\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"gemini-3.1-flash-lite\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\",\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a18Coj0swCA/oPvmICCUKsQHZfNKtXPt+3EkoWSbPX4c7vvk8HDTCparYZwJ99+8zfGW0mpmR+ubADbWiSsDR+2yVvBzhPFs1MXZnyzX05zkN9fW3hXi6H3ua66jVr7Za+/inNB1i0BtQLgLazR4V6S4pP8P8jSr/4W6nWwr4KADPneKvIA1833Btqi6Ou6K+uehwrcArxRFTeY=\"}}}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}"
+    ]
+   }
+  ]
+ },
+ "messages_error": {
+  "recorded": "2026-12-23",
+  "exchanges": null,
+  "answers": [
+   {
+    "status": 500,
+    "lines": [
+     "{\"error\":{\"message\":\"cannot found vertex adaptor for model glm-tape-missing (id1)\",\"type\":\"one_api_error\",\"param\":\"\",\"code\":\"convert_request_failed\"}}"
+    ]
+   }
+  ]
+ },
+ "messages_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     }
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"Hi\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:56.941679Z\",\"responseId\": \"uBYra--8OeWuw8cPy7GCIQ\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"AY89a1/tLZmDRgaMixRyMcarr6y0rewhOPqBLyhhZNcY/E3JeYLwbuE18HfBs6bsOJCNRCUdegZJq39y7mP2c7lbh/dSNTZogxktTtZOjZaM54FDgOkN0cN6hFyHHhrg89Nef/pJom0pWGQqKMhc9imfeGSJBQbM8jylGSevwaSM2szLxBKuXeRGmRuaxlVEEo284UKgz94Z1blTxxU=\"}]},\"finishReason\": \"STOP\",\"safetyRatings\": [{\"category\": \"HARM_CATEGORY_HATE_SPEECH\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 7.905365e-06,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.019610465},{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 4.099442e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_HARASSMENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.6117032e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.3700992e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"}]}],\"usageMetadata\": {\"promptTokenCount\": 5,\"candidatesTokenCount\": 1,\"totalTokenCount\": 6,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 5}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 1}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:56.941679Z\",\"responseId\": \"uBYra--8OeWuw8cPy7GCIQ\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"gemini-3.1-flash-lite\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"Hi\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a1/tLZmDRgaMixRyMcarr6y0rewhOPqBLyhhZNcY/E3JeYLwbuE18HfBs6bsOJCNRCUdegZJq39y7mP2c7lbh/dSNTZogxktTtZOjZaM54FDgOkN0cN6hFyHHhrg89Nef/pJom0pWGQqKMhc9imfeGSJBQbM8jylGSevwaSM2szLxBKuXeRGmRuaxlVEEo284UKgz94Z1blTxxU=\"}},\"text\":\"\",\"type\":\"text\"},\"index\":1,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":1,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"functionCall\": {\"name\": \"get_weather\",\"args\": {\"city\": \"Paris\"},\"id\": \"call_16662543281412489822\"},\"thoughtSignature\": \"AY89a1+tMHXAhj5HJXsBt8Cy8NO3F2n3aE8X0PvqqHP7/Lag/REzRrJGIx4vwqcT13Td//eGcsAfBgA245ZdavDUrlBniUluExah4L0rAq2Zux1S29UI/z9Z8mFqM/73BwjE5sdUvPAzSHWaQSraFMoX4baL8rwzE3aGL1ybX9w1X6PkzanbbaRrVMITiFpUMYBQu+w4IwALU4oQ4ds=\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:57.902828Z\",\"responseId\": \"uRYra6yNN4brptQP7K7EuQg\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\"}]},\"finishReason\": \"STOP\"}],\"usageMetadata\": {\"promptTokenCount\": 41,\"candidatesTokenCount\": 16,\"totalTokenCount\": 57,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 41}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 16}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:57.902828Z\",\"responseId\": \"uRYra6yNN4brptQP7K7EuQg\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "thoughtSignature": "AY89a1+tMHXAhj5HJXsBt8Cy8NO3F2n3aE8X0PvqqHP7/Lag/REzRrJGIx4vwqcT13Td//eGcsAfBgA245ZdavDUrlBniUluExah4L0rAq2Zux1S29UI/z9Z8mFqM/73BwjE5sdUvPAzSHWaQSraFMoX4baL8rwzE3aGL1ybX9w1X6PkzanbbaRrVMITiFpUMYBQu+w4IwALU4oQ4ds=",
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "city": "Paris"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "get_weather",
+          "response": {
+           "celsius": 21,
+           "sky": "clear"
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"The weather in Paris\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:58.734008Z\",\"responseId\": \"uhYra7jmLJKiw8cP_c3NqQk\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \" is clear with a temperature of 21°C.\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:58.734008Z\",\"responseId\": \"uhYra7jmLJKiw8cP_c3NqQk\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"AY89a18YmVy56FODUSc6k3fE/42uRjrBioiS9DcfG8lOebeIAr74qiZKnacGLxAH+e72Yi3ETgD0fh0+eH8aD0kUxpJMZY2+yq4G0CJA0/19tlTZ0JT9hx0pUbW9frd7ERouenu4m4M7L5CsvNQ31+RrHW0+pVkv7HZ9YfiIYJ8D7F7UJe6+zM1wR4ECPdB4PzdlpK89qiHcB5SYT0Y=\"}]},\"finishReason\": \"STOP\",\"safetyRatings\": [{\"category\": \"HARM_CATEGORY_HATE_SPEECH\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.494689e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.004938811},{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 0.0005720943,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_HARASSMENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 4.3341806e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.020650864},{\"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.1347668e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.014495432}]}],\"usageMetadata\": {\"promptTokenCount\": 63,\"candidatesTokenCount\": 16,\"totalTokenCount\": 79,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 63}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 16}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:32:58.734008Z\",\"responseId\": \"uhYra7jmLJKiw8cP_c3NqQk\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"gemini-3.1-flash-lite\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":41,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a1+tMHXAhj5HJXsBt8Cy8NO3F2n3aE8X0PvqqHP7/Lag/REzRrJGIx4vwqcT13Td//eGcsAfBgA245ZdavDUrlBniUluExah4L0rAq2Zux1S29UI/z9Z8mFqM/73BwjE5sdUvPAzSHWaQSraFMoX4baL8rwzE3aGL1ybX9w1X6PkzanbbaRrVMITiFpUMYBQu+w4IwALU4oQ4ds=\"}},\"id\":\"id2\",\"input\":{},\"name\":\"get_weather\",\"type\":\"tool_use\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"partial_json\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":41,\"output_tokens\":16}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: message_start\n",
+     "data: {\"message\":{\"content\":[],\"id\":\"id1\",\"model\":\"gemini-3.1-flash-lite\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":63,\"output_tokens\":0}},\"type\":\"message_start\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\"The weather in Paris\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":0,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":1,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_delta\n",
+     "data: {\"delta\":{\"text\":\" is clear with a temperature of 21°C.\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":1,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: content_block_start\n",
+     "data: {\"content_block\":{\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a18YmVy56FODUSc6k3fE/42uRjrBioiS9DcfG8lOebeIAr74qiZKnacGLxAH+e72Yi3ETgD0fh0+eH8aD0kUxpJMZY2+yq4G0CJA0/19tlTZ0JT9hx0pUbW9frd7ERouenu4m4M7L5CsvNQ31+RrHW0+pVkv7HZ9YfiIYJ8D7F7UJe6+zM1wR4ECPdB4PzdlpK89qiHcB5SYT0Y=\"}},\"text\":\"\",\"type\":\"text\"},\"index\":2,\"type\":\"content_block_start\"}\n",
+     "\n",
+     "event: content_block_stop\n",
+     "data: {\"index\":2,\"type\":\"content_block_stop\"}\n",
+     "\n",
+     "event: message_delta\n",
+     "data: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"input_tokens\":63,\"output_tokens\":16}}\n",
+     "\n",
+     "event: message_stop\n",
+     "data: {\"type\":\"message_stop\"}\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "messages_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"functionCall\": {\n",
+     "              \"name\": \"get_weather\",\n",
+     "              \"args\": {\n",
+     "                \"city\": \"Paris\"\n",
+     "              },\n",
+     "              \"id\": \"call_8766011249412823663\"\n",
+     "            },\n",
+     "            \"thoughtSignature\": \"AY89a1+To8wbyvOQMLDftz4ZVw7YP5Yy9E3Ew9WhtRtilMjIaD3X73svZdJeFunPrJMZDpqwOF9THWmfriRC7U9/uj/pPrYzsu2CIW54H3efRlenGzllfgoq57w3Z1ZSUzocy/X/jmo8yj0VFvca6uT1Zuh2vEHU421biMHv2oIaFjRsWHuvTf30aS3HmJh72dUdLOBCxh/hO5U1fOXJ\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\"\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 41,\n",
+     "    \"candidatesTokenCount\": 16,\n",
+     "    \"totalTokenCount\": 57,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 41\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 16\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:32:59.755126Z\",\n",
+     "  \"responseId\": \"uxYra7aLLqWbotQPpOrGwAQ\"\n",
+     "}\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "thoughtSignature": "AY89a1+To8wbyvOQMLDftz4ZVw7YP5Yy9E3Ew9WhtRtilMjIaD3X73svZdJeFunPrJMZDpqwOF9THWmfriRC7U9/uj/pPrYzsu2CIW54H3efRlenGzllfgoq57w3Z1ZSUzocy/X/jmo8yj0VFvca6uT1Zuh2vEHU421biMHv2oIaFjRsWHuvTf30aS3HmJh72dUdLOBCxh/hO5U1fOXJ",
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "city": "Paris"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "get_weather",
+          "response": {
+           "celsius": 21,
+           "sky": "clear"
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"text\": \"The weather in Paris is clear with a temperature of 21°C.\",\n",
+     "            \"thoughtSignature\": \"AY89a1++6gnTCtIW37/BnuYsQjprrOUJ7U19I73/pXK2aa5SxQaqKM3lrPHJS0gdmzMmISMGOau7XSsTUVvhzVvvlR4a0Uw8SqR+DU7M6CclT0aLvpaZfv3iinGpot3+ZmigLqdpoIA2Wdr9jcmLP//ESfMYPi0gJOXtYCsG3k61S6lZScq7nSoxB3brFaIlwyvniYnh+eSVFkTZci+E\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\",\n",
+     "      \"safetyRatings\": [\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HATE_SPEECH\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HARASSMENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 0.0019946808,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.023329012\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 0.00055248616,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.0044888854\n",
+     "        }\n",
+     "      ]\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 63,\n",
+     "    \"candidatesTokenCount\": 16,\n",
+     "    \"totalTokenCount\": 79,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 63\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 16\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:33:00.438252Z\",\n",
+     "  \"responseId\": \"vBYra-zfGtKnotQPjZjr4QM\"\n",
+     "}\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"gemini-3.1-flash-lite\",\"content\":[{\"type\":\"tool_use\",\"id\":\"id2\",\"name\":\"get_weather\",\"input\":{\"city\":\"Paris\"},\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a1+To8wbyvOQMLDftz4ZVw7YP5Yy9E3Ew9WhtRtilMjIaD3X73svZdJeFunPrJMZDpqwOF9THWmfriRC7U9/uj/pPrYzsu2CIW54H3efRlenGzllfgoq57w3Z1ZSUzocy/X/jmo8yj0VFvca6uT1Zuh2vEHU421biMHv2oIaFjRsWHuvTf30aS3HmJh72dUdLOBCxh/hO5U1fOXJ\"}}}],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":41,\"output_tokens\":16}}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"gemini-3.1-flash-lite\",\"content\":[{\"type\":\"text\",\"text\":\"The weather in Paris is clear with a temperature of 21°C.\",\"extra_content\":{\"google\":{\"thought_signature\":\"AY89a1++6gnTCtIW37/BnuYsQjprrOUJ7U19I73/pXK2aa5SxQaqKM3lrPHJS0gdmzMmISMGOau7XSsTUVvhzVvvlR4a0Uw8SqR+DU7M6CclT0aLvpaZfv3iinGpot3+ZmigLqdpoIA2Wdr9jcmLP//ESfMYPi0gJOXtYCsG3k61S6lZScq7nSoxB3brFaIlwyvniYnh+eSVFkTZci+E\"}}}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":63,\"output_tokens\":16}}"
+    ]
+   }
+  ]
+ },
+ "responses": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     }
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"text\": \"Hi\",\n",
+     "            \"thoughtSignature\": \"AY89a185BRnCKliaR6XbLNewu/BFWoAuwGxcgR9u+CgtxPPTli+m7dRKOuw0IQXSM1sqhGjTq17rffGjZb4bICI559SUFUp2ey2hjoTAP0zttHSMtMI1DG/b/lxaJRY5/hcZj+PbieLo78AYrtpqxNeZaoThY0quSkPe+N8cAe3KwKXUeK81QrmKE+KEqrFZah1odSZVDzaD34Sn/mq3\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\",\n",
+     "      \"safetyRatings\": [\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HATE_SPEECH\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 7.905365e-06,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.019610465\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 4.099442e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HARASSMENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.6117032e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.3700992e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        }\n",
+     "      ]\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 5,\n",
+     "    \"candidatesTokenCount\": 1,\n",
+     "    \"totalTokenCount\": 6,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 5\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 1\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:33:01.581695Z\",\n",
+     "  \"responseId\": \"vRYra7_AI7zbsbwPx9yPmQI\"\n",
+     "}\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a185BRnCKliaR6XbLNewu/BFWoAuwGxcgR9u+CgtxPPTli+m7dRKOuw0IQXSM1sqhGjTq17rffGjZb4bICI559SUFUp2ey2hjoTAP0zttHSMtMI1DG/b/lxaJRY5/hcZj+PbieLo78AYrtpqxNeZaoThY0quSkPe+N8cAe3KwKXUeK81QrmKE+KEqrFZah1odSZVDzaD34Sn/mq3\"}},\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":1,\"total_tokens\":6,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ },
+ "responses_error": {
+  "recorded": "2026-12-23",
+  "exchanges": null,
+  "answers": [
+   {
+    "status": 500,
+    "lines": [
+     "{\"error\":{\"message\":\"cannot found vertex chat adaptor for model glm-tape-missing (id1)\",\"type\":\"one_api_error\",\"param\":\"\",\"code\":\"convert_request_failed\"}}"
+    ]
+   }
+  ]
+ },
+ "responses_stream": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Reply with exactly: Hi"
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     }
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"Hi\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:33:02.620346Z\",\"responseId\": \"vhYra7ruJZ6Xw8cP06b2sQk\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"AY89a1/EihAVIveteXOzuSmNBa/dfEswmsDPVyG227FLo1k8v3C0W7sZrc+r/cUfddjWYfdcYgd3GkKDRMatMV9zO2CT1kjqhtTX2aQI8ew1LPF82EZqCQ1VQpxwKK788utbPFtvPytPh2FB9h11BrpUR0WXaDNg9l+9EY/Av1g3/sIxRz6GJ3Bud6pR1B32dC7wqQbpz2D7xkHAW7RK\"}]},\"finishReason\": \"STOP\",\"safetyRatings\": [{\"category\": \"HARM_CATEGORY_HATE_SPEECH\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 7.905365e-06,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.019610465},{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 4.099442e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_HARASSMENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.6117032e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.3700992e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"}]}],\"usageMetadata\": {\"promptTokenCount\": 5,\"candidatesTokenCount\": 1,\"totalTokenCount\": 6,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 5}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 1}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:33:02.620346Z\",\"responseId\": \"vhYra7ruJZ6Xw8cP06b2sQk\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"Hi\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":4,\"item_id\":\"id2\",\"text\":\"Hi\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":5,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":6,\"item_id\":\"id2\",\"content_index\":1,\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1},\"google\":{\"thought_signature\":\"AY89a1/EihAVIveteXOzuSmNBa/dfEswmsDPVyG227FLo1k8v3C0W7sZrc+r/cUfddjWYfdcYgd3GkKDRMatMV9zO2CT1kjqhtTX2aQI8ew1LPF82EZqCQ1VQpxwKK788utbPFtvPytPh2FB9h11BrpUR0WXaDNg9l+9EY/Av1g3/sIxRz6GJ3Bud6pR1B32dC7wqQbpz2D7xkHAW7RK\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":7,\"item_id\":\"id2\",\"content_index\":1,\"id\":\"id1\",\"output_index\":0,\"text\":\"\",\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":8,\"item_id\":\"id2\",\"content_index\":1,\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1},\"google\":{\"thought_signature\":\"AY89a1/EihAVIveteXOzuSmNBa/dfEswmsDPVyG227FLo1k8v3C0W7sZrc+r/cUfddjWYfdcYgd3GkKDRMatMV9zO2CT1kjqhtTX2aQI8ew1LPF82EZqCQ1VQpxwKK788utbPFtvPytPh2FB9h11BrpUR0WXaDNg9l+9EY/Av1g3/sIxRz6GJ3Bud6pR1B32dC7wqQbpz2D7xkHAW7RK\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":9,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]},{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1},\"google\":{\"thought_signature\":\"AY89a1/EihAVIveteXOzuSmNBa/dfEswmsDPVyG227FLo1k8v3C0W7sZrc+r/cUfddjWYfdcYgd3GkKDRMatMV9zO2CT1kjqhtTX2aQI8ew1LPF82EZqCQ1VQpxwKK788utbPFtvPytPh2FB9h11BrpUR0WXaDNg9l+9EY/Av1g3/sIxRz6GJ3Bud6pR1B32dC7wqQbpz2D7xkHAW7RK\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":10,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\",\"annotations\":[],\"logprobs\":[]},{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1},\"google\":{\"thought_signature\":\"AY89a1/EihAVIveteXOzuSmNBa/dfEswmsDPVyG227FLo1k8v3C0W7sZrc+r/cUfddjWYfdcYgd3GkKDRMatMV9zO2CT1kjqhtTX2aQI8ew1LPF82EZqCQ1VQpxwKK788utbPFtvPytPh2FB9h11BrpUR0WXaDNg9l+9EY/Av1g3/sIxRz6GJ3Bud6pR1B32dC7wqQbpz2D7xkHAW7RK\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":1,\"total_tokens\":6,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_stream_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"functionCall\": {\"name\": \"get_weather\",\"args\": {\"city\": \"Paris\"},\"id\": \"call_17025785302783523670\"},\"thoughtSignature\": \"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:33:03.650151Z\",\"responseId\": \"vxYra6fXJ_CVotQPke210Ac\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\"}]},\"finishReason\": \"STOP\"}],\"usageMetadata\": {\"promptTokenCount\": 41,\"candidatesTokenCount\": 16,\"totalTokenCount\": 57,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 41}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 16}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:33:03.650151Z\",\"responseId\": \"vxYra6fXJ_CVotQPke210Ac\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "thoughtSignature": "AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4",
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "city": "Paris"
+          }
+         }
+        },
+        {
+         "text": ""
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "get_weather",
+          "response": {
+           "celsius": 21,
+           "sky": "clear"
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "text/event-stream",
+    "lines": [
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"The weather\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:33:04.361179Z\",\"responseId\": \"wBYra9uFFobXsbwPxM7v0Ac\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \" in Paris is clear with a temperature of 21°C.\"}]}}],\"usageMetadata\": {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:33:04.361179Z\",\"responseId\": \"wBYra9uFFobXsbwPxM7v0Ac\"}\r\n",
+     "\r\n",
+     "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"AY89a18AmLPAifcz6TZf92I28B/8p5QRM+lDFhJv0EmXj/xl9bWYnx1Esep5OjqFD/xoB99lqv0Ub7WFIX/XJgVrnPPiaa+tZpBjIUrXQChv0LxE10kXl/zjfoh+mjTZzNbW3Z+JpiHHtv1KCVM5fc738/eKOJHOdcXx09FHsEGh6pOqQqDwAYR/h8RyywtPtdhBnSodPBqitj5074C6\"}]},\"finishReason\": \"STOP\",\"safetyRatings\": [{\"category\": \"HARM_CATEGORY_HATE_SPEECH\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.494689e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.004938811},{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 0.0005720943,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"},{\"category\": \"HARM_CATEGORY_HARASSMENT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 4.3341806e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.020650864},{\"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\": \"NEGLIGIBLE\",\"probabilityScore\": 1.1347668e-05,\"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\"severityScore\": 0.014495432}]}],\"usageMetadata\": {\"promptTokenCount\": 63,\"candidatesTokenCount\": 16,\"totalTokenCount\": 79,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 63}],\"candidatesTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 16}]},\"modelVersion\": \"gemini-3.1-flash-lite\",\"createTime\": \"2026-12-23T00:33:04.361179Z\",\"responseId\": \"wBYra9uFFobXsbwPxM7v0Ac\"}\r\n",
+     "\r\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"in_progress\",\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}},\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"\"},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.required_action.added\n",
+     "data: {\"type\":\"response.required_action.added\",\"sequence_number\":2,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\"},\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.function_call_arguments.delta\n",
+     "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":4,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":5,\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"id3\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":6,\"output_index\":1,\"item_id\":\"id3\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":7,\"output_index\":1,\"item_id\":\"id3\",\"id\":\"id1\",\"content_index\":0,\"text\":\"\",\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":8,\"output_index\":1,\"item_id\":\"id3\",\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"content_index\":0}\n",
+     "\n",
+     "event: response.function_call_arguments.done\n",
+     "data: {\"type\":\"response.function_call_arguments.done\",\"sequence_number\":9,\"item_id\":\"id2\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\",\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":10,\"item\":{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\",\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}},\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":11,\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.delta\n",
+     "data: {\"type\":\"response.required_action.delta\",\"sequence_number\":12,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.required_action.done\n",
+     "data: {\"type\":\"response.required_action.done\",\"sequence_number\":13,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}}}]}},\"id\":\"id1\"}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":14,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\",\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}},\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},{\"type\":\"message\",\"id\":\"id3\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":41,\"output_tokens\":16,\"total_tokens\":57,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a19Q7lOd0BaE5YtVu4jFusw3e/rhxuDbZCGxGI57G8GaPYL9FJwk7mVuPxDsKIKGsadoN+j4TzNsPA4tdnmt9ymxLIJ/U80rnrABAy7NKHFa8kSgdrbpEJGBKNL8gkWxuh7JJJ0Hyxce6JyaEt3ZWCt2r1aPaK7QsaMBhl5Tgx/ZnxfBEFKURneHdUb+smqYmanFn5mITipqX3M4\"}}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "event: response.created\n",
+     "data: {\"type\":\"response.created\",\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[],\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\",\"sequence_number\":0}\n",
+     "\n",
+     "event: response.output_item.added\n",
+     "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":2,\"item_id\":\"id2\",\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"id2\",\"delta\":\"The weather\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":4,\"item_id\":\"id2\",\"text\":\"The weather\",\"id\":\"id1\",\"output_index\":0,\"content_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":5,\"item_id\":\"id2\",\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0}},\"type\":\"output_text\",\"text\":\"The weather\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0,\"content_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":6,\"item_id\":\"id2\",\"content_index\":1,\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_text.delta\n",
+     "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":7,\"item_id\":\"id2\",\"content_index\":1,\"delta\":\" in Paris is clear with a temperature of 21°C.\",\"id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":8,\"item_id\":\"id2\",\"content_index\":1,\"text\":\" in Paris is clear with a temperature of 21°C.\",\"id\":\"id1\",\"output_index\":0,\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":9,\"item_id\":\"id2\",\"content_index\":1,\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1}},\"type\":\"output_text\",\"text\":\" in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.content_part.added\n",
+     "data: {\"type\":\"response.content_part.added\",\"sequence_number\":10,\"item_id\":\"id2\",\"content_index\":2,\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":2},\"google\":{\"thought_signature\":\"AY89a18AmLPAifcz6TZf92I28B/8p5QRM+lDFhJv0EmXj/xl9bWYnx1Esep5OjqFD/xoB99lqv0Ub7WFIX/XJgVrnPPiaa+tZpBjIUrXQChv0LxE10kXl/zjfoh+mjTZzNbW3Z+JpiHHtv1KCVM5fc738/eKOJHOdcXx09FHsEGh6pOqQqDwAYR/h8RyywtPtdhBnSodPBqitj5074C6\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_text.done\n",
+     "data: {\"type\":\"response.output_text.done\",\"sequence_number\":11,\"item_id\":\"id2\",\"content_index\":2,\"id\":\"id1\",\"output_index\":0,\"text\":\"\",\"logprobs\":[]}\n",
+     "\n",
+     "event: response.content_part.done\n",
+     "data: {\"type\":\"response.content_part.done\",\"sequence_number\":12,\"item_id\":\"id2\",\"content_index\":2,\"part\":{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":2},\"google\":{\"thought_signature\":\"AY89a18AmLPAifcz6TZf92I28B/8p5QRM+lDFhJv0EmXj/xl9bWYnx1Esep5OjqFD/xoB99lqv0Ub7WFIX/XJgVrnPPiaa+tZpBjIUrXQChv0LxE10kXl/zjfoh+mjTZzNbW3Z+JpiHHtv1KCVM5fc738/eKOJHOdcXx09FHsEGh6pOqQqDwAYR/h8RyywtPtdhBnSodPBqitj5074C6\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.output_item.done\n",
+     "data: {\"type\":\"response.output_item.done\",\"sequence_number\":13,\"item\":{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0}},\"type\":\"output_text\",\"text\":\"The weather\",\"annotations\":[],\"logprobs\":[]},{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1}},\"type\":\"output_text\",\"text\":\" in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]},{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":2},\"google\":{\"thought_signature\":\"AY89a18AmLPAifcz6TZf92I28B/8p5QRM+lDFhJv0EmXj/xl9bWYnx1Esep5OjqFD/xoB99lqv0Ub7WFIX/XJgVrnPPiaa+tZpBjIUrXQChv0LxE10kXl/zjfoh+mjTZzNbW3Z+JpiHHtv1KCVM5fc738/eKOJHOdcXx09FHsEGh6pOqQqDwAYR/h8RyywtPtdhBnSodPBqitj5074C6\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}]},\"id\":\"id1\",\"output_index\":0}\n",
+     "\n",
+     "event: response.completed\n",
+     "data: {\"type\":\"response.completed\",\"sequence_number\":14,\"response\":{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0}},\"type\":\"output_text\",\"text\":\"The weather\",\"annotations\":[],\"logprobs\":[]},{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":1}},\"type\":\"output_text\",\"text\":\" in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]},{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":2},\"google\":{\"thought_signature\":\"AY89a18AmLPAifcz6TZf92I28B/8p5QRM+lDFhJv0EmXj/xl9bWYnx1Esep5OjqFD/xoB99lqv0Ub7WFIX/XJgVrnPPiaa+tZpBjIUrXQChv0LxE10kXl/zjfoh+mjTZzNbW3Z+JpiHHtv1KCVM5fc738/eKOJHOdcXx09FHsEGh6pOqQqDwAYR/h8RyywtPtdhBnSodPBqitj5074C6\"}},\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":63,\"output_tokens\":16,\"total_tokens\":79,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null},\"id\":\"id1\"}\n",
+     "\n",
+     "data: [DONE]\n",
+     "\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "responses_tools": {
+  "recorded": "2026-12-23",
+  "exchanges": [
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"functionCall\": {\n",
+     "              \"name\": \"get_weather\",\n",
+     "              \"args\": {\n",
+     "                \"city\": \"Paris\"\n",
+     "              },\n",
+     "              \"id\": \"call_11894579779029472420\"\n",
+     "            },\n",
+     "            \"thoughtSignature\": \"AY89a1+9qQH83d1OwuPuYquhyG/3A1Hvz3kO3GFaWVAz/Crkry9r8HHdXr8ctXsR1EWrTqlCo0y5MEosEmvtOgAaxL1xow1mv7QKJSziujbLVm7ghxlRkfDEymIkggiZ/QLqvIP3MWy1LEXIks6x1u7IqaO3eIkSE40JKIjIkFx+ad19WnaQILVftoBcYxRd9h7VLfgU6yBE516+vJxM\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\"\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 41,\n",
+     "    \"candidatesTokenCount\": 16,\n",
+     "    \"totalTokenCount\": 57,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 41\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 16\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:33:05.455534Z\",\n",
+     "  \"responseId\": \"wRYra-7mG4qkw8cPy7a0gAk\"\n",
+     "}\n",
+     ""
+    ]
+   },
+   {
+    "method": "POST",
+    "url": "https://aiplatform.googleapis.com/v1/projects/tape-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
+    "request": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "What is the weather in Paris? Use the tool, then answer in one short sentence."
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "thoughtSignature": "AY89a1+9qQH83d1OwuPuYquhyG/3A1Hvz3kO3GFaWVAz/Crkry9r8HHdXr8ctXsR1EWrTqlCo0y5MEosEmvtOgAaxL1xow1mv7QKJSziujbLVm7ghxlRkfDEymIkggiZ/QLqvIP3MWy1LEXIks6x1u7IqaO3eIkSE40JKIjIkFx+ad19WnaQILVftoBcYxRd9h7VLfgU6yBE516+vJxM",
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "city": "Paris"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "get_weather",
+          "response": {
+           "celsius": 21,
+           "sky": "clear"
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "safety_settings": [
+      {
+       "category": "HARM_CATEGORY_HARASSMENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_HATE_SPEECH",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+       "threshold": "BLOCK_NONE"
+      },
+      {
+       "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+       "threshold": "BLOCK_NONE"
+      }
+     ],
+     "generation_config": {
+      "maxOutputTokens": 800
+     },
+     "tools": [
+      {
+       "function_declarations": [
+        {
+         "name": "get_weather",
+         "description": "Returns the weather of a city",
+         "parametersJsonSchema": {
+          "properties": {
+           "city": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "city"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "status": 200,
+    "type": "application/json; charset=UTF-8",
+    "lines": [
+     "{\n",
+     "  \"candidates\": [\n",
+     "    {\n",
+     "      \"content\": {\n",
+     "        \"role\": \"model\",\n",
+     "        \"parts\": [\n",
+     "          {\n",
+     "            \"text\": \"The weather in Paris is clear with a temperature of 21°C.\",\n",
+     "            \"thoughtSignature\": \"AY89a1+3sUFwmaLZmpMqK7XignjbE59jPBfIUcOtsS6BLOUyNZelfNgPCT1CPpNCTQR9yS7kxyGFkc3dz9yC/y61l3FWfhztZaKPQ4ylYuvyXXWqMmuu6IB99zkCPKV+ZrW+N1lr29x1cO99D3tlpREdLnPhi9PD2OQ6/OIt8aPxoN7tU7kOYMnWsDNYR9J6rJQX4aDbAK5dXkzOF3Se\"\n",
+     "          }\n",
+     "        ]\n",
+     "      },\n",
+     "      \"finishReason\": \"STOP\",\n",
+     "      \"safetyRatings\": [\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HATE_SPEECH\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.494689e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.004938811\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 0.0005720943,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\"\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_HARASSMENT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 4.3341806e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.020650864\n",
+     "        },\n",
+     "        {\n",
+     "          \"category\": \"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\n",
+     "          \"probability\": \"NEGLIGIBLE\",\n",
+     "          \"probabilityScore\": 1.1347668e-05,\n",
+     "          \"severity\": \"HARM_SEVERITY_NEGLIGIBLE\",\n",
+     "          \"severityScore\": 0.014495432\n",
+     "        }\n",
+     "      ]\n",
+     "    }\n",
+     "  ],\n",
+     "  \"usageMetadata\": {\n",
+     "    \"promptTokenCount\": 63,\n",
+     "    \"candidatesTokenCount\": 16,\n",
+     "    \"totalTokenCount\": 79,\n",
+     "    \"trafficType\": \"ON_DEMAND\",\n",
+     "    \"promptTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 63\n",
+     "      }\n",
+     "    ],\n",
+     "    \"candidatesTokensDetails\": [\n",
+     "      {\n",
+     "        \"modality\": \"TEXT\",\n",
+     "        \"tokenCount\": 16\n",
+     "      }\n",
+     "    ]\n",
+     "  },\n",
+     "  \"modelVersion\": \"gemini-3.1-flash-lite\",\n",
+     "  \"createTime\": \"2026-12-23T00:33:06.418171Z\",\n",
+     "  \"responseId\": \"whYra_vCGeCvw8cP8ejn2QM\"\n",
+     "}\n",
+     ""
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[{\"type\":\"function_call\",\"id\":\"id2\",\"status\":\"completed\",\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a1+9qQH83d1OwuPuYquhyG/3A1Hvz3kO3GFaWVAz/Crkry9r8HHdXr8ctXsR1EWrTqlCo0y5MEosEmvtOgAaxL1xow1mv7QKJSziujbLVm7ghxlRkfDEymIkggiZ/QLqvIP3MWy1LEXIks6x1u7IqaO3eIkSE40JKIjIkFx+ad19WnaQILVftoBcYxRd9h7VLfgU6yBE516+vJxM\"}},\"call_id\":\"id2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}],\"usage\":{\"input_tokens\":41,\"output_tokens\":16,\"total_tokens\":57,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"required_action\":{\"type\":\"submit_tool_outputs\",\"submit_tool_outputs\":{\"tool_calls\":[{\"id\":\"id2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"},\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a1+9qQH83d1OwuPuYquhyG/3A1Hvz3kO3GFaWVAz/Crkry9r8HHdXr8ctXsR1EWrTqlCo0y5MEosEmvtOgAaxL1xow1mv7QKJSziujbLVm7ghxlRkfDEymIkggiZ/QLqvIP3MWy1LEXIks6x1u7IqaO3eIkSE40JKIjIkFx+ad19WnaQILVftoBcYxRd9h7VLfgU6yBE516+vJxM\"}}}]}},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   },
+   {
+    "status": 200,
+    "lines": [
+     "{\"id\":\"id1\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"gemini-3.1-flash-lite\",\"output\":[{\"type\":\"message\",\"id\":\"id2\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"extra_content\":{\"oneapi\":{\"gemini_part_index\":0},\"google\":{\"thought_signature\":\"AY89a1+3sUFwmaLZmpMqK7XignjbE59jPBfIUcOtsS6BLOUyNZelfNgPCT1CPpNCTQR9yS7kxyGFkc3dz9yC/y61l3FWfhztZaKPQ4ylYuvyXXWqMmuu6IB99zkCPKV+ZrW+N1lr29x1cO99D3tlpREdLnPhi9PD2OQ6/OIt8aPxoN7tU7kOYMnWsDNYR9J6rJQX4aDbAK5dXkzOF3Se\"}},\"type\":\"output_text\",\"text\":\"The weather in Paris is clear with a temperature of 21°C.\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":63,\"output_tokens\":16,\"total_tokens\":79,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}},\"max_output_tokens\":800,\"parallel_tool_calls\":false,\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Returns the weather of a city\",\"parameters\":{\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"strict\":null}],\"tool_choice\":\"auto\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":null,\"temperature\":null,\"top_p\":null}"
+    ]
+   }
+  ]
+ }
+}

@@ -46,12 +46,14 @@ func responseToolOutputValue(item map[string]any) any {
 // historical JSON stringification and are accepted unchanged. Arrays that do
 // carry images are validated like user-message content: text parts must hold
 // string text and every input_image part needs an image_url or file reference.
-// Parameters: value is the output value from responseToolOutputValue.
-// Returns: the number of images that will be forwarded as images, or a wrapped
-// ErrResponseFallbackNotRepresentable when an image part is malformed.
-func validateResponseFallbackToolOutput(value any) (int, error) {
+// Files and cache breakpoints are kept for a Claude upstream only.
+// Parameters: value is the output value from responseToolOutputValue and
+// claudeContent selects the Claude Messages converter.
+// Returns: the number of images and files that will be forwarded as such, or a
+// wrapped ErrResponseFallbackNotRepresentable when a part is malformed.
+func validateResponseFallbackToolOutput(value any, claudeContent bool) (int, error) {
 	parts, ok := value.([]any)
-	if !ok || !responseToolOutputHasImagePart(parts) {
+	if !ok || (!responseToolOutputHasImagePart(parts) && !(claudeContent && responseToolOutputHasClaudePart(parts))) {
 		return 0, nil
 	}
 	images := 0
@@ -62,8 +64,17 @@ func validateResponseFallbackToolOutput(value any) (int, error) {
 			// Non-object entries keep their in-place JSON text rendering.
 			continue
 		}
+		if claudeContent {
+			if _, err := model.DecodeCacheControl(part["cache_control"]); err != nil {
+				return 0, errors.Wrap(ErrResponseFallbackNotRepresentable, "cache_control must be an object")
+			}
+		}
 		kind, _ := part["type"].(string)
 		switch kind {
+		case "input_file":
+			if file, ok := responseToolOutputFilePart(part); claudeContent && ok && file.FileID == "" {
+				images++
+			}
 		case "input_text", "text", "output_text":
 			if text, present := part["text"]; present {
 				if _, ok := text.(string); !ok {
@@ -82,8 +93,9 @@ func validateResponseFallbackToolOutput(value any) (int, error) {
 			if !responseFallbackFileRepresentable(part) {
 				return 0, errors.Wrap(ErrResponseFallbackNotRepresentable, "unsupported tool output image part")
 			}
-			// File-backed images keep the legacy stringification of the output.
-			representable = false
+			// File-backed images keep the legacy stringification of the output,
+			// except that Claude is told that the file is not available.
+			representable = representable && claudeContent && responseToolOutputFileReference(part) != ""
 		}
 	}
 	if !representable {
@@ -104,22 +116,71 @@ func responseToolOutputHasImagePart(parts []any) bool {
 	return false
 }
 
+// responseToolOutputHasClaudePart reports whether parts holds an input_file object
+// or a cache breakpoint, which only the Claude Messages converter represents.
+// Parameters: parts is a decoded tool output array.
+func responseToolOutputHasClaudePart(parts []any) bool {
+	for _, rawPart := range parts {
+		if part, ok := rawPart.(map[string]any); ok && (part["type"] == "input_file" || part["cache_control"] != nil) {
+			return true
+		}
+	}
+	return false
+}
+
+// responseToolOutputFilePart decodes one input_file tool output part. Parameters:
+// part is the decoded object. Returns: a file part, and false when it does not
+// name exactly one source.
+func responseToolOutputFilePart(part map[string]any) (model.MessageContent, bool) {
+	parsed, err := (model.Message{Content: []any{part}}).ParseContentChecked()
+	if err != nil || len(parsed) != 1 {
+		return model.MessageContent{}, false
+	}
+	return parsed[0], true
+}
+
+// responseToolOutputFileReference returns the id of a part that names a stored file
+// as its only source, and "" for every other part. Parameters: part is one decoded
+// tool output object.
+func responseToolOutputFileReference(part map[string]any) string {
+	if kind := part["type"]; kind != "input_image" && kind != "input_file" {
+		return ""
+	}
+	for _, source := range []string{"image_url", "file_url", "file_data"} {
+		if value := part[source]; value != nil && value != "" {
+			return ""
+		}
+	}
+	id, _ := part["file_id"].(string)
+	return id
+}
+
+// responseToolOutputUnavailableFile returns the text that replaces a stored file in a
+// tool output, because the upstream cannot read files kept by another provider. The
+// same id always gives the same text, so a resent history keeps its cached prefix.
+func responseToolOutputUnavailableFile(id string) model.MessageContent {
+	text := fmt.Sprintf("The file %q is not available on this provider.", id)
+	return model.MessageContent{Type: model.ContentTypeText, Text: &text}
+}
+
 // responseToolOutputMediaParts lowers a tool output array that carries images
 // into ordered Chat parts. Text parts become text, input_image parts become
 // image_url parts, and any other entry keeps its JSON text in place, so the
 // result holds the same information the legacy stringification did.
-// Parameters: value is the output value from responseToolOutputValue.
+// Parameters: value is the output value from responseToolOutputValue, and
+// claudeContent keeps files and cache breakpoints for a Claude upstream, which is
+// also told about each stored file it cannot read.
 // Returns: the parts and true, or nil and false when the output is not an
-// array, carries no image, or carries an image that cannot be forwarded as an
+// array, carries nothing to keep, or carries an image that cannot be forwarded as an
 // image (file references, raw file data, unsupported URL schemes); callers then
 // keep the legacy JSON stringification.
-func responseToolOutputMediaParts(value any) ([]model.MessageContent, bool) {
+func responseToolOutputMediaParts(value any, claudeContent bool) ([]model.MessageContent, bool) {
 	rawParts, ok := value.([]any)
 	if !ok || len(rawParts) == 0 {
 		return nil, false
 	}
 	parts := make([]model.MessageContent, 0, len(rawParts))
-	images := 0
+	images, controlled, unavailable := 0, false, false
 	for _, rawPart := range rawParts {
 		part, ok := rawPart.(map[string]any)
 		if !ok {
@@ -127,8 +188,15 @@ func responseToolOutputMediaParts(value any) ([]model.MessageContent, bool) {
 			continue
 		}
 		kind, _ := part["type"].(string)
-		switch kind {
-		case "input_text", "text", "output_text":
+		before := len(parts)
+		reference := ""
+		if claudeContent {
+			reference = responseToolOutputFileReference(part)
+		}
+		switch {
+		case reference != "":
+			parts, unavailable = append(parts, responseToolOutputUnavailableFile(reference)), true
+		case kind == "input_text", kind == "text", kind == "output_text":
 			rawText, present := part["text"]
 			if !present {
 				continue
@@ -141,7 +209,7 @@ func responseToolOutputMediaParts(value any) ([]model.MessageContent, bool) {
 			if text != "" {
 				parts = append(parts, model.MessageContent{Type: model.ContentTypeText, Text: &text})
 			}
-		case "input_image":
+		case kind == "input_image":
 			imagePart, ok := responseToolOutputImagePart(part)
 			if !ok {
 				return nil, false
@@ -149,10 +217,25 @@ func responseToolOutputMediaParts(value any) ([]model.MessageContent, bool) {
 			parts = append(parts, imagePart)
 			images++
 		default:
-			parts = appendResponseToolOutputJSONText(parts, part)
+			file, ok := model.MessageContent{}, false
+			if claudeContent && kind == "input_file" {
+				file, ok = responseToolOutputFilePart(part)
+			}
+			if !ok {
+				parts = appendResponseToolOutputJSONText(parts, part)
+				break
+			}
+			parts = append(parts, file)
+			images++
+		}
+		if claudeContent && len(parts) > before {
+			// Admission has already refused a malformed control.
+			if control, err := model.DecodeCacheControl(part["cache_control"]); err == nil && control != nil {
+				parts[len(parts)-1].CacheControl, controlled = control, true
+			}
 		}
 	}
-	if images == 0 {
+	if images == 0 && !controlled && !unavailable {
 		return nil, false
 	}
 	return parts, true

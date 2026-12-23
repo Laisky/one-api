@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/Laisky/errors/v2"
+	glog "github.com/Laisky/go-utils/v7/log"
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -56,7 +58,7 @@ func handleCompletionResponse(c *gin.Context, resp *http.Response, promptTokens 
 		return openai_compatible.ErrorWrapper(errors.New("completion response has no choices"), "no_choices_in_response", http.StatusBadGateway), nil
 	}
 
-	usage := finalizeCompletionUsage(parsed.Usage, parsed.Choices, promptTokens, modelName)
+	usage := finalizeCompletionUsage(gmw.GetLogger(c), parsed.Usage, parsed.Choices, promptTokens, modelName)
 
 	// Add synthesized usage without losing provider-specific top-level or choice fields.
 	var payload map[string]json.RawMessage
@@ -120,13 +122,15 @@ func handleCompletionStream(c *gin.Context, resp *http.Response, promptTokens in
 		}
 		if readErr != nil {
 			if !errors.Is(readErr, io.EOF) {
+				usage = finalizeCompletionUsage(gmw.GetLogger(c), usage, []completionChoice{{Text: completionText.String()}}, promptTokens, modelName)
+				usage.BillingEstimateReason = "stream_usage_missing_counters"
 				return openai_compatible.ErrorWrapper(readErr, "read_stream_failed", http.StatusInternalServerError), usage
 			}
 			break
 		}
 	}
 
-	finalizeCompletionUsage(usage, []completionChoice{{Text: completionText.String()}}, promptTokens, modelName)
+	usage = finalizeCompletionUsage(gmw.GetLogger(c), usage, []completionChoice{{Text: completionText.String()}}, promptTokens, modelName)
 	if writeErr != nil {
 		return openai_compatible.ErrorWrapper(writeErr, "write_stream_failed", http.StatusInternalServerError), usage
 	}
@@ -155,22 +159,20 @@ func parseCompletionStreamLine(line []byte, usage *model.Usage, completionText *
 	}
 }
 
-func finalizeCompletionUsage(usage *model.Usage, choices []completionChoice, promptTokens int, modelName string) *model.Usage {
-	if usage == nil {
-		usage = &model.Usage{}
+// finalizeCompletionUsage finishes the usage of a legacy completion with
+// openai_compatible.CompleteUsage. Parameters: usage is DeepInfra's report (nil when
+// there was none), choices hold the generated text, promptTokens is the admitted
+// prompt and modelName the model for diagnostics. Returns: the finished usage,
+// labeled as an estimate when a count had to be made locally.
+func finalizeCompletionUsage(lg glog.Logger, usage *model.Usage, choices []completionChoice, promptTokens int, modelName string) *model.Usage {
+	reported := model.Usage{}
+	if usage != nil {
+		reported = *usage
 	}
-	if usage.PromptTokens == 0 {
-		usage.PromptTokens = promptTokens
+	var visible openai_compatible.VisibleOutput
+	for _, choice := range choices {
+		visible.Tokens += openai_compatible.CountTokenText(choice.Text, modelName)
 	}
-	if usage.CompletionTokens == 0 {
-		for _, choice := range choices {
-			usage.CompletionTokens += openai_compatible.CountTokenText(choice.Text, modelName)
-		}
-	}
-	if usage.TotalTokens == 0 {
-		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	}
-	usage.NormalizeCachedTokens()
-	usage.NormalizeCacheWriteTokens()
-	return usage
+	completed := openai_compatible.CompleteUsage(lg, reported, promptTokens, visible, modelName)
+	return &completed
 }

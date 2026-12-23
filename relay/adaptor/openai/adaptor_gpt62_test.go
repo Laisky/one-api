@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
@@ -26,7 +27,11 @@ func TestGPT62CatalogAndReasoning(t *testing.T) {
 		require.EqualValues(t, 1_050_000, cfg.ContextLength)
 		require.EqualValues(t, 128_000, cfg.MaxOutputTokens)
 		require.Contains(t, cfg.Description, "922,000")
-		require.Equal(t, []string{"text", "image"}, cfg.InputModalities)
+		modalities := []string{"text", "image"}
+		if name == gpt63Astra {
+			modalities = append(modalities, "audio")
+		}
+		require.Equal(t, modalities, cfg.InputModalities)
 		require.Equal(t, []string{"text"}, cfg.OutputModalities)
 		require.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, cfg.SupportedReasoningEfforts)
 		require.Equal(t, "medium", cfg.DefaultReasoningEffort)
@@ -112,17 +117,33 @@ func TestGPT62NativeResponsesSampling(t *testing.T) {
 	}
 }
 
-// TestAstra63ChatAudioRefused checks the converted Chat path cannot silently
-// drop or forward audio on the initial text/image-only native tariff.
-func TestAstra63ChatAudioRefused(t *testing.T) {
-	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	meta.Set2Context(ctx, &meta.Meta{ChannelType: channeltype.OpenAI, ActualModelName: "gpt-6.3-astra",
-		OriginModelName: "customer-alias", Mode: relaymode.ChatCompletions, BaseURL: "https://api.openai.com"})
-	var request model.GeneralOpenAIRequest
-	require.NoError(t, json.Unmarshal([]byte(`{"model":"customer-alias","messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}`), &request))
-	converted, err := (&Adaptor{ChannelType: channeltype.OpenAI}).ConvertRequest(ctx, relaymode.ChatCompletions, &request)
-	require.ErrorContains(t, err, "input_audio")
-	require.Nil(t, converted)
+// TestAstra63ChatAudio checks that the production adaptor sends a Chat recording to
+// GPT-6.3 Astra in the Responses shape and refuses one it cannot express, instead
+// of dropping it. Parameter t asserts; nothing is returned.
+func TestAstra63ChatAudio(t *testing.T) {
+	convert := func(audio string) (string, error) {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		meta.Set2Context(ctx, &meta.Meta{ChannelType: channeltype.OpenAI, ActualModelName: gpt63Astra,
+			OriginModelName: "customer-alias", Mode: relaymode.ChatCompletions, BaseURL: "https://api.openai.com"})
+		var request model.GeneralOpenAIRequest
+		require.NoError(t, json.Unmarshal([]byte(`{"model":"customer-alias","messages":[{"role":"user","content":[{"type":"input_audio","input_audio":`+audio+`}]}]}`), &request))
+		converted, err := (&Adaptor{ChannelType: channeltype.OpenAI}).ConvertRequest(ctx, relaymode.ChatCompletions, &request)
+		if err != nil {
+			require.Nil(t, converted)
+			return "", err
+		}
+		wire, err := json.Marshal(converted)
+		require.NoError(t, err)
+		return string(wire), nil
+	}
+	wire, err := convert(`{"data":"AAAA","format":"wav"}`)
+	require.NoError(t, err)
+	require.Contains(t, wire, `"audio_url":"data:audio/wav;base64,AAAA"`)
+	for _, audio := range []string{`{"data":"AAAA","format":"midi"}`, `{"data":"","format":"wav"}`, `{"format":"wav"}`} {
+		_, err := convert(audio)
+		require.ErrorContains(t, err, "input_audio", audio)
+		require.True(t, adaptor.IsUnbillableRequestControl(err), audio)
+	}
 }
 
 // TestAstra63SharedDiscoveryKeepsLegacyTariffs verifies the new model's native

@@ -247,8 +247,7 @@ func runMCPToolTokenRounds(t *testing.T, clientBody string, balance int64) []mcp
 		candidatesByName: map[string][]mcp.ToolCandidate{"probe": {{ResolvedTool: mcp.ResolvedTool{
 			Tool: tool, ServerID: stored.Id, ServerLabel: stored.Name, ServerURL: toolServer.URL,
 			Policy: mcp.ToolPolicySnapshot{Allowed: true},
-		}}}},
-		requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{},
+		}}}}, selectedIndex: map[string]int{},
 	}
 
 	type roundObservation struct {

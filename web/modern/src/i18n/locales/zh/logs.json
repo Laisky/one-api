@@ -11,6 +11,7 @@
     },
     "description": "查看和搜索 API 使用日志",
     "details": {
+      "cache_write_12h": "缓存写入 12h 令牌",
       "cache_write_1h": "缓存写入 1h 令牌",
       "cache_write_5m": "缓存写入 5m 令牌",
       "channel": "渠道",
@@ -49,6 +50,7 @@
       "no_tracing": "此日志条目没有追踪数据。",
       "not_retained_locally": "本地未保留此追踪数据。它可能因采样被丢弃，或已发送到外部可观测性服务。",
       "origin_model": "请求模型",
+      "processing_multiplier": "价格倍率",
       "prompt_tokens_cached": "提示令牌 (缓存)",
       "prompt_tokens_input": "提示令牌 (输入)",
       "quota": "花费",
@@ -58,6 +60,7 @@
       "request_info": "请求信息",
       "request_size": "请求大小",
       "select_hint": "选择一个日志条目以查看完整详情。",
+      "service_tier": "计费处理档位",
       "stream": "流式",
       "summary": "摘要",
       "system_reset": "系统重置",
@@ -154,11 +157,14 @@
     },
     "title": "日志",
     "tooltip": {
+      "cache_write_12h": "缓存写入 (12h): {{value}}",
       "cache_write_1h": "缓存写入 (1h): {{value}}",
       "cache_write_5m": "缓存写入 (5m): {{value}}",
       "cached_tokens": "缓存: {{value}}",
       "input_tokens": "输入: {{value}}",
-      "output_tokens": "输出: {{value}}"
+      "output_tokens": "输出: {{value}}",
+      "processing_multiplier": "价格倍率: {{value}}x",
+      "service_tier": "处理档位: {{value}}"
     },
     "types": {
       "all": "全部",

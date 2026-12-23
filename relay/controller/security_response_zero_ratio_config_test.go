@@ -34,7 +34,8 @@ func TestSecurityResponseZeroRatioConfiguration(t *testing.T) {
 				legacy := `{"native-zero-ratio-continuation-fixture":0}`
 				channel.ModelRatio = &legacy
 			}
-			ratios, configs := getChannelModelPricingFromContext(c)
+			ratios, _ := getChannelRatios(c)
+			configs := getChannelModelConfigs(c)
 			_, explicit := ratios[name]
 			require.False(t, explicit, "a zero modern ratio is omitted, not a scalar override")
 			require.Len(t, configs[name].Tiers, 1, "the configured tier contract remains active")
@@ -67,7 +68,7 @@ func TestSecurityResponseZeroRatioConfiguration(t *testing.T) {
 			} else {
 				require.ErrorIs(t, err, errResponseContinuationUnpriceable)
 				require.Equal(t, 1, observed.reads)
-				held, apiErr := preConsumeResponseAPIQuota(c, request, 10, 1, 2, false, meta)
+				held, apiErr := preConsumeResponseAPIQuota(c, request, 10, 1, 2, false, meta, nil)
 				require.Zero(t, held)
 				require.NotNil(t, apiErr)
 				require.Equal(t, http.StatusBadRequest, apiErr.StatusCode)

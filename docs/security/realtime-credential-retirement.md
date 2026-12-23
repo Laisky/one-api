@@ -1,5 +1,7 @@
 # Realtime credential minting is disabled
 
+> Update 2026-12-22: the credential routes are registered again, but only to answer `403 realtime_sessions_disabled` themselves and to name the metered way. `POST /v1/realtime/calls` is a metered endpoint now: the gateway connects to a call through the provider's server-side WebSocket before it returns the SDP answer. It still never returns an upstream credential. See "POST /v1/realtime/calls" in `docs/manuals/api_references.md`.
+
 The gateway must observe and settle billable Realtime traffic. An upstream ephemeral credential lets a client communicate directly with a provider, outside that accounting boundary. The public `POST /v1/realtime/sessions` route is therefore not registered. The supported path remains the metered `GET /v1/realtime` WebSocket endpoint authenticated with a one-api bearer token.
 
 The retired `RelayRealtimeSessions` handler also fails closed with `403 realtime_sessions_disabled`, without metadata/database access or an upstream request. This is defense in depth against a future route alias or direct handler reuse; the original route removal already closed that specific public route.

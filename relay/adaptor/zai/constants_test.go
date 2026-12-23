@@ -151,11 +151,12 @@ func TestKeyPricePins(t *testing.T) {
 	require.InDelta(t, 0.20*ratio.QuotaPerUsd, cogvideo.Ratio, 1e-9)
 	require.InDelta(t, 400.0, ModelRatios["viduq1-text"].PerCall.UsdPerThousandCalls, 1e-9)
 
-	// audio: billed per token, with the duration->token estimate preserved
+	// audio: billed per second at the published "$0.0024/minute"
 	asr := ModelRatios["glm-asr-2512"]
 	require.InDelta(t, 0.03*ratio.MilliTokensUsd, asr.Ratio, 1e-12)
 	require.NotNil(t, asr.Audio)
-	require.InDelta(t, 10.0, asr.Audio.PromptTokensPerSecond, 1e-9)
+	require.InDelta(t, 0.0024, asr.Audio.UsdPerSecond*60, 1e-12)
+	require.Zero(t, asr.Audio.PromptTokensPerSecond, "Z.AI states no token rate of audio")
 
 	// Z.AI-only id with no BigModel counterpart
 	only := ModelRatios["glm-4-32b-0414-128k"]

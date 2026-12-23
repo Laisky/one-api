@@ -10,9 +10,9 @@ import (
 	"github.com/Laisky/one-api/relay/pricing"
 )
 
-// TestGemini31LongContextTariff verifies the provider's strict greater-than-200k
+// TestGemini3LongContextTariff verifies the provider's strict greater-than-200k
 // boundary through the production pricing resolver. It takes t and returns no values.
-func TestGemini31LongContextTariff(t *testing.T) {
+func TestGemini3LongContextTariff(t *testing.T) {
 	t.Parallel()
 	a := &replicate.Adaptor{}
 	for _, tc := range []struct {
@@ -21,9 +21,11 @@ func TestGemini31LongContextTariff(t *testing.T) {
 	}{
 		{199_999, 2, 12}, {200_000, 2, 12}, {200_001, 4, 18}, {900_000, 4, 18},
 	} {
-		resolved := pricing.ResolveEffectivePricing("google/gemini-3.1-pro", tc.tokens, a)
-		require.InDelta(t, tc.input, resolved.InputRatio/ratio.MilliTokensUsd, 1e-12)
-		require.InDelta(t, tc.output, resolved.OutputRatio/ratio.MilliTokensUsd, 1e-12)
+		for _, id := range []string{"google/gemini-3-pro", "google/gemini-3.1-pro"} {
+			resolved := pricing.ResolveEffectivePricing(id, tc.tokens, a)
+			require.InDelta(t, tc.input, resolved.InputRatio/ratio.MilliTokensUsd, 1e-12, id)
+			require.InDelta(t, tc.output, resolved.OutputRatio/ratio.MilliTokensUsd, 1e-12, id)
+		}
 	}
 	for _, id := range []string{"openai/gpt-5.6-sol", "openai/gpt-5.6-terra", "openai/gpt-5.6-luna"} {
 		cfg := a.GetDefaultModelPricing()[id]

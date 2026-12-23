@@ -22,16 +22,8 @@ type functionDeclaration struct {
 // authoritative: a JSON Value preserves keywords but does not guarantee model enforcement.
 func configureJSONSchemas(converted *gemini.ChatRequest, source *model.GeneralOpenAIRequest) {
 	var declarations []functionDeclaration
-	if len(source.Tools) > 0 {
-		for _, tool := range source.Tools {
-			if tool.Function != nil {
-				declarations = append(declarations, vertexFunctionDeclaration(*tool.Function))
-			}
-		}
-	} else {
-		for _, function := range source.Functions {
-			declarations = append(declarations, vertexFunctionDeclaration(function))
-		}
+	for _, function := range sourceFunctions(source) {
+		declarations = append(declarations, vertexFunctionDeclaration(function))
 	}
 	if len(declarations) > 0 {
 		converted.Tools = []gemini.ChatTools{{FunctionDeclarations: declarations}}

@@ -14,10 +14,15 @@ import (
 
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/vertexai/internal/googleerror"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
+
+// maxSuccessBodyBytes bounds a successful predict response, which inlines up to
+// sampleCount base64-encoded images.
+const maxSuccessBodyBytes = 64 << 20
 
 // imagenDefaultImageConfig returns baseline image pricing metadata for Imagen models.
 func imagenDefaultImageConfig(pricePerImage float64) *adaptor.ImagePricingConfig {
@@ -145,16 +150,16 @@ func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Met
 }
 
 // readImagenResponse reads and closes an Imagen response body, bounding error
-// bodies to maxErrorBodyBytes and successful bodies to maxSuccessBodyBytes.
+// bodies to googleerror.MaxBodyBytes and successful bodies to maxSuccessBodyBytes.
 // It accepts the gin context and the provider response, and returns the body
 // (empty for an oversized error body, which then yields a generic message) or
 // a local relay error when the body cannot be read or is oversized.
 func readImagenResponse(c *gin.Context, resp *http.Response) ([]byte, *model.ErrorWithStatusCode) {
 	limit := int64(maxSuccessBodyBytes)
 	if resp.StatusCode != http.StatusOK {
-		limit = maxErrorBodyBytes
+		limit = googleerror.MaxBodyBytes
 	}
-	respBody, tooLarge, err := readBoundedBody(resp.Body, limit)
+	respBody, tooLarge, err := googleerror.ReadBody(resp.Body, limit)
 	if resp.Body != nil {
 		if closeErr := resp.Body.Close(); closeErr != nil {
 			gmw.GetLogger(c).Debug("close imagen response body failed", zap.Error(closeErr))
@@ -176,7 +181,7 @@ func readImagenResponse(c *gin.Context, resp *http.Response) ([]byte, *model.Err
 // a sanitized message, never the raw body. It accepts the provider status and
 // body, and returns the provider-attributed relay error.
 func imagenStatusError(statusCode int, respBody []byte) *model.ErrorWithStatusCode {
-	return openai.UpstreamErrorWrapper(errors.New(upstreamErrorMessage(respBody, statusCode)), "imagen_api_error", statusCode)
+	return openai.UpstreamErrorWrapper(errors.New(googleerror.Message(respBody, statusCode)), "imagen_api_error", statusCode)
 }
 
 // handleImageGeneration converts a generation response to the OpenAI image

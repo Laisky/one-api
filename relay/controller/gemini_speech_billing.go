@@ -3,17 +3,12 @@ package controller
 import (
 	"math"
 	"math/big"
-	"strconv"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
-	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/gemini/tts"
-	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -30,21 +25,9 @@ type geminiSpeechPrices struct {
 
 // loadGeminiSpeechPrices resolves the selected channel's token prices, not character tariffs.
 func loadGeminiSpeechPrices(c *gin.Context, m *meta.Meta) (*geminiSpeechPrices, error) {
-	ctx := gmw.Ctx(c)
-	input := quota.ComputeInput{ModelName: m.ActualModelName, GroupRatio: c.GetFloat64(ctxkey.ChannelRatio), PricingAdaptor: resolvePricingAdaptor(m), RequestTime: m.StartTime}
-	if value, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := value.(*dbmodel.Channel); ok {
-			input.ChannelModelConfigs = channel.GetModelPriceConfigsWithContext(ctx)
-			input.ChannelModelRatio = channel.GetModelRatioFromConfigsWithContext(ctx)
-		}
-	}
-	if m.ChannelType == channeltype.VertextAI {
-		cfg, exists := input.ChannelModelConfigs[input.ModelName]
-		if !exists || cfg.Ratio <= 0 || (cfg.CompletionRatio <= 0 && (cfg.Audio == nil || cfg.Audio.CompletionRatio <= 0)) {
-			return nil, errors.New("Vertex speech requires explicit channel input and output token prices; Developer API promotions are not Vertex tariffs")
-		}
-	}
-	input.ModelRatio = pricing.ResolveModelRatioAt(input.ModelName, input.ChannelModelConfigs, input.ChannelModelRatio, input.PricingAdaptor, input.RequestTime)
+	input, billed := priceSources(c, m, m.ActualModelName)
+	// charge multiplies its own terms, so the group ratio holds the surcharge.
+	input.GroupRatio, input.ResidencyMultiplier, input.ChannelCompletionRatio = billed.Ratio, 0, nil
 	return newGeminiSpeechPrices(input)
 }
 
@@ -96,14 +79,16 @@ func (p *geminiSpeechPrices) outputFactors(base, completion float64) []float64 {
 		}
 		return []float64{base, prompt, output}
 	}
-	// Both implemented TTS catalog entries encode audio-only output in CompletionRatio.
+	// All implemented TTS catalog entries encode audio-only output in CompletionRatio.
 	// This also preserves legacy scalar/tier completion overrides when Audio is absent.
 	return []float64{base, completion}
 }
 
 // charge prices text, cache hits and audio output once, using the same ratios as realtime.
+// Counts beyond the documented limits are charged like all others: they are what the
+// provider bills.
 func (p *geminiSpeechPrices) charge(receipt tts.Receipt) (int64, error) {
-	if receipt.PromptTokens < 0 || receipt.PromptTokens > tts.MaxInputTokens || receipt.OutputTokens < 0 || receipt.OutputTokens > tts.MaxOutputTokens || receipt.CachedTokens < 0 || receipt.CachedTokens > receipt.PromptTokens {
+	if receipt.PromptTokens < 0 || receipt.OutputTokens < 0 || receipt.CachedTokens < 0 || receipt.CachedTokens > receipt.PromptTokens {
 		return 0, errors.New("invalid Gemini speech billing receipt")
 	}
 	probe := p.input
@@ -144,29 +129,20 @@ func (p *geminiSpeechPrices) reserve(outputLimit int) (int64, error) {
 }
 
 // sumGeminiSpeechTerms multiplies decimal factors, sums buckets and rounds upward once.
+// Parameters: terms holds the factors of each bucket. Returns: the quota, or an error for an
+// invalid factor or a sum beyond int64.
 func sumGeminiSpeechTerms(terms ...[]float64) (int64, error) {
 	total := new(big.Rat)
 	for _, factors := range terms {
-		term := new(big.Rat).SetInt64(1)
-		for _, factor := range factors {
-			if math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 0 {
-				return 0, errors.New("invalid speech billing factor")
-			}
-			rational, ok := new(big.Rat).SetString(strconv.FormatFloat(factor, 'f', -1, 64))
-			if !ok {
-				return 0, errors.New("invalid speech billing decimal")
-			}
-			term.Mul(term, rational)
+		term, ok := decimalProduct(factors...)
+		if !ok {
+			return 0, errors.New("invalid speech billing factor")
 		}
 		total.Add(total, term)
 	}
-	result, remainder := new(big.Int), new(big.Int)
-	result.QuoRem(total.Num(), total.Denom(), remainder)
-	if remainder.Sign() != 0 {
-		result.Add(result, big.NewInt(1))
-	}
-	if !result.IsInt64() {
+	quota, ok := ceilQuota(total)
+	if !ok {
 		return 0, errors.New("speech charge exceeds supported quota range")
 	}
-	return result.Int64(), nil
+	return quota, nil
 }

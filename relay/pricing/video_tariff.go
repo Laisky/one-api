@@ -18,10 +18,6 @@ type VideoTariff struct {
 	QuotaPerCall float64
 	// PerSecond is the per-second tariff with its resolution multipliers.
 	PerSecond *adaptor.VideoPricingConfig
-	// FromProviderLayer reports that the selected unit comes from the provider
-	// (or global) layer although the channel has an entry for the model, so the
-	// provider's time windows, not the entry's, reprice it.
-	FromProviderLayer bool
 }
 
 // ResolveVideoTariff resolves the unit and tariff the video relay bills a
@@ -33,14 +29,8 @@ type VideoTariff struct {
 // the mapped model, channelConfigs the channel model_configs, provider the
 // pricing adaptor and at the request start. Returns: the selected tariff.
 func ResolveVideoTariff(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) VideoTariff {
-	return resolveVideoTariff(modelName, channelConfigs, provider, at, ApplyTimeWindow)
-}
-
-// resolveVideoTariff implements ResolveVideoTariff. Parameters are those of
-// ResolveVideoTariff plus apply, the time-window step. Returns: the tariff.
-func resolveVideoTariff(modelName string, channelConfigs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time, apply func(adaptor.ModelConfig, time.Time) adaptor.ModelConfig) VideoTariff {
-	lower, lowerKnown := resolveModelConfig(modelName, nil, provider, at, apply)
-	resolved, known := resolveModelConfig(modelName, channelConfigs, provider, at, apply)
+	lower, lowerKnown := ResolveModelConfig(modelName, nil, provider, at)
+	resolved, known := ResolveModelConfig(modelName, channelConfigs, provider, at)
 	if !known {
 		resolved, known = lower, lowerKnown
 	}
@@ -63,13 +53,13 @@ func selectVideoTariff(resolved adaptor.ModelConfig, known bool, lower adaptor.M
 		if resolved.Ratio != 0 {
 			return VideoTariff{QuotaPerCall: resolved.Ratio}
 		}
-		return VideoTariff{PerCall: lower.PerCall, FromProviderLayer: true}
+		return VideoTariff{PerCall: lower.PerCall}
 	case known && resolved.Video != nil && resolved.Video.HasData():
 		return VideoTariff{PerSecond: resolved.Video}
 	case lowerKnown && lower.Video != nil && lower.Video.HasData():
 		// A channel entry without a video block (a scalar ratio, say) keeps
 		// the provider's per-second tariff; a channel video block replaces it.
-		return VideoTariff{PerSecond: lower.Video, FromProviderLayer: true}
+		return VideoTariff{PerSecond: lower.Video}
 	}
 	return VideoTariff{}
 }

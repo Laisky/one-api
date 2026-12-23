@@ -1,9 +1,11 @@
 package anthropic
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -41,55 +43,35 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 	if c != nil && c.Request != nil {
 		callerHeaders = copyClaudeProtocolHeaders(req.Header, c.Request.Header)
 	}
-	inboundVersion := callerHeaders.Get("anthropic-version")
-	anthropicVersion := strings.TrimSpace(inboundVersion)
-	if anthropicVersion == "" {
-		anthropicVersion = AnthropicVersionDefault
-	}
-	req.Header.Set("anthropic-version", anthropicVersion)
+	version := strings.TrimSpace(callerHeaders.Get("anthropic-version"))
+	req.Header.Set("anthropic-version", cmp.Or(version, AnthropicVersionDefault))
 
-	// Start with any inbound beta headers to preserve explicit caller configuration.
 	// Caller betas are not an admission path: every paid or provider-executed
 	// capability they unlock (server tools, mcp_servers, containers) must also be
 	// declared in the body, which the Claude Messages tool policy gates before
 	// reservation and dispatch.
-	var betaHeaders []string
-	for _, value := range callerHeaders.Values("anthropic-beta") {
-		betaHeaders = append(betaHeaders, strings.Split(value, ",")...)
-	}
-	betaHeaders = append(betaHeaders, AnthropicBetaMessages)
-
+	betas := append(slices.Clone(callerHeaders.Values("anthropic-beta")), AnthropicBetaMessages)
 	// https://docs.anthropic.com/en/docs/about-claude/models/overview
-	// claude-3-7-sonnet can support 128k context
 	if strings.HasPrefix(meta.ActualModelName, "claude-3-7-sonnet") {
-		betaHeaders = append(betaHeaders, "output-128k-2025-02-19")
+		betas = append(betas, "output-128k-2025-02-19")
 	}
 	if strings.HasPrefix(meta.ActualModelName, "claude-4-sonnet") {
-		betaHeaders = append(betaHeaders, "context-1m-2025-08-07")
+		betas = append(betas, "context-1m-2025-08-07")
 	}
-
 	if strings.HasPrefix(meta.ActualModelName, "claude-4") {
-		betaHeaders = append(betaHeaders, "interleaved-thinking-2025-05-14")
+		betas = append(betas, "interleaved-thinking-2025-05-14")
 	}
-
-	if c != nil {
-		if enabled, ok := c.Get(ctxkey.ClaudeToolSearchEnabled); ok {
-			if enabledBool, ok := enabled.(bool); ok && enabledBool {
-				betaHeaders = append(betaHeaders, AnthropicBetaAdvancedToolUse)
-			}
-		}
-		if enabled, ok := c.Get(ctxkey.ClaudeThinkingBindingControlsEnabled); ok {
-			if enabledBool, ok := enabled.(bool); ok && enabledBool {
-				betaHeaders = append(betaHeaders, AnthropicBetaThinkingBindingControls)
-			}
-		}
+	if c != nil && c.GetBool(ctxkey.ClaudeToolSearchEnabled) {
+		betas = append(betas, AnthropicBetaAdvancedToolUse)
 	}
-
-	mergedBeta := mergeAnthropicBetaHeaders(betaHeaders)
-	if len(mergedBeta) > 0 {
-		req.Header.Set("anthropic-beta", strings.Join(mergedBeta, ","))
+	if c != nil && c.GetBool(ctxkey.ClaudeThinkingBindingControlsEnabled) {
+		betas = append(betas, AnthropicBetaThinkingBindingControls)
 	}
-
+	// Newer models serve fast inference without a beta header.
+	if requested := loadRequestedInference(c); requested.speed == claudeFastSpeed && model.SameProviderModel(requested.model, "claude-opus-5") {
+		betas = append(betas, AnthropicBetaFastMode)
+	}
+	req.Header.Set("anthropic-beta", strings.Join(mergeAnthropicBetaHeaders(betas), ","))
 	return nil
 }
 
@@ -117,11 +99,9 @@ func (a *Adaptor) ConvertImageRequest(_ *gin.Context, request *model.ImageReques
 	return request, nil
 }
 
-// ConvertClaudeRequest implements direct pass-through for Claude Messages API requests.
-// Instead of converting the request format, this method:
-// 1. Parses the request for billing/token counting purposes
-// 2. Sets flags to use the original request body directly for upstream calls
-// 3. Ensures maximum compatibility with Anthropic's API by avoiding conversion artifacts
+// ConvertClaudeRequest checks a native request and selects the direct pass-through of its
+// original body. Parameters: c receives the flags of the pass-through and request is the
+// decoded request. Returns: request itself, or a validation error.
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
@@ -135,10 +115,7 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 	c.Set(ctxkey.ClaudeToolSearchEnabled, hasClaudeToolSearchTools(request))
 	c.Set(ctxkey.ClaudeThinkingBindingControlsEnabled, hasClaudeThinkingBindingControls(request.Thinking))
 
-	// Still parse the request for billing purposes, but we won't use the converted result
-	// The original request body will be forwarded directly for better compatibility
-	_, err := ConvertClaudeRequest(c, *request)
-	if err != nil {
+	if err := ValidateClaudeRequest(request); err != nil {
 		return nil, errors.Wrap(err, "convert Claude request for billing")
 	}
 
@@ -167,22 +144,13 @@ func hasClaudeToolSearchTools(request *model.ClaudeRequest) bool {
 // mergeAnthropicBetaHeaders trims, deduplicates, and preserves insertion order
 // for Anthropic beta header tokens.
 func mergeAnthropicBetaHeaders(headers []string) []string {
-	if len(headers) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(headers))
-	merged := make([]string, 0, len(headers))
+	var merged []string
 	for _, raw := range headers {
-		for _, token := range strings.Split(raw, ",") {
-			normalized := strings.ToLower(strings.TrimSpace(token))
-			if normalized == "" {
-				continue
+		for token := range strings.SplitSeq(raw, ",") {
+			name := strings.ToLower(strings.TrimSpace(token))
+			if name != "" && !slices.Contains(merged, name) {
+				merged = append(merged, name)
 			}
-			if _, ok := seen[normalized]; ok {
-				continue
-			}
-			seen[normalized] = struct{}{}
-			merged = append(merged, normalized)
 		}
 	}
 	return merged

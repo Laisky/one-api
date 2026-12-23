@@ -3,9 +3,11 @@ package adaptor
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Laisky/errors/v2"
@@ -140,4 +142,24 @@ func TestBillingTransportHelperOpaqueErrorRemainsForwarded(t *testing.T) {
 	require.Equal(t, 1, body.closes)
 	require.True(t, c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded))
 	require.Len(t, logs.FilterMessage("forwarding request to upstream channel").All(), 1)
+}
+
+// TestUnreachableProviderKeepsOnlyEarlierEvidence checks that a request which net/http
+// could not deliver leaves no forwarding evidence of its own, so its reservation returns,
+// while the evidence of an earlier request in the same attempt stays.
+func TestUnreachableProviderKeepsOnlyEarlierEvidence(t *testing.T) {
+	for _, earlier := range []bool{false, true} {
+		c, _ := billingPrecancelContext(t, false, earlier)
+		previous := client.HTTPClient
+		client.HTTPClient = &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+		}}}
+		t.Cleanup(func() { client.HTTPClient = previous })
+		resp, err := DoRequestHelper(&stubAdaptor{defaultURL: "http://unreachable.invalid/v1/chat/completions"}, c,
+			&meta.Meta{ChannelId: 95003, ActualModelName: "fixture-model"}, strings.NewReader(`{}`))
+		require.Nil(t, resp)
+		require.ErrorIs(t, err, syscall.ECONNREFUSED)
+		require.True(t, RequestNotSent(c))
+		require.Equal(t, earlier, c.GetBool(ctxkey.UpstreamRequestPossiblyForwarded))
+	}
 }

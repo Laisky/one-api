@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"bytes"
 	"encoding/json"
 
 	"github.com/Laisky/errors/v2"
@@ -36,7 +35,7 @@ func enforceRealtimeSessionUpdate(frame []byte, boundModel, originModel string, 
 	case "session.update":
 	case "transcription_session.update":
 		if !transcription {
-			return frame, errors.Wrap(ErrModelSwitchDenied, "cannot change a conversation into a transcription session")
+			return frame, errors.Wrap(ErrModelSwitchDenied, "cannot change a conversation into a transcription session; connect with ?intent=transcription")
 		}
 	default:
 		return frame, nil
@@ -47,13 +46,12 @@ func enforceRealtimeSessionUpdate(frame []byte, boundModel, originModel string, 
 			return frame, errors.Wrapf(ErrModelSwitchDenied, "ambiguous realtime session: %v", err)
 		}
 		if value, exists := session["type"]; exists {
-			var requested string
 			expected := "realtime"
 			if transcription {
 				expected = "transcription"
 			}
-			if err := json.Unmarshal(value, &requested); err != nil || requested != expected {
-				return frame, errors.Wrap(ErrModelSwitchDenied, "session type does not match the handshake")
+			if !isJSONString(value, expected) {
+				return frame, errors.Wrap(ErrModelSwitchDenied, "session type does not match the handshake; open a transcription session with ?intent=transcription")
 			}
 		}
 	}
@@ -76,10 +74,15 @@ func enforceRealtimeSessionUpdate(frame []byte, boundModel, originModel string, 
 		return frame, nil
 	}
 	rewritten, err := json.Marshal(raw)
-	if err != nil {
-		return frame, errors.Wrap(err, "encode normalized realtime update")
+	return rewritten, errors.Wrap(err, "encode normalized realtime update")
+}
+
+// realtimeModelGuard returns the guard of a session whose model was bound at the
+// handshake. Parameters are those of enforceRealtimeSessionUpdate.
+func realtimeModelGuard(boundModel, originModel string, transcription bool) func([]byte) ([]byte, error) {
+	return func(frame []byte) ([]byte, error) {
+		return enforceRealtimeSessionUpdate(frame, boundModel, originModel, transcription)
 	}
-	return rewritten, nil
 }
 
 // enforceBoundRealtimeModelAtPath validates one fixed-depth model path in object.
@@ -103,20 +106,12 @@ func enforceBoundRealtimeModelAtPath(object map[string]json.RawMessage, path []s
 			return false, nil
 		}
 		changed, err := enforceBoundRealtimeModelAtPath(child, path[1:], boundModel, originModel, strictNull)
-		if err != nil {
+		if err != nil || !changed {
 			return false, err
 		}
-		if !changed {
-			return false, nil
-		}
-		encoded, err := json.Marshal(child)
-		if err != nil {
-			return false, errors.Wrap(err, "encode normalized realtime configuration")
-		}
-		object[path[0]] = encoded
-		return true, nil
+		return true, setLiveMember(object, path[0], child)
 	}
-	if !strictNull && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+	if !strictNull && isLiveEmpty(value) {
 		return false, nil
 	}
 	var requested string
@@ -129,10 +124,5 @@ func enforceBoundRealtimeModelAtPath(object map[string]json.RawMessage, path []s
 	if originModel == "" || requested != originModel {
 		return false, errors.Wrap(ErrModelSwitchDenied, "realtime model differs from the authenticated binding")
 	}
-	encoded, err := json.Marshal(boundModel)
-	if err != nil {
-		return false, errors.Wrap(err, "encode bound realtime model")
-	}
-	object[path[0]] = encoded
-	return true, nil
+	return true, setLiveMember(object, path[0], boundModel)
 }

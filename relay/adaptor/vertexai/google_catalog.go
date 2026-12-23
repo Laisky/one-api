@@ -1,6 +1,8 @@
 package vertexai
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -21,121 +23,134 @@ const argonCyberModel = "gemini-4-argon-cyber-permissive"
 // failed requests can be retrieved and reconciled.
 const vertexReceiptedOutputLimit = 32_768
 
-// VertexGoogleModelConfigs returns independently owned global standard tariffs and metadata.
+// vertexLongOutputLimit is the limit of models that can finish longer answers.
+const vertexLongOutputLimit = 65_536
+
+// vertexGoogleSpec is one Google model with a tariff or rules of its own on Vertex AI.
+type vertexGoogleSpec struct {
+	name string
+	// input, output and cached are USD per million tokens.
+	input, output, cached float64
+	// limit is the most output of one request; longStreams allows a stream 64K.
+	limit       int32
+	longStreams bool
+	// adjustable marks a model that takes sampling controls and several candidates.
+	adjustable bool
+	efforts    []string
+	// effort is the default one.
+	effort, note string
+}
+
+// vertexGoogleSpecs lists global standard tariffs and metadata.
 // Sources verified 2026-11-22: https://cloud.google.com/model-garden/pricing
 // and https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-hydrogen.
 // Neon: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon.
 // Argon Cyber: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-argon.
 // Promotional credits and regional/account-specific tariffs require operator configuration.
+var vertexGoogleSpecs = []vertexGoogleSpec{
+	{name: "gemini-4-neon", input: 3, output: 15, cached: .15, limit: 32768,
+		efforts: []string{"low", "medium", "high", "xhigh"}, effort: "high",
+		note: "GA for verified enterprise customers in global, us and eu. Global Standard pricing; regional tariffs require an override. Relay foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented. Provider segments support 65,536; continuation and background execution are not implemented."},
+	{name: geminiOpenaiCompatible.GeminiHeliumModel, input: 1.5, output: 7.5, cached: .075, limit: geminiOpenaiCompatible.GeminiHeliumVertexForegroundOutputLimit,
+		efforts: []string{"minimal", "low", "medium", "high", "xhigh"}, effort: "high",
+		note: "Global Standard pricing. Foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented."},
+	{name: "gemini-4-hydrogen", input: 1.5, output: 7.5, cached: .075, limit: 65536,
+		efforts: []string{"low", "medium", "high", "xhigh"}, effort: "high",
+		note: "GA short-term availability. Global, us and eu. Foreground GenerateContent only; continuation and background execution are not implemented."},
+	{name: "gemini-4-carbon", input: 4, output: 20, cached: .20, limit: 32768, longStreams: true,
+		efforts: []string{"low", "medium", "high"}, effort: "medium",
+		note: "Verified enterprise customers in select regions only. Standard gross tariff; promotional credits are not deducted. Foreground only."},
+	{name: "gemini-4-carbon-cyber-permissive", input: 4, output: 20, cached: .20, limit: 32768, longStreams: true,
+		efforts: []string{"low", "medium", "high"}, effort: "high",
+		note: "Fairwind allowlist required; global and us only. Computer use is unavailable. Foreground only."},
+	{name: argonCyberModel, input: 4, output: 20, cached: .20, limit: 32768,
+		efforts: []string{"low", "medium", "high"}, effort: "high",
+		note: "Fairwind allowlist required; global, us and eu. Global Standard pricing without promotional credits; regional tariffs require an override. Computer use is unavailable. Relay foreground output is capped at 32,768 until billing for longer failed requests is implemented."},
+	{name: "gemini-3.8-flash-cyber", input: 1.5, output: 7.5, cached: .15, limit: 65536, adjustable: true,
+		efforts: []string{"low", "medium", "high"}, effort: "medium",
+		note: "Cyber access approval required. Global standard pricing; regional tariffs require an override."},
+}
+
+// VertexGoogleModelConfigs returns the tariffs and metadata of vertexGoogleSpecs. It takes
+// no parameters. Returns: a fresh map the caller owns.
 func VertexGoogleModelConfigs() map[string]adaptor.ModelConfig {
-	configs := make(map[string]adaptor.ModelConfig)
-	for _, spec := range []struct {
-		name                  string
-		input, output, cached float64
-		limit                 int32
-		efforts               []string
-		def, note             string
-	}{
-		{"gemini-4-neon", 3, 15, .15, 32768, []string{"low", "medium", "high", "xhigh"}, "high", "GA for verified enterprise customers in global, us and eu. Global Standard pricing; regional tariffs require an override. Relay foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented. Provider segments support 65,536; continuation and background execution are not implemented."},
-		{geminiOpenaiCompatible.GeminiHeliumModel, 1.5, 7.5, .075, geminiOpenaiCompatible.GeminiHeliumVertexForegroundOutputLimit, []string{"minimal", "low", "medium", "high", "xhigh"}, "high", "Global Standard pricing. Foreground output is capped at 32,768 until billing for retrievable usage on longer failed requests is implemented."},
-		{"gemini-4-hydrogen", 1.5, 7.5, .075, 65536, []string{"low", "medium", "high", "xhigh"}, "high", "GA short-term availability. Global, us and eu. Foreground GenerateContent only; continuation and background execution are not implemented."},
-		{"gemini-4-carbon", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "medium", "Verified enterprise customers in select regions only. Standard gross tariff; promotional credits are not deducted. Foreground only."},
-		{"gemini-4-carbon-cyber-permissive", 4, 20, .20, 32768, []string{"low", "medium", "high"}, "high", "Fairwind allowlist required; global and us only. Computer use is unavailable. Foreground only."},
-		{argonCyberModel, 4, 20, .20, 32768, []string{"low", "medium", "high"}, "high", "Fairwind allowlist required; global, us and eu. Global Standard pricing without promotional credits; regional tariffs require an override. Computer use is unavailable. Relay foreground output is capped at 32,768 until billing for longer failed requests is implemented."},
-		{"gemini-3.8-flash-cyber", 1.5, 7.5, .15, 65536, []string{"low", "medium", "high"}, "medium", "Cyber access approval required. Global standard pricing; regional tariffs require an override."},
-	} {
+	configs := make(map[string]adaptor.ModelConfig, len(vertexGoogleSpecs))
+	for _, spec := range vertexGoogleSpecs {
+		sampling := []string{"max_tokens"}
+		if spec.adjustable {
+			sampling = append(sampling, "temperature", "top_p") // the native transport has no top_k
+		}
 		configs[spec.name] = adaptor.ModelConfig{
 			Ratio: spec.input * ratio.MilliTokensUsd, CompletionRatio: spec.output / spec.input,
 			CachedInputRatio: spec.cached * ratio.MilliTokensUsd,
 			ContextLength:    1048576, MaxOutputTokens: spec.limit,
 			InputModalities: []string{"text", "image", "audio", "video", "file"}, OutputModalities: []string{"text"},
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
-			SupportedSamplingParameters: []string{"max_tokens"}, SupportedReasoningEfforts: spec.efforts,
-			DefaultReasoningEffort: spec.def, Description: spec.note,
+			SupportedSamplingParameters: sampling, SupportedReasoningEfforts: slices.Clone(spec.efforts),
+			DefaultReasoningEffort: spec.effort, Description: spec.note,
 		}
 	}
-	// Flash Cyber documents ordinary sampling defaults rather than Gemini 4 fixed values.
-	// The current native transport forwards temperature and top_p; top_k is not exposed here.
-	flash := configs["gemini-3.8-flash-cyber"]
-	flash.SupportedSamplingParameters = []string{"max_tokens", "temperature", "top_p"}
-	configs["gemini-3.8-flash-cyber"] = flash
 	return configs
 }
 
-// configureVertexGoogleRequest validates native reasoning and foreground limits.
-// request is read only; converted owns its generation configuration.
+// configureVertexGoogleRequest applies the reasoning and foreground rules of
+// vertexGoogleSpecs. Parameters: name is the mapped model, request the caller's request and
+// converted the native one, which is changed. Returns: an error for a control that the
+// model does not have.
 // Gemini 3+ uses levels: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking.
 func configureVertexGoogleRequest(name string, request *model.GeneralOpenAIRequest, converted any) error {
-	name = strings.ToLower(name)
-	helium := name == geminiOpenaiCompatible.GeminiHeliumModel
-	xhighModel := helium || name == "gemini-4-hydrogen" || name == "gemini-4-neon"
-	four := xhighModel || name == "gemini-4-carbon" || name == "gemini-4-carbon-cyber-permissive" || name == "gemini-4-argon-cyber-permissive"
-	if !four && name != "gemini-3.8-flash-cyber" {
-		return nil
-	}
+	index := slices.IndexFunc(vertexGoogleSpecs, func(spec vertexGoogleSpec) bool { return spec.name == strings.ToLower(name) })
 	native, ok := converted.(*nativegemini.ChatRequest)
-	if !ok || request == nil {
+	if index < 0 || !ok || request == nil {
 		return nil
 	}
-	// Helium's native converter already validates and normalizes the requested
-	// effort. Reuse that result instead of interpreting the raw inputs twice.
-	if !helium {
-		level, err := resolveLegacyVertexThinking(name, xhighModel, request)
+	spec, generation := vertexGoogleSpecs[index], &native.GenerationConfig
+	if spec.name != geminiOpenaiCompatible.GeminiHeliumModel { // whose effort the native converter resolves
+		level, err := resolveVertexThinking(spec, request)
 		if err != nil {
 			return errors.WithStack(err)
 		}
-		native.GenerationConfig.ThinkingConfig = &nativegemini.ThinkingConfig{ThinkingLevel: level}
+		generation.ThinkingConfig = &nativegemini.ThinkingConfig{ThinkingLevel: level}
 	}
-	limit := 65536
-	cappedAt32K := helium || name == "gemini-4-neon" || name == argonCyberModel
-	if helium {
-		limit = geminiOpenaiCompatible.GeminiHeliumVertexForegroundOutputLimit
-	} else if cappedAt32K || (four && !xhighModel && !request.Stream) {
-		limit = vertexReceiptedOutputLimit
-	}
-	explicitLimit := request.ExplicitMaxOutputTokens()
-	if cappedAt32K && explicitLimit == 0 &&
-		(native.GenerationConfig.MaxOutputTokens == 0 || native.GenerationConfig.MaxOutputTokens > limit) {
+	limit := int(spec.limit)
+	if spec.longStreams && request.Stream {
+		limit = vertexLongOutputLimit
+	} else if !spec.longStreams && limit == vertexReceiptedOutputLimit && request.ExplicitMaxOutputTokens() == 0 &&
+		(generation.MaxOutputTokens == 0 || generation.MaxOutputTokens > limit) {
 		// An omitted upstream limit permits 64K and the paid-failure contract
 		// above 32K, which this foreground relay cannot settle yet.
-		native.GenerationConfig.MaxOutputTokens = limit
+		generation.MaxOutputTokens = limit
 	}
-	if native.GenerationConfig.MaxOutputTokens < 0 || native.GenerationConfig.MaxOutputTokens > limit {
-		return errors.Errorf("validation failed: %s foreground output limit is %d tokens; long decoding is unsupported", name, limit)
+	if generation.MaxOutputTokens < 0 || generation.MaxOutputTokens > limit {
+		return errors.Errorf("validation failed: %s foreground output limit is %d tokens; long decoding is unsupported", spec.name, limit)
 	}
-	// Shared native conversion has already validated Helium candidates.
-	if !helium && four && request.N != nil && *request.N > 1 {
-		return errors.Errorf("validation failed: %s supports one candidate", name)
+	if spec.adjustable {
+		return nil
 	}
-	if four {
-		native.GenerationConfig.Temperature = nil
-		native.GenerationConfig.TopP = nil
-		native.GenerationConfig.TopK = 0
+	if request.N != nil && *request.N > 1 {
+		return errors.Errorf("validation failed: %s supports one candidate", spec.name)
 	}
+	generation.Temperature, generation.TopP, generation.TopK = nil, nil, 0
 	return nil
 }
 
-// resolveLegacyVertexThinking retains the existing Vertex effort rules for
-// previously registered models. The request is read only.
-func resolveLegacyVertexThinking(name string, xhighModel bool, request *model.GeneralOpenAIRequest) (string, error) {
+// resolveVertexThinking returns the thinking level of a request. Parameters: spec is the
+// model and request is read only. Returns: the native level, or an error for one that the
+// model does not have and for contradicting or provider-specific controls.
+func resolveVertexThinking(spec vertexGoogleSpec, request *model.GeneralOpenAIRequest) (string, error) {
 	if request.Thinking != nil {
-		return "", errors.Errorf("%s requires reasoning_effort levels; thinking budgets and provider-specific thinking controls are unsupported", name)
+		return "", errors.Errorf("%s requires reasoning_effort levels; thinking budgets and provider-specific thinking controls are unsupported", spec.name)
 	}
-	level := "MEDIUM"
-	if xhighModel || name == "gemini-4-carbon-cyber-permissive" || name == "gemini-4-argon-cyber-permissive" {
-		level = "HIGH"
+	effort := request.ReasoningEffort
+	if request.Reasoning != nil && request.Reasoning.Effort != nil {
+		if effort != nil && !strings.EqualFold(*effort, *request.Reasoning.Effort) {
+			return "", errors.New("conflicting reasoning_effort and reasoning.effort")
+		}
+		effort = cmp.Or(effort, request.Reasoning.Effort)
 	}
-	if request.ReasoningEffort != nil && request.Reasoning != nil && request.Reasoning.Effort != nil && !strings.EqualFold(*request.ReasoningEffort, *request.Reasoning.Effort) {
-		return "", errors.New("conflicting reasoning_effort and reasoning.effort")
-	}
-	if request.ReasoningEffort == nil && request.Reasoning != nil && request.Reasoning.Effort != nil {
-		level = strings.ToUpper(*request.Reasoning.Effort)
-	}
-	if request.ReasoningEffort != nil {
-		level = strings.ToUpper(*request.ReasoningEffort)
-	}
-	if level != "LOW" && level != "MEDIUM" && level != "HIGH" && !(xhighModel && level == "XHIGH") {
-		return "", errors.Errorf("unsupported reasoning_effort %q for %s", level, name)
+	level := strings.ToUpper(*cmp.Or(effort, &spec.effort))
+	if !slices.ContainsFunc(spec.efforts, func(known string) bool { return strings.ToUpper(known) == level }) {
+		return "", errors.Errorf("unsupported reasoning_effort %q for %s", level, spec.name)
 	}
 	return level, nil
 }

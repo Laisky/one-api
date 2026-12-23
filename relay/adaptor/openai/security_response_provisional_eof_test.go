@@ -43,7 +43,12 @@ func TestSecurityResponseProvisionalEOF(t *testing.T) {
 				resp := fakeUpstream(payload)
 				resp.Header.Set("Content-Type", "text/event-stream")
 				usage, apiErr := (&Adaptor{}).DoResponse(c, resp, metadata)
-				require.Nil(t, apiErr, "clean EOF need not fabricate an upstream I/O error")
+				if terminal {
+					require.Nil(t, apiErr)
+				} else {
+					require.NotNil(t, apiErr, "an answer that broke off is no success")
+					require.Equal(t, "read_stream_failed", apiErr.Code)
+				}
 				require.NotNil(t, usage)
 				require.Equal(t, 11, usage.PromptTokens)
 				if terminal {

@@ -25,7 +25,6 @@ import (
 	"github.com/Laisky/one-api/middleware"
 	dbmodel "github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/channeltype"
-	rcontroller "github.com/Laisky/one-api/relay/controller"
 )
 
 // cohereDispatchObservation captures a complete provider request and both
@@ -48,8 +47,9 @@ func drainCohereTransportBilling(t *testing.T) {
 
 // TestCohereAcceptedTransportReset exercises the real Relay controller and
 // registered Cohere adapter with a complete accepted POST followed by no headers.
-// It checks bounded routing, durable estimated settlement and rejection controls
-// against isolated SQLite, for both channel-selection implementations.
+// The lost attempt is charged once as an estimate and another channel answers, an error
+// that Cohere reports is free when another channel answers, and an explicit rejection is
+// refunded, against isolated SQLite for both channel-selection implementations.
 func TestCohereAcceptedTransportReset(t *testing.T) {
 	for _, route := range routingPaths {
 		for _, tc := range []struct {
@@ -176,6 +176,7 @@ func TestCohereAcceptedTransportReset(t *testing.T) {
 					selected = secondChannel
 				}
 				middleware.SetupContextForSelectedChannel(c, selected, requestModel)
+				failedOver := tc.retry > 0 && tc.status != http.StatusOK
 				Relay(c)
 				drainCohereTransportBilling(t)
 				t.Logf("dispatch first=%d second=%d HTTP=%d held=%d body=%s", firstCalls.Load(), secondCalls.Load(), recorder.Code, c.GetInt64(ctxkey.PreConsumedQuotaAmount), recorder.Body.String())
@@ -184,9 +185,14 @@ func TestCohereAcceptedTransportReset(t *testing.T) {
 					require.EqualValues(t, 1, secondCalls.Load(), "the fallback channel must serve a real registered-adapter request")
 					require.Equal(t, http.StatusOK, recorder.Code)
 				} else {
-					require.EqualValues(t, 1, firstCalls.Load())
-					require.Zero(t, secondCalls.Load(), "an uncertain accepted attempt must not be replayed")
-					require.GreaterOrEqual(t, recorder.Code, 400)
+					require.EqualValues(t, 1, firstCalls.Load(), "a channel is tried once")
+					if failedOver {
+						require.EqualValues(t, 1, secondCalls.Load())
+						require.Equal(t, http.StatusOK, recorder.Code)
+					} else {
+						require.Zero(t, secondCalls.Load())
+						require.GreaterOrEqual(t, recorder.Code, 400)
+					}
 				}
 				var observedHold int64
 				select {
@@ -205,15 +211,26 @@ func TestCohereAcceptedTransportReset(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("the provider did not read the complete POST")
 				}
-				held := c.GetInt64(ctxkey.PreConsumedQuotaAmount)
-				require.Positive(t, held)
-				require.Equal(t, observedHold, held, "settlement must use the physical hold seen before socket closure")
+				require.Equal(t, observedHold, c.GetInt64(ctxkey.PreConsumedQuotaAmount), "settlement must use the physical hold seen before socket closure")
+				type charge struct {
+					channel int
+					quota   int64
+					reason  any
+				}
+				var charges []charge
+				if tc.status == 0 {
+					reason := "retained_reservation_do_request_failed"
+					if failedOver {
+						reason = "abandoned_attempt_connection_lost"
+					}
+					charges = append(charges, charge{firstChannel.Id, observedHold, reason})
+				}
+				if failedOver || tc.status == http.StatusOK {
+					charges = append(charges, charge{secondChannel.Id, 1000, nil})
+				}
 				expected := int64(0)
-				if tc.status == 0 || tc.status == 503 {
-					expected = held
-					require.False(t, rcontroller.BillingAllowsRetry(c))
-				} else if tc.status == 200 {
-					expected = 1000
+				for _, entry := range charges {
+					expected += entry.quota
 				}
 				require.NoError(t, dbmodel.DB.First(owner, ownerID).Error)
 				require.NoError(t, dbmodel.DB.First(token, tokenID).Error)
@@ -227,20 +244,20 @@ func TestCohereAcceptedTransportReset(t *testing.T) {
 				require.Equal(t, expected, costs[0].Quota)
 				var rows []dbmodel.Log
 				require.NoError(t, dbmodel.LOG_DB.Where("request_id = ? AND type IN ?", requestID, []int{dbmodel.LogTypeConsume, dbmodel.LogTypeProvisional}).Find(&rows).Error)
-				require.Len(t, rows, 1)
-				require.Equal(t, ownerID, rows[0].UserId)
-				require.Equal(t, selected.Id, rows[0].ChannelId)
-				require.Equal(t, token.Name, rows[0].TokenName)
-				require.Equal(t, requestModel, rows[0].ModelName)
-				require.EqualValues(t, expected, rows[0].Quota)
-				if expected > 0 {
-					require.Equal(t, dbmodel.LogTypeConsume, rows[0].Type)
+				var logged []charge
+				for _, row := range rows {
+					require.Equal(t, ownerID, row.UserId)
+					require.Equal(t, token.Name, row.TokenName)
+					require.Equal(t, requestModel, row.ModelName)
+					if row.Quota == 0 {
+						continue // a refunded attempt
+					}
+					require.Equal(t, dbmodel.LogTypeConsume, row.Type)
+					reason := row.Metadata["billing_estimate_reason"]
+					require.Equal(t, reason != nil, row.Metadata[dbmodel.LogMetadataKeyEstimatedCharge] == true)
+					logged = append(logged, charge{row.ChannelId, int64(row.Quota), reason})
 				}
-				if tc.status == 0 || tc.status == 503 {
-					require.Equal(t, true, rows[0].Metadata["billing_estimated"])
-					require.Equal(t, true, rows[0].Metadata[dbmodel.LogMetadataKeyEstimatedCharge])
-					require.Contains(t, rows[0].Metadata["billing_estimate_reason"], "uncertain_upstream_admission_")
-				}
+				require.Equal(t, charges, logged, "one row per charge, on the channel that did the work")
 			})
 		}
 	}

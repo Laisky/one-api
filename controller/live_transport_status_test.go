@@ -39,6 +39,8 @@ func TestLiveOnlyModelOverRESTIsClientError(t *testing.T) {
 		{"gemini_live_preview", channeltype.Gemini, "gemini-3.1-flash-live-preview", true},
 		{"gemini_transcribe_live", channeltype.GeminiOpenAICompatible, "gemini-3.5-transcribe-live", true},
 		{"vertex_live", channeltype.VertextAI, "gemini-3.8-live", true},
+		{"gemini_live_1", channeltype.Gemini, "gemini-live-1", true},
+		{"gemini_transcribe_live_1", channeltype.VertextAI, "gemini-transcribe-live-1", true},
 		{"third_party_bridge", channeltype.OpenAICompatible, "gemini-3.8-live", false},
 		{"ordinary_gemini", channeltype.Gemini, "gemini-3.8-flash", false},
 	} {

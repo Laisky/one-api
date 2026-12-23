@@ -1,13 +1,11 @@
 package openai
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	glog "github.com/Laisky/go-utils/v7/log"
@@ -16,28 +14,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 
+	"github.com/Laisky/one-api/relay/channeltype"
 	rmeta "github.com/Laisky/one-api/relay/meta"
 	rmodel "github.com/Laisky/one-api/relay/model"
+	"github.com/Laisky/one-api/relay/providerlink"
+	"github.com/Laisky/one-api/relay/realtime"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
-
-// realtimeSessionsUpstreamURL returns the upstream URL for the realtime sessions
-// (ephemeral token) surface. A per-endpoint "realtime" URL override reroutes the
-// request to the override's scheme+host; the /v1/realtime/sessions path is
-// protocol-fixed and always preserved so token minting follows the same host as
-// the realtime WebSocket connection.
-func realtimeSessionsUpstreamURL(m *rmeta.Meta) string {
-	base := m.BaseURL
-	if base == "" {
-		base = "https://api.openai.com"
-	}
-	if override := m.UpstreamEndpointURLOverride(); override != "" {
-		if ou, err := url.Parse(override); err == nil && ou.Host != "" {
-			base = ou.Scheme + "://" + ou.Host
-		}
-	}
-	return strings.TrimRight(base, "/") + "/v1/realtime/sessions"
-}
 
 // realtimeWebSocketUpstreamURL returns the upstream WebSocket URL for the realtime
 // connect surface (/v1/realtime). A per-endpoint "realtime" URL override fully
@@ -52,10 +35,8 @@ func realtimeSessionsUpstreamURL(m *rmeta.Meta) string {
 //     omitted for transcription sessions, which the provider rejects with a model;
 //   - `intent` is the single value the gateway metered the session as
 //     (canonical "transcription", or the caller's first value trimmed);
-//   - `call_id` is dropped: it attaches the channel credential to an existing
-//     WebRTC/SIP call, and this gateway never creates calls (client secrets and
-//     /v1/realtime/calls are not routed), so a caller-held call ID can only name
-//     a session the gateway neither created nor priced;
+//   - `call_id` is dropped: a connection to an existing WebRTC or SIP call is served by
+//     RelayRealtimeCallAttach, which checks that the caller owns the call;
 //   - every other key (case variants such as `Model`, Azure-style `deployment`
 //     or `api-version`, credentials such as `api-key`) is dropped.
 //
@@ -72,36 +53,9 @@ func realtimeSessionsUpstreamURL(m *rmeta.Meta) string {
 //     malformed configuration fails closed instead of sending the channel
 //     credential to a default host.
 func realtimeWebSocketUpstreamURL(m *rmeta.Meta, clientRawQuery string) (string, int, error) {
-	base := m.BaseURL
-	if base == "" {
-		base = "https://api.openai.com" // fallback
-	}
-	overridden := false
-	if override := m.UpstreamEndpointURLOverride(); override != "" {
-		base = override
-		overridden = true
-	}
-
-	u, err := url.Parse(base)
+	u, err := realtimeWebSocketTarget(m, realtimeAPIPath(m))
 	if err != nil {
-		// The parse error quotes the configured URL; it is handled by reporting
-		// the policy violation without it.
-		return "", 0, errors.Wrap(ErrInvalidProviderWebSocketURL, "channel realtime URL does not parse")
-	}
-
-	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1) // http->ws, https->wss
-	switch u.Scheme {
-	case "", "http":
-		u.Scheme = "wss"
-	case "https":
-		u.Scheme = "wss"
-	}
-
-	// Without an override, always use the canonical realtime path. With an
-	// override, respect the path it carries, falling back to the canonical path
-	// when the override omits one.
-	if !overridden || u.Path == "" || u.Path == "/" {
-		u.Path = "/v1/realtime"
+		return "", 0, err
 	}
 
 	caller := parseCallerHandshakeQuery(clientRawQuery)
@@ -119,12 +73,77 @@ func realtimeWebSocketUpstreamURL(m *rmeta.Meta, clientRawQuery string) (string,
 		forwarded.Set("model", m.ActualModelName)
 	}
 	u.RawQuery = forwarded.Encode()
-	u.Fragment, u.RawFragment = "", ""
 	validated, err := ValidateProviderWebSocketURL(u.String())
 	if err != nil {
 		return "", 0, err
 	}
 	return validated, caller.unforwarded(forwarded), nil
+}
+
+// realtimeAPIPath returns the provider path of the Realtime API. Azure documents its own
+// one (https://learn.microsoft.com/azure/foundry/openai/how-to/realtime-audio). Parameters:
+// m is the channel metadata.
+func realtimeAPIPath(m *rmeta.Meta) string {
+	if m.ChannelType == channeltype.Azure {
+		return "/openai/v1/realtime"
+	}
+	return "/v1/realtime"
+}
+
+// setRealtimeCredential adds the channel credential to a provider request. Parameters:
+// header is the request's and m the channel metadata. Returns: none.
+func setRealtimeCredential(header http.Header, m *rmeta.Meta) {
+	if m.ChannelType == channeltype.Azure {
+		header.Set("api-key", m.APIKey)
+		return
+	}
+	header.Set("Authorization", "Bearer "+m.APIKey)
+}
+
+// realtimeWebSocketTarget returns the ws/wss URL of a Realtime API without a query.
+//
+// Parameters:
+//   - m: relay metadata carrying the channel BaseURL and the override of its endpoint.
+//   - canonicalPath: the provider path used unless an override carries its own.
+//
+// Returns:
+//   - *url.URL: the target, still to be validated by ValidateProviderWebSocketURL.
+//   - error: ErrInvalidProviderWebSocketURL (wrapped) when the configuration does not
+//     parse.
+func realtimeWebSocketTarget(m *rmeta.Meta, canonicalPath string) (*url.URL, error) {
+	base := m.BaseURL
+	overridden := false
+	if override := m.UpstreamEndpointURLOverride(); override != "" {
+		base = override
+		overridden = true
+	}
+	if base == "" {
+		if m.ChannelType == channeltype.Azure {
+			return nil, errors.Wrap(ErrInvalidProviderWebSocketURL, "the Azure channel has no resource URL")
+		}
+		base = "https://api.openai.com" // fallback
+	}
+
+	u, err := url.Parse(base)
+	if err != nil {
+		// The parse error quotes the configured URL; it is handled by reporting
+		// the policy violation without it.
+		return nil, errors.Wrap(ErrInvalidProviderWebSocketURL, "channel realtime URL does not parse")
+	}
+
+	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1) // http->ws, https->wss
+	if u.Scheme == "" {
+		u.Scheme = "wss"
+	}
+
+	// Without an override, always use the canonical realtime path. With an
+	// override, respect the path it carries, falling back to the canonical path
+	// when the override omits one.
+	if !overridden || u.Path == "" || u.Path == "/" {
+		u.Path = canonicalPath
+	}
+	u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
+	return u, nil
 }
 
 // realtimeForwardedIntent returns the single `intent` value forwarded to the
@@ -146,115 +165,12 @@ func isRealtimeTranscriptionIntent(query url.Values) bool {
 	return strings.EqualFold(strings.TrimSpace(query.Get("intent")), "transcription")
 }
 
-// RealtimeSessionsHandler proxies a POST request to the upstream OpenAI
-// Realtime Sessions endpoint (/v1/realtime/sessions) which creates ephemeral
-// tokens for WebRTC browser clients.
-//
-// Upstream status: api.openai.com answered this path with 404 "Invalid URL" on
-// 2026-09-18; GA moved ephemeral tokens to POST /v1/realtime/client_secrets,
-// which this gateway does not route. That is not an oversight to fix casually:
-// an ephemeral token lets the client reach the provider directly, so the session
-// it opens cannot be metered or logged here. The path is kept for
-// OpenAI-compatible upstreams that still implement it.
-//
-// Security: the body's `model` field is enforced against `meta.ActualModelName`
-// before forwarding. If the client requests a model that does not match the
-// channel-bound model (and is not the channel's user-facing alias), the
-// handler returns 400 WITHOUT calling upstream. This prevents a billing-bypass
-// vector where a cheap channel mints an ephemeral token for an expensive
-// model and the token is then used over WebRTC (which the proxy cannot meter).
-//
-// When the proxy could not resolve a bound model (legacy path, empty
-// ActualModelName) enforcement is skipped and the body is forwarded as-is.
-func RealtimeSessionsHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusCode, error) {
-	// Read the incoming request body
-	body, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "failed to read request body: " + err.Error(), Type: rmodel.ErrorTypeOneAPI, Code: "read_body_failed", RawError: err},
-			StatusCode: http.StatusBadRequest,
-		}, errors.Wrap(err, "read request body")
-	}
-
-	body, bizErr := enforceRealtimeSessionsBodyModel(body, meta)
-	if bizErr != nil {
-		return bizErr, errors.WithStack(bizErr.Error.RawError)
-	}
-
-	// Build upstream URL (honoring any per-endpoint "realtime" override)
-	upstreamURL := realtimeSessionsUpstreamURL(meta)
-
-	// Create upstream request
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, upstreamURL, bytes.NewReader(body))
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "failed to create upstream request: " + err.Error(), Type: rmodel.ErrorTypeInternal, Code: "create_request_failed", RawError: err},
-			StatusCode: http.StatusInternalServerError,
-		}, errors.Wrap(err, "create upstream request")
-	}
-	req.Header.Set("Authorization", "Bearer "+meta.APIKey)
-	req.Header.Set("Content-Type", "application/json")
-	// No OpenAI-Beta header: the Realtime beta interface was removed upstream,
-	// and sending it selects the retired beta schema.
-	if beta := c.GetHeader("OpenAI-Beta"); beta != "" {
-		req.Header.Set("OpenAI-Beta", beta)
-	}
-
-	// Send request to upstream
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "upstream realtime sessions request failed: " + err.Error(), Type: rmodel.ErrorTypeUpstream, Code: "upstream_request_failed", RawError: err},
-			StatusCode: http.StatusBadGateway,
-		}, errors.Wrap(err, "upstream request")
-	}
-	defer resp.Body.Close()
-
-	// Copy upstream response headers
-	for k, vs := range resp.Header {
-		for _, v := range vs {
-			c.Writer.Header().Add(k, v)
-		}
-	}
-
-	// Copy status code and body back to client
-	c.Writer.WriteHeader(resp.StatusCode)
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "failed to read upstream response: " + err.Error(), Type: rmodel.ErrorTypeUpstream, Code: "read_upstream_failed", RawError: err},
-			StatusCode: http.StatusBadGateway,
-		}, errors.Wrap(err, "read upstream response")
-	}
-	_, writeErr := c.Writer.Write(respBody)
-	writeErr = errors.WithStack(writeErr)
-
-	// If upstream returned a non-2xx status, surface it as a business error
-	if resp.StatusCode >= 400 {
-		// The provider answered with this status: mark provenance so channel
-		// policy attributes 429/5xx to the provider.
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: string(respBody), Type: rmodel.ErrorTypeUpstream, Code: resp.StatusCode, FromUpstream: true},
-			StatusCode: resp.StatusCode,
-		}, writeErr
-	}
-	if writeErr != nil {
-		return ErrorWrapper(writeErr, "write_response_body_failed", http.StatusInternalServerError), writeErr
-	}
-
-	return nil, nil
-}
-
 // RealtimeHandler proxies a WebSocket session to the upstream OpenAI Realtime endpoint.
 // It preserves text/binary frames and mirrors the `Sec-WebSocket-Protocol` when present.
 func RealtimeHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusCode, *rmodel.Usage) {
 	lg := gmw.GetLogger(c)
 	if meta.Mode != relaymode.Realtime {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "invalid mode for realtime handler", Type: rmodel.ErrorTypeOneAPI, Code: "invalid_mode", RawError: errors.New("invalid mode for realtime handler")},
-			StatusCode: http.StatusBadRequest,
-		}, nil
+		return ErrorWrapper(errors.New("invalid mode for realtime handler"), "invalid_mode", http.StatusBadRequest), nil
 	}
 
 	// Build upstream URL (honoring any per-endpoint "realtime" override) before
@@ -263,46 +179,20 @@ func RealtimeHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusC
 	// (mapped model, metered intent).
 	wsURL, droppedParams, urlErr := realtimeWebSocketUpstreamURL(meta, c.Request.URL.RawQuery)
 	if urlErr != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "resolve upstream url failed", Type: rmodel.ErrorTypeOneAPI, Code: "upstream_url_resolve_failed", RawError: urlErr},
-			StatusCode: http.StatusBadGateway,
-		}, nil
+		return gatewayError(http.StatusBadGateway, "upstream_url_resolve_failed", "resolve upstream url failed", urlErr), nil
 	}
 	if droppedParams > 0 {
 		lg.Debug("realtime handshake did not forward caller query parameters",
 			zap.Int("dropped_or_rewritten_params", droppedParams))
 	}
 
-	// Upgrade downstream connection.
-	// For browser clients using subprotocol-based auth, negotiate the "realtime"
-	// subprotocol so the browser accepts the connection. Filter out auth/beta
-	// subprotocols that should not be echoed back.
-	upgrader := websocket.Upgrader{
-		CheckOrigin:      func(r *http.Request) bool { return true },
-		HandshakeTimeout: 10 * time.Second,
-		Subprotocols:     NegotiateRealtimeSubprotocols(c.Request),
-	}
-
-	clientConn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	clientConn, err := upgradeCaller(c)
 	if err != nil {
-		return &rmodel.ErrorWithStatusCode{
-			Error:      rmodel.Error{Message: "websocket upgrade failed: " + err.Error(), Type: rmodel.ErrorTypeOneAPI, Code: "ws_upgrade_failed", RawError: err},
-			StatusCode: http.StatusBadRequest,
-		}, nil
+		return gatewayError(http.StatusBadRequest, "ws_upgrade_failed", "websocket upgrade failed: "+err.Error(), err), nil
 	}
-	// Ensure close on exit
 	defer func() { _ = clientConn.Close() }()
 
-	// Prepare headers and subprotocols
-	requestHeader := http.Header{}
-	// Forward only the non-auth subprotocols. Browser clients cannot set headers
-	// on a WebSocket, so they carry their gateway key in the
-	// "openai-insecure-api-key.*" subprotocol. Relaying that upstream alongside
-	// the channel's own Authorization header makes OpenAI reject the handshake
-	// with "You must only send one of protocol api key and Authorization header".
-	if sp := NegotiateRealtimeSubprotocols(c.Request); len(sp) > 0 {
-		requestHeader.Set("Sec-WebSocket-Protocol", strings.Join(sp, ", "))
-	}
+	requestHeader := callerSubprotocols(c.Request)
 	// Only mirror OpenAI-Beta when the client explicitly asked for it. The
 	// Realtime beta interface was removed on 2026-05-12, and OpenAI's GA
 	// migration guide says to drop the header. Defaulting it selects the beta
@@ -311,30 +201,23 @@ func RealtimeHandler(c *gin.Context, meta *rmeta.Meta) (*rmodel.ErrorWithStatusC
 	if beta := c.GetHeader("OpenAI-Beta"); beta != "" {
 		requestHeader.Set("OpenAI-Beta", beta)
 	}
-	requestHeader.Set("Authorization", "Bearer "+meta.APIKey)
+	setRealtimeCredential(requestHeader, meta)
 
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: http.ProxyFromEnvironment}
-	upstreamConn, handshake, derr := dialer.Dial(wsURL, requestHeader)
-	if derr != nil {
+	upstreamConn, failure := dialProviderWebSocket(context.Background(), lg, "realtime", wsURL, requestHeader)
+	if failure != nil {
+		// The client is already upgraded, so it only sees this close frame; the returned
+		// status and provenance serve relay accounting.
 		if werr := clientConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "upstream connect failed")); werr != nil {
 			lg.Debug("write realtime upstream-connect close frame failed", zap.Error(werr))
 		}
-		// The client is already upgraded, so it only sees the close frame above;
-		// the returned status and provenance serve relay accounting. A provider
-		// that refused the handshake with 400..599 (for example 401, 429 or 503)
-		// is attributed to the channel with its own status; a dial or transport
-		// failure without a provider status stays one-api's own 502. The message
-		// never includes the provider's handshake body.
-		status, fromUpstream := WebSocketHandshakeFailureStatus(lg, handshake)
-		return &rmodel.ErrorWithStatusCode{
-			Error: rmodel.Error{Message: "upstream realtime connect failed: " + derr.Error(), Type: rmodel.ErrorTypeOneAPI,
-				Code: "upstream_connect_failed", RawError: errors.Wrap(derr, "dial upstream realtime websocket"), FromUpstream: fromUpstream},
-			StatusCode: status,
-		}, nil
+		return failure, nil
 	}
 	defer func() { _ = upstreamConn.Close() }()
 
-	return nil, meteredRealtimePump(clientConn, upstreamConn, lg, meta.ActualModelName, meta.OriginModelName, isRealtimeTranscriptionIntent(c.Request.URL.Query()))
+	control := GetRealtimeSessionControl(c)
+	control.Link = control.Link.For(wsURL, providerlink.UnprovenSilence)
+	return nil, controlledRealtimePump(clientConn, upstreamConn, lg, meta.ActualModelName, meta.OriginModelName,
+		isRealtimeTranscriptionIntent(c.Request.URL.Query()), control)
 }
 
 // WebSocketHandshakeFailureStatus releases the handshake response a failed
@@ -369,155 +252,37 @@ func WebSocketHandshakeFailureStatus(lg glog.Logger, response *http.Response) (i
 	return http.StatusBadGateway, false
 }
 
-// RealtimeBidirectionalPump relays frames between the client and upstream
-// realtime WebSocket connections until either direction closes, parsing token
-// usage from upstream `response.done` events. When guardClientModel is true,
-// client `session.update` frames that mutate `session.model` are rejected;
-// providers that select the model through session.update (e.g. Zhipu
-// GLM-Realtime) pass false.
+// RealtimeBidirectionalPump relays the frames of a provider whose usage is priced without
+// a receipt ledger, until either side leaves.
 //
 // Parameters:
-//   - clientConn: the downstream connection upgraded from the client.
-//   - upstreamConn: the dialed upstream realtime connection.
-//   - guardClientModel: whether to enforce the OpenAI session-model guard.
+//   - clientConn, upstreamConn: the caller's and the provider's open connection.
+//   - guardClientModel: whether caller frames may not change the model bound at the
+//     handshake. A provider that selects the model through session.update, such as Zhipu,
+//     passes false.
 //   - lg: request-scoped logger for close diagnostics.
-//   - boundModel: mapped upstream model bound at the handshake; empty disables
-//     the guard, matching the legacy unresolved-binding path.
-//   - originModel: the user-facing alias the caller requested, if different.
+//   - boundModel, originModel: the mapped model and the alias the caller requested.
+//   - control: the shutdown signal and the bounds of the provider's silence.
 //
-// Returns: the accumulated usage parsed from upstream events, or nil when the
-// upstream never reported usage.
-func RealtimeBidirectionalPump(clientConn, upstreamConn *websocket.Conn, guardClientModel bool, lg glog.Logger, boundModel, originModel string) *rmodel.Usage {
-	errc := make(chan error, 2)
+// Returns: the usage of the provider's response.done events, with the number of
+// responses that ended without usage or were never acknowledged.
+func RealtimeBidirectionalPump(clientConn, upstreamConn *websocket.Conn, guardClientModel bool, lg glog.Logger, boundModel, originModel string, control RealtimeSessionControl) *rmodel.Usage {
 	usage := &rmodel.Usage{}
 	countedResponseIDs := map[string]struct{}{}
-	go func() { errc <- copyWSUpstreamToClient(upstreamConn, clientConn, usage, countedResponseIDs) }()
-	go func() {
-		errc <- copyRealtimeClientToUpstream(clientConn, upstreamConn, guardClientModel, boundModel, originModel, false)
-	}()
-
-	// Wait for one direction to finish, then close both connections
-	// to unblock the other goroutine.
-	if e := <-errc; e != nil {
-		lg.Debug("realtime ws first direction closed", zap.Error(e))
+	relay := newRealtimeRelay(clientConn, upstreamConn, lg, control, realtime.NewResponseTracker(false))
+	relay.observe = func(message []byte) error {
+		maybeParseRealtimeUsage(message, usage, countedResponseIDs)
+		return nil
 	}
-	_ = clientConn.Close()
-	_ = upstreamConn.Close()
-
-	// Drain the second goroutine to avoid data race on usage.
-	if e := <-errc; e != nil {
-		lg.Debug("realtime ws second direction closed", zap.Error(e))
+	if guardClientModel {
+		relay.guard = realtimeModelGuard(boundModel, originModel, false)
 	}
-
-	// Compute total tokens if we have parts
-	if usage != nil && usage.TotalTokens == 0 {
+	unsettled := relay.run(control.Stopping)
+	usage.RealtimeUnsettled = &unsettled
+	if usage.TotalTokens == 0 {
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
 	return usage
-}
-
-// copyRealtimeClientToUpstream forwards client frames to the upstream realtime
-// connection while optionally rejecting `session.update` events that attempt
-// to change the session model. OpenAI's Realtime API itself rejects model
-// changes, but defense-in-depth keeps the proxy authoritative against
-// non-conformant upstreams and prevents the proxy from forwarding
-// billing-ambiguous frames.
-//
-// Parameters:
-//   - src: client WebSocket connection (reader).
-//   - dst: upstream realtime WebSocket connection (writer).
-//   - guardClientModel: when true, enforce the model binding on JSON frames.
-//   - transcription: the immutable transcription intent from the handshake.
-//   - boundModel: mapped upstream model bound at the handshake.
-//   - originModel: the user-facing alias the caller requested, if different.
-//
-// Returns:
-//   - error: nil on clean close; ErrModelSwitchDenied (wrapped) when a client
-//     attempts to mutate `session.model`; other errors propagate I/O failures.
-func copyRealtimeClientToUpstream(src, dst *websocket.Conn, guardClientModel bool, boundModel, originModel string, transcription bool) error {
-	for {
-		mt, msg, err := src.ReadMessage()
-		if err != nil {
-			var closeErr *websocket.CloseError
-			if errors.As(err, &closeErr) {
-				_ = dst.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(closeErr.Code, closeErr.Text),
-					time.Now().Add(time.Second),
-				)
-				return nil
-			}
-			return errors.WithStack(err)
-		}
-
-		if guardClientModel && (mt == websocket.TextMessage || mt == websocket.BinaryMessage) {
-			forward, guardErr := enforceRealtimeSessionUpdate(msg, boundModel, originModel, transcription)
-			if guardErr != nil {
-				errEvent := buildModelSwitchErrorEvent(guardErr.Error())
-				_ = src.WriteMessage(websocket.TextMessage, errEvent)
-				_ = src.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "model_switch_denied"),
-					time.Now().Add(time.Second),
-				)
-				return errors.WithStack(guardErr)
-			}
-			msg = forward
-		}
-
-		if werr := dst.WriteMessage(mt, msg); werr != nil {
-			return errors.WithStack(werr)
-		}
-	}
-}
-
-func copyWS(src, dst *websocket.Conn) error {
-	for {
-		mt, msg, err := src.ReadMessage()
-		if err != nil {
-			// Propagate close frame to the other side so it gets a clean shutdown.
-			var closeErr *websocket.CloseError
-			if errors.As(err, &closeErr) {
-				_ = dst.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(closeErr.Code, closeErr.Text),
-					time.Now().Add(time.Second),
-				)
-				return nil
-			}
-			return errors.WithStack(err)
-		}
-		// Mirror frame type
-		if werr := dst.WriteMessage(mt, msg); werr != nil {
-			return errors.WithStack(werr)
-		}
-	}
-}
-
-// copyWSUpstreamToClient forwards frames and tries best-effort to parse usage from upstream JSON text messages.
-func copyWSUpstreamToClient(src, dst *websocket.Conn, usage *rmodel.Usage, countedResponseIDs map[string]struct{}) error {
-	for {
-		mt, msg, err := src.ReadMessage()
-		if err != nil {
-			// Propagate close frame to the other side.
-			var closeErr *websocket.CloseError
-			if errors.As(err, &closeErr) {
-				_ = dst.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(closeErr.Code, closeErr.Text),
-					time.Now().Add(time.Second),
-				)
-				return nil
-			}
-			return errors.WithStack(err)
-		}
-		if mt == websocket.TextMessage {
-			maybeParseRealtimeUsage(msg, usage, countedResponseIDs)
-		}
-		if werr := dst.WriteMessage(mt, msg); werr != nil {
-			return errors.WithStack(werr)
-		}
-	}
 }
 
 // NegotiateRealtimeSubprotocols extracts subprotocols from the client request
@@ -543,11 +308,25 @@ func NegotiateRealtimeSubprotocols(r *http.Request) []string {
 	return result
 }
 
+// callerSubprotocols returns new provider handshake headers with the caller's subprotocols.
+// Browser clients cannot set headers on a WebSocket, so they carry their gateway key in the
+// "openai-insecure-api-key.*" subprotocol. Relaying that alongside the channel's own
+// Authorization header makes OpenAI reject the handshake with "You must only send one of
+// protocol api key and Authorization header". Parameters: r is the caller's handshake.
+func callerSubprotocols(r *http.Request) http.Header {
+	header := http.Header{}
+	if protocols := NegotiateRealtimeSubprotocols(r); len(protocols) > 0 {
+		header.Set("Sec-WebSocket-Protocol", strings.Join(protocols, ", "))
+	}
+	return header
+}
+
 // maybeParseRealtimeUsage attempts to extract token usage from response.done-like events.
 // It deduplicates by response ID to avoid double-counting.
 // It also extracts input_token_details and output_token_details for audio/text
 // breakdown, which is critical for correct realtime billing (audio tokens are
-// significantly more expensive than text tokens).
+// significantly more expensive than text tokens). Tokens that a receipt does not
+// attribute are counted per receipt in Usage.Unattributed.
 func maybeParseRealtimeUsage(msg []byte, u *rmodel.Usage, countedResponseIDs map[string]struct{}) {
 	// Avoid heavy processing if no accumulator
 	if u == nil || len(msg) == 0 {
@@ -577,43 +356,5 @@ func maybeParseRealtimeUsage(msg []byte, u *rmodel.Usage, countedResponseIDs map
 		countedResponseIDs[responseID] = struct{}{}
 	}
 
-	// input_tokens / output_tokens totals
-	if v, ok := usageObj["input_tokens"].(float64); ok {
-		u.PromptTokens += int(v)
-	}
-	if v, ok := usageObj["output_tokens"].(float64); ok {
-		u.CompletionTokens += int(v)
-	}
-	if v, ok := usageObj["total_tokens"].(float64); ok {
-		u.TotalTokens += int(v)
-	}
-
-	// Parse input_token_details for audio/text/cached breakdown
-	if details, ok := usageObj["input_token_details"].(map[string]any); ok {
-		if u.PromptTokensDetails == nil {
-			u.PromptTokensDetails = &rmodel.UsagePromptTokensDetails{}
-		}
-		if v, ok := details["cached_tokens"].(float64); ok {
-			u.PromptTokensDetails.CachedTokens += int(v)
-		}
-		if v, ok := details["audio_tokens"].(float64); ok {
-			u.PromptTokensDetails.AudioTokens += int(v)
-		}
-		if v, ok := details["text_tokens"].(float64); ok {
-			u.PromptTokensDetails.TextTokens += int(v)
-		}
-	}
-
-	// Parse output_token_details for audio/text breakdown
-	if details, ok := usageObj["output_token_details"].(map[string]any); ok {
-		if u.CompletionTokensDetails == nil {
-			u.CompletionTokensDetails = &rmodel.UsageCompletionTokensDetails{}
-		}
-		if v, ok := details["audio_tokens"].(float64); ok {
-			u.CompletionTokensDetails.AudioTokens += int(v)
-		}
-		if v, ok := details["text_tokens"].(float64); ok {
-			u.CompletionTokensDetails.TextTokens += int(v)
-		}
-	}
+	addRealtimeReceipt(u, usageObj)
 }

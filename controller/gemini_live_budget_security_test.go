@@ -78,39 +78,25 @@ func TestSecurityGeminiLiveLowBalanceInputBurst(t *testing.T) {
 	} {
 		t.Run(backend.name, func(t *testing.T) {
 			var frames, bytes atomic.Int64
-			env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: backend.balance, TokenQuota: backend.balance,
-				Group: 1, Vertex: backend.vertex}, liveSinkProvider(&frames, &bytes))
-			conn := env.connect()
+			env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: backend.balance, Vertex: backend.vertex}, liveSinkProvider(&frames, &bytes))
+			conn := env.connect("")
 			const sent = 60
 			sendLiveBurst(conn, liveTextFrame(8192), sent)
 			reason := awaitClose(conn, 3*time.Second)
-			env.finish()
-
-			userQuota, tokenQuota := env.balances()
-			charged := backend.balance - userQuota
+			row := env.settled()
 			// Independent lower bound: four UTF-8 bytes per token at the
 			// published text input price. Real tokenizers never do better.
 			minimumProviderCost := float64(bytes.Load()) / 4 * backend.textRate
-			t.Logf("provider_frames=%d provider_bytes=%d charged=%d user_quota=%d close=%q",
-				frames.Load(), bytes.Load(), charged, userQuota, reason)
-			require.LessOrEqual(t, minimumProviderCost, float64(charged),
+			require.LessOrEqual(t, minimumProviderCost, float64(row.Quota),
 				"provider received input worth more than the user's entire debit")
 			require.Less(t, frames.Load(), int64(sent), "unfunded input must not reach the provider")
 			require.Positive(t, frames.Load(), "funded input must still be forwarded")
-			require.GreaterOrEqual(t, userQuota, int64(0), "a prepaid session must not create debt from estimates")
-			require.GreaterOrEqual(t, tokenQuota, int64(0))
 			require.Equal(t, liveQuotaCloseReason, reason)
-			logs := env.consumeLogs()
-			require.Len(t, logs, 1)
-			for _, rows := range logs {
-				require.Len(t, rows, 1, "a session settles exactly once")
-				require.EqualValues(t, charged, rows[0].Quota)
-				require.Equal(t, true, rows[0].Metadata[model.LogMetadataKeyEstimatedCharge], "missing receipts stay an explicit estimate")
-				require.Equal(t, true, rows[0].Metadata["realtime_budget_exhausted"])
-				reserved, ok := rows[0].Metadata["realtime_budget_reserved"].(float64)
-				require.True(t, ok)
-				require.Greater(t, reserved, float64(charged), "headroom for turns that never started is refunded")
-			}
+			require.Equal(t, true, row.Metadata[model.LogMetadataKeyEstimatedCharge], "missing receipts stay an explicit estimate")
+			require.Equal(t, true, row.Metadata["realtime_budget_exhausted"])
+			reserved, ok := row.Metadata["realtime_budget_reserved"].(float64)
+			require.True(t, ok)
+			require.GreaterOrEqual(t, reserved, float64(row.Quota), "the turn that the forwarded text asked for costs at most what was reserved for it")
 			requireLiveBudgetWarning(t, env)
 		})
 	}
@@ -127,13 +113,9 @@ func liveTurnProvider(turns *atomic.Int64, quota *liveQuotaSum) liveBudgetServe 
 			if _, _, err := conn.ReadMessage(); err != nil {
 				return nil
 			}
-			for range 4 {
-				if err := conn.WriteMessage(websocket.TextMessage, liveAudioOutputFrame(1)); err != nil {
-					return nil
-				}
-			}
 			textIn, audioIn, remainder := 50+textPerTurn*k, audioPerTurn*(k-1), remainderPerTurn*k
-			if err := conn.WriteMessage(websocket.TextMessage, liveReceiptFrame(textIn, audioIn, remainder, 10, audioPerTurn, 30)); err != nil {
+			second := liveAudioOutputFrame(1)
+			if writeFrames(conn, second, second, second, second, liveReceiptFrame(textIn, audioIn, remainder, 10, audioPerTurn, 30)) != nil {
 				return nil
 			}
 			quota.add(liveReceiptQuota(textIn, audioIn, remainder, 10, audioPerTurn, 30))
@@ -162,12 +144,10 @@ func (s *liveQuotaSum) total() int64 {
 // turns beyond the reservation: every turn re-bills the whole context, so
 // sequential cheap inputs accumulate debt. Parameters: t owns the test.
 func TestSecurityGeminiLiveReceiptsCannotOutrunReservation(t *testing.T) {
-	const balance = 60_000
 	var turns atomic.Int64
 	receipts := &liveQuotaSum{}
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: balance, TokenQuota: balance, Group: 1},
-		liveTurnProvider(&turns, receipts))
-	conn := env.connect()
+	env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: 60_000}, liveTurnProvider(&turns, receipts))
+	conn := env.connect("")
 	completed, reason := 0, ""
 	for range 40 {
 		if err := conn.WriteMessage(websocket.TextMessage, []byte(liveTextFrame(400))); err != nil {
@@ -193,23 +173,13 @@ func TestSecurityGeminiLiveReceiptsCannotOutrunReservation(t *testing.T) {
 	if reason == "" {
 		reason = awaitClose(conn, time.Second)
 	}
-	env.finish()
-
-	userQuota, tokenQuota := env.balances()
-	t.Logf("completed_turns=%d provider_turns=%d receipts_quota=%d user_quota=%d close=%q",
-		completed, turns.Load(), receipts.total(), userQuota, reason)
+	row := env.settled()
 	require.Less(t, completed, 40, "the session must stop before unfunded turns")
 	require.Positive(t, completed)
 	require.EqualValues(t, completed, turns.Load(), "an unfunded turn trigger must not reach the provider")
-	require.GreaterOrEqual(t, userQuota, int64(0), "authoritative receipts must not exceed the prepaid budget")
-	require.GreaterOrEqual(t, tokenQuota, int64(0))
-	require.Equal(t, receipts.total(), balance-userQuota, "complete receipts settle exactly")
+	require.EqualValues(t, receipts.total(), row.Quota, "complete receipts settle exactly")
 	require.Equal(t, liveQuotaCloseReason, reason)
-	for _, rows := range env.consumeLogs() {
-		require.Len(t, rows, 1)
-		require.EqualValues(t, receipts.total(), rows[0].Quota)
-		require.Equal(t, true, rows[0].Metadata["realtime_billing_complete"])
-	}
+	require.Equal(t, true, row.Metadata["realtime_billing_complete"])
 	requireLiveBudgetWarning(t, env)
 }
 
@@ -217,40 +187,40 @@ func TestSecurityGeminiLiveReceiptsCannotOutrunReservation(t *testing.T) {
 // sessions of one finite token each spending the same prepaid balance.
 // Parameters: t owns the test. Returns: none.
 func TestSecurityGeminiLiveConcurrentSessionsCannotOversubscribe(t *testing.T) {
-	const tokenBalance, userBalance = 60_000, 1_000_000
 	var frames, bytes atomic.Int64
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: userBalance, TokenQuota: tokenBalance, Group: 1},
-		liveSinkProvider(&frames, &bytes))
-	first, second := env.connect(), env.connect()
-	var wg sync.WaitGroup
-	reasons := make([]string, 2)
-	for i, conn := range []*websocket.Conn{first, second} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sendLiveBurst(conn, liveTextFrame(8192), 60)
-			reasons[i] = awaitClose(conn, 3*time.Second)
-		}()
-	}
-	wg.Wait()
-	env.finish()
-
-	userQuota, tokenQuota := env.balances()
-	charged := tokenBalance - tokenQuota
-	t.Logf("provider_frames=%d provider_bytes=%d charged=%d token_quota=%d close=%q",
-		frames.Load(), bytes.Load(), charged, tokenQuota, reasons)
-	require.Equal(t, int64(userBalance)-userQuota, charged, "user and token ledgers move together")
-	require.GreaterOrEqual(t, tokenQuota, int64(0), "concurrent sessions must not oversubscribe a finite token")
+	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: 1_000_000, TokenQuota: 60_000}, liveSinkProvider(&frames, &bytes))
+	charged := burstTwoLiveSessions(t, env, liveTextFrame(8192), 60)
 	require.LessOrEqual(t, float64(bytes.Load())/4*liveBudgetTextQuotaPerToken, float64(charged),
 		"provider received input worth more than both sessions' combined debit")
 	require.Less(t, frames.Load(), int64(120))
-	require.Equal(t, []string{liveQuotaCloseReason, liveQuotaCloseReason}, reasons)
-	var settled int64
-	for _, rows := range env.consumeLogs() {
-		require.Len(t, rows, 1)
-		settled += int64(rows[0].Quota)
+}
+
+// burstTwoLiveSessions sends a frame count times in two sessions at once, more than their token can
+// pay for, and checks that both end for lack of quota, that they never oversubscribe the token and
+// that each settles once. Returns: what both were charged.
+func burstTwoLiveSessions(t *testing.T, env *liveBudgetEnv, frame string, count int) int64 {
+	t.Helper()
+	sessions := []*websocket.Conn{env.connect(""), env.connect("")}
+	reasons := make([]string, len(sessions))
+	var wg sync.WaitGroup
+	for i, conn := range sessions {
+		wg.Go(func() {
+			sendLiveBurst(conn, frame, count)
+			reasons[i] = awaitClose(conn, 5*time.Second)
+		})
 	}
-	require.Equal(t, charged, settled, "two sessions settle exactly once each")
+	wg.Wait()
+	env.finish()
+	require.Equal(t, []string{liveQuotaCloseReason, liveQuotaCloseReason}, reasons)
+	user, token := liveBalances(t)
+	charged := env.options.TokenQuota - token
+	require.Equal(t, env.options.UserQuota-user, charged, "user and token ledgers move together")
+	require.GreaterOrEqual(t, token, int64(0), "concurrent sessions must not oversubscribe a finite token")
+	rows := env.consumeLogs()
+	require.Len(t, rows, 2)
+	require.NotEqual(t, rows[0].RequestId, rows[1].RequestId, "each session settles exactly once")
+	require.EqualValues(t, charged, rows[0].Quota+rows[1].Quota)
+	return charged
 }
 
 // TestSecurityGeminiLiveOutputStreamCannotOutrunReservation verifies that the
@@ -274,13 +244,13 @@ func TestSecurityGeminiLiveBufferedOutputPreservesReservation(t *testing.T) {
 // payload, production flow control, quota policy or timeout.
 func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 	t.Helper()
-	const balance, chunks = 30_000, 100
+	const chunks = 100
 	var written atomic.Int64
 	delivered := make(chan struct{}, 1)
 	providerClosed := make(chan struct{})
 	providerReadResult := make(chan error, 1)
 	providerDone := make(chan struct{})
-	env := newLiveBudgetEnv(t, liveBudgetOptions{UserQuota: balance, TokenQuota: balance, Group: 1},
+	env := newLiveBudgetEnv(t, liveBudgetOptions{Balance: 30_000},
 		func(conn *websocket.Conn) error {
 			defer close(providerDone)
 			if _, _, err := conn.ReadMessage(); err != nil {
@@ -301,7 +271,7 @@ func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 			defer deadline.Stop()
 			frame := liveAudioOutputFrame(2)
 			for range chunks {
-				if err := conn.WriteMessage(websocket.TextMessage, frame); err != nil {
+				if writeFrames(conn, frame) != nil {
 					return nil // The real gateway closed the provider connection.
 				}
 				written.Add(1)
@@ -315,7 +285,7 @@ func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 					}
 				}
 			}
-			if err := conn.WriteMessage(websocket.TextMessage, liveReceiptFrame(60, 0, 0, 0, 25*2*chunks, 0)); err != nil {
+			if writeFrames(conn, liveReceiptFrame(60, 0, 0, 0, 25*2*chunks, 0)) != nil {
 				return nil // Closing the exhausted session can reject its final receipt.
 			}
 			select {
@@ -325,8 +295,8 @@ func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 				return errors.New("fixture upstream did not close")
 			}
 		})
-	conn := env.connect()
-	require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(liveTextFrame(200))))
+	conn := env.connect("")
+	sendLive(t, conn, liveTextFrame(200))
 	received, reason := 0, ""
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(30*time.Second)))
 	for {
@@ -347,10 +317,7 @@ func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 			delivered <- struct{}{}
 		}
 	}
-	if received >= chunks {
-		t.Logf("acknowledged=%t client_chunks=%d provider_chunks=%d close=%q", acknowledged, received, written.Load(), reason)
-		require.Less(t, received, chunks, "unfunded streamed output reached the client")
-	}
+	require.Less(t, received, chunks, "unfunded streamed output reached the client")
 	// Inspect the actual read result before harness cleanup can close the client.
 	select {
 	case err := <-providerReadResult:
@@ -358,7 +325,7 @@ func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("provider did not observe closure before fixture cleanup")
 	}
-	env.finish()
+	row := env.settled()
 	for _, done := range []<-chan struct{}{providerClosed, providerDone} {
 		select {
 		case <-done:
@@ -367,10 +334,7 @@ func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 		}
 	}
 
-	userQuota, tokenQuota := env.balances()
-	t.Logf("acknowledged=%t client_chunks=%d provider_chunks=%d user_quota=%d close=%q", acknowledged, received, written.Load(), userQuota, reason)
 	require.Positive(t, received, "a dropped session is not a successful funding control")
-	require.Less(t, received, chunks, "unfunded streamed output must stop the provider session")
 	if acknowledged {
 		// The original stop-before-producer-completion assertion now observes
 		// delivery progress, independent of the kernel's socket-buffer capacity.
@@ -379,21 +343,12 @@ func runLiveOutputReservation(t *testing.T, acknowledged bool) {
 	} else {
 		require.GreaterOrEqual(t, written.Load(), int64(received))
 	}
-	require.GreaterOrEqual(t, userQuota, int64(0))
-	require.GreaterOrEqual(t, tokenQuota, int64(0))
-	require.Equal(t, userQuota, tokenQuota, "user and token reservations must settle together")
 	require.Equal(t, liveQuotaCloseReason, reason)
 	// The fixture's independently specified audio price is 6 quota per token,
 	// with 25 tokens per second. Delivered output alone must fit its debit.
-	require.LessOrEqual(t, int64(received*2*25*6), balance-userQuota)
-	rowsByRequest := env.consumeLogs()
-	require.Len(t, rowsByRequest, 1, "the session must leave one durable settlement")
-	for _, rows := range rowsByRequest {
-		require.Len(t, rows, 1)
-		require.EqualValues(t, balance-userQuota, rows[0].Quota)
-		require.Equal(t, true, rows[0].Metadata[model.LogMetadataKeyEstimatedCharge])
-		require.Equal(t, true, rows[0].Metadata["realtime_budget_exhausted"])
-	}
+	require.LessOrEqual(t, received*2*25*6, row.Quota)
+	require.Equal(t, true, row.Metadata[model.LogMetadataKeyEstimatedCharge])
+	require.Equal(t, true, row.Metadata["realtime_budget_exhausted"])
 	requireLiveBudgetWarning(t, env)
 }
 

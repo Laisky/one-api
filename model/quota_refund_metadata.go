@@ -89,7 +89,7 @@ func reconcileRefundCost(ctx context.Context, intent QuotaRefund, currentAttempt
 		if intent.CostRecordID > 0 {
 			if err := tx.Model(&UserRequestCost{}).
 				Where("id = ? AND user_id = ? AND request_id = ? AND revision = ?", intent.CostRecordID, intent.UserID, intent.RequestID, intent.CostRevision).
-				Updates(map[string]any{"quota": int64(0), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
+				Updates(map[string]any{"quota": gorm.Expr("carried_quota"), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
 				return errors.Wrap(err, "recover refund cost metadata")
 			}
 		}

@@ -11,6 +11,7 @@
     },
     "description": "API利用ログの閲覧と検索",
     "details": {
+      "cache_write_12h": "キャッシュ書き込み 12h トークン",
       "cache_write_1h": "キャッシュ書き込み 1h トークン",
       "cache_write_5m": "キャッシュ書き込み 5m トークン",
       "channel": "チャンネル",
@@ -49,6 +50,7 @@
       "no_tracing": "このログエントリのトレースデータはありません。",
       "not_retained_locally": "トレースデータはローカルに保持されていません。サンプリングで除外されたか、外部のオブザーバビリティサービスに送信された可能性があります。",
       "origin_model": "要求されたモデル",
+      "processing_multiplier": "価格倍率",
       "prompt_tokens_cached": "プロンプトトークン (キャッシュ済み)",
       "prompt_tokens_input": "プロンプトトークン (入力)",
       "quota": "費用",
@@ -58,6 +60,7 @@
       "request_info": "リクエスト情報",
       "request_size": "リクエストサイズ",
       "select_hint": "ログエントリを選択して詳細を表示します。",
+      "service_tier": "課金された処理ティア",
       "stream": "ストリーム",
       "summary": "概要",
       "system_reset": "システムリセット",
@@ -154,11 +157,14 @@
     },
     "title": "ログ",
     "tooltip": {
+      "cache_write_12h": "キャッシュ書き込み (12h): {{value}}",
       "cache_write_1h": "キャッシュ書き込み (1h): {{value}}",
       "cache_write_5m": "キャッシュ書き込み (5m): {{value}}",
       "cached_tokens": "キャッシュ済み: {{value}}",
       "input_tokens": "入力: {{value}}",
-      "output_tokens": "出力: {{value}}"
+      "output_tokens": "出力: {{value}}",
+      "processing_multiplier": "価格倍率: {{value}}x",
+      "service_tier": "処理ティア: {{value}}"
     },
     "types": {
       "all": "すべて",

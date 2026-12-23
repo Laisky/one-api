@@ -1,4 +1,5 @@
 import { api } from '@/lib/api';
+import { settleUntil } from '@/test/settle';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -131,8 +132,8 @@ function renderEditChannel() {
 /** renderSettledEditor renders the editor and waits until the stored channel, the complete catalog and the first defaults request settled. */
 async function renderSettledEditor() {
   renderEditChannel();
-  await screen.findByTitle('minimaxai/minimax-m2.7');
-  await waitFor(() => expect(defaultsRequestCount()).toBe(1));
+  await settleUntil(() => screen.queryByTitle('minimaxai/minimax-m2.7') !== null && defaultsRequestCount() > 0);
+  expect(defaultsRequestCount()).toBe(1);
   await flushRequests();
 }
 
@@ -164,8 +165,9 @@ describe('EditChannelPage model catalogs', () => {
     mockGroqChannelApi('ok');
     const user = userEvent.setup();
     renderEditChannel();
+    await settleUntil(() => screen.queryByText('Fill Related Models (2)') !== null);
 
-    const fillRelated = await screen.findByRole('button', { name: 'Fill Related Models (2)' });
+    const fillRelated = screen.getByRole('button', { name: 'Fill Related Models (2)' });
     const fillAll = screen.getByRole('button', { name: 'Fill All Supported Models (2)' });
 
     // The selector offers every provider model, including the one excluded from the defaults.
@@ -187,8 +189,9 @@ describe('EditChannelPage model catalogs', () => {
     mockGroqChannelApi('not-found');
     const user = userEvent.setup();
     renderEditChannel();
+    await settleUntil(() => screen.queryByText('Fill Related Models (3)') !== null);
 
-    const fillRelated = await screen.findByRole('button', { name: 'Fill Related Models (3)' });
+    const fillRelated = screen.getByRole('button', { name: 'Fill Related Models (3)' });
     expect(screen.getByRole('button', { name: 'Fill All Supported Models (3)' })).toBeInTheDocument();
     expect(screen.queryByText(UNAVAILABLE_NOTICE)).not.toBeInTheDocument();
     const warnings = catalogWarnings(warn);

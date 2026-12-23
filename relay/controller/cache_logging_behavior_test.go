@@ -19,7 +19,6 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -149,29 +148,15 @@ func TestCacheAwareBillingPathsPersistLogFields(t *testing.T) {
 		modelName              string
 		wantPromptTokens       int
 		wantCachedPromptTokens int
-		invoke                 func(context.Context, *metalib.Meta, string, string, *relaymodel.Usage, string)
+		invoke                 func(context.Context, *metalib.Meta, *relaymodel.Usage, string)
 	}{
 		{
 			name:                   "chat_completion",
 			modelName:              "gpt-4o",
 			wantPromptTokens:       120,
 			wantCachedPromptTokens: 70,
-			invoke: func(ctx context.Context, meta *metalib.Meta, requestID string, _ string, usage *relaymodel.Usage, modelName string) {
-				postConsumeQuota(
-					ctx,
-					cloneUsage(usage),
-					meta,
-					&relaymodel.GeneralOpenAIRequest{Model: modelName},
-					0,
-					0,
-					0,
-					1,
-					nil,
-					1,
-					false,
-					nil,
-					map[string]float64{modelName: 1},
-				)
+			invoke: func(ctx context.Context, meta *metalib.Meta, usage *relaymodel.Usage, modelName string) {
+				postConsumeQuota(ctx, cloneUsage(usage), meta, &relaymodel.GeneralOpenAIRequest{Model: modelName}, 0, 0, false, attemptPrices{modelRatio: 1, groupRatio: 1, channelCompletionRatio: map[string]float64{modelName: 1}})
 			},
 		},
 		{
@@ -179,19 +164,8 @@ func TestCacheAwareBillingPathsPersistLogFields(t *testing.T) {
 			modelName:              "gpt-4o",
 			wantPromptTokens:       120,
 			wantCachedPromptTokens: 70,
-			invoke: func(ctx context.Context, meta *metalib.Meta, requestID string, _ string, usage *relaymodel.Usage, modelName string) {
-				postConsumeResponseAPIQuota(
-					ctx,
-					cloneUsage(usage),
-					meta,
-					&openai.ResponseAPIRequest{Model: modelName},
-					0,
-					1,
-					nil,
-					1,
-					nil,
-					map[string]float64{modelName: 1},
-				)
+			invoke: func(ctx context.Context, meta *metalib.Meta, usage *relaymodel.Usage, modelName string) {
+				postConsumeResponseAPIQuota(ctx, cloneUsage(usage), meta, modelName, 0, attemptPrices{modelRatio: 1, groupRatio: 1, channelCompletionRatio: map[string]float64{modelName: 1}})
 			},
 		},
 		{
@@ -199,23 +173,8 @@ func TestCacheAwareBillingPathsPersistLogFields(t *testing.T) {
 			modelName:              "claude-test-model",
 			wantPromptTokens:       190,
 			wantCachedPromptTokens: 70,
-			invoke: func(ctx context.Context, meta *metalib.Meta, requestID string, traceID string, usage *relaymodel.Usage, modelName string) {
-				postConsumeClaudeMessagesQuotaWithTraceID(
-					ctx,
-					requestID,
-					traceID,
-					cloneUsage(usage),
-					meta,
-					&ClaudeMessagesRequest{Model: modelName},
-					0,
-					0,
-					0,
-					1,
-					nil,
-					1,
-					nil,
-					map[string]float64{modelName: 1},
-				)
+			invoke: func(ctx context.Context, meta *metalib.Meta, usage *relaymodel.Usage, modelName string) {
+				postConsumeClaudeMessagesQuota(ctx, cloneUsage(usage), meta, &ClaudeMessagesRequest{Model: modelName}, 0, 0, attemptPrices{modelRatio: 1, groupRatio: 1, channelCompletionRatio: map[string]float64{modelName: 1}})
 			},
 		},
 	}
@@ -252,7 +211,7 @@ func TestCacheAwareBillingPathsPersistLogFields(t *testing.T) {
 				PromptTokensDetails: &relaymodel.UsagePromptTokensDetails{CachedTokens: 70},
 			}
 
-			tc.invoke(ctx, meta, requestID, traceID, usage, tc.modelName)
+			tc.invoke(ctx, meta, usage, tc.modelName)
 
 			assertCacheAwareConsumeLog(t, provisionalLogID, requestID, tc.wantPromptTokens, tc.wantCachedPromptTokens, usage.CompletionTokens)
 		})

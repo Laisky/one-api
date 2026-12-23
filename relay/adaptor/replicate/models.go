@@ -20,22 +20,28 @@ var imageEditInputs = []string{"text", "image"}
 // imageOutputs declares image-only output modality.
 var imageOutputs = []string{"image"}
 
-// textOnlyInputs is the input modality set for text-only chat models.
-var textOnlyInputs = []string{"text"}
+// textModality is the input and output modality of every chat model.
+var textModality = []string{"text"}
 
-// textOnlyOutputs is the output modality set for chat models.
-var textOnlyOutputs = []string{"text"}
-
-// visionTextInputs marks vision-capable chat models that accept text and image.
-var visionTextInputs = []string{"text", "image"}
+// textModels marks chat models as text-only. A prediction carries the conversation as one
+// text, so the gateway refuses images even for models that see them. Parameters: models
+// is the catalog, which is changed. Returns: models.
+func textModels(models map[string]adaptor.ModelConfig) map[string]adaptor.ModelConfig {
+	for name, config := range models {
+		config.InputModalities, config.OutputModalities = textModality, textModality
+		models[name] = config
+	}
+	return models
+}
 
 // chatFeatures is the baseline feature set for OpenAI-compatible chat models
-// hosted on Replicate (tool calling + JSON / structured outputs).
-var chatFeatures = []string{"tools", "json_mode", "structured_outputs"}
+// hosted on Replicate (JSON / structured outputs). A prediction has no field for the
+// caller's tools, so the gateway refuses them.
+var chatFeatures = []string{"json_mode", "structured_outputs"}
 
-// reasoningFeatures advertises tools, JSON mode, structured outputs and
-// reasoning for thinking-style models (DeepSeek-R1, GPT-5, Grok-4, Kimi-K2, …).
-var reasoningFeatures = []string{"tools", "json_mode", "structured_outputs", "reasoning"}
+// reasoningFeatures advertises JSON mode, structured outputs and reasoning
+// for thinking-style models (DeepSeek-R1, GPT-5, Grok-4, Kimi-K2, …).
+var reasoningFeatures = []string{"json_mode", "structured_outputs", "reasoning"}
 
 // basicChatFeatures covers older open-weight chat models that do not natively
 // support tool calling or JSON mode (Llama 2, Mistral 7B, …).

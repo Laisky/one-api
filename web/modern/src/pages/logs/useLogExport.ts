@@ -1,12 +1,13 @@
 import { useNotifications } from '@/components/ui/notifications';
 import { api } from '@/lib/api';
 import { buildCsvChunked, mapWithConcurrency } from '@/lib/export';
+import { getCacheWriteSummaries, getProcessingSummary } from '@/lib/log-metadata';
 import { formatTimestamp, renderQuota } from '@/lib/utils';
 import { mapInChunks } from '@/lib/yield';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { formatLatency, getCacheWriteSummaries, logRef, type LogRow } from './logs-page-columns';
+import { formatLatency, logRef, type LogRow } from './logs-page-columns';
 import { logTypeTranslationKey, type ExportTracePayload } from './log-types';
 
 /** UseLogExportOptions resolves the explicitly selected authorized records before CSV construction. */
@@ -85,7 +86,10 @@ export function useLogExport(options: UseLogExportOptions): UseLogExportResult {
         t('logs.details.prompt_tokens_cached'),
         t('logs.details.cache_write_5m'),
         t('logs.details.cache_write_1h'),
+        t('logs.details.cache_write_12h'),
         t('logs.details.total_tokens'),
+        t('logs.details.service_tier'),
+        t('logs.details.processing_multiplier'),
         t('logs.details.latency'),
         t('logs.details.request_id'),
         t('logs.details.trace_id'),
@@ -98,7 +102,8 @@ export function useLogExport(options: UseLogExportOptions): UseLogExportResult {
       // Up to 10,000 rows are formatted and serialized here; both passes yield to the main thread on a
       // 50ms budget so the page stays responsive while the CSV is assembled.
       const csvData = await mapInChunks(exportData, (log) => {
-        const { fiveMinute, oneHour } = getCacheWriteSummaries(log.metadata);
+        const { fiveMinute, oneHour, twelveHour } = getCacheWriteSummaries(log.metadata);
+        const { serviceTier, multiplier } = getProcessingSummary(log.metadata);
         const totalTokens = (log.prompt_tokens ?? 0) + (log.completion_tokens ?? 0);
         const tracePayload = tracesByLogId.get(logRef(log)) ?? null;
         return [
@@ -117,7 +122,10 @@ export function useLogExport(options: UseLogExportOptions): UseLogExportResult {
           log.cached_prompt_tokens || 0,
           fiveMinute,
           oneHour,
+          twelveHour,
           totalTokens,
+          serviceTier ?? '',
+          multiplier ?? '',
           formatLatency(log.elapsed_time, t('logs.labels.not_available')),
           log.request_id || '',
           log.trace_id || '',

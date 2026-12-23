@@ -37,13 +37,23 @@ func TestClaude52VertexPricingGate(t *testing.T) {
 	}
 }
 
-// TestClaude52VertexFastDispatch rejects premium requests before transport or authentication.
+// TestClaude52VertexFastDispatch checks the refusals that happen before transport
+// or authentication: a fast request needs the same operator tariff as a standard
+// one, and a speed the platform does not serve is refused even with that tariff.
 func TestClaude52VertexFastDispatch(t *testing.T) {
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
-	response, err := (&Adaptor{}).DoRequest(c, &meta.Meta{ActualModelName: "claude-fable-5-2"}, strings.NewReader(`{"speed":"fast","messages":[]}`))
-	require.Nil(t, response)
-	require.ErrorContains(t, err, "speed")
+	dispatch := func(body string, channel *dbmodel.Channel) error {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+		if channel != nil {
+			c.Set(ctxkey.ChannelModel, channel)
+		}
+		response, err := (&Adaptor{}).DoRequest(c, &meta.Meta{ActualModelName: "claude-fable-5-2"}, strings.NewReader(body))
+		require.Nil(t, response)
+		return err
+	}
+	require.ErrorContains(t, dispatch(`{"speed":"fast","messages":[]}`, nil), "explicit")
+	saved := `{"claude-fable-5-2":{"ratio":7,"completion_ratio":3,"cached_input_ratio":0.3,"cache_write_5m_ratio":8,"cache_write_1h_ratio":11}}`
+	require.ErrorContains(t, dispatch(`{"speed":"turbo","messages":[]}`, &dbmodel.Channel{ModelConfigs: &saved}), "speed")
 }
 
 // TestClaude52VertexExplicitTariffs accepts complete custom prices and rejects incomplete tariffs without rewriting data.

@@ -10,234 +10,117 @@ import (
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/helper"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/billing"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
 )
 
-// RelayVoiceCloneHelper handles POST /v1/voice/clones requests using the
-// dedicated voice-clone DTO pipeline (e.g. Zhipu /api/paas/v4/voice/clone).
+// RelayVoiceCloneHelper serves POST /v1/voice/clones, which costs a flat price per call
+// (e.g. Zhipu /api/paas/v4/voice/clone). Parameter c is the request context. Returns: a
+// relay error, or nil.
 func RelayVoiceCloneHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
-	lg := gmw.GetLogger(c)
-	ctx := gmw.Ctx(c)
-	meta := metalib.GetByContext(c)
-
-	voiceCloneRequest, err := getAndValidateVoiceCloneRequest(c)
+	m := metalib.GetByContext(c)
+	request, err := getAndValidateVoiceCloneRequest(c)
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_voice_clone_request", http.StatusBadRequest)
 	}
+	m.IsStream = false
+	m.OriginModelName = request.Model
+	m.ActualModelName = metalib.GetMappedModelName(request.Model, m.ModelMapping)
+	request.Model = m.ActualModelName
+	metalib.Set2Context(c, m)
 
-	meta.IsStream = false
-	meta.OriginModelName = voiceCloneRequest.Model
-	meta.ActualModelName = metalib.GetMappedModelName(voiceCloneRequest.Model, meta.ModelMapping)
-	voiceCloneRequest.Model = meta.ActualModelName
-	metalib.Set2Context(c, meta)
-
-	channelModelRatio, _ := getChannelRatios(c)
-	channelModelConfigs := getChannelModelConfigs(c)
-	pricingAdaptor := resolvePricingAdaptor(meta)
-	modelRatio := pricing.ResolveModelRatioAt(voiceCloneRequest.Model, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-	totalQuota := int64(math.Ceil(modelRatio * groupRatio))
-	if modelRatio > 0 && totalQuota == 0 {
-		totalQuota = 1
+	prices, billed := priceSources(c, m, request.Model)
+	quote := max(int64(math.Ceil(prices.ModelRatio*billed.Ratio)), 0)
+	if prices.ModelRatio > 0 && quote == 0 {
+		quote = 1
 	}
-
-	preConsumedQuota, bizErr := preConsumeVoiceCloneQuota(c, totalQuota, meta)
-	if bizErr != nil {
-		// The returned error is logged once by the relay outcome at its
-		// status-derived level; this DEBUG line only adds admission context.
-		lg.Debug("preConsumeVoiceCloneQuota failed",
-			zap.Int("status_code", bizErr.StatusCode),
-			zap.String("err_msg", bizErr.Message))
-		return bizErr
+	held, refusal := openReservation(c, m, quote, "voice_clone_preconsume", request.Model)
+	if refusal != nil {
+		return refusal
 	}
-	markPreConsumed(c, preConsumedQuota)
 	defer billingAuditSafetyNet(c)
 
-	provisionalLogId := recordProvisionalLog(c, meta, voiceCloneRequest.Model, preConsumedQuota)
-	c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
-
-	adaptorImpl := relay.GetAdaptor(meta.APIType)
-	if adaptorImpl == nil {
-		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "invalid_api_type")
-		preConsumedQuota = 0
-		return openai.ErrorWrapper(errors.Errorf("invalid api type: %d", meta.APIType), "invalid_api_type", http.StatusBadRequest)
+	provider, body, refusal := convertVoiceClone(c, m, request)
+	if refusal != nil {
+		return refundRefusal(c, m, held, refusal)
 	}
-	adaptorImpl.Init(meta)
-
-	voiceCloneAdaptor, ok := adaptorImpl.(adaptor.VoiceCloneAdaptor)
-	if !ok {
-		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "voice_clone_not_supported")
-		preConsumedQuota = 0
-		return openai.ErrorWrapper(errors.New("adaptor does not support voice clone"), "voice_clone_not_supported", http.StatusBadRequest)
+	resp, logAnswer, refusal := dispatchReserved(c, m, provider, body, held, quote, "voice_clone")
+	if refusal != nil {
+		return refusal
 	}
-
-	convertedAny, err := voiceCloneAdaptor.ConvertVoiceCloneRequest(c, voiceCloneRequest)
-	if err != nil {
-		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "convert_request_failed")
-		return openai.ErrorWrapper(err, "convert_request_failed", http.StatusInternalServerError)
+	refund := func(reason string) {
+		scheduleConservativeRefund(c, held, m.TokenId, reason)
+		clearProvisionalCost(c)
 	}
-	c.Set(ctxkey.ConvertedRequest, convertedAny)
-
-	payload, err := json.Marshal(convertedAny)
-	if err != nil {
-		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "marshal_request_failed")
-		return openai.ErrorWrapper(err, "marshal_request_failed", http.StatusInternalServerError)
-	}
-	requestBody := bytes.NewBuffer(payload)
-	c.Request.Body = io.NopCloser(bytes.NewReader(payload))
-	c.Set(ctxkey.KeyRequestBody, payload)
-
-	resp, err := adaptorImpl.DoRequest(c, meta, requestBody)
-	if err != nil {
-		_ = returnPreConsumedQuotaConservative(ctx, c, preConsumedQuota, meta.TokenId, "do_request_failed")
-		return openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
-	}
-
-	upstreamCapture := wrapUpstreamResponse(resp)
-
-	quotaId := c.GetInt(ctxkey.Id)
-	requestId := c.GetString(ctxkey.RequestId)
-	provisionalQuota := preConsumedQuota
-	if provisionalQuota == 0 && totalQuota > 0 {
-		provisionalQuota = totalQuota
-	}
-	if requestId != "" {
-		if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, provisionalQuota); err != nil {
-			lg.Warn("record provisional user request cost failed", zap.Error(err), zap.String("request_id", requestId))
-		}
-	}
-
-	if isErrorHappened(meta, resp) {
-		recordUpstreamClientRejection(c, resp.StatusCode)
-		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "upstream_http_error")
-		if requestId != "" {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, 0); err != nil {
-				lg.Warn("update user request cost to zero failed", zap.Error(err))
-			}
-		}
+	if isErrorHappened(m, resp) {
+		recordUpstreamErrorAnswer(c, resp)
+		refund(upstreamHTTPErrorReason)
 		return RelayErrorHandlerWithContext(c, resp)
 	}
 
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
-	usage, respErr := voiceCloneAdaptor.DoVoiceCloneResponse(c, resp, meta)
-	if upstreamCapture != nil {
-		logUpstreamResponseFromCapture(lg, resp, upstreamCapture, "voice_clone")
-	} else {
-		logUpstreamResponseFromBytes(lg, resp, nil, "voice_clone")
+	usage, respErr := provider.DoVoiceCloneResponse(c, resp, m)
+	logAnswer()
+	if respErr != nil && usage == nil {
+		refund("do_response_failed_without_usage")
+		return respErr
 	}
-	if respErr != nil {
-		if usage == nil {
-			scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "do_response_failed_without_usage")
-			if requestId != "" {
-				if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, 0); err != nil {
-					lg.Warn("update user request cost to zero failed", zap.Error(err))
-				}
-			}
-			return respErr
-		}
-	}
-
-	// Successful dispatch retains its hold for the single final delta settlement below.
-	markBillingReconciled(c)
-
-	runPostBillingWithTimeout(detachForBilling(c), "postBillingVoiceClone", lg, postBillingTimeoutInfo{
-		userID:          meta.UserId,
-		channelID:       meta.ChannelId,
-		model:           voiceCloneRequest.Model,
-		requestID:       requestId,
-		startTime:       meta.StartTime,
-		estimatedQuota:  func() float64 { return float64(totalQuota) },
-		guardTimeoutLog: func() bool { return true },
-		logMessage:      "CRITICAL BILLING TIMEOUT",
-	}, func(ctx context.Context) {
-		quota := postConsumeVoiceCloneQuota(ctx, meta, voiceCloneRequest, preConsumedQuota, totalQuota, modelRatio, groupRatio)
-		if requestId != "" {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, quota); err != nil {
-				lg.Error("update user request cost failed", zap.Error(err), zap.String("request_id", requestId))
-			}
-		}
+	entry := newConsumeLog(detachForBilling(c), m, request.Model)
+	entry.Content = fmt.Sprintf("voice clone per-call billing, base unit %.2f, group rate %.2f", prices.ModelRatio, billed.Ratio)
+	settleAttempt(c, m, entry.ModelName, usage, respErr, float64(quote), func(ctx context.Context) int64 {
+		return chargeAttempt(ctx, m, held, quote, entry)
 	})
-
-	// Report a failure observed after a billable receipt instead of a success;
-	// the settlement marker vetoes a paid cross-channel replay.
-	markResponseSettlement(c, usage, respErr)
 	return respErr
 }
 
-// getAndValidateVoiceCloneRequest parses and validates the voice-clone payload.
+// voiceCloneProvider is an adaptor that clones voices.
+type voiceCloneProvider interface {
+	adaptor.Adaptor
+	adaptor.VoiceCloneAdaptor
+}
+
+// convertVoiceClone builds the provider request, which replaces the body of c. Parameters: c
+// is the request context, m the attempt and request the mapped request. Returns: the
+// provider and its body, or a refusal of a channel that cannot clone voices.
+func convertVoiceClone(c *gin.Context, m *metalib.Meta, request *relaymodel.VoiceCloneRequest) (voiceCloneProvider, []byte, *relaymodel.ErrorWithStatusCode) {
+	selected := relay.GetAdaptor(m.APIType)
+	if selected == nil {
+		return nil, nil, openai.ErrorWrapper(errors.Errorf("invalid api type: %d", m.APIType), "invalid_api_type", http.StatusBadRequest)
+	}
+	selected.Init(m)
+	provider, ok := selected.(voiceCloneProvider)
+	if !ok {
+		return nil, nil, openai.ErrorWrapper(errors.New("adaptor does not support voice clone"), "voice_clone_not_supported", http.StatusBadRequest)
+	}
+	converted, err := provider.ConvertVoiceCloneRequest(c, request)
+	if err != nil {
+		return nil, nil, openai.ErrorWrapper(err, "convert_request_failed", http.StatusInternalServerError)
+	}
+	c.Set(ctxkey.ConvertedRequest, converted)
+	body, err := json.Marshal(converted)
+	if err != nil {
+		return nil, nil, openai.ErrorWrapper(err, "marshal_request_failed", http.StatusInternalServerError)
+	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
+	c.Set(ctxkey.KeyRequestBody, body)
+	return provider, body, nil
+}
+
+// getAndValidateVoiceCloneRequest parses and normalizes the client's request. Parameter c is
+// the request context. Returns: the request, or an error for an invalid one.
 func getAndValidateVoiceCloneRequest(c *gin.Context) (*relaymodel.VoiceCloneRequest, error) {
-	voiceCloneRequest := &relaymodel.VoiceCloneRequest{}
-	if err := common.UnmarshalBodyReusable(c, voiceCloneRequest); err != nil {
+	request := &relaymodel.VoiceCloneRequest{}
+	if err := common.UnmarshalBodyReusable(c, request); err != nil {
 		return nil, errors.Wrap(err, "unmarshal voice clone request")
 	}
-
-	if err := voiceCloneRequest.Normalize(); err != nil {
+	if err := request.Normalize(); err != nil {
 		return nil, errors.Wrap(err, "normalize voice clone request")
 	}
-
-	return voiceCloneRequest, nil
-}
-
-// preConsumeVoiceCloneQuota reserves quota for a per-call voice-clone request,
-// including high-balance users and unlimited tokens.
-func preConsumeVoiceCloneQuota(c *gin.Context, perCallQuota int64, meta *metalib.Meta) (int64, *relaymodel.ErrorWithStatusCode) {
-	return reservePaidRequestQuota(c, meta, max(int64(0), perCallQuota), "voice_clone_preconsume")
-}
-
-// postConsumeVoiceCloneQuota settles the per-call charge after the upstream
-// request completes, writing the billing log entry on a detached context.
-func postConsumeVoiceCloneQuota(ctx context.Context,
-	meta *metalib.Meta,
-	request *relaymodel.VoiceCloneRequest,
-	preConsumedQuota int64,
-	totalQuota int64,
-	modelRatio float64,
-	groupRatio float64) (quota int64) {
-	quota = max(totalQuota, 0)
-	quotaDelta := quota - preConsumedQuota
-
-	billingID := billingIdentityFromContext(ctx)
-	requestId := billingID.requestID
-	provLogID := billingID.provisionalLogID
-	traceId := billingID.traceID
-
-	if meta.TokenId > 0 && meta.UserId > 0 && meta.ChannelId > 0 {
-		logEntry := &model.Log{
-			UserId:      meta.UserId,
-			ChannelId:   meta.ChannelId,
-			ModelName:   request.Model,
-			TokenName:   meta.TokenName,
-			Content:     fmt.Sprintf("voice clone per-call billing, base unit %.2f, group rate %.2f", modelRatio, groupRatio),
-			IsStream:    false,
-			ElapsedTime: helper.CalcElapsedTime(meta.StartTime),
-			RequestId:   requestId,
-			TraceId:     traceId,
-		}
-		model.SetLogExternalUUIDs(logEntry, meta.UserUUID, meta.ChannelUUID, meta.TokenUUID)
-		billing.PostConsumeQuotaWithLog(ctx, meta.TokenId, quotaDelta, quota, logEntry, provLogID)
-	} else {
-		gmw.GetLogger(ctx).Error("meta information incomplete, cannot post consume voice clone quota",
-			zap.Int("meta_token_id", meta.TokenId),
-			zap.Int("meta_user_id", meta.UserId),
-			zap.Int("meta_channel_id", meta.ChannelId),
-			zap.String("request_id", requestId),
-			zap.String("trace_id", traceId),
-		)
-	}
-
-	return quota
+	return request, nil
 }

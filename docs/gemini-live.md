@@ -48,13 +48,124 @@ For those models, text responses are audio transcriptions, not a request for
 Other configured native models may request their own `TEXT` response modality.
 
 For `gemini-3.8-live-extended-thinking`, `generationConfig.thinkingConfig`
-accepts `thinkingLevel: "LOW"`, `"MEDIUM"`, or `"HIGH"`. The ordinary 3.8 model
+accepts `thinkingLevel: "LOW"`, `"MEDIUM"`, or `"HIGH"`, and for `gemini-live-1` and
+`gemini-4-live` also `"MINIMAL"`. The ordinary 3.8 model
 thinks automatically and rejects a configurable thinking level. Other configured
 models retain their own native thinking settings instead of inheriting those
-3.8-specific restrictions. Do not interpret an `IN_PROGRESS` interaction as
+3.8-specific restrictions. `gemini-3.5-transcribe-live` and `gemini-transcribe-live-1`
+answer with `inputTranscription` only: `responseModalities` defaults to `["TEXT"]` for
+them, and `AUDIO` is refused. Do not interpret an `IN_PROGRESS` interaction as
 finished simply because the model completed a short spoken acknowledgement.
 Background function calls and later speech must continue to flow; `IDLE` ends
 the interaction.
+
+### Setup and message fields
+
+Every field that Google documents for `BidiGenerateContent` on either platform is
+forwarded, in `lowerCamelCase` or `snake_case`. A field that is not documented is refused,
+because a new field could change what a session costs. The close reason then names it, for
+example `gemini_live_invalid_setup: setup.generationConfig.foo is not a documented Live
+field`. Whether a field works depends on the model and the platform: Google rejects a
+setup it does not support, and the caller gets `gemini_live_setup_rejected: provider close
+code 1007` with close code `1008` (another provider code gives `1013`, try again later).
+
+These documented fields are refused:
+
+| Field | Reason |
+| --- | --- |
+| `generationConfig.modelSelectionConfig`, `modelConfig`, `routingConfig` | They can select a model with other prices. |
+| `generationConfig.candidateCount` above 1 | A Live turn has one answer. |
+| `generationConfig.responseLogprobs`, `logprobs`, `responseMimeType`, `responseSchema`, `responseJsonSchema`, `stopSequences`, `skipResponseCache`, `audioTimestamp` | The Live API does not support them. |
+| `tools` with `computerUse`, `fileSearch`, `mcpServers`, `exaAiSearch`, `parallelAiSearch` | No receipt or price exists for them. Declare a function instead. |
+
+`contextUpdate` can replace the system instruction and the tools of a running session. The
+new tools pass the same checks as those of the setup. A result of a function call can be
+sent in parts: the call stays open while `willContinue` is true, and `scheduling` is
+forwarded.
+
+`avatarConfig` with the response modality `VIDEO` needs a price for generated video
+(`video.output_token_ratio`), which `gemini-3.8-live` on Vertex AI has. Google sends the
+avatar's picture for the whole session, but its receipts contain only the video of the
+turns, at 6,192 tokens per second. The gateway charges the same:
+
+- Video between turns is forwarded, costs nothing and reserves nothing. A session that ends
+  after a receipt costs exactly its receipts.
+- During a turn the budget covers the video that has arrived and 10 seconds more. The length
+  comes from the timestamps in the MP4 fragments. If they cannot be read, the time that has
+  passed counts, and for a burst the bitrate (`videoBitrateBps`, else 8 Mbit/s).
+- A turn begins with Google's empty `serverContent` frame or with the first sound after
+  silence, and ends with `turnComplete` or `interrupted`. While the avatar waits in silence,
+  such as for the result of a function, the length grows by at most 5 seconds.
+- A session that breaks during a turn costs the video that this turn has sent.
+
+### Tools that Google runs
+
+`googleSearch`, `enterpriseWebSearch`, `googleMaps`, `codeExecution`, `urlContext` and
+`retrieval` can be declared in `setup.tools` and in `contextUpdate`, together with
+`functionDeclarations`. They follow the tool settings of the channel, exactly like the
+hosted tools of the REST endpoints: a tool outside the whitelist is refused, the channel's
+own price precedes the default one, and tool charges are not multiplied by the group ratio.
+
+| Tool | Name in the channel's tool settings | Gemini 3 and later | Gemini 2 |
+| --- | --- | --- | --- |
+| Google Search | `web_search` (on Vertex AI also `google_search_grounding`) | $14 per 1,000 queries | $35 per 1,000 grounded turns |
+| Web Grounding for Enterprise (Vertex AI) | `web_grounding_enterprise` | $14 per 1,000 queries | $45 per 1,000 grounded turns |
+| Google Maps | `google_maps_grounding` | $14 per 1,000 queries | $25 per 1,000 grounded turns |
+| Own data, `retrieval` (Vertex AI) | `grounding_with_your_data` | $2.50 per 1,000 grounded turns | $2.50 per 1,000 grounded turns |
+| Code execution, URL context | `code_execution`, `url_context` | tokens only | tokens only |
+
+- `retrieval` reads data stores of the channel's own Google project. It is therefore
+  refused until the operator puts it on the whitelist or gives it a price.
+- A tool without a price is refused in the setup, such as `enterpriseWebSearch` on a
+  Developer API channel. Google's free allowance is never assumed.
+- Google does not report the exact number of billed queries, so the count is an upper
+  bound. A turn that searched costs its unique reported queries **plus one**, because
+  queries whose results were not cited are billed but not reported. A turn that used Maps
+  costs at least four queries, because Maps reports none. Repeated metadata is counted once.
+- When the receipt of a turn never arrives, every declared tool with a price is charged at
+  least once for it.
+- The budget covers five queries of each declared search tool (one use for Gemini 2) and
+  the tokens of their results before a turn can start.
+- The consume log lists the tools like those of the REST endpoints. Its metadata also has
+  `realtime_hosted_tools`, `realtime_hosted_tools_quota` and, for searches,
+  `realtime_hosted_tools_upper_bound: "unreported_search_queries"`.
+
+### Session lifetime and resumption
+
+The gateway does not limit a session as long as the balance covers its next turn; a safety
+limit ends a connection after 24 hours. Google's own limits are much shorter: one connection
+lasts about 10 minutes for the 3.8 models, and a session without
+`contextWindowCompression` ends after 15 minutes of audio or 2 minutes of video. Google
+announces the end of a connection with `goAway`.
+
+To continue a conversation on a new connection, ask for handles in the first setup:
+
+```json
+{"setup":{"model":"gemini-3.8-live","generationConfig":{"responseModalities":["AUDIO"]},"sessionResumption":{},"contextWindowCompression":{"slidingWindow":{}}}}
+```
+
+The server then sends `sessionResumptionUpdate` messages. Connect again with the last
+`newHandle` whose update had `resumable: true`:
+
+```json
+{"setup":{"model":"gemini-3.8-live","generationConfig":{"responseModalities":["AUDIO"]},"sessionResumption":{"handle":"oneapi-live-1...."}}}
+```
+
+- The handle is not Google's. The gateway encrypts Google's handle together with the
+  channel and the size of the conversation. It works only for the same account, the same
+  API key and the same requested model, for at most 24 hours (Google keeps a session for
+  2 hours on the Developer API). Any other handle, also one from Google itself, is
+  refused with `gemini_live_invalid_setup: setup.sessionResumption.handle is not valid for
+  this key and model, or has expired`.
+- Google keeps the conversation in the project of one channel. When routing selects
+  another channel, the gateway connects the caller to the channel of the session if that
+  channel still passes all routing checks for this key: group, model, endpoint, status and
+  a pinned channel. Otherwise the socket closes with code `1013` and
+  `gemini_live_resumption_channel_unavailable`; start a new session then.
+- **Set the same `SESSION_SECRET` on all instances.** Without one, an instance uses a
+  random key, so its handles work only there and only until it restarts.
+- The first turn after a resumption is billed for the whole previous conversation. The
+  budget must cover it before the first input is forwarded.
 
 ### Developer API and Vertex transport
 
@@ -68,9 +179,16 @@ caller-supplied URL parameters.
 For Vertex, configure `vertex_ai_project_id`, `vertex_ai_adc`, and `region` in
 the existing channel configuration. An omitted region defaults to `us-central1`.
 An explicit region is honored; the REST adapter's numeric-model-version rule
-that selects `global` is not used for Live. An explicit `global` location is
-also accepted without an account-availability probe. Google decides whether the
-configured project, location, and model are available to that credential.
+that selects `global` is not used for Live. Google serves some models in few
+locations only: `gemini-3.8-live` (`us-central1`, `us`, `eu`, `asia-south1`),
+`gemini-3.5-transcribe-live` (`global`, `us`, `eu`), `gemini-transcribe-live-1`
+(`us`, `eu`) and `gemini-3.5-live-translate-preview` (`global`). For these, a
+single region is widened to the multi-region that contains it (`us-east4` to
+`us`, `europe-west4` to `eu`), and an omitted or unsupported `global` region
+selects the first location of the list. A region outside of them is kept, so
+that no data leaves it, and Google refuses the session. A `base_url` or an
+endpoint URL of the channel switches this off. Google decides whether the
+project, location, and model are available to the credential.
 
 The default Vertex endpoint is:
 
@@ -78,7 +196,8 @@ The default Vertex endpoint is:
 wss://LOCATION-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent
 ```
 
-An explicit `global` location uses `aiplatform.googleapis.com`. Vertex supports
+`global` uses `aiplatform.googleapis.com`; `us` and `eu` use
+`aiplatform.us.rep.googleapis.com` and `aiplatform.eu.rep.googleapis.com`. Vertex supports
 `api_version` values `v1` (default) and `v1beta1`. An administrator-owned
 `base_url` or exact `endpoint_urls.realtime` override supports private gateways.
 TLS is required except for literal loopback fixtures. Credentials, fragments,
@@ -124,7 +243,7 @@ use TLS or a loopback tunnel rather than sending a bearer token over a LAN.
 
 The default suite runs `conversation` (two native turns and persisted token
 accounting), `thinking` (Extended Thinking plus rejection of a thinking level on
-the ordinary model), `setup-guard` (model switch, TEXT modality, unsupported
+the ordinary model), `setup-guard` (model switch, TEXT modality, undocumented
 setup field, missing setup), and `subprotocol` (browser handshake). Select a
 subset with `--scenarios`; duplicate names run only once. `--token` works without
 `API_TOKEN`. `--verify-billing=false` disables only the conversation settlement
@@ -234,7 +353,8 @@ state a positive finite `ratio` (text input). Everything else is optional:
   used as an upper bound when configured; otherwise the session is refused.
 - **Audio** (`audio.prompt_ratio`, `audio.completion_ratio`) prices audio
   input and output. A model that answers only in audio
-  (`realtime.RequiresAudioResponse`: the 3.8 Live family,
+  (`realtime.RequiresAudioResponse`: the 3.8 Live family, `gemini-live-1`,
+  `gemini-4-live`, `gemini-4-live-translate`,
   `gemini-3.1-flash-live-preview`, `gemini-3.5-live-translate-preview`,
   `gemini-live-2.5-flash-native-audio`) is refused at admission without an
   audio output price. For other models a tariff without audio output still
@@ -265,26 +385,29 @@ host's published Live price; a channel entry overrides it field by field. An
 entry that omits `ratio` (including `{"max_tokens": 4096}`) bills the catalog
 base, never zero, and an entry's own audio or image multipliers still apply.
 
-- **Gemini Developer API:** the 3.8 Live family, `gemini-3.1-flash-live-preview`,
+- **Gemini Developer API:** the 3.8 Live family, `gemini-live-1`, `gemini-4-live`,
+  `gemini-4-live-translate`, `gemini-transcribe-live-1`, `gemini-3.1-flash-live-preview`,
   `gemini-3.5-live-translate-preview` and `gemini-3.5-transcribe-live`. The
-  documented 3.8 visual price ($1.00 against $0.75 text) is the catalog visual
-  rate; entries without a visual price bill image/video at their audio input
+  documented visual price of the first four ($1.00 against $0.75 text) is the catalog
+  visual rate; entries without a visual price bill image/video at their audio input
   rate (the upper bound).
 - **Vertex AI** (`vertexai.VertexLiveModelConfigs`, from the Vertex pricing
-  page read 2026-12-09; the per-token prices equal the Developer API's):
+  page read 2026-12-09 and 2026-12-22; the per-token prices equal the Developer API's):
 
   | Model | Text in | Audio in | Image/video in | Text out | Audio out | Avatar video out |
   | --- | ---: | ---: | ---: | ---: | ---: | ---: |
   | `gemini-3.8-live` (regional: us, eu, us-central1, asia-south1) | 0.75 | 3.00 | 1.00 | 4.50 | 12.00 | 1.00 |
-  | `gemini-live-2.5-flash-native-audio` (retires 2026-12-13) | 0.50 | 3.00 | 3.00 | 2.00 | 12.00 | — |
+  | `gemini-live-2.5-flash-native-audio` (retired by Google on 2026-12-13) | 0.50 | 3.00 | 3.00 | 2.00 | 12.00 | — |
   | `gemini-3.5-live-translate-preview` (global) | — | 3.50 | — | 21.00 | 21.00 | — |
   | `gemini-3.5-transcribe-live` (global, us, eu) | — | 3.50 | — | 21.00 | — | — |
+  | `gemini-transcribe-live-1` | — | 2.50 | — | 15.00 | — | — |
 
   USD per million tokens. Translate and Transcribe publish no text input
   price; their text (setup instructions) bills at the audio input price, the
   highest input rate. The avatar row is `video.output_token_ratio`, so avatar
   output is priced exactly instead of as unattributed output. Other Live IDs
-  on Vertex, including `gemini-3.8-live-extended-thinking`,
+  on Vertex, including `gemini-live-1`, `gemini-4-live`, `gemini-4-live-translate`,
+  `gemini-3.8-live-extended-thinking`,
   `gemini-3.1-flash-live-preview` and `gemini-3.5-transcribe-live-preview`,
   have no Vertex price and keep operator tariffs.
 
@@ -317,10 +440,11 @@ receipt it keeps the funded estimate and is labelled `estimated_charge`, with
 `realtime_billing_complete: false`. A session the budget stopped for an
 unpriced modality records `realtime_budget_refused_unpriced_modality: true`.
 
-### Bundled Gemini Developer API 3.8 defaults
+### Bundled Gemini Developer API defaults
 
-Published standard paid-tier Developer API prices for both named 3.8 models,
-**USD per million tokens**, as researched on 2026-09-18:
+Published standard paid-tier Developer API prices of `gemini-3.8-live`,
+`gemini-3.8-live-extended-thinking`, `gemini-4-live` and `gemini-live-1`,
+**USD per million tokens**, as researched on 2026-09-18 and 2026-12-22:
 
 | Bucket | Price | Accounting rule |
 | --- | ---: | --- |
@@ -343,7 +467,13 @@ image-generation and video-output configuration fields are not repurposed to
 invent output fees.
 Channel input-price markups and group multipliers remain effective; a positive
 image-input prompt-ratio override applies to the shared image/video input rate.
-No GPT cache discount is inferred for Gemini Live.
+No GPT cache discount is inferred for Gemini Live. Google publishes a cache price for one
+Live model: `gemini-live-1` charges 5% of the input price for cached text ($0.0375), audio
+($0.15), images and video ($0.05), without asking for a cache. The tariff states the price
+of text as `cached_input_ratio`, and the same discount applies to the other modalities.
+
+`gemini-4-live-translate` costs $3.50 for input and $21.00 for output, and
+`gemini-transcribe-live-1` $2.50 for input and $15.00 for the text that it returns.
 
 ### Transcripts, history and thinking
 
@@ -358,49 +488,44 @@ do not use the last prompt count as the entire session charge, or subtract the
 previous turn's prompt count. Context-window compression can reduce the next
 turn's context; that is not a negative charge or a refund of a previous turn.
 
-`thoughtsTokenCount` is retained as a subset of normalized output text. The
-normalizer uses aggregate conservation before refining modality partitions. It
-never adds thinking once as output and again as a separate reasoning fee.
-Negative/fractional counts, a modality count larger than its parent, and totals
-that reconcile with neither `prompt + response` nor
-`prompt + response + thoughts + tool` are still rejected. Protobuf omission of a
-zero scalar is accepted as zero.
-
-An unexplained modality remainder equal to the tool or thinking count is **not**
-proof that the independent counter is inclusive. Explicit additional totals take
-precedence over such numerical coincidences. For inclusive input, known tool
-modalities refine only their proven deficit from unallocated prompt tokens;
-unknown tool modalities remain unallocated. This preserves aggregate counts
-without inventing overlap or adding the tool input twice.
-
-**Live receipts do not close their modality breakdown, and their aggregate does
-not always include thinking.** Both were verified against the production Live API
-on 2026-09-18 and are the normal case, not an error:
+**The normalizer never charges less than a receipt can mean.** Two properties of real
+receipts, verified on the Developer API on 2026-09-18 and on Vertex AI on 2026-12-22,
+make that necessary:
 
 - `promptTokensDetails` reports less than `promptTokenCount`. One captured turn
   reported 548 prompt tokens against TEXT 306 + AUDIO 222, and the remainder grew
   by a fixed amount per turn. Google documents the field as "modalities that were
   processed", never as an exhaustive partition.
-- `thoughtsTokenCount` can exceed `responseTokenCount` and sit outside
-  `totalTokenCount` (100 thinking tokens against an AUDIO-only response of 61).
-  Google's Live reference defines the total as prompt + response candidates while
-  its REST reference defines it as prompt + thoughts + response candidates; live
-  sessions produce both shapes, sometimes within one session.
+- `thoughtsTokenCount` can sit outside `totalTokenCount` (100 thinking tokens
+  against an AUDIO-only response of 61). Google's Live reference defines the total as
+  prompt + response candidates, its REST reference as prompt + thoughts + response
+  candidates. Developer API sessions produce both shapes; Vertex includes thinking.
 
-Demanding closure rejected **every** real receipt in the captured production
-incident: a genuine conversation settled at zero, and the metering error closed
-the socket after the first turn. The normalizer therefore keeps what the provider
-did not attribute in explicit `unallocated_tokens` / `output_unallocated_tokens`
-buckets and prices them at the cheapest chargeable modality of that direction.
-A modality this build does not price, such as a future `DOCUMENT` or
-`MODALITY_UNSPECIFIED` bucket, lands in the same remainder rather than ending a
-paid session. Thinking first refines possible inclusive output; only the part
-that existing text and unallocated output cannot contain is added outside an
-inclusive aggregate.
+The rules are therefore:
+
+- Thinking (`thoughtsTokenCount`, at the text-output rate) and tool-use input
+  (`toolUsePromptTokenCount`, at its own modality) are charged besides the prompt and
+  response, whether or not the total contains them, and only once when it does. Every
+  captured receipt reports thinking outside the response count.
+- Tokens without a reported modality stay in explicit `unallocated_tokens` /
+  `output_unallocated_tokens` buckets and cost the **dearest** modality of that
+  direction. A modality this build does not price, such as a future `DOCUMENT` or
+  `MODALITY_UNSPECIFIED` bucket, lands in the same remainder.
+- A part of the total that no counter explains is charged as unattributed output.
+- Cached tokens (`cachedContentTokenCount`) are part of the prompt. They cost the model's
+  cache price, which `gemini-live-1` has, and otherwise the full price; that charge is
+  labeled an upper bound.
+- Negative or fractional counts, a modality count larger than its parent, a total below
+  `prompt + response`, and a receipt that states two different response counts are
+  rejected. Protobuf omission of a zero scalar is accepted as zero.
+
+Vertex AI names the response counters `candidatesTokenCount` and
+`candidatesTokensDetails`; the Developer API names them `responseTokenCount` and
+`responseTokensDetails`. Both names are read.
 
 Using the bundled Developer rates, 100K text, 200K audio, 300K image and 400K
 video input tokens, plus 200K text and 300K audio output tokens, cost **$5.875**.
-A 100K thinking subset inside that text output does not add another $0.45.
+100K thinking tokens reported next to them add $0.45.
 Group ratio 2 yields $11.75; group ratio 0 remains free. Session rounding occurs once,
 not once per streamed chunk. Vertex bills the same prices from its own catalog.
 
@@ -424,9 +549,17 @@ ordering guarantee for every usage/transcription/background-thinking frame.**
 The tests exercise this explicit normalization contract; they are not captured
 proof of every production backend sequence. In particular, a fully replayed
 terminal frame with no identity cannot be distinguished from a new equal-cost
-terminal turn. There is no automatic reconnect or paid-input replay. A schema or
+terminal turn. There is no hidden reconnect and no paid-input replay. A schema or
 sequence that fails validation closes the metered session and is flagged for
 reconciliation instead of continuing unpriced work indefinitely.
+
+The gateway pings the provider every 10 seconds. When Google gives no sign of life for 25
+seconds, the session is settled and the caller gets close code `1013`
+(`gemini_live_upstream_lost`). On another host, which may not answer pings, the limit is
+5 minutes until its first pong. When the gateway shuts down, it closes the caller's socket
+with code `1001` (`gemini_live_gateway_shutdown`) and accepts no further input; the
+provider is then read for at most two seconds and the session is settled before the
+process exits.
 
 Both readers join before settlement. After downstream loss, the upstream reader
 has a bounded two-second drain for final usage. Already measured partial work is
@@ -434,20 +567,54 @@ retained. Known idle/zero sessions refund the reservation. Unresolved work keeps
 `max(observed charge, estimate floor)` as an explicitly labeled **estimate**, not
 an invented exact bill. The floor is at least the admission reservation and the
 priced work the provider demonstrably received, but never more than the prepaid
-reservation; unused funding for turns that never started is refunded. Concurrent input after the start of a final response can
+reservation; unused funding for turns that never started is refunded.
+
+A turn that was requested but never seen may still have run. When the connection ends
+without a close frame of the provider, or the caller leaves, the floor therefore also
+contains one further turn: the conversation it reads again plus the output allowance, at
+the rates that were reserved for it. This applies after a `turnComplete`, realtime text,
+an `activityEnd` or `audioStreamEnd` after speech, speech whose end the provider detects
+itself, and a function result that is not `SILENT`. It does not apply when the provider
+closed the session with a close frame. When the caller leaves, a pong of the provider
+proves that it read all input, which rules out a continued turn and more than the first
+moment of a detected one, but not a requested one.
+
+Microphone audio that no turn answered is the ordinary end of a voice session. Google does
+not count silence: twenty seconds of it before a sentence added nothing to the receipt of a
+Vertex session. Such a session costs its receipts plus the bound of one turn that could have
+begun unseen: the conversation it reads again, the audio since the last receipt and 128
+output tokens (with an avatar also one second of video). The admission reservation is then no
+floor, and the log says `billing_estimate_reason: trailing_microphone_audio`, with the
+receipts alone in `realtime_observed_quota`. A charge labeled `trailing_microphone_audio` has
+no cap for long sessions, because it covers at most one further turn and an amount that cannot
+be confirmed is charged in full. Models that reason in the background keep the
+whole output allowance in that bound. The rule needs at least one receipt and a provider that
+closed the session or proved to have read all input. It does not apply after a sign of an open
+turn, which is detected speech (`voiceActivity`), its transcription, an interruption or an
+empty `serverContent`, nor when text, a picture, a function result, an `audioStreamEnd` or an
+earlier turn without a receipt is open: those keep the floor described above, to which
+detected speech without an answer adds the same bound.
+
+A session of a model that only transcribes has no turns. Google sends no `turnComplete`:
+every final `inputTranscription` carries a receipt of the audio since the previous one,
+silence included, at 25 tokens per second. All receipts are charged. The audio that none of
+them counts is charged at the audio price, plus 128 output tokens at most when the provider
+heard no speech in it, and otherwise one output token for each audio token, which is more
+than speech can contain. This charge has the same label, `trailing_microphone_audio`.
+
+Other concurrent input after the start of a final response can
 remain unresolved without a later receipt; clients should end input and wait
 for the final usage/turn boundary before closing. Inspect
 `realtime_billing_complete`, billing issues and estimated-charge metadata.
 
 `realtime_billing_complete` describes **receipt/lifecycle completeness**, not
-exact modality pricing. Ordinary input or output unallocated tokens also set
-`realtime_pricing_lower_bound=true`, just like uncertain cache allocation.
-The current settlement policy finalizes complete measured receipts using their
-minimum-rate unallocated buckets. It does not automatically replace that charge
-with a reservation estimate or later increase it to a guessed modality price.
-A row may therefore be billing-complete **and** a pricing lower bound. Missing
-receipt evidence is a separate condition and retains the estimate policy above.
-Do not present a lower-bound row as an exact provider invoice.
+exact modality pricing. Input or output tokens without a modality, and cached OpenAI
+tokens without one, set `realtime_pricing_upper_bound=true`: the row charges the most
+that the receipt can mean, so a row may be billing-complete **and** a pricing upper
+bound. `realtime_pricing_lower_bound=true` is set only when a reported modality has no
+price at all; settlement then keeps the funded estimate if that is higher. Missing receipt
+evidence is a separate condition and follows the estimate policy above.
+Do not present either kind of row as an exact provider invoice.
 
 A rejected receipt at a committed boundary permanently marks that turn as
 incomplete, even when a later turn has valid usage. Its earlier measured snapshot
@@ -473,7 +640,8 @@ tile with a 2,240-token floor) and requires the reservation to cover all
 receipted spend, the in-flight turn and the next turn. Each turn is assumed to
 re-bill the whole context at the most expensive **priced** input rate, plus a
 per-turn output allowance (`generationConfig.maxOutputTokens` when set,
-otherwise 3,000 tokens) at the most expensive priced output rate. Context only
+otherwise 3,000 tokens) at the most expensive priced output rate, plus the
+[tools that Google runs](#tools-that-google-runs). Context only
 ever holds modalities the budget funded, so a modality without a price never
 lowers that bound. The setup's response modality and any media in its system
 instruction must have a price before the setup is forwarded; each later
@@ -514,20 +682,23 @@ funded.
   silently rewritten. Vertex Live models bill at Vertex's own published Live
   tariffs, never at prices imported from the Developer API.
 - Client-executed `functionDeclarations` and matching `toolResponse` messages are
-  supported, including non-blocking calls. For Extended Thinking, omitted
+  supported, including non-blocking calls. For Extended Thinking, and for
+  `gemini-live-1` and `gemini-4-live` with a thinking level above `MINIMAL`, omitted
   function `behavior` defaults to `NON_BLOCKING`; explicit `BLOCKING` is rejected
   during setup. Responses are bound to outstanding call IDs within the connection.
-  Unsolicited, duplicate or cancelled responses are rejected. Streaming partial
-  function-response updates are not enabled.
-- Paid built-in search/code/URL tools are rejected in setup because the adapter
-  has no reliable per-session query receipt for this path. It does not silently
-  allow unbilled search or assume that each tenant owns an account's free allowance.
-- Session resumption and ephemeral-token/WebRTC minting are not enabled. A client
-  cannot inject a resumption handle from another session. Reconnect explicitly
-  with a fresh authorized session; no hidden upstream retry is performed.
+  Unsolicited, duplicate or cancelled responses are rejected, also after the last part
+  of a result that was sent with `willContinue`.
+- Ephemeral tokens of the Developer API are not supported: `POST /v1beta/auth_tokens` and
+  `POST /v1alpha/auth_tokens` answer **400** and name the metered endpoint. Such a token
+  connects a browser directly to Google, which reports neither the connection nor its usage
+  to the server that issued the token. Browsers can use the metered WebSocket instead, see
+  [Browser handshakes](#browser-handshakes-and-operator-trust).
+- The Live Interactions API is another protocol, billed by session time, and is not served.
+  `gemini-live-duplex-1` exists only there, so `/v1/realtime` and every REST route refuse it
+  and say why. `gemini-live-1` is served over the Live API.
 
 Each socket has a 4 MiB message limit, bounded setup and write deadlines, a
-15-minute session ceiling, bounded pending function IDs and the shared receipt
+24-hour ceiling, a bounded provider silence, bounded pending function IDs and the shared receipt
 capacity. JSON duplicate keys and excessive nesting are rejected. Server
 logs/audits contain counters and bounded diagnostics, not audio, transcripts,
 keys or tool payloads. Upstream error text is not used as a close-frame diagnostic.
@@ -594,8 +765,17 @@ Official source record:
 - [Live API reference](https://ai.google.dev/api/live)
 - [Live best practices: billing, context, transcription](https://ai.google.dev/gemini-api/docs/live-api/best-practices)
 - [Live thinking and interaction status](https://ai.google.dev/gemini-api/docs/live-api/thinking)
+- Read 2026-12-22: [Live tools](https://ai.google.dev/gemini-api/docs/live-api/tools),
+  [session limits and resumption](https://ai.google.dev/gemini-api/docs/live-api/session-management),
+  [tool prices](https://ai.google.dev/gemini-api/docs/pricing#pricing-for-tools),
+  [counting billed searches](https://ai.google.dev/gemini-api/docs/google-search#counting-billed-search-queries),
+  [Vertex prices](https://cloud.google.com/vertex-ai/generative-ai/pricing) and
+  [Vertex Live reference](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/live-api)
 - [Gemini 3.8 Live](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-live)
 - [Extended Thinking](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-live-extended-thinking)
+- Read 2026-12-22: [Developer API prices](https://aistudio.google.com/docs/pricing),
+  [Live transcription](https://aistudio.google.com/docs/live-api/live-transcribe) and
+  [Live Interactions](https://aistudio.google.com/docs/live-api/duplex)
 - [Vertex Live session endpoint, OAuth and model resource](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/live-api/start-manage-session)
 - [Vertex Live overview](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/live-api)
 - [Google Go SDK Live transport and authentication](https://github.com/googleapis/go-genai/blob/main/live.go)

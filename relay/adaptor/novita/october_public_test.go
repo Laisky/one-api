@@ -1,14 +1,12 @@
 package novita_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/Laisky/one-api/relay/adaptor/novita"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
-	"github.com/Laisky/one-api/relay/model"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,8 +14,7 @@ import (
 // native and generic discovery using t. It returns nothing and performs no I/O.
 func TestOctoberNovitaPublishedModels(t *testing.T) {
 	t.Parallel()
-	a := &novita.Adaptor{}
-	generic := &openai.Adaptor{ChannelType: channeltype.Novita}
+	a := &openai.Adaptor{ChannelType: channeltype.Novita}
 	for _, tc := range []struct {
 		id                    string
 		input, cached, output float64
@@ -35,12 +32,11 @@ func TestOctoberNovitaPublishedModels(t *testing.T) {
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
-			cfg, exists := a.GetDefaultModelPricing()[tc.id]
+			cfg, exists := novita.ModelRatios[tc.id]
 			require.True(t, exists)
 			require.Contains(t, a.GetModelList(), tc.id)
 			require.Contains(t, novita.ModelList, tc.id)
-			require.Contains(t, generic.GetModelList(), tc.id)
-			require.Equal(t, cfg, generic.GetDefaultModelPricing()[tc.id])
+			require.Equal(t, cfg, a.GetDefaultModelPricing()[tc.id])
 			require.InDelta(t, tc.input, a.GetModelRatio(tc.id)/ratio.MilliTokensUsd, 1e-12)
 			require.InDelta(t, tc.cached, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-12)
 			require.InDelta(t, tc.output, a.GetModelRatio(tc.id)*a.GetCompletionRatio(tc.id)/ratio.MilliTokensUsd, 1e-12)
@@ -63,22 +59,10 @@ func TestOctoberNovitaPublishedModels(t *testing.T) {
 	}
 }
 
-// TestOctoberNovitaRequestAndNeighborPreservation checks new model/tool payloads
-// without changing existing neighbors. It accepts t and returns no values.
-func TestOctoberNovitaRequestAndNeighborPreservation(t *testing.T) {
+// TestOctoberNovitaNeighborPreservation checks the price of a model whose neighbours
+// were added. It accepts t and returns no values.
+func TestOctoberNovitaNeighborPreservation(t *testing.T) {
 	t.Parallel()
-	for _, id := range []string{"xiaomimimo/mimo-v2.6-pro", "deepseek/deepseek-v4.1-flash-p", "inclusionai/ling-3.0-flash-sante"} {
-		var request model.GeneralOpenAIRequest
-		body := `{"model":"` + id + `","messages":[{"role":"user","content":"Look up availability."}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{}}}}],"tool_choice":"auto"}`
-		require.NoError(t, json.Unmarshal([]byte(body), &request))
-		before, err := json.Marshal(&request)
-		require.NoError(t, err)
-		converted, err := (&novita.Adaptor{}).ConvertRequest(nil, 0, &request)
-		require.NoError(t, err)
-		after, err := json.Marshal(converted)
-		require.NoError(t, err)
-		require.JSONEq(t, string(before), string(after))
-	}
 	cfg := novita.ModelRatios["zai-org/glm-5.3-flash"]
 	require.InDelta(t, 0.15, cfg.Ratio/ratio.MilliTokensUsd, 1e-12)
 	require.InDelta(t, 0.03, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-12)

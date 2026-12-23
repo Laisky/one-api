@@ -1,12 +1,10 @@
 package togetherai_test
 
 import (
-	"encoding/json"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/togetherai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
-	"github.com/Laisky/one-api/relay/model"
 	"github.com/stretchr/testify/require"
 	"testing"
 )
@@ -15,8 +13,7 @@ import (
 // chat tariffs through native and generic discovery using t; it returns nothing.
 func TestOctoberTogetherPublishedRates(t *testing.T) {
 	t.Parallel()
-	a := &togetherai.Adaptor{}
-	generic := &openai.Adaptor{ChannelType: channeltype.TogetherAI}
+	a := &openai.Adaptor{ChannelType: channeltype.TogetherAI}
 	for _, tc := range []struct {
 		id                    string
 		input, cached, output float64
@@ -42,11 +39,10 @@ func TestOctoberTogetherPublishedRates(t *testing.T) {
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
-			cfg, ok := a.GetDefaultModelPricing()[tc.id]
+			cfg, ok := togetherai.ModelRatios[tc.id]
 			require.True(t, ok)
 			require.Contains(t, a.GetModelList(), tc.id)
-			require.Contains(t, generic.GetModelList(), tc.id)
-			require.Equal(t, cfg, generic.GetDefaultModelPricing()[tc.id])
+			require.Equal(t, cfg, a.GetDefaultModelPricing()[tc.id])
 			require.InDelta(t, tc.input, a.GetModelRatio(tc.id)/ratio.MilliTokensUsd, 1e-12)
 			require.InDelta(t, tc.output, a.GetModelRatio(tc.id)*a.GetCompletionRatio(tc.id)/ratio.MilliTokensUsd, 1e-12)
 			require.InDelta(t, tc.cached, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-12)
@@ -79,23 +75,12 @@ func TestOctoberTogetherSpeechUnits(t *testing.T) {
 	}
 }
 
-// TestOctoberTogetherMetadataAndRequestPreservation checks host modalities and
-// quantization without modifying chat/tool requests; it accepts t and returns nothing.
-func TestOctoberTogetherMetadataAndRequestPreservation(t *testing.T) {
+// TestOctoberTogetherMetadata checks host modalities and quantization. It accepts t
+// and returns nothing.
+func TestOctoberTogetherMetadata(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, "fp4", togetherai.ModelRatios["MiniMaxAI/MiniMax-M3"].Quantization)
 	for _, id := range []string{"moonshotai/Kimi-K3", "MiniMaxAI/MiniMax-M3", "Qwen/Qwen3.5-9B"} {
 		require.Contains(t, togetherai.ModelRatios[id].InputModalities, "image")
-	}
-	for _, id := range []string{"Qwen/Qwen3.8-Flash", "moonshotai/Kimi-K3"} {
-		var req model.GeneralOpenAIRequest
-		require.NoError(t, json.Unmarshal([]byte(`{"model":"`+id+`","messages":[{"role":"user","content":"Look up availability."}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{}}}}],"tool_choice":"auto"}`), &req))
-		before, err := json.Marshal(&req)
-		require.NoError(t, err)
-		converted, err := (&togetherai.Adaptor{}).ConvertRequest(nil, 0, &req)
-		require.NoError(t, err)
-		after, err := json.Marshal(converted)
-		require.NoError(t, err)
-		require.JSONEq(t, string(before), string(after))
 	}
 }

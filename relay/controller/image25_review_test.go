@@ -40,7 +40,7 @@ func TestGPTImage25ReviewWireUsage(t *testing.T) {
 			} {
 				for _, group := range []float64{1, 1.5} {
 					require.InDelta(t, tc.usd*billingratio.QuotaPerUsd*group,
-						computeImageUsageQuota(name, usage, group), 1e-8, name)
+						strictCatalogQuote(name, usage, group).quota, 1e-8, name)
 				}
 			}
 		})
@@ -53,7 +53,7 @@ func TestGPTImage25ReviewReservationIsNotAnExtraFee(t *testing.T) {
 	t.Parallel()
 	var upstream openai.ImageUsage
 	require.NoError(t, json.Unmarshal([]byte(`{"input_tokens":1000,"output_tokens":1000,"input_tokens_details":{"text_tokens":1000,"image_tokens":0}}`), &upstream))
-	got := finalizeImageQuota(50_000, true, "gpt-image-2.5-sunburst", "gpt-image-2.5-sunburst", upstream.Convert2GeneralUsage(), 1)
+	got := finalizeImageQuota(50_000, true, "gpt-image-2.5-sunburst", upstream.Convert2GeneralUsage(), 1, catalogImageTariff("gpt-image-2.5-sunburst"))
 	require.Equal(t, int64(17_500), got.TotalQuota, "the reserve is replaced, never added to actual token cost")
 }
 
@@ -69,7 +69,7 @@ func TestGPTImage25ReviewIncompleteUsageKeepsConfiguredFallback(t *testing.T) {
 	} {
 		var upstream openai.ImageUsage
 		require.NoError(t, json.Unmarshal([]byte(body), &upstream))
-		got := finalizeImageQuota(50_000, true, "gpt-image-2.5-flare", "gpt-image-2.5-flare", upstream.Convert2GeneralUsage(), 1)
+		got := finalizeImageQuota(50_000, true, "gpt-image-2.5-flare", upstream.Convert2GeneralUsage(), 1, catalogImageTariff("gpt-image-2.5-flare"))
 		require.Equal(t, int64(50_000), got.TotalQuota, body)
 		require.Zero(t, got.TokenQuota, "an estimate must not masquerade as measured token billing")
 		require.Equal(t, strictImageConfiguredFallbackReason, got.EstimateReason, body)
@@ -80,7 +80,7 @@ func TestGPTImage25ReviewIncompleteUsageKeepsConfiguredFallback(t *testing.T) {
 	// discount) gives the largest consistent charge: 1000*1.25+1000*8+1000*30.
 	var upstream openai.ImageUsage
 	require.NoError(t, json.Unmarshal([]byte(`{"input_tokens":2000,"output_tokens":1000,"input_tokens_details":{"text_tokens":1000,"image_tokens":1000,"cached_tokens":1000}}`), &upstream))
-	got := finalizeImageQuota(5_000, true, "gpt-image-2.5-flare", "gpt-image-2.5-flare", upstream.Convert2GeneralUsage(), 1)
+	got := finalizeImageQuota(5_000, true, "gpt-image-2.5-flare", upstream.Convert2GeneralUsage(), 1, catalogImageTariff("gpt-image-2.5-flare"))
 	require.Equal(t, int64(19_625), got.TotalQuota)
 	require.Equal(t, strictImageModalityUpperBoundReason, got.EstimateReason, "an upper bound is flagged, not presented as exact")
 }

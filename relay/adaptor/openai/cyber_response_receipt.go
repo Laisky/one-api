@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"strings"
@@ -25,13 +26,14 @@ type rawUsageReceipt struct {
 	stream      bool
 }
 
-// observeRawUsageReceipt wraps resp when the native model's billing policy
-// requires settlement to see the raw upstream receipt (CaptureRawUsageReceipt,
-// currently gpt-6-cyber) and returns its bounded observer. Other models and
-// hosts return nil. Parameters: resp is the provider response and info the
-// attempt metadata. Returns: the installed observer, or nil.
+// observeRawUsageReceipt wraps resp when settlement must see the raw upstream
+// receipt: the native model's billing policy requires it
+// (CaptureRawUsageReceipt), or the processing tier that ran decides the price
+// (meta.Meta.ObserveServiceTier). Parameters: resp is the provider response and
+// info the attempt metadata. Returns: the installed bounded observer, or nil.
 func observeRawUsageReceipt(resp *http.Response, info *meta.Meta) *rawUsageReceipt {
-	if info == nil || !CapturesRawUsageReceipt(info.ChannelType, info.ActualModelName) || resp == nil || resp.Body == nil {
+	if info == nil || resp == nil || resp.Body == nil ||
+		(!info.ObserveServiceTier && !CapturesRawUsageReceipt(info.ChannelType, info.ActualModelName)) {
 		return nil
 	}
 	eventStream := strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream")
@@ -97,11 +99,16 @@ func (r *rawUsageReceipt) finish(c *gin.Context, usage *model.Usage, convertedBo
 	if observed.BillingEstimateReason == "" || usage == nil {
 		receipt.PromptTokens = observed.PromptTokens
 		receipt.CompletionTokens = observed.CompletionTokens
+		receipt.OutputEstimate = observed.OutputEstimate
 	} else {
 		receipt.PromptTokens = max(receipt.PromptTokens, observed.PromptTokens)
-		receipt.CompletionTokens = max(receipt.CompletionTokens, observed.CompletionTokens)
+		if observed.CompletionTokens > receipt.CompletionTokens {
+			receipt.CompletionTokens, receipt.OutputEstimate = observed.CompletionTokens, observed.OutputEstimate
+		}
 	}
 	receipt.TotalTokens = receipt.PromptTokens + receipt.CompletionTokens
+	// OpenAI's input counter always includes the cache buckets.
+	receipt.PromptCache = model.PromptCacheIncluded
 	if observed.PromptTokensDetails != nil {
 		receipt.PromptTokensDetails = observed.PromptTokensDetails
 	}
@@ -124,9 +131,12 @@ func (r *rawUsageReceipt) finish(c *gin.Context, usage *model.Usage, convertedBo
 	if observed.SystemFingerprint != "" {
 		receipt.SystemFingerprint = observed.SystemFingerprint
 	}
-	if receipt.BillingEstimateReason == "" {
+	if receipt.BillingEstimateReason == "" || captureLimited {
+		// An unreadable envelope explains the estimate better than what the
+		// handler then missed.
 		receipt.BillingEstimateReason = observed.BillingEstimateReason
 	}
+	receipt.BillingUpperBoundReason = cmp.Or(receipt.BillingUpperBoundReason, observed.BillingUpperBoundReason)
 	if c.GetBool(ctxkey.ClaudeMessagesConversion) {
 		openai_compatible.SetConvertedClaudeUsage(c, &receipt)
 	}

@@ -65,7 +65,7 @@ Vertex AI already consumes the shared Gemini catalog as configuration suggestion
 
 The speech bridge now retains valid `MAX_TOKENS` audio as a terminal truncated result, including buffered formats and trailing usage metadata. SSE completion reports `truncated`; buffered responses include `X-Gemini-Finish-Reason: MAX_TOKENS`. Empty, refused, over-budget, or malformed responses remain errors.
 
-Gateway encoder failures before delivery receive a full customer credit, recorded as `encoding_failed_refund=true` alongside the retained upstream usage. The accepted-work replay guard remains set. Caller cancellation and downstream write failures are not encoder credits. Both pre-reserved and trusted/no-hold requests use the same settlement ledger.
+Gateway encoder failures before delivery are charged at the upstream usage, recorded as `encoding_failed=true`, because the provider bills the speech (changed on 2026-12-22; they were credited before). The accepted-work replay guard remains set. Every request reserves before dispatch.
 
 The CI failure in `TestGeminiSpeechHTTP/override` was caused by selecting explicit audio pricing from a ratio-only configuration that deliberately removes media metadata. Speech now resolves the full effective configuration, including time-window audio overrides; an empty audio block still falls back to scalar pricing. Regression tests keep the original 40-quota expectation unchanged and cover exact reservations as well as final charges.
 

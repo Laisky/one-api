@@ -74,6 +74,19 @@ func TestMessageStringContent_MixedFragmentsPreserveOrder(t *testing.T) {
 	require.Equal(t, "alpha{\"answer\":42}:tail!", message.StringContent())
 }
 
+// TestMessageStringContent_TypedParts verifies that parts built by a protocol
+// conversion give the same text as parts decoded from JSON.
+func TestMessageStringContent_TypedParts(t *testing.T) {
+	t.Parallel()
+	message := Message{Role: "tool", Content: []MessageContent{
+		{Type: ContentTypeText, Text: stringPtr("alpha")},
+		{Type: ContentTypeImageURL, ImageURL: &ImageURL{Url: "https://example.com/a.png"}},
+		{Type: ContentTypeText},
+		{Type: ContentTypeText, Text: stringPtr("beta")},
+	}}
+	require.Equal(t, "alphabeta", message.StringContent())
+}
+
 // TestSetReasoningContentThinking ensures thinking format only populates the thinking field.
 func TestSetReasoningContentThinking(t *testing.T) {
 	t.Parallel()

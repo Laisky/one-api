@@ -260,6 +260,9 @@ func (m *Migrator) runAutoMigration() error {
 	if err := model.DB.AutoMigrate(&model.AsyncTaskBinding{}); err != nil {
 		return errors.Wrapf(err, "failed to migrate AsyncTaskBinding")
 	}
+	if err := model.DB.AutoMigrate(&model.QuotaDebit{}); err != nil {
+		return errors.Wrap(err, "failed to migrate QuotaDebit")
+	}
 
 	logger.Logger.Info("GORM auto-migration completed successfully")
 	return nil

@@ -8,15 +8,18 @@ import (
 
 // openAIPublishedSnapshots contains only snapshot IDs explicitly published on
 // their model cards, not dates inferred from launch announcements.
-// Sources reviewed 2026-10-13 America/Toronto (2026-10-14 UTC):
+// Sources reviewed 2026-10-13 America/Toronto (2026-10-14 UTC), and the
+// text-to-speech snapshot on 2026-12-22:
 //   - https://developers.openai.com/api/docs/models/gpt-5.4-pro
 //   - https://developers.openai.com/api/docs/models/gpt-5.5-pro
 //   - https://developers.openai.com/api/docs/models/gpt-4o-mini-transcribe
+//   - https://developers.openai.com/api/docs/models/gpt-4o-mini-tts
 var openAIPublishedSnapshots = map[string]string{
 	"gpt-5.4-pro-2026-03-05":            "gpt-5.4-pro",
 	"gpt-5.5-pro-2026-04-23":            "gpt-5.5-pro",
 	"gpt-4o-mini-transcribe-2025-03-20": "gpt-4o-mini-transcribe",
 	"gpt-4o-mini-transcribe-2025-12-15": "gpt-4o-mini-transcribe",
+	"gpt-4o-mini-tts-2025-03-20":        "gpt-4o-mini-tts",
 }
 
 // completeOpenAIModelCatalog returns a catalog with published snapshots and

@@ -49,6 +49,7 @@ func vertexLiveTestMeta() *meta.Meta {
 // TestVertexLiveRoutingUsesConfiguredLocation verifies default, regional, global,
 // versioned and private-gateway routing. Parameters: t owns the test. Returns:
 // none; ordinary REST's model-version global override is deliberately not reused.
+// TestVertexLiveModelLocations covers the models whose locations are known.
 func TestVertexLiveRoutingUsesConfiguredLocation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -62,13 +63,54 @@ func TestVertexLiveRoutingUsesConfiguredLocation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := vertexLiveTestMeta()
 			m.Config.Region, m.Config.APIVersion, m.BaseURL = tc.location, tc.version, tc.base
+			m.ActualModelName = "operator-configured-native-model"
 			got, err := LiveRequestURL(m)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
-			m.ActualModelName = "operator-configured-native-model"
-			got, err = LiveRequestURL(m)
-			require.NoError(t, err)
 			require.Equal(t, tc.want, got, "the catalog is not a transport allowlist")
+		})
+	}
+}
+
+// TestVertexLiveModelLocations routes models that Google serves in few locations. The channel's
+// region keeps its geography, and an operator's own endpoint keeps the region as it is.
+func TestVertexLiveModelLocations(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ model, region, want string }{
+		{"gemini-3.5-transcribe-live", "", "global"},
+		{"gemini-3.5-transcribe-live", "global", "global"},
+		{"gemini-3.5-transcribe-live", "US-central1", "us"},
+		{"gemini-3.5-transcribe-live", "europe-west4", "eu"},
+		{"gemini-3.5-transcribe-live", "europe-west2", "europe-west2"},
+		{"gemini-3.5-transcribe-live", "asia-northeast1", "asia-northeast1"},
+		{"gemini-transcribe-live-1", "", "us"},
+		{"gemini-transcribe-live-1", "global", "us"},
+		{"gemini-transcribe-live-1", "eu", "eu"},
+		{"gemini-3.8-live", "", "us-central1"},
+		{"gemini-3.8-live", "global", "us-central1"},
+		{"gemini-3.8-live", "asia-south1", "asia-south1"},
+		{"gemini-3.8-live", "europe-west4", "eu"},
+		{"gemini-3.5-live-translate-preview", "", "global"},
+		{"gemini-3.5-live-translate-preview", "us-central1", "us-central1"},
+		{"gemini-live-2.5-flash-native-audio", "us-east4", "us-east4"},
+		{"gemini-live-2.5-flash-native-audio", "", "us-central1"},
+	} {
+		t.Run(tc.model+"/"+tc.region, func(t *testing.T) {
+			t.Parallel()
+			m := vertexLiveTestMeta()
+			m.ActualModelName, m.Config.Region = tc.model, tc.region
+			require.Equal(t, tc.want, vertexLiveLocation(m))
+			hosts := map[string]string{"global": "aiplatform.googleapis.com", "us": "aiplatform.us.rep.googleapis.com", "eu": "aiplatform.eu.rep.googleapis.com"}
+			host := hosts[tc.want]
+			if host == "" {
+				host = tc.want + "-aiplatform.googleapis.com"
+			}
+			endpoint, err := LiveRequestURL(m)
+			require.NoError(t, err)
+			require.Equal(t, "wss://"+host+"/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent", endpoint)
+			if tc.region != "" {
+				m.BaseURL = "https://gateway.example.test"
+				require.Equal(t, strings.ToLower(tc.region), vertexLiveLocation(m))
+			}
 		})
 	}
 }

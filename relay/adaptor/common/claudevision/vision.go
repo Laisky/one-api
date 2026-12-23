@@ -1,17 +1,27 @@
 // Package claudevision defines network-free image reservation policies.
 package claudevision
 
-import "strings"
+import "github.com/Laisky/one-api/relay/model"
 
-// Sonnet55MaxImageTokens is a reservation allowance for one high-resolution image,
-// not its measured usage. Final billing must use the upstream token receipt.
-// Source: https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide
-const Sonnet55MaxImageTokens = 4784
+// Published maximum visual tokens of one image, verified 2026-12-21 at
+// https://platform.claude.com/docs/en/build-with-claude/vision. They are
+// reservation allowances, not measured usage: final billing uses the provider's
+// token receipt.
+const (
+	// HighResolutionMaxImageTokens applies to Claude 4.7 and later models
+	// (2,576 px on the long edge).
+	HighResolutionMaxImageTokens = 4784
+	// StandardMaxImageTokens applies to every earlier model.
+	StandardMaxImageTokens = 1568
+)
 
-// IsSonnet55 reports whether name is the documented native Sonnet 5.5 model ID.
-// Unknown names and separately hosted model namespaces retain their own policies.
-func IsSonnet55(name string) bool {
-	return strings.EqualFold(strings.TrimSpace(name), "claude-sonnet-5-5")
+// UsesHighResolutionImageReservation reports whether name is a Claude model of
+// the high-resolution tier, "Claude 4.7 and later", in any spelling that the
+// first-party API, Bedrock, Vertex or Foundry use. Names without a release and
+// separately hosted model namespaces keep their own policies. Parameters: name is
+// a requested or mapped model ID.
+func UsesHighResolutionImageReservation(name string) bool {
+	return model.ClaudeVersionAtLeast(name, 4, 7)
 }
 
 // CountNativeImages counts image blocks, including images inside tool-result content.

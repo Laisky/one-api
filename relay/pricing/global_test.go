@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -141,92 +142,49 @@ func TestGlobalPricingMerging(t *testing.T) {
 	require.Equal(t, expectedRatio, pricing["gpt-4"].Ratio, "Expected gpt-4 ratio to be OpenAI's pricing")
 }
 
-func TestGetGlobalModelRatio(t *testing.T) {
-	// Setup
+// TestGetGlobalModelConfig reads a price of each contributing adapter, and nothing for an unknown model.
+func TestGetGlobalModelConfig(t *testing.T) {
 	globalPricingManager = &GlobalPricingManager{
 		contributingAdapters: []int{apitype.OpenAI, apitype.Anthropic},
 	}
 	InitializeGlobalPricingManager(mockGetAdaptor)
 
-	// Test existing model
-	ratio, exists := GetGlobalModelRatio("gpt-3.5-turbo")
-	expectedRatio := 1.5 * billingratio.MilliTokensUsd
+	cfg, exists := GetGlobalModelConfig("gpt-3.5-turbo")
 	require.True(t, exists)
-	require.Equal(t, expectedRatio, ratio)
+	require.Equal(t, 1.5*billingratio.MilliTokensUsd, cfg.Ratio)
 
-	// Test non-existing model
-	ratio, exists = GetGlobalModelRatio("non-existent-model")
-	require.False(t, exists)
-	require.Equal(t, float64(0), ratio, "Expected 0 for non-existent model")
-}
-
-func TestGetGlobalCompletionRatio(t *testing.T) {
-	// Setup
-	globalPricingManager = &GlobalPricingManager{
-		contributingAdapters: []int{apitype.OpenAI, apitype.Anthropic},
-	}
-	InitializeGlobalPricingManager(mockGetAdaptor)
-
-	// Test existing model
-	ratio, exists := GetGlobalCompletionRatio("claude-3-opus")
-	expectedRatio := 5.0
+	cfg, exists = GetGlobalModelConfig("claude-3-opus")
 	require.True(t, exists)
-	require.Equal(t, expectedRatio, ratio)
+	require.Equal(t, 5.0, cfg.CompletionRatio)
 
-	// Test non-existing model
-	ratio, exists = GetGlobalCompletionRatio("non-existent-model")
+	cfg, exists = GetGlobalModelConfig("non-existent-model")
 	require.False(t, exists)
-	require.Equal(t, float64(0), ratio, "Expected 0 for non-existent model")
+	require.Zero(t, cfg)
 }
 
-func TestThreeLayerPricing(t *testing.T) {
-	// Setup
+// TestRatiosOfInitializedLayers resolves ratios over the catalog that the contributing adapters build.
+func TestRatiosOfInitializedLayers(t *testing.T) {
 	globalPricingManager = &GlobalPricingManager{
 		contributingAdapters: []int{apitype.OpenAI, apitype.Anthropic},
 	}
 	InitializeGlobalPricingManager(mockGetAdaptor)
+	provider := mockGetAdaptor(apitype.OpenAI)
+	override := map[string]float64{"gpt-4": 100 * billingratio.MilliTokensUsd}
 
-	// Test Layer 1: Channel overrides (highest priority)
-	channelOverrides := map[string]float64{
-		"gpt-4": 100 * billingratio.MilliTokensUsd, // Override
+	for _, tc := range []struct {
+		name, model string
+		overrides   map[string]float64
+		usd         float64
+	}{
+		{"channel override", "gpt-4", override, 100},
+		{"provider", "gpt-4", nil, 30},
+		{"global catalog", "claude-3-opus", nil, 15},
+		{"fallback", "completely-unknown-model", nil, 2.5},
+	} {
+		require.Equal(t, tc.usd*billingratio.MilliTokensUsd, ResolveModelRatioAt(tc.model, nil, tc.overrides, provider, time.Now().UTC()), tc.name)
 	}
-	openaiAdaptor := mockGetAdaptor(apitype.OpenAI)
-
-	ratio := GetModelRatioWithThreeLayers("gpt-4", channelOverrides, openaiAdaptor)
-	expectedRatio := 100 * billingratio.MilliTokensUsd
-	require.Equal(t, expectedRatio, ratio, "Expected channel override ratio")
-
-	// Test Layer 2: Adapter pricing (second priority)
-	ratio = GetModelRatioWithThreeLayers("gpt-4", nil, openaiAdaptor)
-	expectedRatio = 30 * billingratio.MilliTokensUsd // OpenAI's pricing
-	require.Equal(t, expectedRatio, ratio, "Expected adapter ratio")
-
-	// Test Layer 3: Global pricing (third priority)
-	// Use a model that exists in global pricing but not in the current adapter
-	ratio = GetModelRatioWithThreeLayers("claude-3-opus", nil, openaiAdaptor)
-	expectedRatio = 15 * billingratio.MilliTokensUsd // From global pricing (Anthropic)
-	require.Equal(t, expectedRatio, ratio, "Expected global pricing ratio")
-
-	// Test Layer 4: Final fallback
-	ratio = GetModelRatioWithThreeLayers("completely-unknown-model", nil, openaiAdaptor)
-	expectedRatio = 2.5 * billingratio.MilliTokensUsd // Final fallback
-	require.Equal(t, expectedRatio, ratio, "Expected fallback ratio")
-}
-
-// TestGetCompletionRatioWithThreeLayers verifies completion ratio fallback across layers.
-func TestGetCompletionRatioWithThreeLayers(t *testing.T) {
-	globalPricingManager = &GlobalPricingManager{
-		contributingAdapters: []int{apitype.OpenAI, apitype.Anthropic},
-	}
-	InitializeGlobalPricingManager(mockGetAdaptor)
-
-	openaiAdaptor := mockGetAdaptor(apitype.OpenAI)
-
-	ratio := GetCompletionRatioWithThreeLayers("gpt-4", nil, openaiAdaptor)
-	require.InDelta(t, 2.0, ratio, 0.0000001, "expected adapter completion ratio")
-
-	ratio = GetCompletionRatioWithThreeLayers("claude-3-opus", nil, openaiAdaptor)
-	require.InDelta(t, 5.0, ratio, 0.0000001, "expected global completion ratio")
+	require.InDelta(t, 2.0, ResolveCompletionRatioAt("gpt-4", nil, nil, provider, time.Now().UTC()), 1e-7)
+	require.InDelta(t, 5.0, ResolveCompletionRatioAt("claude-3-opus", nil, nil, provider, time.Now().UTC()), 1e-7)
 }
 
 func TestSetContributingAdapters(t *testing.T) {
@@ -248,19 +206,6 @@ func TestSetContributingAdapters(t *testing.T) {
 	require.NotContains(t, pricing, "claude-3-opus", "Expected claude-3-opus to NOT be in global pricing after removing Anthropic adapter")
 }
 
-func TestGetGlobalPricingStats(t *testing.T) {
-	// Setup
-	globalPricingManager = &GlobalPricingManager{
-		contributingAdapters: []int{apitype.OpenAI, apitype.Anthropic},
-	}
-	InitializeGlobalPricingManager(mockGetAdaptor)
-
-	modelCount, adapterCount := GetGlobalPricingStats()
-
-	require.Equal(t, 2, adapterCount)
-	require.NotZero(t, modelCount, "Expected some models in global pricing")
-}
-
 func TestReloadGlobalPricing(t *testing.T) {
 	// Setup
 	globalPricingManager = &GlobalPricingManager{
@@ -269,15 +214,15 @@ func TestReloadGlobalPricing(t *testing.T) {
 	InitializeGlobalPricingManager(mockGetAdaptor)
 
 	// Get initial stats
-	initialModelCount, _ := GetGlobalPricingStats()
+	initialModelCount := len(GetGlobalModelPricing())
+	require.NotZero(t, initialModelCount)
 
 	// Add more adapters and reload
 	SetContributingAdapters([]int{apitype.OpenAI, apitype.Anthropic})
 	ReloadGlobalPricing()
 
 	// Check that more models are now available
-	newModelCount, _ := GetGlobalPricingStats()
-	require.Greater(t, newModelCount, initialModelCount, "Expected more models after reload")
+	require.Greater(t, len(GetGlobalModelPricing()), initialModelCount, "Expected more models after reload")
 }
 
 func TestDefaultGlobalPricingAdapters(t *testing.T) {
@@ -318,7 +263,7 @@ func TestIsGlobalPricingInitialized(t *testing.T) {
 	// Test initialized state
 	InitializeGlobalPricingManager(mockGetAdaptor)
 	// Force initialization by accessing global pricing
-	GetGlobalModelRatio("test-model") // trigger init
+	GetGlobalModelConfig("test-model") // trigger init
 	require.True(t, IsGlobalPricingInitialized(), "Expected global pricing to be initialized")
 }
 

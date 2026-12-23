@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { isDurationOnlyTariff } from './duration-pricing';
 import type { EffectiveTariffSelection } from './effective-tariff';
 import type { ModelDisplayTariffData } from './ModelPricingModal';
 import { formatUsdForTokens, formatUsdRaw, type TrFn } from './pricing-format';
@@ -63,7 +64,7 @@ export function CurrentTariffNotice({ selection, tr }: { selection: EffectiveTar
 function inactivePriceEntries(tariff: ModelDisplayTariffData, tr: TrFn): InactivePriceEntry[] {
   const perMillion = tr('per_1m', 'per 1M tokens');
   const entries: InactivePriceEntry[] = [];
-  const tokenPriced = !tariff.per_call_pricing && !tariff.per_page_pricing;
+  const tokenPriced = !tariff.per_call_pricing && !tariff.per_page_pricing && !isDurationOnlyTariff(tariff);
   if (tokenPriced) {
     entries.push({ key: 'input', label: tr('input', 'Input'), value: formatUsdForTokens(tariff.input_price, tr), unit: perMillion });
     entries.push({ key: 'output', label: tr('output', 'Output'), value: formatUsdForTokens(tariff.output_price, tr), unit: perMillion });
@@ -89,6 +90,14 @@ function inactivePriceEntries(tariff: ModelDisplayTariffData, tr: TrFn): Inactiv
       key: 'cache_write_1h',
       label: tr('cache_write_1h', '1-hour Cache Write'),
       value: formatUsdForTokens(tariff.cache_write_1h_price, tr),
+      unit: perMillion,
+    });
+  }
+  if (tariff.cache_write_12h_price !== undefined && tariff.cache_write_12h_price > 0) {
+    entries.push({
+      key: 'cache_write_12h',
+      label: tr('cache_write_12h', '12-hour Cache Write'),
+      value: formatUsdForTokens(tariff.cache_write_12h_price, tr),
       unit: perMillion,
     });
   }
@@ -129,6 +138,22 @@ function inactivePriceEntries(tariff: ModelDisplayTariffData, tr: TrFn): Inactiv
       key: 'audio',
       label: tr('audio_pricing', 'Audio Pricing'),
       value: formatUsdRaw(tariff.audio_pricing.usd_per_second),
+      unit: tr('per_second', 'per second'),
+    });
+  }
+  if (tariff.audio_pricing?.paused_usd_per_second !== undefined && tariff.audio_pricing.paused_usd_per_second > 0) {
+    entries.push({
+      key: 'audio_paused',
+      label: tr('standby_rate', 'Standby Rate'),
+      value: formatUsdRaw(tariff.audio_pricing.paused_usd_per_second),
+      unit: tr('per_second', 'per second'),
+    });
+  }
+  if (tariff.audio_pricing?.video_input_usd_per_second !== undefined && tariff.audio_pricing.video_input_usd_per_second > 0) {
+    entries.push({
+      key: 'audio_video_input',
+      label: tr('video_input_surcharge', 'Video Input Surcharge'),
+      value: formatUsdRaw(tariff.audio_pricing.video_input_usd_per_second),
       unit: tr('per_second', 'per second'),
     });
   }

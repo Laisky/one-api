@@ -79,7 +79,8 @@ func TestVideoOutputTokenRatioIsNotGenerationPricing(t *testing.T) {
 	cfg := convertLocalVideo(&model.VideoPricingLocal{OutputTokenRatio: 1.5})
 	require.Equal(t, 1.5, cfg.OutputTokenRatio)
 	require.False(t, cfg.HasData(), "a realtime token ratio is not video-generation pricing")
-	require.Nil(t, GetVideoPricingWithThreeLayers("unknown-model", cfg, nil))
+	require.Equal(t, VideoTariff{}, ResolveVideoTariff("unknown-model",
+		map[string]model.ModelConfigLocal{"unknown-model": {Video: &model.VideoPricingLocal{OutputTokenRatio: 1.5}}}, nil, time.Now()))
 	require.Equal(t, 1.5, cfg.Clone().OutputTokenRatio)
 
 	base := &adaptor.VideoPricingConfig{PerSecondUsd: 0.1, OutputTokenRatio: 1.5}

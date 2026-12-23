@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"maps"
 	"strconv"
 	"strings"
 
@@ -181,6 +180,19 @@ func isReasoningEffortAllowedForModel(modelName, effort string) bool {
 	}
 }
 
+// statedReasoningEffort returns the effort that the caller asked for: the Chat member, or
+// else the one of a reasoning object, which a request in the Responses format carries.
+// Parameters: request is the Chat request. Returns: the effort, or nil when none is stated.
+func statedReasoningEffort(request *model.GeneralOpenAIRequest) *string {
+	if request.ReasoningEffort == nil && request.Reasoning != nil {
+		return request.Reasoning.Effort
+	}
+	return request.ReasoningEffort
+}
+
+// normalizeReasoningEffortForModel returns the effort that a model accepts. Parameters:
+// modelName is the model and effort the requested effort. Returns: the effort, or the
+// model's default when none is requested or the model does not accept it.
 func normalizeReasoningEffortForModel(modelName string, effort *string) *string {
 	defaultEffort := defaultReasoningEffortForModel(modelName)
 	if effort == nil {
@@ -209,67 +221,15 @@ func stringRef(value string) *string {
 	return &value
 }
 
+// ensureWebSearchTool adds the hosted web search tool to a request whose model or
+// options need it, unless the caller declared one in any documented spelling.
+// Parameters: request is changed in place.
 func ensureWebSearchTool(request *model.GeneralOpenAIRequest) {
 	for _, tool := range request.Tools {
-		if strings.EqualFold(tool.Type, "web_search") {
+		if _, ok := hostedSearchType(tool.Type); ok {
 			return
 		}
 	}
 
 	request.Tools = append(request.Tools, model.Tool{Type: "web_search"})
-}
-
-// normalizeClaudeToolChoice coerces Claude tool_choice payloads into the ChatCompletion
-// format that upstream OpenAI-compatible adapters expect (type=function with function name).
-func normalizeClaudeToolChoice(choice any) any {
-	switch src := choice.(type) {
-	case map[string]any:
-		cloned := make(map[string]any, len(src))
-		maps.Copy(cloned, src)
-
-		typeVal, _ := cloned["type"].(string)
-		switch strings.ToLower(typeVal) {
-		case "tool":
-			name, _ := cloned["name"].(string)
-			var fn map[string]any
-			if existing, ok := cloned["function"].(map[string]any); ok {
-				fn = cloneMap(existing)
-			} else {
-				fn = map[string]any{}
-			}
-			if name != "" && fn["name"] == nil {
-				fn["name"] = name
-			}
-			if len(fn) > 0 {
-				cloned["function"] = fn
-			}
-			cloned["type"] = "function"
-			delete(cloned, "name")
-		case "function":
-			if name, ok := cloned["name"].(string); ok && name != "" {
-				fn, _ := cloned["function"].(map[string]any)
-				if fn == nil {
-					fn = map[string]any{}
-				}
-				if fn["name"] == nil {
-					fn["name"] = name
-				}
-				cloned["function"] = fn
-				delete(cloned, "name")
-			}
-		}
-		return cloned
-	default:
-		return choice
-	}
-}
-
-// cloneMap returns a shallow copy of the provided map.
-func cloneMap(input map[string]any) map[string]any {
-	if input == nil {
-		return nil
-	}
-	cloned := make(map[string]any, len(input))
-	maps.Copy(cloned, input)
-	return cloned
 }

@@ -153,4 +153,12 @@ var specializedModelRatios = map[string]adaptor.ModelConfig{
 		OutputModalities: []string{"text"},
 		Description:      "Omni Moderation snapshot from 2024-09-26.",
 	},
+	// https://developers.openai.com/api/docs/guides/csam-classifier.md
+	"omni-moderation-csam-latest": {
+		Ratio:            0.0 * ratio.MilliTokensUsd,
+		CompletionRatio:  1.0,
+		InputModalities:  []string{"image"},
+		OutputModalities: []string{"text"},
+		Description:      "Omni Moderation CSAM classifier: free classification of one still image (up to 20 MB) per Moderations request; approved organizations only.",
+	},
 }

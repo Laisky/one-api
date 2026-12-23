@@ -1,10 +1,15 @@
 export type CacheWriteTokensMetadata = {
   ephemeral_5m?: number;
   ephemeral_1h?: number;
+  ephemeral_12h?: number;
 };
 
 export type LogMetadata = {
   cache_write_tokens?: CacheWriteTokensMetadata;
+  /** Processing tier whose price was charged; absent for standard processing. */
+  service_tier?: string;
+  /** Factor that processing tier, speed and location applied to the standard token prices; absent when it is 1. */
+  processing_multiplier?: number;
   user_api_format?: string;
   upstream_api_format?: string;
   upstream_endpoint?: string;

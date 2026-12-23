@@ -1,9 +1,12 @@
 package openai
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/openrouter"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -24,11 +27,8 @@ func (a *Adaptor) GetChannelName() string {
 	return channelName
 }
 
-// SetChannelType binds this adaptor instance to a channel type so the pricing
-// methods answer for that channel. It implements adaptor.ChannelTypeAware.
-//
-// Parameters:
-//   - channelType: the channel type from relay/channeltype.
+// SetChannelType implements adaptor.ChannelTypeAware: the pricing methods answer for
+// channelType, a relay/channeltype value.
 func (a *Adaptor) SetChannelType(channelType int) {
 	a.ChannelType = channelType
 }
@@ -40,27 +40,16 @@ func (a *Adaptor) UsesNativeOpenAIPricing() bool {
 	return a.ChannelType == 0 || a.ChannelType == channeltype.OpenAI
 }
 
-// pricingTable returns the pricing map for the channel this adaptor instance serves.
-//
-// This adaptor backs every entry in CompatibleChannels, not just OpenAI, so all
-// four pricing methods must key off a.ChannelType. Only channeltype.OpenAI
-// selects native OpenAI's first-party table with its dated schedules; an unset
-// ChannelType selects the shared catalog (see GetCompatibleChannelPricing). The
-// global fallback catalog never reads this table: see GetGlobalFallbackModelPricing.
-//
-// Return values:
-//   - map[string]adaptor.ModelConfig: the channel's audited pricing.
+// pricingTable returns the prices of the channel this adaptor instance serves, which is
+// not always OpenAI (see GetCompatibleChannelPricing).
 func (a *Adaptor) pricingTable() map[string]adaptor.ModelConfig {
 	return GetCompatibleChannelPricing(a.ChannelType)
 }
 
-// GetGlobalFallbackModelPricing returns the catalog this adaptor contributes to
-// the global fallback layer, implementing adaptor.GlobalPricingContributor. For
-// native OpenAI that is the shared tariff catalog, excluding unqualified tariffs and first-party
-// dated schedules (nativeModelRatios): a provider that prices an OpenAI model
-// only through the global layer has no evidence that OpenAI's own price
-// changes apply to it. A compatible channel type contributes its own table.
-// It takes no parameters and returns shared read-only catalog data.
+// GetGlobalFallbackModelPricing implements adaptor.GlobalPricingContributor. OpenAI
+// contributes its shared catalog without first-party schedules, because a provider priced
+// only through the global layer has no evidence that OpenAI's own price changes apply to
+// it. It returns shared read-only data.
 func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig {
 	if a.UsesNativeOpenAIPricing() {
 		return sharedModelRatios
@@ -68,20 +57,38 @@ func (a *Adaptor) GetGlobalFallbackModelPricing() map[string]adaptor.ModelConfig
 	return a.pricingTable()
 }
 
-// RequiresOperatorTariff marks the Astra 6.3 launch ID as operator-priced
-// on generic compatible channels. Keep legacy compatible model pricing
-// unchanged and let dedicated adaptors enforce their own tariff policies.
+// RequiresOperatorTariff reports whether only an operator price can bill a model on this
+// channel: a launch model missing from the shared catalog this channel type inherits,
+// which would otherwise bill the generic default ratio, or a model router such as "auto",
+// which has no price anywhere. Parameters: modelName is the requested or mapped model ID.
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
-	return channeltype.IsOpenAICompatible(a.ChannelType) && normalizedModelName(modelName) == gpt63Astra
+	return adaptor.UnpricedModelRouter(a, modelName) ||
+		(isSharedCatalogOperatorTariffModel(modelName) && inheritsSharedCatalog(a.ChannelType))
 }
 
-// ValidateRequestPricing admits a generic compatible Astra deployment only
-// after the mapped model has a complete operator price in this channel.
+// IsModelRouter reports whether modelName is an Ark inference endpoint, which its owner
+// can point at any model or at Ark's routing between models. Parameters: modelName is the
+// mapped model ID. Returns: true for "ep-..." on a Doubao channel.
+func (a *Adaptor) IsModelRouter(modelName string) bool {
+	return a.ChannelType == channeltype.Doubao && strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelName)), "ep-")
+}
+
+// ValidateRequestPricing admits a model that only an operator can price (see
+// RequiresOperatorTariff) after the mapped model has a complete operator price in this
+// channel. Parameters: c is the request context and m the dispatch metadata. Returns: nil
+// when the request is billable, otherwise an error naming the missing price.
 func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
-	if !channeltype.IsOpenAICompatible(a.ChannelType) {
-		return nil
-	}
 	return pricing.ValidateOperatorTariff(c, m, a)
+}
+
+// TariffModelName implements adaptor.TariffNamePolicy for the channel this adaptor
+// serves. Parameters: modelName is the mapped model. Returns: the listed name of an
+// OpenRouter model whose name has routing variants, and modelName otherwise.
+func (a *Adaptor) TariffModelName(modelName string) string {
+	if a.ChannelType == channeltype.OpenRouter {
+		return openrouter.TariffModelName(modelName)
+	}
+	return modelName
 }
 
 // GetDefaultModelPricing returns the pricing map for this adaptor's channel type.
@@ -90,14 +97,14 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 }
 
 func (a *Adaptor) GetModelRatio(modelName string) float64 {
-	if price, exists := a.pricingTable()[modelName]; exists {
+	if price, exists := a.pricingTable()[a.TariffModelName(modelName)]; exists {
 		return price.Ratio
 	}
 	return a.DefaultPricingMethods.GetModelRatio(modelName)
 }
 
 func (a *Adaptor) GetCompletionRatio(modelName string) float64 {
-	if price, exists := a.pricingTable()[modelName]; exists {
+	if price, exists := a.pricingTable()[a.TariffModelName(modelName)]; exists {
 		return price.CompletionRatio
 	}
 	return a.DefaultPricingMethods.GetCompletionRatio(modelName)

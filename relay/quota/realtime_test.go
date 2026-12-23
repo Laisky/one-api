@@ -163,7 +163,8 @@ func TestRealtimeReceiptChannelOverrides(t *testing.T) {
 }
 
 // TestRealtimeReceiptRoundingAndUnknownUsage ensures no per-event minimum charge,
-// no guessed model fallback, and no silent "complete" result for bad evidence.
+// that a model without a price is charged and labeled, and no silent "complete" result
+// for bad evidence.
 func TestRealtimeReceiptRoundingAndUnknownUsage(t *testing.T) {
 	t.Parallel()
 	one := realtime.Record{Tokens: realtime.Tokens{Input: 1, Text: 1, CachedText: 1}}
@@ -173,7 +174,7 @@ func TestRealtimeReceiptRoundingAndUnknownUsage(t *testing.T) {
 	require.Equal(t, []string{"missing final usage"}, quota.Compute(input).BillingIssues)
 	unknown := receiptInput("gpt-realtime", realtime.Record{Model: "unknown-asr", Tokens: realtime.Tokens{Input: 1, Audio: 1}})
 	result := quota.Compute(unknown)
-	require.Zero(t, result.TotalQuota)
+	require.EqualValues(t, 16, result.TotalQuota, "one audio token at the conversation model's rate")
 	require.NotEmpty(t, result.BillingIssues)
 	bad := receiptInput("gpt-realtime", realtime.Record{Tokens: realtime.Tokens{Input: 1, Audio: 2}})
 	require.NotEmpty(t, quota.Compute(bad).BillingIssues)

@@ -2,10 +2,11 @@ package openai
 
 import (
 	"encoding/json"
+	"testing"
+
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/model"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 // TestLegacyExclusiveBoundsTranslation adapts valid Draft 4 pairs without converting booleans into numeric one.

@@ -20,6 +20,8 @@ func TestImplicitPromptCacheWrites(t *testing.T) {
 		"openai/gpt-6-astra", "openai/gpt-6.1-terra-pro",
 		"~openai/gpt-astra-latest", "~openai/gpt-sol-latest",
 		"~openai/gpt-terra-latest", "~openai/gpt-luna-latest",
+		// A routing variant keeps the price and the cache of its model.
+		"openai/gpt-6.2-astra:online", "openai/gpt-5.6-sol:nitro:online",
 	} {
 		require.True(t, openrouter.ImplicitPromptCacheWrites(name), name)
 	}

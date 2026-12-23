@@ -286,7 +286,12 @@ func TestDeepSeekToolReceiptWebSocketAdmission(t *testing.T) {
 				require.Equal(t, charge, token.UsedQuota)
 			} else {
 				require.Nil(t, apiErr)
-				require.Equal(t, []string{frame}, forwarded, "accepted local/client/native payload remains byte-exact")
+				sent := frame
+				if tc.host == "api.openai.com" {
+					// OpenAI is told the processing tier; every client byte is kept.
+					sent = `{"service_tier":"default",` + strings.TrimPrefix(frame, "{")
+				}
+				require.Equal(t, []string{sent}, forwarded, "accepted local/client/native payload remains byte-exact")
 				expected := int64(15) + toolFloor
 				if tc.host == "api.deepseek.com" && (tc.tool == `{"type":"web_search"}` || tc.tool == `{"type":"web_fetch"}`) && tc.price != nil && tc.price.QuotaPerCall > 0 {
 					require.GreaterOrEqual(t, toolFloor, int64(170), "positive-price native tool must not be free")

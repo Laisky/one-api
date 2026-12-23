@@ -183,7 +183,7 @@ func TestResponseWSPromptCacheKeyEndToEnd(t *testing.T) {
 		lg, _ := observedPromptCacheKeyLogger(t)
 		gmw.SetLogger(c, lg)
 		meta := &rmeta.Meta{Mode: relaymode.ResponseAPI, ChannelType: channeltype.OpenAI, BaseURL: upstream.URL, APIKey: "fixture", OriginModelName: "gpt-4o-mini", ActualModelName: "gpt-4o-mini", UserId: 41, TokenId: 2, ChannelId: 3}
-		_, _, _ = ResponseAPIWebSocketHandler(c, meta)
+		_, _, _ = ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
 		done <- struct{}{}
 	})
 	proxy := httptest.NewServer(router)

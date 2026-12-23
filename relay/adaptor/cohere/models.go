@@ -19,9 +19,6 @@ var (
 	// cohereChatFeatures advertises the capability set for current Command Cohere chat models.
 	// Tools, JSON mode and structured outputs are all documented as supported.
 	cohereChatFeatures = []string{"tools", "json_mode", "structured_outputs"}
-	// cohereChatFeaturesWithSearch is the capability set for current flagship Cohere chat
-	// models that additionally expose connector-based web search (Command A, Command R+).
-	cohereChatFeaturesWithSearch = []string{"tools", "json_mode", "structured_outputs", "web_search"}
 	// cohereChatFeaturesNoStructured advertises the capability set for Command R7B (smaller model
 	// without published structured-outputs support) and the legacy generation-only Command models.
 	cohereChatFeaturesNoStructured = []string{"tools", "json_mode"}
@@ -111,7 +108,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		Ratio: 2.5 * ratio.MilliTokensUsd, CompletionRatio: 4,
 		ContextLength: 256000, MaxOutputTokens: 8192,
 		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: cohereChatFeaturesWithSearch, SupportedSamplingParameters: cohereSamplingParams,
+		SupportedFeatures: cohereChatFeatures, SupportedSamplingParameters: cohereSamplingParams,
 		Quantization:  "bf16",
 		HuggingFaceID: "CohereLabs/c4ai-command-a-03-2025",
 		Description:   "Cohere Command A (March 2025) flagship 111B model excelling at tool use, agents and RAG.",
@@ -168,26 +165,12 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		HuggingFaceID: "CohereLabs/command-a-vision-07-2025",
 		Description:   "Command A Vision (July 2025), Cohere's image-understanding model with 128K context; tool use is not supported. Public API access is free until rate limits for both trial and production keys. Dedicated Model Vault or negotiated production deployment prices must be configured separately; this is not unlimited free production hosting.",
 	},
-	"command-internet": {
-		Ratio: 1 * ratio.MilliTokensUsd, CompletionRatio: 2, // $1/$2 per 1M tokens
-		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: append([]string{"web_search"}, cohereLegacyFeatures...), SupportedSamplingParameters: cohereSamplingParams,
-		Description: "Legacy Cohere Command with internet grounding enabled.",
-	},
 	"command-light": {
 		Ratio: 0.3 * ratio.MilliTokensUsd, CompletionRatio: 2, // $0.3/$0.6 per 1M tokens
 		ContextLength: 4096, MaxOutputTokens: 4096,
 		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
 		SupportedFeatures: cohereLegacyFeatures, SupportedSamplingParameters: cohereSamplingParams,
 		Description: "Legacy Cohere Command Light faster variant (deprecated 2025-09-15).",
-	},
-	"command-light-internet": {
-		Ratio: 0.3 * ratio.MilliTokensUsd, CompletionRatio: 2, // $0.3/$0.6 per 1M tokens
-		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: append([]string{"web_search"}, cohereLegacyFeatures...), SupportedSamplingParameters: cohereSamplingParams,
-		Description: "Legacy Cohere Command Light with internet grounding enabled.",
 	},
 	"command-light-nightly": {
 		Ratio: 0.3 * ratio.MilliTokensUsd, CompletionRatio: 2, // $0.3/$0.6 per 1M tokens
@@ -196,26 +179,12 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedFeatures: cohereLegacyFeatures, SupportedSamplingParameters: cohereSamplingParams,
 		Description: "Nightly build of the legacy Cohere Command Light model (deprecated 2025-09-15).",
 	},
-	"command-light-nightly-internet": {
-		Ratio: 0.3 * ratio.MilliTokensUsd, CompletionRatio: 2, // $0.3/$0.6 per 1M tokens
-		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: append([]string{"web_search"}, cohereLegacyFeatures...), SupportedSamplingParameters: cohereSamplingParams,
-		Description: "Legacy nightly Cohere Command Light with internet grounding enabled.",
-	},
 	"command-nightly": {
 		Ratio: 1 * ratio.MilliTokensUsd, CompletionRatio: 2, // $1/$2 per 1M tokens
 		ContextLength: 4096, MaxOutputTokens: 4096,
 		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
 		SupportedFeatures: cohereLegacyFeatures, SupportedSamplingParameters: cohereSamplingParams,
 		Description: "Nightly build of the legacy Cohere Command model (deprecated 2025-09-15).",
-	},
-	"command-nightly-internet": {
-		Ratio: 1 * ratio.MilliTokensUsd, CompletionRatio: 2, // $1/$2 per 1M tokens
-		ContextLength: 4096, MaxOutputTokens: 4096,
-		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: append([]string{"web_search"}, cohereLegacyFeatures...), SupportedSamplingParameters: cohereSamplingParams,
-		Description: "Legacy nightly Cohere Command with internet grounding enabled.",
 	},
 	"command-r": {
 		Ratio: 0.5 * ratio.MilliTokensUsd, CompletionRatio: 3, // $0.5/$1.5 per 1M tokens
@@ -234,15 +203,6 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		SupportedFeatures: cohereChatFeatures, SupportedSamplingParameters: cohereSamplingParams,
 		Description: "Cohere Command R (August 2024 refresh) for RAG, code and agent workflows.",
 	},
-	"command-r-internet": {
-		Ratio: 0.5 * ratio.MilliTokensUsd, CompletionRatio: 3, // $0.5/$1.5 per 1M tokens
-		ContextLength: 128000, MaxOutputTokens: 4096,
-		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: append([]string{"web_search"}, cohereChatFeatures...), SupportedSamplingParameters: cohereSamplingParams,
-		Quantization:  "bf16",
-		HuggingFaceID: "CohereLabs/c4ai-command-r-v01",
-		Description:   "Cohere Command R with internet grounding enabled.",
-	},
 	"command-r-plus": {
 		Ratio: 3 * ratio.MilliTokensUsd, CompletionRatio: 5, // $3/$15 per 1M tokens
 		ContextLength: 128000, MaxOutputTokens: 4096,
@@ -256,16 +216,8 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		Ratio: 2.5 * ratio.MilliTokensUsd, CompletionRatio: 4,
 		ContextLength: 128000, MaxOutputTokens: 4096,
 		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: cohereChatFeaturesWithSearch, SupportedSamplingParameters: cohereSamplingParams,
+		SupportedFeatures: cohereChatFeatures, SupportedSamplingParameters: cohereSamplingParams,
 		Description: "Cohere Command R+ (August 2024 refresh) flagship RAG and tool-use model.",
-	},
-	"command-r-plus-internet": {
-		Ratio: 3 * ratio.MilliTokensUsd, CompletionRatio: 5, // $3/$15 per 1M tokens
-		ContextLength: 128000, MaxOutputTokens: 4096,
-		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
-		SupportedFeatures: append([]string{"web_search"}, cohereChatFeatures...), SupportedSamplingParameters: cohereSamplingParams,
-		HuggingFaceID: "CohereLabs/c4ai-command-r-plus",
-		Description:   "Cohere Command R+ with internet grounding enabled.",
 	},
 	"command-r7b-12-2024": {
 		// $0.0375 input / $0.15 output per 1M tokens.
@@ -361,15 +313,17 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		Ratio: 0, CompletionRatio: 1,
 		ContextLength: 256000, MaxOutputTokens: 64000,
 		InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
 		SupportedSamplingParameters: []string{"temperature", "top_p", "max_tokens"},
-		Description:                 "North Mini Code 1.0, Cohere's 30B/3B-active coding model. Public API access is free until rate limits for trial and production keys; dedicated Model Vault production pricing must be configured separately. This adaptor currently supports basic text chat, not the model's native tool/reasoning controls. Historical gateway spelling retained for administrator mappings; the published API ID is north-mini-code-1.0.",
+		Description:                 "North Mini Code 1.0, Cohere's 30B/3B-active coding model. Public API access is free until rate limits for trial and production keys; dedicated Model Vault production pricing must be configured separately. Historical gateway spelling retained for administrator mappings; the published API ID is north-mini-code-1.0.",
 	},
 	"north-mini-code-1.0": {
 		Ratio: 0, CompletionRatio: 1,
 		ContextLength: 256000, MaxOutputTokens: 64000,
 		InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
 		SupportedSamplingParameters: []string{"temperature", "top_p", "max_tokens"},
-		Description:                 "North Mini Code 1.0, Cohere's 30B/3B-active coding model. Public API access is free until rate limits for trial and production keys; dedicated Model Vault production pricing must be configured separately. This adaptor currently supports basic text chat, not the model's native tool/reasoning controls.",
+		Description:                 "North Mini Code 1.0, Cohere's 30B/3B-active coding model. Public API access is free until rate limits for trial and production keys; dedicated Model Vault production pricing must be configured separately.",
 	},
 	"north-small-translate-1-0": {
 		Ratio: 0, CompletionRatio: 1,

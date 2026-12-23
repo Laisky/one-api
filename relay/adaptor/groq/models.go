@@ -378,8 +378,15 @@ var ModelList = []string{
 	"qwen/qwen3.8-27b",
 }
 
-// GroqToolingDefaults preserves the empty tool-tariff configuration rather
-// than inventing per-call prices. Compound systems were decommissioned on
-// 2026-09-21; this value does not advertise their availability.
-// Source: https://console.groq.com/docs/deprecations
-var GroqToolingDefaults = adaptor.ChannelToolConfig{}
+// GroqToolingDefaults holds the prices of the built-in tools of the GPT OSS models.
+// Groq charges code execution by the hour, so its entry is the price of one second.
+// Compound systems were decommissioned on 2026-09-21
+// (https://console.groq.com/docs/deprecations). Prices: https://groq.com/pricing,
+// as archived on 2026-08-04.
+var GroqToolingDefaults = adaptor.ChannelToolConfig{
+	Pricing: map[string]adaptor.ToolPricingConfig{
+		"browser_search":          {UsdPerCall: 0.005},       // Basic Search, $5 per 1K requests
+		"browser_search_open":     {UsdPerCall: 0.001},       // Visit Website, $1 per 1K requests
+		"code_interpreter_second": {UsdPerCall: 0.18 / 3600}, // Code Execution, $0.18 per hour
+	},
+}

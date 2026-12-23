@@ -74,7 +74,7 @@ func TestProtocolAuditAudioHTTP(t *testing.T) {
 		{name: "insufficient", actual: "voxtral-mini-tts-2603", text: "hello", channel: channeltype.Mistral, status: 200, group: 1, low: true},
 		{name: "refused", actual: "voxtral-mini-tts-2603", text: "hello", channel: channeltype.Mistral, status: 403, group: 1},
 		{name: "limited", actual: "voxtral-mini-tts-2603", text: "hello", channel: channeltype.Mistral, status: 429, group: 1},
-		{name: "overloaded", actual: "voxtral-mini-tts-2603", text: "hello", channel: channeltype.Mistral, status: 503, group: 1},
+		{name: "overloaded", actual: "voxtral-mini-tts-2603", text: "hello", channel: channeltype.Mistral, status: 503, charge: 40, group: 1},
 		{name: "write_failure", actual: "voxtral-mini-tts-2603", text: "hello", channel: channeltype.Mistral, status: 200, charge: 40, group: 1, writeFail: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,6 +128,10 @@ func TestProtocolAuditAudioHTTP(t *testing.T) {
 				c.Writer = xaiDisconnectedWriter{ResponseWriter: c.Writer}
 			}
 			apiErr := RelayAudioHelper(c, relaymode.AudioSpeech)
+			drainCriticalTasks(t)
+			// The relay publishes the hold of a request that no channel completed: an
+			// overloaded provider may have worked, a client error is a refusal.
+			SettleTerminalRetainedReservation(c)
 			drainCriticalTasks(t)
 			require.Equal(t, balance-tc.charge, reloadUserQuota(t))
 			var token model.Token

@@ -24,7 +24,7 @@ func TestReviewResponseDiagnosticsRedactUpstreamURL(t *testing.T) {
 	require.NoError(t, err)
 	resp := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Request: &http.Request{Method: http.MethodPost, URL: u}}
 	logUpstreamResponseFromBytes(lg, resp, []byte("fixture-private-body"), "test")
-	capture := newLoggingReadCloser(io.NopCloser(strings.NewReader("fixture-private-body")), 100)
+	capture := &countedBody{ReadCloser: io.NopCloser(strings.NewReader("fixture-private-body"))}
 	_, err = io.ReadAll(capture)
 	require.NoError(t, err)
 	logUpstreamResponseFromCapture(lg, resp, capture, "test")

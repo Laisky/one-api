@@ -85,7 +85,9 @@ Duration receipts preserve fractional seconds. The independent duration pricing
 resolver also recognizes the catalog's `gpt-realtime-whisper` $0.017/minute; that
 unit test is not a claim that its dedicated live transcription transport is
 implemented. `gpt-realtime-translate` is a separate $0.034/minute product, not a
-conversation response-token price.
+conversation response-token price. (Update 2026-12-22: both transports are now
+implemented and metered; see "Models priced per second of audio" and
+`GET /v1/realtime/translations` in `docs/manuals/api_references.md`.)
 
 ## Defects addressed
 
@@ -150,15 +152,27 @@ was performed.
 `metadata.realtime_usage` retains numeric receipts and model names, not audio,
 transcripts, API keys or ephemeral secrets. `realtime_billing_complete=false` and
 `realtime_billing_issues` identify missing, ambiguous, malformed or unpriceable
-receipts. Valid observed receipts are charged; unpriceable receipts are not guessed
-at the generic model fallback. Operators must reconcile such sessions; the metadata
-flag is not an automatic provider-invoice reconciliation job.
+receipts. The metadata flag is not an automatic provider-invoice reconciliation job.
 
-Input/output overhead not assigned to a media modality is treated as text.
-A mixed-modality cached count without its split is ambiguous and is flagged rather
-than discounting arbitrary audio/image tokens. Pending server responses/ASR at
+Usage that cannot be priced exactly is charged at the highest amount it can mean, never
+at zero, and the log names the reason:
+
+- Input or output tokens without a modality cost the dearest rate of that direction, and
+  a mixed-modality cached count without its split is assigned to the modalities where the
+  cache saves least (`realtime_pricing_upper_bound`).
+- A modality without a configured price costs the dearest rate it can have
+  (`billing_estimate_reason: unpriced_modality_at_dearest_rate:<modalities>`).
+- The receipt of a model without a price, such as a new input transcription model, costs
+  what the conversation model charges for the same usage; a second counts as ten audio
+  input tokens (`billing_estimate_reason: unpriced_model_at_session_rates`).
+
+Pending server responses/ASR at
 connection close are flagged. Usage never delivered to the proxy cannot be recovered;
 a disconnect before the first server acknowledgement is not fully observable.
+(Update 2026-12-22: a requested response without an acknowledgement is now charged one
+labelled estimate, unless the provider refused it or closed the session with a close
+frame, and Zhipu sessions follow the same rule; see "Realtime API (WebSocket)" in
+`docs/manuals/api_references.md`.)
 Durable crash recovery and mid-session quota enforcement are not added here. The
 existing two-minute reservation does not cap a long-running session's total spend.
 
@@ -168,7 +182,11 @@ Neither a session-creation response nor client-reported totals prove its final
 usage. Properly billing that route needs authoritative server-side observation or
 provider reconciliation; charging an invented flat fee would not fix it. Dedicated
 live transcription/translation protocols must receive their own transport and
-usage-contract tests before being claimed as covered.
+usage-contract tests before being claimed as covered. (Update 2026-12-22: the
+WebSocket transports have them: `router/e2e_realtime_whisper_test.go` and
+`router/e2e_realtime_translation_test.go`. WebRTC translation stays refused.
+WebRTC and SIP calls of conversations and transcriptions are metered through the
+provider's server-side connection at `/v1/realtime/calls`; ephemeral keys stay refused.)
 
 ## Primary sources
 

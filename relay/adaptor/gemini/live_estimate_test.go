@@ -160,13 +160,13 @@ func TestEstimateLiveContentSchemaPlacedMedia(t *testing.T) {
 func TestEstimateLiveServerOutput(t *testing.T) {
 	t.Parallel()
 	second := base64.StdEncoding.EncodeToString(make([]byte, 48000)) // 1 s at 24 kHz
-	audio := estimateLiveServerOutput([]byte(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"` + second + `"}},{"text":"abc"}]},"outputTranscription":{"text":"hello"}}}`))
+	audio := liveServerOutput([]byte(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"`+second+`"}},{"text":"abc"}]},"outputTranscription":{"text":"hello"}}}`), false)
 	require.GreaterOrEqual(t, audio.OutputAudio, int64(liveAudioTokensPerSecond))
 	require.LessOrEqual(t, audio.OutputAudio, int64(liveAudioTokensPerSecond+1))
 	require.EqualValues(t, 8, audio.OutputText)
-	call := estimateLiveServerOutput([]byte(`{"toolCall":{"functionCalls":[{"id":"1","name":"f","args":{}}]}}`))
+	call := liveServerOutput([]byte(`{"toolCall":{"functionCalls":[{"id":"1","name":"f","args":{}}]}}`), false)
 	require.Positive(t, call.OutputText)
-	require.True(t, estimateLiveServerOutput([]byte(`{"setupComplete":{}}`)).IsZero())
+	require.True(t, liveServerOutput([]byte(`{"setupComplete":{}}`), false).IsZero())
 }
 
 // TestLiveTurnOutputAllowance verifies the provider-enforced output cap is used

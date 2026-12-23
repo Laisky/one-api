@@ -12,6 +12,7 @@ import (
 
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
@@ -238,7 +239,7 @@ func TestStructuredOutputClaudeVariants(t *testing.T) {
 			_, ok = props["topic"].(map[string]any)
 			require.True(t, ok)
 
-			converted := convertClaudeToolsToOpenAI(parsed.Tools)
+			converted := openai_compatible.ConvertClaudeToolsToChat(parsed.Tools)
 			require.Len(t, converted, 1)
 			require.NotNil(t, converted[0].Function)
 			parameters, ok := converted[0].Function.Parameters.(map[string]any)

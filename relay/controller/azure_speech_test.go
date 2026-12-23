@@ -58,7 +58,7 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 		{name: "missing price amount", model: "azure-speech-openai", format: "wav", code: 503, balance: 1000, zeroPrice: true},
 		{name: "missing tariff", model: "azure-speech-openai", format: "wav", code: 503, balance: 1000, missingPrice: true},
 		{name: "upstream key rejection refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 401, status: 401, balance: 1000},
-		{name: "upstream unavailable refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 503, status: 503, balance: 1000},
+		{name: "upstream unavailable keeps the reservation", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 503, status: 503, balance: 1000, wantCharge: 25},
 		{name: "upstream limit refunds", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 429, status: 429, balance: 1000},
 		{name: "redirect is not followed", model: "azure-speech-openai", format: "wav", wantVoice: "en-US-AlloyMultilingualNeural", code: 502, status: 307, balance: 1000, redirect: true},
 		{name: "unsupported voice", model: "azure-speech-openai", format: "wav", extra: ",\"speed\":1.25", code: 400, balance: 1000},
@@ -124,6 +124,8 @@ func TestAzureSpeechMigrationHTTP(t *testing.T) {
 				c.Writer = xaiDisconnectedWriter{ResponseWriter: c.Writer}
 			}
 			err := RelayAudioHelper(c, relaymode.AudioSpeech)
+			drainCriticalTasks(t)
+			SettleTerminalRetainedReservation(c)
 			drainCriticalTasks(t)
 			if tc.code == 0 {
 				require.Nil(t, err)

@@ -346,7 +346,7 @@ func TestRelayRetry_5xxStrictPriorityOrder(t *testing.T) {
 	}
 }
 
-// TestSelectRetryChannel_WalksTiersAfterExclusion drives selectRetryChannel the
+// TestSelectRetryChannel_WalksTiersAfterExclusion drives selectCapacityRetryChannel the
 // way the retry loop does — mark each returned channel failed, select again —
 // and pins the resulting walk on both routing paths. It also pins that running
 // out of candidates yields an error the loop classifies as expected exhaustion
@@ -404,7 +404,7 @@ func TestSelectRetryChannel_WalksTiersAfterExclusion(t *testing.T) {
 				failed := map[int]bool{tc.initial: true}
 				var walk []int
 				for range len(tc.channels) + 1 {
-					channel, err := selectRetryChannel(context.Background(), retryOrderGroup, retryOrderModel, failed, retrySelectStrictPriority)
+					channel, err := selectCapacityRetryChannel(context.Background(), retryOrderGroup, retryOrderModel, failed, retrySelectStrictPriority, dbmodel.NoCapacityFloor)
 					if err != nil {
 						require.True(t, isExpectedChannelSelectionExhaustedError(err),
 							"exhaustion must stay classified as expected: %+v", err)

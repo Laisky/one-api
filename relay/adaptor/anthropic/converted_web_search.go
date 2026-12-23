@@ -1,7 +1,9 @@
 package anthropic
 
 import (
+	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -20,8 +22,8 @@ const (
 	// Google-managed Vertex AI and Azure-hosted Microsoft Foundry deployments.
 	WebSearchToolTypeBasic = "web_search_20250305"
 	// WebSearchToolTypeDynamic adds dynamic filtering (search results filtered by
-	// provider-run code before they reach the context window). Anthropic documents
-	// it for Claude 4.6 and later models on the first-party Claude API.
+	// provider-run code before they reach the context window). Only a caller that
+	// names it gets it; see ConvertedWebSearchToolType.
 	WebSearchToolTypeDynamic = "web_search_20260209"
 	// webSearchToolName is the fixed tool name every web search version requires.
 	webSearchToolName = "web_search"
@@ -38,29 +40,15 @@ const maxConvertedWebSearchFieldBytes = 256
 // declaration whose options have no faithful Claude server-tool equivalent.
 var ErrConvertedWebSearchNotRepresentable = errors.New("web search options cannot be represented on Claude")
 
-// webSearchDynamicFilteringPrefixes lists the Claude model families Anthropic
-// documents for web_search_20260209 dynamic filtering ("Claude 4.6 and later
-// models and Claude Mythos Preview"). Earlier models need the basic version:
-// without programmatic tool calling the dynamic version is rejected with 400.
-// Source (verified 2026-11-05):
-// https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
-var webSearchDynamicFilteringPrefixes = []string{
-	"claude-opus-4-6",
-	"claude-sonnet-4-6",
-	"claude-opus-4-7",
-	"claude-opus-4-8",
-	"claude-opus-5",
-	"claude-sonnet-5",
-	"claude-haiku-5-5",
-	"claude-fable-5",
-	"claude-mythos-5",
-}
-
 // MarshalJSON encodes caller-defined tools exactly as before and encodes
 // server tools (non-empty Type) without the input_schema that Anthropic rejects
-// on provider-executed tools. Parameters: t is the tool. Returns: its JSON or a
-// wrapped encoding error.
+// on provider-executed tools. A typed tool the caller declared keeps its own
+// declaration. Parameters: t is the tool. Returns: its JSON or a wrapped
+// encoding error.
 func (t Tool) MarshalJSON() ([]byte, error) {
+	if len(t.definition) > 0 {
+		return t.definition, nil
+	}
 	if strings.TrimSpace(t.Type) == "" {
 		type customTool Tool
 		data, err := json.Marshal(customTool(t))
@@ -73,61 +61,40 @@ func (t Tool) MarshalJSON() ([]byte, error) {
 		AllowedDomains []string               `json:"allowed_domains,omitempty"`
 		BlockedDomains []string               `json:"blocked_domains,omitempty"`
 		UserLocation   *WebSearchUserLocation `json:"user_location,omitempty"`
-	}{t.Type, t.Name, t.MaxUses, t.AllowedDomains, t.BlockedDomains, t.UserLocation}
+		CacheControl   json.RawMessage        `json:"cache_control,omitempty"`
+		Callers        json.RawMessage        `json:"allowed_callers,omitempty"`
+		Inclusion      json.RawMessage        `json:"response_inclusion,omitempty"`
+	}{t.Type, t.Name, t.MaxUses, t.AllowedDomains, t.BlockedDomains, t.UserLocation, t.CacheControl, t.AllowedCallers, t.ResponseInclusion}
 	data, err := json.Marshal(wire)
 	return data, errors.Wrap(err, "encode Claude server tool")
 }
 
-// ConvertedWebSearchToolType returns the Claude web search tool version a
-// converted (Chat-shaped) request may declare on the platform described by
-// info, or "" when that platform cannot run Claude server-side web search or
-// the gateway cannot meter it from the converted response. Parameters: info is
-// the request metadata with the mapped model. Returns: a WebSearchToolType*
-// constant or "".
+// ConvertedWebSearchToolType returns the version of Claude's web search tool for a
+// converted Chat or Responses search on the platform described by info. Parameters: info
+// is the request metadata with the mapped model, and declared the tool type the caller
+// wrote. Returns: the version, or "" when the platform cannot run Claude's server-side web
+// search or the gateway cannot meter it from the converted response.
 //
-// First-party Anthropic channels use dynamic filtering where the model supports
-// it. Azure Foundry and Vertex AI use the basic version, the only one available
-// on Azure-hosted and Google-managed deployments. Bedrock (AwsClaude) offers no
-// Claude web search and its receipt parser has no server-tool counters, and
-// ClaudeCompatible upstreams have no documented server-tool contract, so both
-// keep the historical drop.
-func ConvertedWebSearchToolType(info *meta.Meta) string {
+// A version that the caller names is kept. Every other search is the basic one: OpenAI
+// promises url_citation annotations, and Claude attaches citations to its answer only when
+// it reads the results itself. With dynamic filtering a program reads them, and live
+// answers (Haiku 5.5, 2026-12-22) had no citation at all, at about the same token count.
+//
+// Bedrock (AwsClaude) offers no Claude web search and its receipt parser has no server-tool
+// counters, and ClaudeCompatible upstreams have no documented server-tool contract, so
+// neither gets a search.
+func ConvertedWebSearchToolType(info *meta.Meta, declared string) string {
 	if info == nil {
 		return ""
 	}
-	switch info.ChannelType {
-	case channeltype.Anthropic:
-		if SupportsWebSearchDynamicFiltering(info.ActualModelName) {
-			return WebSearchToolTypeDynamic
-		}
-		return WebSearchToolTypeBasic
-	case channeltype.Azure:
-		if info.AzureTargetsAnthropic() {
-			return WebSearchToolTypeBasic
-		}
-	case channeltype.VertextAI:
-		if meta.IsClaudeModelName(info.ActualModelName) {
-			return WebSearchToolTypeBasic
-		}
+	switch {
+	case info.ChannelType == channeltype.Anthropic:
+	case info.ChannelType == channeltype.Azure && info.AzureTargetsAnthropic():
+	case info.ChannelType == channeltype.VertextAI && meta.IsClaudeModelName(info.ActualModelName):
+	default:
+		return ""
 	}
-	return ""
-}
-
-// SupportsWebSearchDynamicFiltering reports whether modelName belongs to a
-// Claude family documented for web_search_20260209. Parameters: modelName is
-// the upstream model identifier. Returns: true for Claude 4.6+ and Mythos
-// Preview models, false otherwise (including unknown aliases).
-func SupportsWebSearchDynamicFiltering(modelName string) bool {
-	name := strings.ToLower(strings.TrimSpace(modelName))
-	if name == "claude-mythos-preview" || strings.HasPrefix(name, "claude-mythos-preview-") {
-		return true
-	}
-	for _, prefix := range webSearchDynamicFilteringPrefixes {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return false
+	return cmp.Or(openai.ClaudeWebSearchVersion(declared), WebSearchToolTypeBasic)
 }
 
 // ConvertedWebSearchMaxUses is the max_uses the gateway sets on a converted
@@ -136,25 +103,30 @@ const ConvertedWebSearchMaxUses = 10
 
 // ConvertedWebSearchToolFromResponses maps one Responses web_search declaration
 // onto a Claude server-side web search tool. Parameters: tool is the admitted
-// Responses declaration and toolType a WebSearchToolType* constant. Returns:
+// Responses declaration and toolType a version of Claude's tool. Returns:
 // the Claude tool, or an error wrapping ErrConvertedWebSearchNotRepresentable
 // when the options are invalid, unbounded or contradictory. search_context_size,
 // search_content_types and external_web_access have no Claude equivalent and
 // are not forwarded.
 func ConvertedWebSearchToolFromResponses(tool openai.ResponseAPITool, toolType string) (*Tool, error) {
-	if toolType != WebSearchToolTypeBasic && toolType != WebSearchToolTypeDynamic {
+	if openai.ClaudeWebSearchVersion(toolType) != toolType || toolType == "" {
 		return nil, errors.Wrapf(ErrConvertedWebSearchNotRepresentable, "unsupported Claude web search version %q", toolType)
 	}
 	// Bound the searches to the allowance the gateway reserves for them, so the
 	// pre-consumed hold is an upper bound on this tool's paid work.
 	maxUses := ConvertedWebSearchMaxUses
-	converted := &Tool{Type: toolType, Name: webSearchToolName, MaxUses: &maxUses}
+	control, err := cacheControlObject(tool.CacheControl)
+	if err != nil {
+		return nil, err
+	}
+	converted := &Tool{Type: toolType, Name: webSearchToolName, MaxUses: &maxUses, CacheControl: control}
 	if tool.Filters != nil {
 		allowed, err := convertedWebSearchDomains(tool.Filters.AllowedDomains)
 		if err != nil {
 			return nil, errors.Wrap(err, "allowed_domains")
 		}
-		blocked, err := convertedWebSearchDomains(tool.Filters.DisallowedDomains)
+		// OpenAI documents blocked_domains; disallowed_domains is the older name.
+		blocked, err := convertedWebSearchDomains(slices.Concat(tool.Filters.DisallowedDomains, tool.Filters.BlockedDomains))
 		if err != nil {
 			return nil, errors.Wrap(err, "blocked_domains")
 		}
@@ -172,8 +144,8 @@ func ConvertedWebSearchToolFromResponses(tool openai.ResponseAPITool, toolType s
 }
 
 // convertedWebSearchDomains trims, bounds and copies one domain filter list.
-// Parameters: domains is the untrusted list. Returns: the non-empty entries or
-// an error when the list or an entry exceeds the gateway bounds.
+// Parameters: domains is the untrusted list. Returns: the distinct non-empty
+// entries in their order or an error when the list or an entry exceeds the gateway bounds.
 func convertedWebSearchDomains(domains []string) ([]string, error) {
 	if len(domains) == 0 {
 		return nil, nil
@@ -184,7 +156,7 @@ func convertedWebSearchDomains(domains []string) ([]string, error) {
 	out := make([]string, 0, len(domains))
 	for _, domain := range domains {
 		domain = strings.TrimSpace(domain)
-		if domain == "" {
+		if domain == "" || slices.Contains(out, domain) {
 			continue
 		}
 		if len(domain) > maxConvertedWebSearchFieldBytes {
@@ -254,7 +226,7 @@ func SetConvertedWebSearchTool(c *gin.Context, tool *Tool) {
 // server tool is skipped and no search can run or be billed. Parameters: c is
 // the request context and tools the converted caller tools. Returns: the list.
 func appendConvertedWebSearchTool(c *gin.Context, tools []Tool) []Tool {
-	search := convertedWebSearchTool(c)
+	search := ConvertedWebSearchTool(c)
 	if search == nil {
 		return tools
 	}
@@ -268,27 +240,22 @@ func appendConvertedWebSearchTool(c *gin.Context, tools []Tool) []Tool {
 	return append(tools, *search)
 }
 
-// convertedWebSearchTool returns a copy of the attempt's recorded web search
-// declaration, or nil when none was recorded. Parameters: c is the request
-// context. Returns: the declaration to append to a converted Claude request.
-func convertedWebSearchTool(c *gin.Context) *Tool {
+// ConvertedWebSearchTool returns the hosted web search that the current attempt forwards.
+// Parameters: c is the request context and may be nil. Returns: a copy, or nil when there
+// is none.
+func ConvertedWebSearchTool(c *gin.Context) *Tool {
 	if c == nil {
 		return nil
 	}
-	raw, ok := c.Get(ctxkey.ClaudeConvertedWebSearchTool)
-	if !ok {
-		return nil
-	}
-	tool, ok := raw.(*Tool)
-	if !ok || tool == nil {
+	raw, _ := c.Get(ctxkey.ClaudeConvertedWebSearchTool)
+	tool, _ := raw.(*Tool)
+	if tool == nil {
 		return nil
 	}
 	cloned := *tool
-	cloned.AllowedDomains = append([]string(nil), tool.AllowedDomains...)
-	cloned.BlockedDomains = append([]string(nil), tool.BlockedDomains...)
+	cloned.AllowedDomains, cloned.BlockedDomains = slices.Clone(tool.AllowedDomains), slices.Clone(tool.BlockedDomains)
 	if tool.UserLocation != nil {
-		location := *tool.UserLocation
-		cloned.UserLocation = &location
+		cloned.UserLocation = new(*tool.UserLocation)
 	}
 	return &cloned
 }

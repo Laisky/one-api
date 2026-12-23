@@ -75,11 +75,28 @@ func TestGeminiSpeechDecimalRoundingAndOverrides(t *testing.T) {
 	require.Zero(t, value)
 }
 
-// TestVertexSpeechRequiresOwnedTariff rejects Developer API billing fallback before ADC or dispatch.
-func TestVertexSpeechRequiresOwnedTariff(t *testing.T) {
-	const balance = int64(10000)
-	xaiVideoSetup(t, balance, false)
-	c, _, _ := protocolContext(t, channeltype.VertextAI, "gemini-3.8-flash-tts", "/v1/audio/speech", `{"model":"alias","input":"hello","voice":"Kore","response_format":"pcm"}`, "https://example.test", balance, 1, false, nil)
-	_, err := loadGeminiSpeechPrices(c, meta.GetByContext(c))
-	require.ErrorContains(t, err, "explicit channel")
+// TestVertexSpeechPublishedPrices verifies that speech on Vertex AI is billed at Google
+// Cloud's own gross prices without any channel configuration: the credits of the
+// promotion of the 3.8 models are not deducted, and cached input has no lower price.
+func TestVertexSpeechPublishedPrices(t *testing.T) {
+	for name, want := range map[string]int64{
+		// 1,000 input and 100 audio tokens at $1/$18, $1/$12, $1/$20 and $0.50/$10.
+		"gemini-3.8-flash-tts": 1400, "gemini-3.8-flash-lite-tts": 1100, "gemini-3.1-flash-tts-preview": 1500,
+		"gemini-2.5-pro-tts": 1500, "gemini-2.5-flash-tts": 750, "gemini-2.5-flash-lite-preview-tts": 750,
+	} {
+		t.Run(name, func(t *testing.T) {
+			const balance = int64(10000)
+			xaiVideoSetup(t, balance, false)
+			c, _, _ := protocolContext(t, channeltype.VertextAI, name, "/v1/audio/speech", `{"model":"alias","input":"hello","voice":"Kore","response_format":"pcm"}`, "https://example.test", balance, 1, false, nil)
+			for _, at := range []time.Time{time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)} {
+				m := meta.GetByContext(c)
+				m.StartTime = at
+				prices, err := loadGeminiSpeechPrices(c, m)
+				require.NoError(t, err)
+				total, err := prices.charge(tts.Receipt{PromptTokens: 1000, CachedTokens: 200, OutputTokens: 100})
+				require.NoError(t, err)
+				require.Equal(t, want, total)
+			}
+		})
+	}
 }

@@ -13,27 +13,20 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
-	"github.com/Laisky/one-api/relay/adaptor/ai360"
 	"github.com/Laisky/one-api/relay/adaptor/aiproxy"
 	"github.com/Laisky/one-api/relay/adaptor/ali"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/aws"
-	"github.com/Laisky/one-api/relay/adaptor/baichuan"
 	"github.com/Laisky/one-api/relay/adaptor/baidu"
-	"github.com/Laisky/one-api/relay/adaptor/baiduv2"
 	"github.com/Laisky/one-api/relay/adaptor/cloudflare"
 	"github.com/Laisky/one-api/relay/adaptor/cohere"
 	"github.com/Laisky/one-api/relay/adaptor/coze"
 	"github.com/Laisky/one-api/relay/adaptor/deepl"
 	"github.com/Laisky/one-api/relay/adaptor/deepseek"
-	"github.com/Laisky/one-api/relay/adaptor/doubao"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/groq"
-	"github.com/Laisky/one-api/relay/adaptor/lingyiwanwu"
-	"github.com/Laisky/one-api/relay/adaptor/minimax"
 	"github.com/Laisky/one-api/relay/adaptor/mistral"
 	"github.com/Laisky/one-api/relay/adaptor/moonshot"
-	"github.com/Laisky/one-api/relay/adaptor/novita"
 	"github.com/Laisky/one-api/relay/adaptor/ollama"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openrouter"
@@ -41,13 +34,10 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/proxy"
 	"github.com/Laisky/one-api/relay/adaptor/replicate"
 	"github.com/Laisky/one-api/relay/adaptor/siliconflow"
-	"github.com/Laisky/one-api/relay/adaptor/stepfun"
 	"github.com/Laisky/one-api/relay/adaptor/tencent"
-	"github.com/Laisky/one-api/relay/adaptor/togetherai"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai"
 	"github.com/Laisky/one-api/relay/adaptor/xai"
 	"github.com/Laisky/one-api/relay/adaptor/xunfei"
-	"github.com/Laisky/one-api/relay/adaptor/xunfeiv2"
 	"github.com/Laisky/one-api/relay/adaptor/zhipu"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
@@ -240,7 +230,7 @@ func getAllAdapterTestCases() []AdapterTestCase {
 		},
 		{
 			Name:                   "TogetherAI",
-			Adapter:                &togetherai.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.TogetherAI,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
@@ -264,7 +254,7 @@ func getAllAdapterTestCases() []AdapterTestCase {
 		},
 		{
 			Name:                   "Doubao",
-			Adapter:                &doubao.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.Doubao,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
@@ -272,7 +262,7 @@ func getAllAdapterTestCases() []AdapterTestCase {
 		},
 		{
 			Name:                   "StepFun",
-			Adapter:                &stepfun.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.StepFun,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
@@ -280,7 +270,7 @@ func getAllAdapterTestCases() []AdapterTestCase {
 		},
 		{
 			Name:                   "Novita",
-			Adapter:                &novita.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.Novita,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
@@ -296,7 +286,7 @@ func getAllAdapterTestCases() []AdapterTestCase {
 		},
 		{
 			Name:                   "LingYiWanWu",
-			Adapter:                &lingyiwanwu.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.LingYiWanWu,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
@@ -304,11 +294,27 @@ func getAllAdapterTestCases() []AdapterTestCase {
 		},
 		{
 			Name:                   "AI360",
-			Adapter:                &ai360.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.AI360,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
 			TestModel:              "360gpt-pro",
+		},
+		{
+			Name:                   "Minimax",
+			Adapter:                &openai.Adaptor{},
+			ChannelType:            channeltype.Minimax,
+			SupportsChatCompletion: true,
+			SupportsClaudeMessages: true,
+			TestModel:              "minimax-model",
+		},
+		{
+			Name:                   "Baichuan",
+			Adapter:                &openai.Adaptor{},
+			ChannelType:            channeltype.Baichuan,
+			SupportsChatCompletion: true,
+			SupportsClaudeMessages: true,
+			TestModel:              "baichuan-model",
 		},
 
 		// Additional Adapters with Claude Messages Support
@@ -354,21 +360,19 @@ func getAllAdapterTestCases() []AdapterTestCase {
 		},
 		{
 			Name:                   "BaiduV2",
-			Adapter:                &baiduv2.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.BaiduV2,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
 			TestModel:              "ernie-4.0",
-			IsStubImplementation:   true,
 		},
 		{
 			Name:                   "XunfeiV2",
-			Adapter:                &xunfeiv2.Adaptor{},
+			Adapter:                &openai.Adaptor{},
 			ChannelType:            channeltype.XunfeiV2,
 			SupportsChatCompletion: true,
 			SupportsClaudeMessages: true,
 			TestModel:              "spark-4.0-ultra",
-			IsStubImplementation:   true,
 		},
 		{
 			Name:                   "Proxy",
@@ -389,26 +393,6 @@ func getAllAdapterTestCases() []AdapterTestCase {
 			SupportsClaudeMessages: false,
 			TestModel:              "deepl-translate",
 			ExpectedError:          "not supported",
-		},
-		{
-			Name:                   "Minimax",
-			Adapter:                &minimax.Adaptor{},
-			ChannelType:            channeltype.Minimax,
-			SupportsChatCompletion: false,
-			SupportsClaudeMessages: false,
-			TestModel:              "minimax-model",
-			ExpectedError:          "not implemented",
-			IsStubImplementation:   true,
-		},
-		{
-			Name:                   "Baichuan",
-			Adapter:                &baichuan.Adaptor{},
-			ChannelType:            channeltype.Baichuan,
-			SupportsChatCompletion: false,
-			SupportsClaudeMessages: false,
-			TestModel:              "baichuan-model",
-			ExpectedError:          "not implemented",
-			IsStubImplementation:   true,
 		},
 	}
 }

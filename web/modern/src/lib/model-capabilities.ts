@@ -259,6 +259,34 @@ const openaiSupportsReasoningEffort = (modelName: string): boolean => {
   return false;
 };
 
+/**
+ * isLiveSessionModel reports whether a model is a GPT-Live voice-session model
+ * (gpt-live-1, gpt-live-1.1, gpt-live-1.2, ...). Such models are served only by
+ * the WebSocket transport GET /v1/live/sessions, so neither the chat playground
+ * nor its /v1/realtime transport can drive them. gpt-live-transcribe is a
+ * transcription model, not a Live session, and is not matched.
+ * @param modelName - The model ID, compared case-insensitively.
+ * @returns True for a GPT-Live session model ID.
+ */
+export const isLiveSessionModel = (modelName: string): boolean => /^gpt-live-\d+(\.\d+)*$/.test(modelName.trim().toLowerCase());
+
+/**
+ * isRealtimeAudioTaskModel reports whether a Realtime model only translates or
+ * transcribes audio (gpt-realtime-translate, gpt-realtime-whisper). It answers no
+ * conversation, so the playground cannot drive it.
+ * @param modelName - The model ID, compared case-insensitively.
+ * @returns True for a Realtime translation or transcription model ID.
+ */
+export const isRealtimeAudioTaskModel = (modelName: string): boolean => /^gpt-realtime-(translate|whisper)(-|$)/.test(modelName.trim().toLowerCase());
+
+/**
+ * isPlaygroundModel reports whether one of the playground's transports, chat or a
+ * Realtime conversation, can drive a model.
+ * @param modelName - The model ID, compared case-insensitively.
+ * @returns False for a GPT-Live session model and for a Realtime model without a conversation.
+ */
+export const isPlaygroundModel = (modelName: string): boolean => !isLiveSessionModel(modelName) && !isRealtimeAudioTaskModel(modelName);
+
 // Check if model is a realtime model
 const modelIsRealtime = (modelName: string): boolean => {
   const lowerName = modelName.toLowerCase();
@@ -340,6 +368,12 @@ export const getModelCapabilities = (modelName: string): ModelCapabilities => {
       supportsVision: nativeDeepSeekName !== 'deepseek-v4-pro',
       isRealtime: false,
     };
+  }
+
+  // A Live session supports function calling but none of the chat sampling
+  // controls, vision input or the /v1/realtime playground transport.
+  if (isLiveSessionModel(modelName)) {
+    return { ...getDefaultCapabilities(), supportsTools: true, supportsTopP: false };
   }
 
   const modelType = getModelType(modelName);

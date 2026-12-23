@@ -205,7 +205,7 @@ func TestPaidUpstreamErrorReceiptInMCPRound(t *testing.T) {
 		m.Mode = relaymode.ChatCompletions
 		m.ActualModelName = "gpt-4o-mini"
 		request := relaymodel.GeneralOpenAIRequest{Model: "gpt-4o-mini", Messages: []relaymodel.Message{{Role: "user", Content: "hello"}}}
-		_, usage, apiErr := doChatRequestOnce(c, m, &openai.Adaptor{}, &request)
+		_, usage, apiErr := chatRoundOnce(c, m, &openai.Adaptor{}, &request)
 		client.HTTPClient = previous
 		require.NotNil(t, apiErr)
 		require.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)

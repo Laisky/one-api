@@ -1,7 +1,6 @@
 package veo
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -61,68 +60,4 @@ func TestDoResponse_PollErrorBodyIsNeverEchoed(t *testing.T) {
 			require.NotContains(t, got.Message, veoLeakMarker)
 		})
 	}
-}
-
-// TestSanitizeProviderMessage verifies control characters are neutralized,
-// invalid UTF-8 is rejected and long messages are bounded on a rune boundary.
-func TestSanitizeProviderMessage(t *testing.T) {
-	t.Parallel()
-	require.Equal(t, "line one  line two", sanitizeProviderMessage(" line one\r\nline two\t"))
-	require.Empty(t, sanitizeProviderMessage("bad \xff utf8"))
-	require.Empty(t, sanitizeProviderMessage("   "))
-
-	long := strings.Repeat("é", providerMessageLimit)
-	bounded := sanitizeProviderMessage(long)
-	require.LessOrEqual(t, len(bounded), providerMessageLimit)
-	require.Equal(t, strings.Repeat("é", providerMessageLimit/2), bounded)
-}
-
-// TestReadBoundedBody verifies the limit, the overflow flag and read errors.
-func TestReadBoundedBody(t *testing.T) {
-	t.Parallel()
-	data, tooLarge, err := readBoundedBody(strings.NewReader("12345"), 5)
-	require.NoError(t, err)
-	require.False(t, tooLarge)
-	require.Equal(t, "12345", string(data))
-
-	data, tooLarge, err = readBoundedBody(strings.NewReader("123456"), 5)
-	require.NoError(t, err)
-	require.True(t, tooLarge)
-	require.Equal(t, "12345", string(data))
-
-	source := &veoCountingReader{Reader: strings.NewReader(strings.Repeat("x", 4096))}
-	_, tooLarge, err = readBoundedBody(source, 100)
-	require.NoError(t, err)
-	require.True(t, tooLarge)
-	require.LessOrEqual(t, source.read, 101, "an oversized body must not be read past limit+1")
-
-	_, _, err = readBoundedBody(veoFailingReadCloser{}, 5)
-	require.ErrorContains(t, err, "read upstream response body")
-
-	data, tooLarge, err = readBoundedBody(nil, 5)
-	require.NoError(t, err)
-	require.False(t, tooLarge)
-	require.Empty(t, data)
-}
-
-// TestUpstreamErrorMessageFormat pins the generic message format.
-func TestUpstreamErrorMessageFormat(t *testing.T) {
-	t.Parallel()
-	for _, status := range []int{http.StatusBadRequest, http.StatusBadGateway} {
-		require.Equal(t, fmt.Sprintf("upstream returned HTTP %d", status), upstreamErrorMessage([]byte("nope"), status))
-	}
-}
-
-// veoCountingReader counts the bytes read through it. It is used from one
-// goroutine only.
-type veoCountingReader struct {
-	*strings.Reader
-	read int
-}
-
-// Read reads into p from the wrapped reader and records the byte count.
-func (r *veoCountingReader) Read(p []byte) (int, error) {
-	n, err := r.Reader.Read(p)
-	r.read += n
-	return n, err
 }

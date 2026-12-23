@@ -10,9 +10,12 @@ import { TimestampDisplay } from '@/components/ui/timestamp';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLogTrace, type TraceData, type TraceTimestamps } from '@/hooks/useLogTrace';
 import { getLogTypeLabel } from '@/lib/constants/logs';
+import { getCacheWriteSummaries, getProcessingSummary } from '@/lib/log-metadata';
+import { formatCompactNumber } from '@/lib/number-format';
+import { processingTierLabel } from '@/lib/processing-tier';
 import { useAuthStore } from '@/lib/stores/auth';
 import { cn, copyToClipboard, renderQuota } from '@/lib/utils';
-import type { LogEntry, LogMetadata } from '@/types/log';
+import type { LogEntry } from '@/types/log';
 import {
   Activity,
   ArrowRight,
@@ -39,20 +42,6 @@ interface LogDetailsModalProps {
   onOpenChange: (open: boolean) => void;
   log: LogEntry | null;
 }
-
-const getCacheWriteSummaries = (metadata?: LogMetadata) => {
-  const details = metadata?.cache_write_tokens;
-  if (!details) {
-    return { fiveMinute: 0, oneHour: 0 };
-  }
-
-  const safeNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0);
-
-  return {
-    fiveMinute: safeNumber(details.ephemeral_5m),
-    oneHour: safeNumber(details.ephemeral_1h),
-  };
-};
 
 const formatLatency = (ms?: number) => {
   if (!ms) return '-';
@@ -121,6 +110,7 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
   );
   const metadataJSON = useMemo(() => (log?.metadata ? JSON.stringify(log.metadata, null, 2) : null), [log]);
   const cacheWriteSummary = useMemo(() => getCacheWriteSummaries(log?.metadata), [log]);
+  const processingSummary = useMemo(() => getProcessingSummary(log?.metadata), [log]);
   const [traceCopyStatus, setTraceCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const logRef = log?.uuid || log?.id || '';
   const hasTrace = Boolean(log?.trace_id?.trim());
@@ -538,9 +528,25 @@ export function LogDetailsModal({ open, onOpenChange, log }: LogDetailsModalProp
             value={<span className="font-mono text-sm">{cacheWriteSummary.oneHour}</span>}
           />
           <DetailItem
+            label={t('logs.details.cache_write_12h', 'Cache Write 12h Tokens')}
+            value={<span className="font-mono text-sm">{cacheWriteSummary.twelveHour}</span>}
+          />
+          <DetailItem
             label={t('logs.details.total_tokens', 'Total Tokens')}
             value={<span className="font-mono text-sm">{totalTokens}</span>}
           />
+          {processingSummary.serviceTier && (
+            <DetailItem
+              label={t('logs.details.service_tier', 'Billed Processing Tier')}
+              value={processingTierLabel(processingSummary.serviceTier, (key, fallback) => t(`models.detail.${key}`, fallback))}
+            />
+          )}
+          {processingSummary.multiplier !== undefined && (
+            <DetailItem
+              label={t('logs.details.processing_multiplier', 'Price Multiplier')}
+              value={<span className="font-mono text-sm">{formatCompactNumber(processingSummary.multiplier)}x</span>}
+            />
+          )}
         </div>
       </div>
     );

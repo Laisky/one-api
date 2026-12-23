@@ -190,8 +190,12 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			Description:                 "openai/gpt-4o-2024-11-20 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"openai/gpt-4o-audio-preview": {
-			Ratio:                       nativeRate(2.5),
-			CompletionRatio:             4,
+			Ratio:           nativeRate(2.5),
+			CompletionRatio: 4,
+			// The last prices published before OpenAI shut the model down on 2026-05-07: "$40 per
+			// million input and $80 per million output audio tokens",
+			// http://web.archive.org/web/20260430122056/https://openrouter.ai/openai/gpt-4o-audio-preview
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 16, CompletionRatio: 2},
 			ContextLength:               128000,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"audio", "text"},
@@ -249,6 +253,7 @@ func openaiModels() map[string]adaptor.ModelConfig {
 		"openai/gpt-audio": {
 			Ratio:                       nativeRate(2.5),
 			CompletionRatio:             4,
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 32 / 2.5, CompletionRatio: 2},
 			ContextLength:               128000,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text", "audio"},
@@ -258,8 +263,10 @@ func openaiModels() map[string]adaptor.ModelConfig {
 			Description:                 "The gpt-audio model is OpenAI's first generally available audio model. The new snapshot features an upgraded decoder for more natural sounding voices and maintains better voice consistency. Audio is priced...",
 		},
 		"openai/gpt-audio-mini": {
-			Ratio:                       nativeRate(0.6),
-			CompletionRatio:             4,
+			Ratio:           nativeRate(0.6),
+			CompletionRatio: 4,
+			// OpenRouter lists one price for text and audio; a higher reported cost still wins.
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 1, CompletionRatio: 4},
 			ContextLength:               128000,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text", "audio"},

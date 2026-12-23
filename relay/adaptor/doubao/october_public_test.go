@@ -27,10 +27,8 @@ func TestOctoberArkStandardModels(t *testing.T) {
 	} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			native := &doubao.Adaptor{}
-			cfg, ok := native.GetDefaultModelPricing()[id]
+			cfg, ok := doubao.ModelRatios[id]
 			require.True(t, ok)
-			require.Contains(t, native.GetModelList(), id)
 			require.Contains(t, doubao.ModelList, id)
 			m := &meta.Meta{ChannelType: channeltype.Doubao, Mode: relaymode.ChatCompletions, BaseURL: "https://ark.cn-beijing.volces.com", OriginModelName: id, ActualModelName: id}
 			a := &openai.Adaptor{}
@@ -63,14 +61,15 @@ func TestOctoberArkStandardModels(t *testing.T) {
 			require.Equal(t, req.Messages, got.Messages)
 		})
 	}
-	cfg := (&doubao.Adaptor{}).GetDefaultModelPricing()
+	cfg := doubao.ModelRatios
 	require.EqualValues(t, 1024000, cfg["doubao-seed-2-1-pro-260915"].ContextLength)
 	require.EqualValues(t, 256000, cfg["doubao-seed-2-1-pro-260628"].ContextLength)
 	require.EqualValues(t, 256000, cfg["doubao-seed-2.1-pro"].ContextLength, "do not remap a legacy undated ID")
 	require.EqualValues(t, 384000, cfg["deepseek-v4-pro-ga-260813"].MaxOutputTokens)
 	require.Empty(t, cfg["doubao-seed-translation-250915"].SupportedFeatures)
 	require.NotContains(t, cfg["glm-5-3-flash-260828"].SupportedFeatures, "structured_outputs")
-	require.NotContains(t, cfg, "deepseek-v4-1-flash-260910", "completion-time tariffs are not request-start windows")
+	require.Len(t, cfg["deepseek-v4-1-flash-260910"].TimeWindows, 1, "Ark's peak price applies on weekdays only")
+	require.InDelta(t, 1, cfg["deepseek-v4-1-flash-260910"].Ratio/ratio.MilliTokensRmb, 1e-12)
 	require.EqualValues(t, 32001, cfg["doubao-seed-1.6"].Tiers[0].InputTokenThreshold)
 	require.InDelta(t, .8, cfg["doubao-seed-1.6"].Ratio/ratio.MilliTokensRmb, 1e-12)
 }

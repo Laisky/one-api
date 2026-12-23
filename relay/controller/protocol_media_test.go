@@ -50,7 +50,7 @@ func TestProtocolAuditZhipuVideoLedger(t *testing.T) {
 		{name: "legacy_ratio_override", actual: "cogvideox-3", channel: channeltype.Zai, status: 200, cost: 70, group: 2, override: &model.ModelConfigLocal{Ratio: 35}},
 		{name: "refused", actual: "cogvideox-3", channel: channeltype.Zhipu, status: 403, group: 1},
 		{name: "limited", actual: "cogvideox-3", channel: channeltype.Zhipu, status: 429, group: 1},
-		{name: "overloaded", actual: "cogvideox-3", channel: channeltype.Zhipu, status: 503, group: 1},
+		{name: "overloaded", actual: "cogvideox-3", channel: channeltype.Zhipu, status: 503, cost: 71429, group: 1},
 		{name: "failed_task", actual: "cogvideox-3", channel: channeltype.Zhipu, status: 200, group: 1, failedEnvelope: true},
 		{name: "disconnected", actual: "cogvideox-3", channel: channeltype.Zhipu, status: 200, cost: 71429, group: 1, disconnect: true},
 	} {

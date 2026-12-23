@@ -46,8 +46,10 @@ an emergency refund. Existing ambiguous-outcome handling stays in place.
 
 Controls preserve terminal holds and audit signals for opaque transports,
 custom dial failures, an upstream that reads the body then closes, and a written
-redirect followed by dial failure. A selected retry refunds/voids its abandoned
-attempt and leaves only the successful receipt's charge. Preparation/cancellation
+redirect followed by dial failure. A selected retry refunds its abandoned
+attempt only when the provider provably did no work; otherwise that attempt stays
+charged as a labeled estimate next to the successful receipt's charge (see
+"Abandoned attempts" in `docs/arch/billing.md`). Preparation/cancellation
 refunds never over-credit user/token balances.
 
 A custom dialer returning no connection in a fixture is not a general production

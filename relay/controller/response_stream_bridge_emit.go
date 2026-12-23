@@ -59,6 +59,17 @@ func (h *chatToResponseStreamBridge) emitEvent(c *gin.Context, eventType string,
 	return true
 }
 
+// emitItem emits an output_item event of eventType for the item at index.
+func (h *chatToResponseStreamBridge) emitItem(c *gin.Context, eventType string, index int, item openai.OutputItem) {
+	h.emitEvent(c, eventType, openai.ResponseAPIStreamEvent{OutputIndex: index, Item: &item})
+}
+
+// completeItem emits the item at index as done and keeps it for the terminal response.
+func (h *chatToResponseStreamBridge) completeItem(c *gin.Context, index int, item openai.OutputItem) {
+	h.emitItem(c, "response.output_item.done", index, clientVisibleOutputItem(item, h.includeEncrypted))
+	h.completed = append(h.completed, indexedOutputItem{index, item})
+}
+
 // StreamWriteError reports the first error encountered while writing an event.
 func (h *chatToResponseStreamBridge) StreamWriteError() error { return h.writeErr }
 
@@ -82,4 +93,17 @@ func (h *chatToResponseStreamBridge) nextOutputIndex() int {
 	idx := h.outputIndexCounter
 	h.outputIndexCounter++
 	return idx
+}
+
+// rawMessageFromString encodes value as a JSON string literal for a delta
+// field. It returns nil for an empty value or when encoding fails.
+func rawMessageFromString(value string) json.RawMessage {
+	if value == "" {
+		return nil
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	return encoded
 }

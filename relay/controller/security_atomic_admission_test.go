@@ -38,15 +38,15 @@ func securityAdmissionContext(token int, unlimited bool) (*gin.Context, *metalib
 func securityReserveViaEntry(c *gin.Context, m *metalib.Meta, entry int) (int64, *relaymodel.ErrorWithStatusCode) {
 	switch entry {
 	case 0:
-		return preConsumeQuota(c, &relaymodel.GeneralOpenAIRequest{Model: "fixture"}, &relaymodel.Usage{PromptTokens: 10, TotalTokens: 10}, 1, 1, nil, 1, nil, nil, m)
+		return preConsumeQuota(c, &relaymodel.GeneralOpenAIRequest{Model: "fixture"}, &relaymodel.Usage{PromptTokens: 10, TotalTokens: 10}, attemptPrices{modelRatio: 1, completionRatio: 1, groupRatio: 1}, m)
 	case 1:
 		return preConsumeClaudeMessagesQuota(c, &ClaudeMessagesRequest{Model: "fixture"}, 10, 1, 1, m)
 	case 2:
 		return preConsumeRerankQuota(c, 10, m)
 	case 3:
-		return preConsumeOCRQuota(c, 10, m)
+		return reservePaidRequestQuota(c, m, 10, "ocr_preconsume")
 	default:
-		return preConsumeVoiceCloneQuota(c, 10, m)
+		return reservePaidRequestQuota(c, m, 10, "voice_clone_preconsume")
 	}
 }
 

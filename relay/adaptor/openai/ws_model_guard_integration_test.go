@@ -19,7 +19,7 @@ import (
 )
 
 // newGuardedProxyTestServer creates a gin-based test server hosting the
-// ResponseAPIWebSocketHandler with a meta populated with the supplied
+// ResponseAPIWebSocketHandlerWithAdmission with a meta populated with the supplied
 // origin/actual model pair. The optional `upstreamReceived` channel receives
 // every text frame the proxy forwards to upstream, so tests can assert what
 // the upstream actually sees (or does NOT see, in attack scenarios).
@@ -41,7 +41,7 @@ func newGuardedProxyTestServer(
 			OriginModelName: originModel,
 			ActualModelName: actualModel,
 		}
-		_, usage, _ := ResponseAPIWebSocketHandler(c, meta)
+		_, usage, _ := ResponseAPIWebSocketHandlerWithAdmission(c, meta, nil)
 		if usageOut != nil {
 			usageOut <- usage
 		}

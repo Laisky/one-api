@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -138,6 +139,61 @@ func scopeResponseWSPromptCacheKey(ctx context.Context, meta *rmeta.Meta, raw ma
 	return true, nil
 }
 
+// errPreviousResponseNotFound refuses a turn that continues a response which the caller
+// cannot continue on this connection. The wrapped reason is for the log only: an unknown
+// id, the response of somebody else and one of another channel look alike to the caller.
+var errPreviousResponseNotFound = errors.New("previous response not found")
+
+// errPreviousResponseUnread refuses a turn whose previous response cannot be looked up now.
+var errPreviousResponseUnread = errors.New("previous response could not be looked up")
+
+// responseWSTurnError is OpenAI's error event for one turn of a Responses WebSocket.
+// https://developers.openai.com/api/docs/guides/websocket-mode
+type responseWSTurnError struct {
+	Type   string `json:"type"`
+	Status int    `json:"status"`
+	// StreamID repeats the stream_id of the turn, if it has one.
+	StreamID json.RawMessage         `json:"stream_id,omitempty"`
+	Error    responseWSTurnErrorBody `json:"error"`
+}
+
+// responseWSTurnErrorBody describes the error of a responseWSTurnError.
+type responseWSTurnErrorBody struct {
+	Type    string `json:"type"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Param   string `json:"param"`
+}
+
+// refusedContinuationEvent renders the answer to a turn whose previous response cannot be
+// continued. OpenAI answers with the same event and keeps the connection, and clients
+// react to its code by sending the turn again with their whole input. Parameters: frame is
+// the caller's response.create and refusal the error of authorize. Returns: the event, nil
+// when refusal has another reason, which ends the connection, or an encoding error.
+func refusedContinuationEvent(frame []byte, refusal error) ([]byte, error) {
+	unread := errors.Is(refusal, errPreviousResponseUnread)
+	if !unread && !errors.Is(refusal, errPreviousResponseNotFound) {
+		return nil, nil
+	}
+	var turn struct {
+		StreamID json.RawMessage `json:"stream_id"`
+		Previous string          `json:"previous_response_id"`
+	}
+	if err := json.Unmarshal(frame, &turn); err != nil {
+		return nil, errors.Wrap(err, "read the refused turn")
+	}
+	event := responseWSTurnError{Type: "error", Status: http.StatusBadRequest, StreamID: turn.StreamID, Error: responseWSTurnErrorBody{
+		Type: "invalid_request_error", Code: "previous_response_not_found", Param: "previous_response_id",
+		Message: "Previous response with id '" + strings.TrimSpace(turn.Previous) + "' not found.",
+	}}
+	if unread {
+		event.Status, event.Error.Type, event.Error.Code = http.StatusServiceUnavailable, "server_error", "state_store_unavailable"
+		event.Error.Message = "The previous response could not be looked up. Send the turn again, or send the whole input without previous_response_id."
+	}
+	encoded, err := json.Marshal(event)
+	return encoded, errors.Wrap(err, "encode the refusal of a turn")
+}
+
 // authorize validates a client creation frame against meta and owner-scoped storage, returning the rewritten frame or a non-disclosing error.
 func (s *responseWSSessionOwnership) authorize(ctx context.Context, meta *rmeta.Meta, frame []byte) ([]byte, error) {
 	var raw map[string]json.RawMessage
@@ -198,21 +254,11 @@ func (s *responseWSSessionOwnership) authorize(ctx context.Context, meta *rmeta.
 	if local {
 		return outbound, nil
 	}
-	if meta == nil || !state.Enabled() || state.Store() == nil {
-		return nil, errors.New("response ownership storage is unavailable")
-	}
-	owner := state.OwnerScope{UserID: meta.UserId, TokenID: meta.TokenId}
-	if !owner.Valid() {
-		return nil, errors.New("previous response not found")
-	}
-	binding, err := state.Store().GetResponseBinding(ctx, owner, id)
+	bound, err := boundUpstreamResponse(ctx, meta, id)
 	if err != nil {
-		return nil, errors.Wrap(err, "previous response authorization failed")
+		return nil, err
 	}
-	if binding == nil || binding.ChannelID != meta.ChannelId || binding.APIType != meta.APIType || binding.UpstreamResponseID == "" {
-		return nil, errors.New("previous response is unavailable on this channel")
-	}
-	encoded, err := json.Marshal(binding.UpstreamResponseID)
+	encoded, err := json.Marshal(bound)
 	if err != nil {
 		return nil, errors.Wrap(err, "encode bound response identifier")
 	}
@@ -222,4 +268,27 @@ func (s *responseWSSessionOwnership) authorize(ctx context.Context, meta *rmeta.
 		return nil, errors.Wrap(err, "encode authorized response frame")
 	}
 	return rewritten, nil
+}
+
+// boundUpstreamResponse finds the provider's name of a stored response. Parameters: meta is
+// the attempt metadata, whose owner and channel must hold the response; id is the caller's
+// name of it. Returns: the provider's identifier, or an error that refuses the turn.
+func boundUpstreamResponse(ctx context.Context, meta *rmeta.Meta, id string) (string, error) {
+	if meta == nil || !state.Enabled() || state.Store() == nil {
+		return "", errors.Wrap(errPreviousResponseNotFound, "responses are not stored")
+	}
+	owner := state.OwnerScope{UserID: meta.UserId, TokenID: meta.TokenId}
+	if !owner.Valid() {
+		return "", errors.Wrap(errPreviousResponseNotFound, "the request has no owner")
+	}
+	binding, err := state.Store().GetResponseBinding(ctx, owner, id)
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return "", errors.Wrap(errPreviousResponseNotFound, "the caller has no such response")
+	case err != nil:
+		return "", errors.Wrapf(errPreviousResponseUnread, "look up the response: %v", err)
+	case binding == nil || binding.ChannelID != meta.ChannelId || binding.APIType != meta.APIType || binding.UpstreamResponseID == "":
+		return "", errors.Wrap(errPreviousResponseNotFound, "this channel does not hold the response")
+	}
+	return binding.UpstreamResponseID, nil
 }

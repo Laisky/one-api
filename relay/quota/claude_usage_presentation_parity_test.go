@@ -41,7 +41,7 @@ func TestClaudeUsagePresentationMatchesBilling(t *testing.T) {
 		{name: "openai_uncached", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40}, includes: true},
 		{name: "openai_cached", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: details(800)}, includes: true},
 		{name: "openai_cached_writes", modelName: "gemini-2.5-flash", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: details(600), CacheWrite5mTokens: 120, CacheWrite1hTokens: 80}, includes: true},
-		{name: "openai_writes_trimmed", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 100, CompletionTokens: 8, PromptTokensDetails: details(60), CacheWrite5mTokens: 32, CacheWrite1hTokens: 24}, includes: true},
+		{name: "openai_reads_trimmed", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 100, CompletionTokens: 8, PromptTokensDetails: details(60), CacheWrite5mTokens: 32, CacheWrite1hTokens: 24}, includes: true},
 		{name: "claude_model", modelName: "claude-sonnet-4-5", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: details(800), CacheWrite5mTokens: 120, CacheWrite1hTokens: 80}},
 		{name: "buckets_exceed_prompt", modelName: "gpt-4o", usage: relaymodel.Usage{PromptTokens: 8, CompletionTokens: 4, PromptTokensDetails: details(12), CacheWrite5mTokens: 4}},
 		{name: "declared_excluded_non_claude", modelName: "zai-org/GLM-4.6", usage: relaymodel.Usage{PromptTokens: 1000, CompletionTokens: 40, PromptTokensDetails: details(800), CacheWrite5mTokens: 120, PromptCache: relaymodel.PromptCacheExcluded}},

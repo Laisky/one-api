@@ -247,7 +247,7 @@ func TestRelayOCRHelper_SuccessDoesNotDoubleCharge(t *testing.T) {
 	c.Set(ctxkey.Config, model.ChannelConfig{})
 
 	// CRITICAL: finite (not unlimited) token quota + small user quota keeps
-	// preConsumeOCRQuota out of the trust path so PreConsumeTokenQuota really
+	// the OCR reservation out of the trust path so PreConsumeTokenQuota really
 	// deducts and the double charge is observable.
 	c.Set(ctxkey.TokenQuotaUnlimited, false)
 	c.Set(ctxkey.TokenQuota, doubleChargeUserQuota)

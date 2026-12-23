@@ -2,7 +2,6 @@ package quota
 
 import (
 	"math"
-	"strings"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -63,51 +62,22 @@ func (r LiveRate) Priced() bool { return r.Source != LiveRateMissing }
 // price at the lowest usage tier; measured usage can select a different price.
 // VisualInput covers image and video input, which Google prices identically.
 type LiveTariff struct {
-	// Operator reports that the provider requires an operator-owned tariff:
-	// only the channel entry prices it and no upstream price is inferred.
-	Operator    bool
 	TextOutput  LiveRate
 	AudioInput  LiveRate
 	AudioOutput LiveRate
 	VisualInput LiveRate
 }
 
-// UpperBoundReasons lists the modalities priced at a conservative upper bound.
-// Parameters: none. Returns: "modality<basis" labels in a stable order.
-func (t LiveTariff) UpperBoundReasons() []string {
-	var reasons []string
-	for _, item := range []struct {
-		name string
-		rate LiveRate
-	}{{LiveModalityTextOutput, t.TextOutput}, {LiveModalityVisualInput, t.VisualInput}} {
-		if item.rate.Source == LiveRateUpperBound {
-			reasons = append(reasons, item.name+"<"+item.rate.Basis)
-		}
-	}
-	return reasons
-}
-
 // ResolveLiveTariff resolves every modality of a native Live model once, for
 // admission, per-operation funding and settlement alike. Parameters: name is
 // the mapped model, configs the channel's model_configs, provider the pricing
-// adaptor and at the request start time. Returns: the tariff, or an error
-// wrapping ErrRealtimePriceUnavailable when the configuration is invalid or
-// cannot price the text that every Live session produces (input context,
+// adaptor and at the request start time. Returns: the modality prices at minimum
+// usage and the authored token schedule (without synthetic completion defaults),
+// or an error wrapping ErrRealtimePriceUnavailable when the configuration is
+// invalid or cannot price the text that every Live session produces (input context,
 // thoughts and transcripts). Missing optional modalities are not errors: their
 // work is refused before forwarding instead of blocking the whole session.
-func ResolveLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, error) {
-	tariff, _, err := resolveLiveSchedule(name, configs, provider, at)
-	if err != nil {
-		return LiveTariff{}, errors.Wrap(err, "resolve Live tariff")
-	}
-	return tariff, nil
-}
-
-// resolveLiveSchedule resolves the pinned base and authored tier prices together.
-// Parameters: name, configs, provider and at select the channel tariff. Returns:
-// the modality prices at minimum usage, the authored token schedule (without
-// synthetic completion defaults), or an error when minimum usage is unpriceable.
-func resolveLiveSchedule(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, adaptor.ModelConfig, error) {
+func ResolveLiveTariff(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, at time.Time) (LiveTariff, adaptor.ModelConfig, error) {
 	tariff, cfg, err := resolveLiveScheduleWith(name, configs, provider, func(name string, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor) (adaptor.ModelConfig, bool) {
 		return pricing.ResolveModelConfig(name, configs, provider, at)
 	})
@@ -171,8 +141,7 @@ func resolveOperatorLiveTariff(name string, configs map[string]model.ModelConfig
 	if cfg.Ratio <= 0 {
 		return LiveTariff{}, adaptor.ModelConfig{}, errors.Wrap(ErrRealtimePriceUnavailable, "the active Live price window has no positive input ratio")
 	}
-	tariff := LiveTariff{Operator: true}
-	tariff.TextOutput = liveMinimumTextOutput(cfg, LiveRateChannel)
+	tariff := LiveTariff{TextOutput: liveMinimumTextOutput(cfg, LiveRateChannel)}
 	tariff.AudioInput, tariff.AudioOutput = liveAudioRates(cfg.Audio, nil, LiveRateChannel)
 	if cfg.Image != nil && cfg.Image.PromptRatio > 0 {
 		tariff.VisualInput = LiveRate{Multiplier: cfg.Image.PromptRatio, Source: LiveRateChannel}
@@ -243,11 +212,10 @@ func liveMinimumTextOutput(cfg adaptor.ModelConfig, source LiveRateSource) LiveR
 
 // liveTextRates selects the author's applicable text prices, with a Live
 // bound only when the receipt has no authored completion ratio. Parameters:
-// cfg is the pinned schedule, textOutput its minimum-usage price, and input
-// and output are the receipt token counts. Returns: effective input rate,
-// completion multiplier and the upper-bound basis if it supplied the price.
-func liveTextRates(cfg adaptor.ModelConfig, textOutput LiveRate, input, output int) (float64, float64, string) {
-	effective := pricing.ResolveEffectivePricingForUsageFromConfig(input, output, cfg)
+// effective holds the receipt's token prices and textOutput the minimum-usage
+// price. Returns: the input rate, the completion multiplier and the upper-bound
+// basis if it supplied the price.
+func liveTextRates(effective pricing.EffectivePricing, textOutput LiveRate) (float64, float64, string) {
 	if effective.CompletionRatio > 0 {
 		return effective.InputRatio, effective.CompletionRatio, ""
 	}
@@ -310,7 +278,7 @@ func liveAudioRates(stated, inherited *adaptor.AudioPricingConfig, source LiveRa
 // Live model with both prices, image/video input costs at most audio input
 // (3.x Live $1.00 vs $3.00; 2.5/2.0 Live $3.00 vs $3.00) and text output costs
 // at most audio output ($4.50 vs $12.00; $2.00 vs $12.00). The bound never
-// crosses models. Parameters: tariff is updated in place. Returns: none.
+// crosses models. Parameters: tariff is updated in place.
 func completeLiveUpperBounds(tariff *LiveTariff) {
 	if !tariff.VisualInput.Priced() && tariff.AudioInput.Priced() {
 		tariff.VisualInput = LiveRate{Multiplier: tariff.AudioInput.Multiplier, Source: LiveRateUpperBound, Basis: LiveModalityAudioInput}
@@ -320,42 +288,38 @@ func completeLiveUpperBounds(tariff *LiveTariff) {
 	}
 }
 
+// liveDurationPriceRejection explains why a Gemini Live tariff with any
+// session-duration price is refused: Live receipts are token counts.
+const liveDurationPriceRejection = "Live audio is token-priced; remove audio usd_per_second, paused_usd_per_second and video_input_usd_per_second"
+
 // validLivePrice reports whether n is a usable stored price: nonnegative and
 // finite. Parameters: n is a configured value. Returns: the verdict.
 func validLivePrice(n float64) bool { return n >= 0 && !math.IsNaN(n) && !math.IsInf(n, 0) }
 
-// validateLiveEntry rejects a persisted entry whose Live price fields are
-// negative, NaN or infinite, or whose audio is duration-priced (Live receipts
-// are token counts). Parameters: local is the raw channel entry. Returns: nil
-// or an error wrapping ErrRealtimePriceUnavailable; nothing is clamped.
+// validateLiveEntry applies validateLiveConfig to a stored channel entry.
+// Parameters: local is the raw entry, before its active time window.
 func validateLiveEntry(local model.ModelConfigLocal) error {
-	values := []float64{local.Ratio, local.CompletionRatio}
-	if local.Audio != nil {
-		values = append(values, local.Audio.PromptRatio, local.Audio.CompletionRatio, local.Audio.UsdPerSecond)
-		if local.Audio.UsdPerSecond != 0 {
-			return errors.Wrap(ErrRealtimePriceUnavailable, "Live audio is token-priced; remove audio usd_per_second")
-		}
-	}
+	cfg := adaptor.ModelConfig{Ratio: local.Ratio, CompletionRatio: local.CompletionRatio, Audio: (*adaptor.AudioPricingConfig)(local.Audio)}
 	if local.Image != nil {
-		values = append(values, local.Image.PromptRatio)
+		cfg.Image = &adaptor.ImagePricingConfig{PromptRatio: local.Image.PromptRatio}
 	}
 	for _, tier := range local.Tiers {
-		values = append(values, tier.Ratio, tier.CompletionRatio)
+		cfg.Tiers = append(cfg.Tiers, adaptor.ModelRatioTier{Ratio: tier.Ratio, CompletionRatio: tier.CompletionRatio})
 	}
-	return firstInvalidLivePrice(values)
+	return validateLiveConfig(cfg)
 }
 
-// validateLiveConfig applies validateLiveEntry's rule to a resolved
-// configuration, whose active time window may have replaced the entry's
-// prices. Parameters: cfg is the effective configuration. Returns: nil or an
-// error wrapping ErrRealtimePriceUnavailable.
+// validateLiveConfig rejects a configuration whose Live price fields are
+// negative, NaN or infinite, or whose audio is duration-priced (Live receipts
+// are token counts). Parameters: cfg is the configuration. Returns: nil or an
+// error wrapping ErrRealtimePriceUnavailable; nothing is clamped.
 func validateLiveConfig(cfg adaptor.ModelConfig) error {
 	values := []float64{cfg.Ratio, cfg.CompletionRatio}
-	if cfg.Audio != nil {
-		values = append(values, cfg.Audio.PromptRatio, cfg.Audio.CompletionRatio, cfg.Audio.UsdPerSecond)
-		if cfg.Audio.UsdPerSecond != 0 {
-			return errors.Wrap(ErrRealtimePriceUnavailable, "Live audio is token-priced; remove audio usd_per_second")
+	if audio := cfg.Audio; audio != nil {
+		if audio.UsdPerSecond != 0 || audio.PausedUsdPerSecond != 0 || audio.VideoInputUsdPerSecond != 0 {
+			return errors.Wrap(ErrRealtimePriceUnavailable, liveDurationPriceRejection)
 		}
+		values = append(values, audio.PromptRatio, audio.CompletionRatio)
 	}
 	if cfg.Image != nil {
 		values = append(values, cfg.Image.PromptRatio)
@@ -363,26 +327,10 @@ func validateLiveConfig(cfg adaptor.ModelConfig) error {
 	for _, tier := range cfg.Tiers {
 		values = append(values, tier.Ratio, tier.CompletionRatio)
 	}
-	return firstInvalidLivePrice(values)
-}
-
-// firstInvalidLivePrice returns an error for the first invalid value.
-// Parameters: values are configured prices. Returns: nil when all are valid.
-func firstInvalidLivePrice(values []float64) error {
 	for _, value := range values {
 		if !validLivePrice(value) {
 			return errors.Wrap(ErrRealtimePriceUnavailable, "invalid Live price: prices must be finite and nonnegative")
 		}
 	}
 	return nil
-}
-
-// liveUpperBoundReason formats the billing reason of an upper-bound charge.
-// Parameters: reasons are UpperBoundReasons entries actually used by a receipt.
-// Returns: a stable reason string, or "" when none was used.
-func liveUpperBoundReason(reasons []string) string {
-	if len(reasons) == 0 {
-		return ""
-	}
-	return "gemini_live_modality_upper_bound:" + strings.Join(reasons, ",")
 }

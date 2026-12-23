@@ -1,6 +1,8 @@
 package doubao
 
 import (
+	"maps"
+
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 )
@@ -86,7 +88,7 @@ func doubaoModels() map[string]adaptor.ModelConfig {
 	multimodal := []string{"text", "image", "video"}
 	reasoning := []string{"tools", "reasoning"}
 	structured := []string{"tools", "reasoning", "structured_outputs"}
-	return map[string]adaptor.ModelConfig{
+	models := map[string]adaptor.ModelConfig{
 		// --- Doubao Seed 1.6 (current flagship deep-thinking multimodal) ---
 		// Tiered input pricing: [0,32K] ¥0.8/¥8; (32K,128K] ¥1.2/¥16; (128K,256K] ¥2.4/¥24
 		// Cached input ¥0.16; deep-thinking is binary (no published budget).
@@ -359,14 +361,20 @@ func doubaoModels() map[string]adaptor.ModelConfig {
 			[]string{"text", "image", "video"}, []string{"tools", "reasoning", "structured_outputs"},
 			"Ark-hosted Kimi K3.1 Pro October snapshot. Thinking is always enabled; temperature is fixed at 1. Image and video input require Base64 data, not remote URLs. The compatible gateway does not forward this model's upstream reasoning_effort. Native Moonshot cache-write tariffs and Coding Plan multipliers do not apply."),
 	}
+	maps.Copy(models, currentArkModels())
+	return models
 }
 
 // ModelList derived from ModelRatios for backward compatibility
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)
 
-// DoubaoToolingDefaults documents that Bytedance's Doubao cloud pricing does not list per-tool fees publicly (retrieved 2026-05-18).
-// Source: https://www.volcengine.com/docs/82379/1099320
-var DoubaoToolingDefaults = adaptor.ChannelToolConfig{}
+// DoubaoToolingDefaults holds Volcengine Ark's price of one web search, CNY 0.020.
+// Source checked 2026-12-21: https://docs.volcengine.com/docs/ark/web-search?lang=zh
+var DoubaoToolingDefaults = adaptor.ChannelToolConfig{
+	Pricing: map[string]adaptor.ToolPricingConfig{
+		"web_search": {UsdPerCall: 0.020 / float64(ratio.ExchangeRateRmb)},
+	},
+}
 
 // arkChatConfig builds independent non-audio Standard chat metadata. Parameters
 // are CNY per-million prices, advisory token limits, modalities and features;

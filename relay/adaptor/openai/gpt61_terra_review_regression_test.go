@@ -2,8 +2,10 @@ package openai
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -37,8 +39,12 @@ func TestGPT61TerraResponseInstructionPreservation(t *testing.T) {
 			}
 
 			require.True(t, shouldForceResponseAPI(info))
-			require.NoError(t, a.applyRequestTransformations(info, request))
-			converted := ConvertChatCompletionToResponseAPI(request)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			meta.Set2Context(c, info)
+			native, err := a.ConvertRequest(c, info.Mode, request)
+			require.NoError(t, err)
+			converted, ok := native.(*ResponseAPIRequest)
+			require.True(t, ok, "%T", native)
 			require.NotNil(t, converted.Instructions)
 			require.Equal(t, "Preserve this system instruction.", *converted.Instructions)
 			require.Len(t, converted.Input, 1)
@@ -47,9 +53,7 @@ func TestGPT61TerraResponseInstructionPreservation(t *testing.T) {
 			var payload map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal(wire, &payload))
 			require.Equal(t, `"Preserve this system instruction."`, string(payload["instructions"]))
-			if name == "gpt-6.1-terra" {
-				require.Equal(t, `"default"`, string(payload["service_tier"]))
-			}
+			require.Equal(t, `"default"`, string(payload["service_tier"]))
 		})
 	}
 }

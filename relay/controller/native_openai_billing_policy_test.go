@@ -2,116 +2,120 @@ package controller
 
 import (
 	"encoding/json"
-	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
-// TestNativeOpenAIStandardTierPolicyMatrix checks raw Responses tier admission
-// across policy and ordinary models, model-ID spellings, channel types and raw
-// service_tier encodings. Parameter t reports failures; nothing returns.
-func TestNativeOpenAIStandardTierPolicyMatrix(t *testing.T) {
-	t.Parallel()
+// TestResponseServiceTierPolicyMatrix checks raw Responses tier admission across
+// models, model-ID spellings, channel types and raw service_tier encodings. Only
+// OpenAI's own channel states a tier the caller omitted; OpenAI and Azure refuse
+// a tier without a price; other providers receive the caller's bytes unchanged.
+// Parameter t reports failures; nothing returns.
+func TestResponseServiceTierPolicyMatrix(t *testing.T) {
 	models := []struct {
-		name     string
-		declared bool
+		name string
+		// native and azure list the priced tiers of each channel type.
+		native, azure []string
 	}{
-		{"gpt-6.1-terra", true},
-		{" GPT-6.1-TERRA ", true},
-		{"gpt-6-cyber", true},
-		{"GPT-6-Cyber\t", true},
-		{"gpt-6.2-astra", true},
-		{"gpt-6.3-astra", true},
-		{" GPT-6.2-ASTRA ", true},
-		{"gpt-6.2-sol", true},
-		{"GPT-6.2-Sol\t", true},
-		{"gpt-6-sol", false},
-		{"gpt-6-luna", false},
-		{"gpt-5.6-cyber", false},
+		{"gpt-6.1-terra", []string{"priority", "flex"}, nil},
+		// A non-canonical spelling has no catalog price, so only standard is sold.
+		{" GPT-6.1-TERRA ", nil, nil},
+		{"gpt-6-cyber", nil, nil},
+		{"GPT-6-Cyber\t", nil, nil},
+		{"gpt-6.2-astra", []string{"priority", "ultrafast"}, nil},
+		{"gpt-6.3-astra", []string{"priority"}, nil},
+		{"gpt-6.2-sol", []string{"priority", "ultrafast"}, nil},
+		{"gpt-6-sol", []string{"priority", "flex"}, []string{"priority", "flex"}},
+		{"gpt-6.1-sol", []string{"priority", "flex", "ultrafast"}, []string{"flex"}},
+		{"gpt-5.6-cyber", nil, nil},
 	}
-	channels := []struct {
-		name        string
-		channelType int
-		native      bool
-	}{
-		{"openai", channeltype.OpenAI, true},
-		{"unset", 0, false},
-		{"azure", channeltype.Azure, false},
-		{"openai_compatible", channeltype.OpenAICompatible, false},
-		{"groq", channeltype.Groq, false},
-	}
+	const unchanged = "unchanged"
 	tiers := []struct {
 		name, raw string // raw is the encoded service_tier; empty omits it
-		changed   bool
-		errorText string
+		tier      string // tier names a sold tier that needs a price
+		native    string // native is the value stated to OpenAI
 	}{
-		{"omitted", "", true, ""},
-		{"standard", `"default"`, false, ""},
-		{"padded_upper_standard", `" DEFAULT "`, true, ""},
-		{"null", `null`, true, ""},
-		{"fast", `"fast"`, false, "Standard pricing does not support service_tier"},
-		{"empty", `""`, false, "Standard pricing does not support service_tier"},
-		{"non_string", `123`, false, "decode OpenAI Standard service_tier"},
+		{name: "omitted", native: `"default"`},
+		{name: "standard", raw: `"default"`, native: `"default"`},
+		{name: "padded_upper_standard", raw: `" DEFAULT "`, native: `"default"`},
+		{name: "null", raw: `null`, native: `"default"`},
+		{name: "empty", raw: `""`, native: `"default"`},
+		{name: "fast", raw: `"fast"`, tier: "priority", native: `"fast"`},
+		{name: "padded_priority", raw: `" Priority "`, tier: "priority", native: `"priority"`},
+		{name: "flex", raw: `"flex"`, tier: "flex", native: `"flex"`},
+		{name: "ultrafast", raw: `"ultrafast"`, tier: "ultrafast", native: `"ultrafast"`},
+		{name: "scale", raw: `"scale"`, tier: "scale"},
+		{name: "unknown", raw: `"turbo"`, tier: "turbo"},
 	}
 	for _, modelCase := range models {
-		for _, channelCase := range channels {
+		for channelName, channel := range map[string]int{"openai": channeltype.OpenAI, "azure": channeltype.Azure,
+			"unset": 0, "openai_compatible": channeltype.OpenAICompatible, "groq": channeltype.Groq} {
 			for _, tierCase := range tiers {
-				name := channelCase.name + "/" + modelCase.name + "/" + tierCase.name
-				root := map[string]json.RawMessage{"input": json.RawMessage(`"hello"`)}
+				name := channelName + "/" + modelCase.name + "/" + tierCase.name
+				raw := `{"input":"hello"`
 				if tierCase.raw != "" {
-					root["service_tier"] = json.RawMessage(tierCase.raw)
+					raw += `,"service_tier":` + tierCase.raw
 				}
-				changed, err := normalizeNativeOpenAIStandardTier(root, modelCase.name, channelCase.channelType)
-				if !modelCase.declared || !channelCase.native {
-					require.NoError(t, err, name)
-					require.False(t, changed, name)
-					if tierCase.raw == "" {
-						require.NotContains(t, root, "service_tier", name)
-					} else {
-						require.Equal(t, tierCase.raw, string(root["service_tier"]), name)
+				raw += `}`
+				root := map[string]json.RawMessage{}
+				require.NoError(t, json.Unmarshal([]byte(raw), &root))
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				info := &metalib.Meta{ChannelType: channel, APIType: channeltype.ToAPIType(channel), ActualModelName: modelCase.name,
+					Mode: relaymode.ResponseAPI, StartTime: time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)}
+				request := &openai.ResponseAPIRequest{}
+				err := admitResponseServiceTier(c, info, request, []byte(raw))
+
+				want := unchanged
+				priced := modelCase.native
+				switch channel {
+				case channeltype.OpenAI:
+					want = tierCase.native
+				case channeltype.Azure:
+					priced = modelCase.azure
+					if tierCase.tier != "" {
+						want = tierCase.native
 					}
-					continue
 				}
-				if tierCase.errorText != "" {
-					require.ErrorContains(t, err, tierCase.errorText, name)
-					if tierCase.name != "non_string" {
-						require.ErrorContains(t, err, strings.ToLower(strings.TrimSpace(modelCase.name)), name)
-					}
+				needsPrice := tierCase.tier != "" && (channel == channeltype.OpenAI || channel == channeltype.Azure)
+				if needsPrice && !slices.Contains(priced, tierCase.tier) {
+					require.ErrorContains(t, err, "no price for model "+modelCase.name, name)
+					require.True(t, adaptor.IsUnbillableRequestControl(err), name)
+					require.Empty(t, info.ServiceTier, name)
 					continue
 				}
 				require.NoError(t, err, name)
-				require.Equal(t, tierCase.changed, changed, name)
-				require.Equal(t, `"default"`, string(root["service_tier"]), name)
+				changed := false
+				if request.ServiceTier != nil {
+					changed, err = syncRootField(root, serviceTierRootKey, request.ServiceTier, true)
+				}
+				require.NoError(t, err, name)
+				if want == unchanged {
+					require.False(t, changed, name)
+					require.Equal(t, tierCase.raw, string(root["service_tier"]), name)
+					continue
+				}
+				require.Equal(t, tierCase.raw != want, changed, name)
+				require.Equal(t, want, string(root["service_tier"]), name)
+				require.Equal(t, strings.Trim(want, `"`), info.ServiceTier, name)
 			}
 		}
 	}
-}
 
-// TestNativeOpenAIWebSocketPolicySpellings refuses HTTP-only policy models on
-// the WebSocket transport regardless of model-ID case and surrounding
-// whitespace. Parameter t reports failures; nothing returns.
-func TestNativeOpenAIWebSocketPolicySpellings(t *testing.T) {
-	for _, modelName := range []string{
-		" GPT-6.1-TERRA ", "Gpt-6.1-Terra", "GPT-6-CYBER", "\tgpt-6-cyber\n",
-		" GPT-6.2-ASTRA ", "Gpt-6.2-Astra", "GPT-6.2-SOL", "\tgpt-6.2-sol\n",
-		" GPT-6.3-ASTRA ", "Gpt-6.3-Astra",
-	} {
-		t.Run(strings.TrimSpace(modelName), func(t *testing.T) {
-			c, _ := newWSUpgradeContext(t, "model=policy")
-			info := &metalib.Meta{ChannelType: channeltype.OpenAI, ActualModelName: modelName,
-				BaseURL: "https://api.openai.com", Mode: relaymode.ResponseAPI}
-			handled, bizErr := maybeHandleResponseAPIWebSocket(c, info)
-			require.True(t, handled)
-			require.NotNil(t, bizErr)
-			require.Equal(t, http.StatusBadRequest, bizErr.StatusCode)
-			require.Equal(t, "response_websocket_model_billing_not_supported", bizErr.Error.Code)
-			require.ErrorContains(t, bizErr.RawError, "WebSocket billing is not qualified")
-		})
-	}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &metalib.Meta{ChannelType: channeltype.OpenAI, APIType: channeltype.ToAPIType(channeltype.OpenAI), ActualModelName: "gpt-6-sol", Mode: relaymode.ResponseAPI}
+	err := admitResponseServiceTier(c, info, &openai.ResponseAPIRequest{}, []byte(`{"service_tier":123}`))
+	require.ErrorContains(t, err, "decode service_tier")
+	require.True(t, adaptor.IsUnbillableRequestControl(err))
 }

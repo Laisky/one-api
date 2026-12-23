@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/sse"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -62,8 +63,7 @@ type ReportedCostReader struct {
 	io.ReadCloser
 	mu       sync.Mutex
 	stream   bool
-	line     []byte
-	skipping bool
+	lines    sse.LineSplitter
 	body     []byte
 	overflow bool
 	costUSD  float64
@@ -78,7 +78,7 @@ func ObserveReportedCost(resp *http.Response) *ReportedCostReader {
 	if resp == nil || resp.Body == nil {
 		return nil
 	}
-	observer := &ReportedCostReader{ReadCloser: resp.Body,
+	observer := &ReportedCostReader{ReadCloser: resp.Body, lines: sse.LineSplitter{Limit: maxReportedCostLine},
 		stream: strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream")}
 	resp.Body = observer
 	return observer
@@ -105,33 +105,14 @@ func (r *ReportedCostReader) Read(p []byte) (int, error) {
 // observe buffers a chunk: SSE data lines are parsed as they complete; a JSON
 // body is accumulated (bounded) and parsed at finish. Must hold mu.
 func (r *ReportedCostReader) observe(chunk []byte) {
-	if !r.stream {
-		if r.overflow {
-			return
-		}
-		if len(r.body)+len(chunk) > maxReportedCostBody {
-			r.body, r.overflow = nil, true
-			return
-		}
+	switch {
+	case r.stream:
+		r.lines.Each(chunk, r.parseLine)
+	case r.overflow:
+	case len(r.body)+len(chunk) > maxReportedCostBody:
+		r.body, r.overflow = nil, true
+	default:
 		r.body = append(r.body, chunk...)
-		return
-	}
-	for len(chunk) > 0 {
-		newline := bytes.IndexByte(chunk, '\n')
-		if newline < 0 {
-			if !r.skipping {
-				r.line = append(r.line, chunk...)
-				if len(r.line) > maxReportedCostLine {
-					r.line, r.skipping = nil, true
-				}
-			}
-			return
-		}
-		if !r.skipping {
-			r.parseLine(append(r.line, chunk[:newline]...))
-		}
-		r.line, r.skipping = r.line[:0], false
-		chunk = chunk[newline+1:]
 	}
 }
 
@@ -177,13 +158,12 @@ func (r *ReportedCostReader) Finish() (float64, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.finished {
-		if !r.stream && !r.overflow {
+		if r.stream {
+			r.lines.Finish(r.parseLine)
+		} else {
 			r.parseDocument(bytes.TrimSpace(r.body))
 		}
-		if r.stream && !r.skipping && len(r.line) > 0 {
-			r.parseLine(r.line)
-		}
-		r.finished, r.body, r.line = true, nil, nil
+		r.finished, r.body, r.lines = true, nil, sse.LineSplitter{}
 	}
 	return r.costUSD, r.found
 }

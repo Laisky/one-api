@@ -207,7 +207,7 @@ func TestGeminiLiveBidirectionalFramesAndReceipts(t *testing.T) {
 				// NON_BLOCKING, so no receipted turn provably consumed its result.
 				require.True(t, usage.Realtime.HasUsageGap(), "an unconsumed function result stays pending")
 				require.Equal(t, 200, usage.PromptTokens)
-				require.Equal(t, 110, usage.CompletionTokens)
+				require.Equal(t, 113, usage.CompletionTokens, "three thinking tokens lie outside the total")
 			})
 		}
 	}
@@ -244,7 +244,7 @@ func TestGeminiLiveDrainsLateReceipt(t *testing.T) {
 	close(release)
 	usage := receiveLiveFixture(t, results)
 	require.Len(t, usage.Realtime.Records, 1)
-	require.Equal(t, 110, usage.CompletionTokens)
+	require.Equal(t, 113, usage.CompletionTokens)
 	require.False(t, usage.Realtime.HasUsageGap())
 }
 

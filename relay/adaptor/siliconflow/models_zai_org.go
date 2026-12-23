@@ -53,9 +53,9 @@ func zai_orgModels() map[string]adaptor.ModelConfig {
 			Description:                 "Zhipu GLM-4.7 chat model with native tool calling and 205K context on SiliconFlow.",
 		},
 		"zai-org/GLM-5": {
-			Ratio:                       nativeRate(6.65),
-			CompletionRatio:             17.85 / 6.65,
-			CachedInputRatio:            nativeRate(1.4),
+			Ratio:                       nativeRate(8.33), // routed to GLM-5.1
+			CompletionRatio:             26.18 / 8.33,
+			CachedInputRatio:            nativeRate(4.2),
 			ContextLength:               204800,
 			MaxOutputTokens:             131072,
 			InputModalities:             []string{"text"},
@@ -66,7 +66,7 @@ func zai_orgModels() map[string]adaptor.ModelConfig {
 			DefaultReasoningEffort:      "medium",
 			Quantization:                "fp8",
 			HuggingFaceID:               "zai-org/GLM-5",
-			Description:                 "Zhipu GLM-5 next-gen sparse MoE (750B/40B) with DeepSeek Sparse Attention for agentic and long-horizon tasks on SiliconFlow.",
+			Description:                 "Zhipu GLM-5 next-gen sparse MoE (750B/40B) with DeepSeek Sparse Attention for agentic and long-horizon tasks on SiliconFlow. SiliconFlow routes this name to GLM-5.1 since 2026-06-11.",
 		},
 		"zai-org/GLM-5.1": {
 			Ratio:                       nativeRate(8.33),

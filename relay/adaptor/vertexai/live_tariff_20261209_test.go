@@ -21,7 +21,7 @@ import (
 // image in, $4.50 text and $12.00 audio out, $1.00 avatar video out; Gemini
 // 2.5 Flash Live $0.50 / $3.00 / $3.00 in, $2.00 / $12.00 out; Live Translate
 // $3.50 audio in / $21.00 audio out; Transcribe Live $3.50 audio in / $21.00
-// text out. Live-only IDs Vertex publishes no price for still resolve nothing
+// text out; Transcribe Live 1 $2.50 and $15.00 (read 2026-12-22). Live-only IDs Vertex publishes no price for still resolve nothing
 // below the channel override. It accepts t and returns no values.
 func TestVertexLiveModelsUseVertexTariff(t *testing.T) {
 	relay.InitializeGlobalPricing()
@@ -36,6 +36,7 @@ func TestVertexLiveModelsUseVertexTariff(t *testing.T) {
 		{"gemini-live-2.5-flash-native-audio", 0.50, 3.00, 3.00, 2.00, 12.00, 0},
 		{"gemini-3.5-live-translate-preview", 3.50, 3.50, 0, 21.00, 21.00, 0},
 		{"gemini-3.5-transcribe-live", 3.50, 3.50, 0, 21.00, 0, 0},
+		{"gemini-transcribe-live-1", 2.50, 2.50, 0, 15.00, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.True(t, adaptor.IsLiveOnlyGoogleModel(tc.name))
@@ -65,7 +66,8 @@ func TestVertexLiveModelsUseVertexTariff(t *testing.T) {
 	}
 	// Developer-only Live IDs have no Vertex tariff and never borrow the
 	// Developer API price on Vertex.
-	for _, name := range []string{"gemini-3.8-live-extended-thinking", "gemini-3.1-flash-live-preview", "gemini-3.5-transcribe-live-preview"} {
+	for _, name := range []string{"gemini-3.8-live-extended-thinking", "gemini-3.1-flash-live-preview", "gemini-3.5-transcribe-live-preview",
+		"gemini-live-1", "gemini-4-live", "gemini-4-live-translate"} {
 		require.True(t, adaptor.RequiresOperatorTariff(vertex, name), name)
 		require.True(t, vertex.RequiresExplicitRealtimePricing(name), name)
 		_, found := pricing.ResolveModelConfig(name, nil, vertex, at)

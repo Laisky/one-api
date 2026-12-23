@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/Laisky/zap"
 
 	tiktoken "github.com/Laisky/one-api/internal/tokenizer"
 
@@ -21,6 +19,7 @@ import (
 	imgutil "github.com/Laisky/one-api/common/image"
 	"github.com/Laisky/one-api/relay/adaptor/common/claudevision"
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
+	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -120,8 +119,6 @@ func getTokenNum(tokenEncoder *tiktoken.Tiktoken, text string) int {
 // CountTokenMessages counts the number of tokens in a list of messages.
 func CountTokenMessages(ctx context.Context,
 	messages []model.Message, actualModel string) int {
-	lg := gmw.GetLogger(ctx)
-
 	actualModel = claudeImageReservationModel(ctx, actualModel)
 	tokenEncoder := getTokenEncoder(actualModel)
 	// Reference:
@@ -141,8 +138,6 @@ func CountTokenMessages(ctx context.Context,
 
 	tokenNum := 0
 	var totalAudioTokens float64
-	var audioTokensPerSecond float64
-	audioTokensConfigured := false
 	for _, message := range messages {
 		tokenNum += tokensPerMessage
 		contents := message.ParseContent()
@@ -161,36 +156,14 @@ func CountTokenMessages(ctx context.Context,
 				}
 				tokenNum += EstimateImageTokens(ctx, imageURL, detail, actualModel)
 			case model.ContentTypeInputAudio:
-				audioData, err := base64.StdEncoding.DecodeString(content.InputAudio.Data)
-				if err != nil {
-					lg.Error("error decoding audio data", zap.Error(err))
-				}
-
-				if !audioTokensConfigured {
-					audioCfg, found := pricing.ResolveAudioPricing(actualModel, nil, &Adaptor{}, time.Time{})
-					if found && audioCfg != nil && audioCfg.PromptTokensPerSecond > 0 {
-						audioTokensPerSecond = audioCfg.PromptTokensPerSecond
-					} else {
-						audioTokensPerSecond = pricing.DefaultAudioPromptTokensPerSecond
-					}
-					audioTokensConfigured = true
-				}
-
-				audioTokens, err := helper.GetAudioTokens(ctx,
-					bytes.NewReader(audioData),
-					audioTokensPerSecond)
-				if err != nil {
-					lg.Error("error counting audio tokens", zap.Error(err))
-				} else {
-					totalAudioTokens += audioTokens
-				}
+				totalAudioTokens += countChatAudioTokens(ctx, content.InputAudio, actualModel)
 			}
 		}
 		if deepseekcompat.IsFlashVisionModel(actualModel) {
 			tokenNum += countDeepSeekFileImageTokens(message.Content)
 		}
-		if claudevision.IsSonnet55(actualModel) {
-			tokenNum += countSonnet55FileImages(message.Content) * claudevision.Sonnet55MaxImageTokens
+		if claudevision.UsesHighResolutionImageReservation(actualModel) {
+			tokenNum += countHighResolutionFileImages(message.Content) * claudevision.HighResolutionMaxImageTokens
 		}
 
 		tokenNum += getTokenNum(tokenEncoder, message.Role)
@@ -330,14 +303,14 @@ func getVisionBaseTile(model string) (base int, tile int) {
 	return additionalCost, highDetailCostPerTile
 }
 
-// countImageTokens estimates the prompt tokens of one image forwarded to model.
+// CountImageTokens estimates the prompt tokens of one image forwarded to model.
 // url is the image URL or data URL (empty for an uninspectable file reference)
 // and detail is the effective detail hint. It returns an error when the image
 // cannot be measured or detail is unsupported, so callers can reserve a
 // conservative allowance instead of admitting the image for free.
-func countImageTokens(url string, detail string, model string) (_ int, err error) {
-	if claudevision.IsSonnet55(model) {
-		return claudevision.Sonnet55MaxImageTokens, nil
+func CountImageTokens(url string, detail string, model string) (_ int, err error) {
+	if claudevision.UsesHighResolutionImageReservation(model) {
+		return claudevision.HighResolutionMaxImageTokens, nil
 	}
 	// DeepSeek's exact image-token count is returned by the API usage object.
 	// For pre-consume estimation, use the documented per-image upper bound rather
@@ -436,13 +409,6 @@ func measureImage(url string) (width int, height int, err error) {
 	return width, height, nil
 }
 
-// CountImageTokens counts token usage for an image URL in vision-capable prompts.
-// Parameters: url is the image URL or data URL; detail is "low", "high", or "auto"; model is the target model name.
-// Returns: the estimated token count and any error encountered while inspecting the image size.
-func CountImageTokens(url string, detail string, model string) (int, error) {
-	return countImageTokens(url, detail, model)
-}
-
 // CountInputAudioTokens estimates prompt tokens for base64-encoded input audio.
 // Parameters: ctx is the request context; base64Data is the audio payload; model is the target model name.
 // Returns: the estimated token count for the audio input and any decoding/processing error.
@@ -480,11 +446,15 @@ func CountTokenInput(input any, model string) int {
 	return 0
 }
 
+// init gives every OpenAI-compatible adaptor the exact tokenizer.
+func init() {
+	openai_compatible.SetTextTokenizer(CountTokenText)
+}
+
+// CountTokenText counts the tokens of a text. Parameters: text is the text and model
+// selects the tokenizer. Returns: the count, approximate when the operator enabled
+// approximate counting or no tokenizer could be loaded.
 func CountTokenText(text string, model string) int {
 	tokenEncoder := getTokenEncoder(model)
 	return getTokenNum(tokenEncoder, text)
-}
-
-func CountToken(text string) int {
-	return CountTokenInput(text, "gpt-3.5-turbo")
 }

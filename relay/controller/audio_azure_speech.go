@@ -104,19 +104,18 @@ func validateAzureSpeechResponseType(value, expected string) error {
 	return errors.New("Azure Speech response content type does not match the requested audio format")
 }
 
-// rejectAzureSpeechRedirect keeps the provider credential and billable request
-// on the originally configured HTTPS origin. It returns http.ErrUseLastResponse
-// so the redirect itself is answered as a definitive non-200 provider reply
-// (refunded and retryable) instead of an ambiguous transport failure.
-func rejectAzureSpeechRedirect(_ *http.Request, _ []*http.Request) error {
+// refuseRedirect keeps the provider credential and the paid request on the configured
+// host: the client gets the redirect itself, which is a definitive answer and not an
+// ambiguous transport failure. It is an http.Client CheckRedirect function.
+func refuseRedirect(_ *http.Request, _ []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
-// traceAzureSpeechWrite attaches a client trace that records whether the whole
-// synthesis request was written to the provider. Parameters: req is the
+// traceAudioWrite attaches a client trace that records whether the whole
+// audio request was written to the provider. Parameters: req is the
 // outgoing request. Returns the traced request and a reporter that is true once
 // the request was fully written, after which a transport failure is ambiguous.
-func traceAzureSpeechWrite(req *http.Request) (*http.Request, func() bool) {
+func traceAudioWrite(req *http.Request) (*http.Request, func() bool) {
 	var wrote atomic.Bool
 	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
 		if info.Err == nil {
@@ -132,15 +131,25 @@ func traceAzureSpeechWrite(req *http.Request) (*http.Request, func() bool) {
 // request was written is definitive (nothing was processed), so failover may
 // retry it. After the request was written, Azure may have synthesized and billed
 // it: the attempt is marked ambiguous so it is never replayed, and the audio
-// relay's failure path refunds the caller's reservation. The operator absorbs
-// any provider charge for that attempt and can reconcile it from the warning.
+// relay's failure path retains the caller's reservation, which becomes a labelled
+// charge (SettleTerminalRetainedReservation).
 func azureSpeechTransportError(c *gin.Context, err error, written bool) *relaymodel.ErrorWithStatusCode {
 	err = adaptor.SanitizeRequestURLError(err)
 	if !written {
 		return openai.ErrorWrapper(errors.Wrap(err, "Azure Speech transport failed before the request was sent"), "azure_speech_request_failed", http.StatusBadGateway)
 	}
 	c.Set(ctxkey.AudioOutcomeAmbiguous, true)
-	gmw.GetLogger(c).Warn("Azure Speech outcome is unknown after the request was sent; not replaying, caller reservation is refunded",
+	gmw.GetLogger(c).Warn("Azure Speech outcome is unknown after the request was sent; not replaying, caller reservation is retained",
 		zap.Int("channel_id", c.GetInt(ctxkey.ChannelId)), zap.Error(err))
 	return openai.ErrorWrapper(errors.Wrap(err, "Azure Speech transport failed after the request was sent; the outcome is unknown"), "azure_speech_outcome_unknown", http.StatusBadGateway)
+}
+
+// azureSpeechStatusError answers a Speech response without audio, and keeps the
+// provider's text private. Parameter status is the provider's HTTP status, which is not
+// 200. Returns: the relay error.
+func azureSpeechStatusError(status int) *relaymodel.ErrorWithStatusCode {
+	if status >= 400 && status <= 599 {
+		return openai.UpstreamErrorWrapper(errors.New("Azure Speech rejected the synthesis request"), "azure_speech_upstream_error", status)
+	}
+	return openai.ErrorWrapper(errors.New("unexpected Azure Speech response status"), "azure_speech_upstream_error", http.StatusBadGateway)
 }

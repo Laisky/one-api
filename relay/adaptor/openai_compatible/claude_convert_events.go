@@ -3,6 +3,7 @@ package openai_compatible
 import (
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -132,24 +133,22 @@ func (e *ClaudeStreamEmitter) Start(id, model string, usage relaymodel.ClaudeUsa
 // claudeStartPlaceholder returns the content_block_start payload for block:
 // the block's identity with empty streaming fields, as the SDKs expect.
 func claudeStartPlaceholder(block relaymodel.ClaudeContent) map[string]any {
+	placeholder := map[string]any{"type": block.Type}
 	switch block.Type {
 	case claudeBlockText:
-		placeholder := map[string]any{"type": claudeBlockText, "text": ""}
-		if block.ExtraContent != nil {
-			placeholder["extra_content"] = block.ExtraContent
-		}
-		return placeholder
+		placeholder["text"] = ""
 	case claudeBlockThinking:
-		return map[string]any{"type": claudeBlockThinking, "thinking": "", "signature": ""}
-	case claudeBlockToolUse:
-		placeholder := map[string]any{"type": claudeBlockToolUse, "id": block.ID, "name": block.Name, "input": map[string]any{}}
-		if block.ExtraContent != nil {
-			placeholder["extra_content"] = block.ExtraContent
-		}
+		placeholder["thinking"], placeholder["signature"] = "", ""
 		return placeholder
+	case claudeBlockToolUse:
+		placeholder["id"], placeholder["name"], placeholder["input"] = block.ID, block.Name, map[string]any{}
 	default:
-		return map[string]any{"type": block.Type}
+		return placeholder
 	}
+	if block.ExtraContent != nil {
+		placeholder["extra_content"] = block.ExtraContent
+	}
+	return placeholder
 }
 
 // StartBlock emits content_block_start for a text, thinking, or tool_use block
@@ -183,37 +182,33 @@ func (e *ClaudeStreamEmitter) IsOpen(index int) bool {
 
 // TextDelta appends text to the open text block at index.
 func (e *ClaudeStreamEmitter) TextDelta(index int, text string) {
-	block := e.openBlock(index, claudeBlockText)
-	if block == nil || text == "" {
-		return
-	}
-	e.writeEvent("content_block_delta", map[string]any{
-		"type": "content_block_delta", "index": index,
-		"delta": map[string]any{"type": "text_delta", "text": text},
-	})
+	e.delta(index, claudeBlockText, "text_delta", "text", text)
 }
 
 // ThinkingDelta appends reasoning text to the open thinking block at index.
 func (e *ClaudeStreamEmitter) ThinkingDelta(index int, thinking string) {
-	block := e.openBlock(index, claudeBlockThinking)
-	if block == nil || thinking == "" {
-		return
-	}
-	e.writeEvent("content_block_delta", map[string]any{
-		"type": "content_block_delta", "index": index,
-		"delta": map[string]any{"type": "thinking_delta", "thinking": thinking},
-	})
+	e.delta(index, claudeBlockThinking, "thinking_delta", "thinking", thinking)
 }
 
 // SignatureDelta attaches a signature to the open thinking block at index.
 func (e *ClaudeStreamEmitter) SignatureDelta(index int, signature string) {
-	block := e.openBlock(index, claudeBlockThinking)
-	if block == nil || signature == "" {
-		return
+	e.delta(index, claudeBlockThinking, "signature_delta", "signature", signature)
+}
+
+// delta emits a content_block_delta unless its text is empty. Parameters: index and
+// blockType name the block, which must be open, deltaType the kind of the delta, and field
+// the member that holds text.
+func (e *ClaudeStreamEmitter) delta(index int, blockType, deltaType, field, text string) {
+	if e.openBlock(index, blockType) != nil && text != "" {
+		e.writeDelta(index, deltaType, field, text)
 	}
+}
+
+// writeDelta writes a content_block_delta. Parameters are those of delta.
+func (e *ClaudeStreamEmitter) writeDelta(index int, deltaType, field, text string) {
 	e.writeEvent("content_block_delta", map[string]any{
 		"type": "content_block_delta", "index": index,
-		"delta": map[string]any{"type": "signature_delta", "signature": signature},
+		"delta": map[string]any{"type": deltaType, field: text},
 	})
 }
 
@@ -246,10 +241,7 @@ func (e *ClaudeStreamEmitter) StopBlock(index int) {
 			e.malformed++
 		}
 		if string(input) != "{}" {
-			e.writeEvent("content_block_delta", map[string]any{
-				"type": "content_block_delta", "index": index,
-				"delta": map[string]any{"type": "input_json_delta", "partial_json": string(input)},
-			})
+			e.writeDelta(index, "input_json_delta", "partial_json", string(input))
 		}
 	}
 	e.writeEvent("content_block_stop", map[string]any{"type": "content_block_stop", "index": index})
@@ -298,12 +290,7 @@ func (e *ClaudeStreamEmitter) Fail(errorType, message string) {
 
 // HasToolUse reports whether any tool_use block was started.
 func (e *ClaudeStreamEmitter) HasToolUse() bool {
-	for _, block := range e.blocks {
-		if block.blockType == claudeBlockToolUse {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(e.blocks, func(block *claudeEmitterBlock) bool { return block.blockType == claudeBlockToolUse })
 }
 
 // Finished reports whether message_stop was emitted.

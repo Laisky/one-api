@@ -2,7 +2,6 @@ package openai_compatible
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -17,12 +16,14 @@ type responseAPIStreamEvent struct {
 	Part        *responseAPIContent  `json:"part,omitempty"`
 	Delta       json.RawMessage      `json:"delta,omitempty"`
 	Text        string               `json:"text,omitempty"`
-	Arguments   string               `json:"arguments,omitempty"`
-	Output      json.RawMessage      `json:"output,omitempty"`
-	JSON        json.RawMessage      `json:"json,omitempty"`
-	Usage       *responseAPIUsage    `json:"usage,omitempty"`
-	Status      string               `json:"status,omitempty"`
-	Id          string               `json:"id,omitempty"`
+	// Refusal is the whole text of a finished refusal part.
+	Refusal   relaymodel.RefusalText `json:"refusal,omitempty"`
+	Arguments string                 `json:"arguments,omitempty"`
+	Output    json.RawMessage        `json:"output,omitempty"`
+	JSON      json.RawMessage        `json:"json,omitempty"`
+	Usage     *responseAPIUsage      `json:"usage,omitempty"`
+	Status    string                 `json:"status,omitempty"`
+	Id        string                 `json:"id,omitempty"`
 	// ItemId, ContentIndex, and SummaryIndex locate a delta inside its output
 	// item so the Claude renderer can de-duplicate the later .done snapshots.
 	ItemId       string `json:"item_id,omitempty"`
@@ -33,53 +34,8 @@ type responseAPIStreamEvent struct {
 	Message string `json:"message,omitempty"`
 }
 
-// extractStringFromRawMessage extracts delta protocol strings in caller-supplied order.
-func extractStringFromRawMessage(raw json.RawMessage, keys ...string) string {
-	if len(raw) == 0 {
-		return ""
-	}
-
-	var str string
-	if err := json.Unmarshal(raw, &str); err == nil {
-		return str
-	}
-
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err == nil {
-		for _, key := range keys {
-			if key == "" {
-				continue
-			}
-			if val, ok := obj[key]; ok {
-				switch v := val.(type) {
-				case string:
-					return v
-				case []byte:
-					return string(v)
-				default:
-					if b, err := json.Marshal(v); err == nil {
-						return string(b)
-					}
-				}
-			}
-		}
-	}
-
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return ""
-	}
-	if unquoted, err := strconv.Unquote(trimmed); err == nil {
-		trimmed = unquoted
-	}
-	return trimmed
-}
-
 // extractJSONFromStreamEvent supplies the same location-specific done-event contract used by billing.
 func extractJSONFromStreamEvent(event *responseAPIStreamEvent) json.RawMessage {
-	if event == nil {
-		return nil
-	}
 	fields := relaymodel.ResponseOutputJSONDoneFields{JSON: event.JSON, Output: event.Output, Text: event.Text, Delta: event.Delta}
 	if event.Part != nil {
 		fields.PartJSON = event.Part.JSON
@@ -124,11 +80,16 @@ type responseAPIUsage struct {
 	InputTokensDetails *responseAPIInputTokensDetails `json:"input_tokens_details,omitempty"`
 	CacheWrite5mTokens int                            `json:"cache_write_5m_tokens,omitempty"`
 	CacheWrite1hTokens int                            `json:"cache_write_1h_tokens,omitempty"`
+	// OutputTokensDetails attributes speech, which has a price of its own.
+	OutputTokensDetails *relaymodel.UsageCompletionTokensDetails `json:"output_tokens_details,omitempty"`
 }
 
-// responseAPIInputTokensDetails carries Responses cached input tokens.
+// responseAPIInputTokensDetails carries Responses cached and audio input tokens.
 type responseAPIInputTokensDetails struct {
 	CachedTokens int `json:"cached_tokens,omitempty"`
+	AudioTokens  int `json:"audio_tokens,omitempty"`
+	TextTokens   int `json:"text_tokens,omitempty"`
+	ImageTokens  int `json:"image_tokens,omitempty"`
 }
 
 // responseAPIOutput is one Responses output item.
@@ -143,6 +104,27 @@ type responseAPIOutput struct {
 	Arguments string               `json:"arguments,omitempty"`
 	Tools     []relaymodel.Tool    `json:"tools,omitempty"`
 	Metadata  map[string]any       `json:"metadata,omitempty"`
+	// ServerLabel, Output and Error describe an MCP item. The hosted shell and other
+	// tools have an output of another type.
+	ServerLabel string          `json:"server_label,omitempty"`
+	Output      json.RawMessage `json:"output,omitempty"`
+	Error       json.RawMessage `json:"error,omitempty"`
+}
+
+// mcpText returns the text a Claude client reads for an MCP item, and an empty
+// string for other items.
+func (o *responseAPIOutput) mcpText() string {
+	return MCPOutputItem{Type: o.Type, ServerLabel: o.ServerLabel, Name: o.Name, Tools: len(o.Tools),
+		Output: mcpMemberText(o.Output), Error: mcpMemberText(o.Error)}.Text()
+}
+
+// mcpMemberText returns a result member of an MCP item as text. Parameters: raw is a
+// string, null or a structured value, which stays JSON.
+func mcpMemberText(raw json.RawMessage) string {
+	if text := strings.TrimSpace(string(raw)); text == "" || text == "null" {
+		return ""
+	}
+	return relaymodel.ResponseEventText(raw)
 }
 
 // responseAPIContent is one part of a Responses output item.
@@ -150,6 +132,8 @@ type responseAPIContent struct {
 	Type string          `json:"type"`
 	Text string          `json:"text,omitempty"`
 	JSON json.RawMessage `json:"json,omitempty"`
+	// Refusal is the text of a refusal part.
+	Refusal relaymodel.RefusalText `json:"refusal,omitempty"`
 }
 
 // chatTextResponse is a non-streaming Chat Completions response.

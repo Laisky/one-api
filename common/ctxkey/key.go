@@ -73,11 +73,39 @@ const (
 
 	// ResponseStateAffinityChannelId records the channel that a Responses request was
 	// pinned to by gateway provider affinity (proposal ST-005). Unlike
-	// SpecificChannelId it is a SOFT preference: it never disables retry/failover, so
-	// an ineligible or unhealthy binding transparently falls back to normal selection.
+	// SpecificChannelId it is a SOFT preference over HTTP: it never disables
+	// retry/failover, so an ineligible or unhealthy binding transparently falls back to
+	// normal selection. A Responses WebSocket cannot replay the stored items on another
+	// channel, so its first event is not retried on one.
 	// Set in: middleware/distributor when a referenced gateway response/conversation
-	// resolves to a still-eligible bound channel. Read for observability/tests.
+	// resolves to a still-eligible bound channel, and
+	// middleware.SelectResponseWebSocketChannel for the response a first event continues.
+	// Read in: controller.shouldRetry, observability and tests.
 	ResponseStateAffinityChannelId = "response_state_affinity_channel_id"
+
+	// LiveDeferredChannelSelection (bool) marks a GPT-Live WebSocket handshake
+	// (GET /v1/live/sessions) that reached the handler WITHOUT a selected channel,
+	// because the model is only known from the first session.start frame. While it
+	// is true, no channel context keys are set and the handler must call
+	// middleware.SelectLiveSessionChannel before touching any upstream.
+	// Set in: middleware/distributor for a model-less Live handshake, whether or not
+	// SpecificChannelId pins a channel.
+	// Cleared in: middleware.SelectLiveSessionChannel after a channel is selected.
+	LiveDeferredChannelSelection = "live_deferred_channel_selection"
+
+	// ResponseWSDeferredChannelSelection (bool) marks a Responses WebSocket handshake
+	// (GET /v1/responses) without a model. No channel context keys are set while it is
+	// true: the handler reads the model from the first response.create event.
+	// Set in: middleware/distributor.Distribute.
+	// Read in: controller.Relay, which calls middleware.SelectResponseWebSocketChannel.
+	// Cleared in: middleware.SelectResponseWebSocketChannel after a channel is selected.
+	ResponseWSDeferredChannelSelection = "response_ws_deferred_channel_selection"
+	// ResponseWSClient (*openai.ResponseWSClient) is the caller of such a handshake,
+	// connected but not served yet.
+	// Set in: controller.Relay once the first event has named the model.
+	// Read in: relay/adaptor/openai (WebSocket proxy), relay/controller (retry policy)
+	// and controller (final error).
+	ResponseWSClient = "response_ws_client"
 
 	// RequestModel is the model name as requested by the client (e.g., "gpt-4o").
 	// Set in: middleware/auth.TokenAuth (parsed from body/query depending on endpoint) or early in adaptor handlers
@@ -87,20 +115,26 @@ const (
 	// mutating RequestModel. Use RequestModel for logging, billing trace, retries, and response.model.
 	RequestModel = "request_model"
 
+	// ChatStreamUsageRequested (bool) records that a Chat Completions caller set
+	// stream_options.include_usage, so the stream must end with a usage chunk.
+	// Set in: relay/controller.RelayTextHelper. Read in: openai_compatible.FinalizeStreamWithBridge.
+	ChatStreamUsageRequested = "chat_stream_usage_requested"
+
+	// ChatStreamUsageHidden (bool) records that only the gateway asked the provider for
+	// the usage of a Chat or Completions stream, on a channel whose clients did not
+	// receive it before. A chunk with the usage and no choices then stays here.
+	// Set in: openai_compatible.RequestHiddenStreamUsage. Reset for each attempt in:
+	// relay/controller.RelayTextHelper. Read in: openai_compatible.HidesUsageChunk.
+	ChatStreamUsageHidden = "chat_stream_usage_hidden"
+
+	// ChatStreamProgress holds what such a caller has received so far.
+	// Set and read in: openai_compatible, while it writes the chunks of the stream.
+	ChatStreamProgress = "chat_stream_progress"
+
 	// ConvertedRequest holds the provider-specific request body after conversion.
 	// Set in: controller/text during conversion, and in several adaptors (AWS/Gemini/OpenAI variants).
 	// Read in: adaptor DoRequest/DoResponse or signing steps that need the converted structure.
 	ConvertedRequest = "converted_request"
-
-	// RelayMode records the relay processing mode (chat, embeddings, etc.) selected for the request.
-	// Set by adaptors when branching on relay behavior.
-	// Read by downstream handlers to adjust response handling.
-	RelayMode = "relay_mode"
-
-	// ImageRequest caches the converted image generation payload for downstream handlers.
-	// Set in: AWS image adaptor when preparing provider-specific requests.
-	// Read in: response handlers that need to inspect the converted structure.
-	ImageRequest = "image_request"
 
 	// ClaudeGeminiImageReceipt carries private Gemini image delivery accounting.
 	ClaudeGeminiImageReceipt = "claude_gemini_image_receipt"
@@ -109,22 +143,6 @@ const (
 	// Set by: adaptors that parse image outputs (e.g., Gemini inlineData).
 	// Read in: controllers to apply per-image billing for image-capable models.
 	OutputImageCount = "output_image_count"
-	// OutputAudioSeconds stores the total output audio duration in seconds for billing.
-	// Set by: adaptors that parse output audio payloads (e.g., base64 audio responses).
-	// Read in: controllers to apply per-second audio billing when output audio is produced.
-	OutputAudioSeconds = "output_audio_seconds"
-	// OutputAudioTokens stores the output audio token count when per-token billing is required.
-	// Set by: adaptors that parse output audio usage details.
-	// Read in: controllers to apply fallback audio billing when duration is unavailable.
-	OutputAudioTokens = "output_audio_tokens"
-	// OutputVideoSeconds stores the total output video duration in seconds for billing.
-	// Set by: adaptors that parse video generation outputs.
-	// Read in: controllers to apply per-second video billing.
-	OutputVideoSeconds = "output_video_seconds"
-	// OutputVideoResolution stores the output video resolution string (e.g., "1920x1080") for pricing multipliers.
-	// Set by: adaptors that parse video generation outputs.
-	// Read in: controllers to apply resolution-based video pricing multipliers.
-	OutputVideoResolution = "output_video_resolution"
 
 	// WebSearchCallCount stores the number of OpenAI web search tool invocations observed in the upstream
 	// response. Set by adaptors after parsing provider responses and consumed during billing adjustments.
@@ -310,11 +328,6 @@ const (
 	// Read in: anthropic adaptor to build cache/signature keys.
 	ConversationId = "conversation_id"
 
-	// TempSignatureKey stores a temporary cache key for Claude "thinking" signatures.
-	// Set in: anthropic adaptor when buffering and stitching thinking segments.
-	// Read nearby in the same flow to finalize signature verification.
-	TempSignatureKey = "temp_signature_key"
-
 	// Additional context keys
 	// ConvertedResponse holds a ClaudeMessages response converted from provider-specific responses
 	// (non-streaming paths). Set by conversion helpers (e.g., openai_compatible, gemini adaptor).
@@ -348,16 +361,6 @@ const (
 	// will echo it back on its next stateless request) so the checkpoint key covers
 	// the full downstream-visible transcript, not only the request messages (ST-022).
 	ResponseAPIAssistantMessage = "response_api_assistant_message"
-
-	// SkipAdaptorResponseBodyLog suppresses verbose adaptor-level upstream body logging when the
-	// controller already captured and will emit a debug preview. This avoids duplicate payload logs
-	// while keeping high-level status metadata available.
-	SkipAdaptorResponseBodyLog = "skip_adaptor_response_body_log"
-
-	// DebugResponseWriter stores the body-capturing response writer used for debug logging of outbound payloads.
-	// Set in: relay/controller debug logging helpers when enhanced diagnostics are enabled.
-	// Read in: controller/relay and relay/controller helpers when writing response debug logs.
-	DebugResponseWriter = "debug_response_writer"
 
 	// ResponseRewriteHandler stores a function that rewrites upstream OpenAI-compatible
 	// chat responses into another format (e.g., Response API) before returning to the client.
@@ -446,6 +449,12 @@ const (
 	// session. Set in: RelayRealtime after the admission reservation.
 	// Read in: the Gemini Live transport before forwarding any billable frame.
 	RealtimeSpendGate = "realtime_spend_gate"
+
+	// RealtimeSessionControl stores the openai.RealtimeSessionControl of one session:
+	// the shutdown signal and, for audio billed by duration, its prepaid budget.
+	// Set in: RelayRealtime before the provider is contacted.
+	// Read in: the OpenAI Realtime transports.
+	RealtimeSessionControl = "realtime_session_control"
 
 	// PreConsumedQuotaRefundClaimed means an explicit media rollback already owns
 	// this attempt's refund, including while its detached write is pending. A
