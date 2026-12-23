@@ -14,7 +14,7 @@ note: >-
 # Flags any reference to the identifier `c` (the gin context, by repo convention)
 # lexically inside a goroutine body: a `go func(){...}` or the closure passed to
 # graceful.GoCritical / relayctx.GoRequestScoped / runPostBillingWithTimeout /
-# goDetachedBillingWork (the shared post-billing/refund helpers that own the GoCritical
+# goDetachedBillingWork / settleAttempt (the shared post-billing/refund helpers that own the GoCritical
 # spawn — their `work`/`fn` func-literal args run inside the goroutine). The spawn ARGUMENTS
 # (e.g. relayctx.Detach(c), detachForBilling(c))
 # are outside the closure and so are not flagged — that is the sanctioned way to hand
@@ -49,7 +49,7 @@ rule:
                   field: field
                   regex: "^(GoCritical|GoRequestScoped)$"
               - kind: identifier
-                regex: "^(GoCritical|GoRequestScoped|runPostBillingWithTimeout|goDetachedBillingWork)$"
+                regex: "^(GoCritical|GoRequestScoped|runPostBillingWithTimeout|goDetachedBillingWork|settleAttempt)$"
       stopBy: end
 ignores:
   - "**/*_test.go"

@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -115,111 +117,138 @@ func inputItemToEnvelope(item any) (state.ItemEnvelope, error) {
 	}
 }
 
-// commitResult carries the outcome of a state commit for the renderer.
-type commitResult struct {
-	gatewayID    string
-	output       []openai.OutputItem
-	storeMode    bool
-	conversation string
-	committed    bool
+// conversation returns the conversation the turn belongs to in the shape of a Response
+// object, or nil.
+func (p *pendingStateCommit) conversation() *openai.ResponseAPIConversation {
+	if p.conversationID == "" {
+		return nil
+	}
+	return &openai.ResponseAPIConversation{Id: p.conversationID}
 }
 
-// commitFallbackResponseNode commits a response node for a fallback-generated
-// response and returns the gateway ID plus the output items stamped with their
-// gateway item IDs. On any store failure after a completed upstream it returns
-// committed=false so the caller falls back to a synthetic ID and still returns
-// the response; the model usage is billed regardless and the failure is logged
-// (BIL06). When store=false no shared record is written (A06/SEC06).
-func commitFallbackResponseNode(c *gin.Context, commit *pendingStateCommit, output []openai.OutputItem, usage *openai.ResponseAPIUsage, status string) commitResult {
-	result := commitResult{output: output, storeMode: commit.storeMode, conversation: commit.conversationID}
+// storeBuffered stores a complete response and gives it and its output items their gateway
+// IDs. Without storage, by request or because the store failed, the client still gets the
+// response with its synthetic ID, and the usage is billed all the same.
+func (p *pendingStateCommit) storeBuffered(c *gin.Context, response *openai.ResponseAPIResponse) {
+	response.Store = &p.storeMode
+	response.Conversation = p.conversation()
 	if !state.Enabled() || state.Store() == nil {
-		return result
+		return
+	}
+	if !p.storeMode {
+		metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeNoStore)
+		return
+	}
+	output := slices.Clone(response.Output)
+	envelopes := outputItemsToEnvelopes(output, true)
+	gatewayID, err := state.NewResponseID()
+	if err != nil {
+		gmw.GetLogger(c).Error("mint gateway response id failed", zap.Error(err))
+		return
+	}
+	if stored := p.store(c, gatewayID, envelopes, response, "commit fallback response state failed; returning synthetic id"); stored != "" {
+		response.Id, response.Output = stored, output
+	}
+}
+
+// storeStreamed stores a streamed response under the gateway ID its events carried. It
+// returns whether the response is stored.
+func (p *pendingStateCommit) storeStreamed(c *gin.Context, response *openai.ResponseAPIResponse) bool {
+	return p.store(c, response.Id, outputItemsToEnvelopes(response.Output, false), response, "commit streamed response state failed") != ""
+}
+
+// store commits the finished turn under gatewayID and appends it to its conversation. The
+// request ID makes the commit idempotent. Parameters: output is the output of the turn,
+// response its status and usage and failure the log message for a failed commit. Returns:
+// the ID of the stored response, empty when it is not stored.
+func (p *pendingStateCommit) store(c *gin.Context, gatewayID string, output []state.ItemEnvelope, response *openai.ResponseAPIResponse, failure string) string {
+	if !state.Enabled() || state.Store() == nil {
+		return ""
 	}
 	lg := gmw.GetLogger(c)
-	if !commit.storeMode {
-		// store=false: honor the explicit no-persistence contract.
-		metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeNoStore)
-		return result
-	}
+	record := newResponseRecord(p.owner, p.binding, response, output)
+	record.GatewayResponseID = gatewayID
+	record.RequestedModel = p.requestedModel
+	record.ParentResponseID = p.parentID
+	record.ConversationID = p.conversationID
+	record.InputItems = p.inputItems
+	record.Instructions = p.instructions
 
-	store := state.Store()
-
-	// Stamp each output item with a stable gateway item ID and build envelopes.
-	stampedOutput := make([]openai.OutputItem, len(output))
-	copy(stampedOutput, output)
-	outEnvs := make([]state.ItemEnvelope, 0, len(output))
-	for i := range stampedOutput {
-		raw, err := json.Marshal(stampedOutput[i])
-		if err != nil {
-			continue
-		}
-		env, err := state.NewItemEnvelope(raw, "openai")
-		if err != nil {
-			continue
-		}
-		stampedOutput[i].Id = env.GatewayItemID
-		// Re-marshal so the stored raw carries the gateway item ID too.
-		if reRaw, err := json.Marshal(stampedOutput[i]); err == nil {
-			env.Raw = reRaw
-		}
-		outEnvs = append(outEnvs, env)
-	}
-
-	gwID, err := state.NewResponseID()
+	stored, err := commitStateRecord(detachedCommitContext(c), lg, record, p.requestID)
 	if err != nil {
-		lg.Error("mint gateway response id failed", zap.Error(err))
-		return result
+		lg.Error(failure, zap.Error(err), zap.String("request_id", p.requestID))
+		return ""
 	}
+	return stored.GatewayResponseID
+}
 
-	var usageRaw json.RawMessage
-	if usage != nil {
-		if b, err := json.Marshal(usage); err == nil {
-			usageRaw = b
-		}
-	}
-
-	rec := &state.ResponseStateRecord{
-		GatewayResponseID: gwID,
-		Owner:             commit.owner,
-		CreatedAt:         time.Now().Unix(),
-		Status:            status,
-		ParentResponseID:  commit.parentID,
-		ConversationID:    commit.conversationID,
-		InputItems:        commit.inputItems,
-		Instructions:      commit.instructions,
-		RequestedModel:    commit.requestedModel,
-		Tools:             nil,
-		StoreMode:         true,
-		OutputItems:       outEnvs,
-		Usage:             usageRaw,
-		CompletionStatus:  status,
-		Binding:           &commit.binding,
-		ExpiresAt:         time.Now().Add(state.ResponseTTLFromConfig()).Unix(),
-	}
-
-	// The one-api request ID makes the commit idempotent under retries (S05/F02).
-	ctx := detachedCommitContext(c)
-	committed, err := store.CreateResponse(ctx, rec, commit.requestID)
+// commitStateRecord stores a finished turn and appends it to its conversation, if it has
+// one. Parameters: ctx bounds the commit, lg reports a failed append, record is the turn
+// and key makes the commit idempotent. Returns: the stored record, or the error of the
+// store.
+func commitStateRecord(ctx context.Context, lg glog.Logger, record *state.ResponseStateRecord, key string) (*state.ResponseStateRecord, error) {
+	stored, err := state.Store().CreateResponse(ctx, record, key)
 	if err != nil {
 		metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitFailed)
-		lg.Error("commit fallback response state failed; returning synthetic id",
-			zap.Error(err), zap.String("request_id", commit.requestID))
-		return result
+		return nil, errors.WithStack(err)
 	}
 	metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitted)
-
-	// Attach input+output to a conversation when one was selected (CON02).
-	if commit.conversationID != "" {
-		appendItems := append(append([]state.ItemEnvelope{}, commit.inputItems...), outEnvs...)
-		if _, err := store.AppendConversationItems(ctx, commit.owner, commit.conversationID, state.AnyVersion, appendItems, commit.requestID); err != nil {
-			lg.Warn("append conversation items failed", zap.Error(err), zap.String("request_id", commit.requestID))
+	if record.ConversationID != "" {
+		if _, err := state.Store().AppendConversationItems(ctx, record.Owner, record.ConversationID, state.AnyVersion, slices.Concat(record.InputItems, record.OutputItems), key); err != nil {
+			lg.Warn("append conversation items failed", zap.Error(err), zap.String("conversation_fingerprint", fingerprintID(record.ConversationID)))
 		}
 	}
+	return stored, nil
+}
 
-	result.gatewayID = committed.GatewayResponseID
-	result.output = stampedOutput
-	result.committed = true
-	return result
+// outputItemsToEnvelopes converts output items for the state store, except those that
+// cannot be encoded. With stamp, each converted item gets its gateway item ID.
+func outputItemsToEnvelopes(output []openai.OutputItem, stamp bool) []state.ItemEnvelope {
+	envelopes := make([]state.ItemEnvelope, 0, len(output))
+	for i := range output {
+		raw, err := json.Marshal(output[i])
+		if err != nil {
+			continue
+		}
+		envelope, err := state.NewItemEnvelope(raw, "openai")
+		if err != nil {
+			continue
+		}
+		if stamp {
+			output[i].Id = envelope.GatewayItemID
+			if stamped, err := json.Marshal(output[i]); err == nil {
+				envelope.Raw = stamped
+			}
+		}
+		envelopes = append(envelopes, envelope)
+	}
+	return envelopes
+}
+
+// newResponseRecord returns the record of a finished response for the state store.
+// Parameters: owner is the wallet it belongs to, binding the upstream that answered,
+// response its status, model and usage and output its converted output.
+func newResponseRecord(owner state.OwnerScope, binding state.ProviderBinding, response *openai.ResponseAPIResponse, output []state.ItemEnvelope) *state.ResponseStateRecord {
+	var usage json.RawMessage
+	if response.Usage != nil {
+		if encoded, err := json.Marshal(response.Usage); err == nil {
+			usage = encoded
+		}
+	}
+	now := time.Now()
+	return &state.ResponseStateRecord{
+		GatewayResponseID: response.Id,
+		Owner:             owner,
+		CreatedAt:         now.Unix(),
+		Status:            response.Status,
+		RequestedModel:    response.Model,
+		StoreMode:         true,
+		OutputItems:       output,
+		Usage:             usage,
+		CompletionStatus:  response.Status,
+		Binding:           &binding,
+		ExpiresAt:         now.Add(state.ResponseTTLFromConfig()).Unix(),
+	}
 }
 
 // detachedCommitContext returns a non-cancelled context for a state commit so a
@@ -251,108 +280,10 @@ func fingerprintID(id string) string {
 // wallet it belongs to, binding the channel that answered and response the provider's
 // response. Returns: the record, without anything about the request.
 func providerResponseRecord(owner state.OwnerScope, binding state.ProviderBinding, response *openai.ResponseAPIResponse) *state.ResponseStateRecord {
-	outEnvs := make([]state.ItemEnvelope, 0, len(response.Output))
-	for i := range response.Output {
-		raw, err := json.Marshal(response.Output[i])
-		if err != nil {
-			continue
-		}
-		env, err := state.NewItemEnvelope(raw, "openai")
-		if err != nil {
-			continue
-		}
-		outEnvs = append(outEnvs, env)
-	}
-	var usageRaw json.RawMessage
-	if response.Usage != nil {
-		if b, err := json.Marshal(response.Usage); err == nil {
-			usageRaw = b
-		}
-	}
-	status := response.Status
-	if status == "" {
-		status = state.StatusCompleted
-	}
 	binding.UpstreamResponseID = response.Id
-	return &state.ResponseStateRecord{
-		GatewayResponseID: response.Id,
-		Owner:             owner,
-		CreatedAt:         time.Now().Unix(),
-		Status:            status,
-		RequestedModel:    response.Model,
-		StoreMode:         true,
-		OutputItems:       outEnvs,
-		Usage:             usageRaw,
-		CompletionStatus:  status,
-		Binding:           &binding,
-		ExpiresAt:         time.Now().Add(state.ResponseTTLFromConfig()).Unix(),
+	record := newResponseRecord(owner, binding, response, outputItemsToEnvelopes(response.Output, false))
+	if record.Status == "" {
+		record.Status, record.CompletionStatus = state.StatusCompleted, state.StatusCompleted
 	}
-}
-
-// commitResponseNodeWithID commits a response node under a caller-supplied gateway
-// response ID. The streaming bridge uses this because it must pre-mint the ID at
-// stream start so every SSE event carries the same gateway ID that the committed
-// record and the final response.completed object use (STR01). The commit is
-// idempotent by the one-api request ID, so a duplicate terminal event does not
-// create a second node or double-append a conversation (STR05). Returns true on a
-// successful commit.
-func commitResponseNodeWithID(c *gin.Context, commit *pendingStateCommit, gatewayID string, output []openai.OutputItem, usage *openai.ResponseAPIUsage, status string) bool {
-	if commit == nil || !commit.storeMode || !state.Enabled() || state.Store() == nil {
-		return false
-	}
-	lg := gmw.GetLogger(c)
-	store := state.Store()
-
-	outEnvs := make([]state.ItemEnvelope, 0, len(output))
-	for i := range output {
-		raw, err := json.Marshal(output[i])
-		if err != nil {
-			continue
-		}
-		env, err := state.NewItemEnvelope(raw, "openai")
-		if err != nil {
-			continue
-		}
-		outEnvs = append(outEnvs, env)
-	}
-
-	var usageRaw json.RawMessage
-	if usage != nil {
-		if b, err := json.Marshal(usage); err == nil {
-			usageRaw = b
-		}
-	}
-
-	rec := &state.ResponseStateRecord{
-		GatewayResponseID: gatewayID,
-		Owner:             commit.owner,
-		CreatedAt:         time.Now().Unix(),
-		Status:            status,
-		ParentResponseID:  commit.parentID,
-		ConversationID:    commit.conversationID,
-		InputItems:        commit.inputItems,
-		Instructions:      commit.instructions,
-		RequestedModel:    commit.requestedModel,
-		StoreMode:         true,
-		OutputItems:       outEnvs,
-		Usage:             usageRaw,
-		CompletionStatus:  status,
-		Binding:           &commit.binding,
-		ExpiresAt:         time.Now().Add(state.ResponseTTLFromConfig()).Unix(),
-	}
-
-	ctx := detachedCommitContext(c)
-	if _, err := store.CreateResponse(ctx, rec, commit.requestID); err != nil {
-		metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitFailed)
-		lg.Error("commit streamed response state failed", zap.Error(err), zap.String("request_id", commit.requestID))
-		return false
-	}
-	metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitted)
-	if commit.conversationID != "" {
-		appendItems := append(append([]state.ItemEnvelope{}, commit.inputItems...), outEnvs...)
-		if _, err := store.AppendConversationItems(ctx, commit.owner, commit.conversationID, state.AnyVersion, appendItems, commit.requestID); err != nil {
-			lg.Warn("append conversation items failed", zap.Error(err), zap.String("request_id", commit.requestID))
-		}
-	}
-	return true
+	return record
 }

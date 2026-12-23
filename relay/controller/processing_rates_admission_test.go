@@ -84,7 +84,7 @@ func TestProcessingRatesFundWebSocketTurns(t *testing.T) {
 			extra = "," + serviceTierExtra(tier)
 		}
 		frame := fmt.Sprintf(`{"type":"response.create","model":%q,"input":"hello","max_output_tokens":10000%s}`, modelName, extra)
-		added, _, err := turns.quote(context.Background(), []byte(frame), false)
+		added, err := turns.quote(context.Background(), []byte(frame), false)
 		require.NoError(t, err)
 		require.Positive(t, added)
 		return added

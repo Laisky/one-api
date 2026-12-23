@@ -85,38 +85,23 @@ func (h *chatToResponseStreamBridge) toolItem(state *streamToolCallState, status
 	return item
 }
 
-// emitToolArgumentsDone emits the kind-specific completion events for one
-// tool call before its output_item.done: function_call_arguments.done for
-// functions, and the buffered custom_tool_call_input delta plus done for
-// custom tools. Client tool_search calls have no argument events.
-// It returns false when the client stream is gone.
-func (h *chatToResponseStreamBridge) emitToolArgumentsDone(c *gin.Context, state *streamToolCallState, item openai.OutputItem) bool {
+// emitToolArgumentsDone emits the kind-specific events that precede the
+// output_item.done of one tool call, whose item carries the same arguments. Client
+// tool_search calls have none.
+func (h *chatToResponseStreamBridge) emitToolArgumentsDone(c *gin.Context, state *streamToolCallState, item openai.OutputItem) {
+	event := openai.ResponseAPIStreamEvent{ItemId: state.id, OutputIndex: state.index}
 	switch h.toolKind(state) {
 	case openai.ResponseFallbackToolCustom:
 		// Custom input is wrapped in JSON upstream, so it is released in one
 		// delta once the envelope is complete; Codex uses it for progress.
-		if !h.emitEvent(c, "response.custom_tool_call_input.delta", openai.ResponseAPIStreamEvent{
-			Type:        "response.custom_tool_call_input.delta",
-			ItemId:      state.id,
-			OutputIndex: state.index,
-			Delta:       rawMessageFromString(item.Input),
-		}) {
-			return false
-		}
-		return h.emitEvent(c, "response.custom_tool_call_input.done", openai.ResponseAPIStreamEvent{
-			Type:        "response.custom_tool_call_input.done",
-			ItemId:      state.id,
-			OutputIndex: state.index,
-			Input:       item.Input,
-		})
+		delta := event
+		delta.Delta = rawMessageFromString(item.Input)
+		h.emitEvent(c, "response.custom_tool_call_input.delta", delta)
+		event.Input = item.Input
+		h.emitEvent(c, "response.custom_tool_call_input.done", event)
 	case openai.ResponseFallbackToolSearch:
-		return true
 	default:
-		return h.emitEvent(c, "response.function_call_arguments.done", openai.ResponseAPIStreamEvent{
-			Type:        "response.function_call_arguments.done",
-			ItemId:      state.id,
-			OutputIndex: state.index,
-			Arguments:   item.Arguments,
-		})
+		event.Arguments = item.Arguments
+		h.emitEvent(c, "response.function_call_arguments.done", event)
 	}
 }

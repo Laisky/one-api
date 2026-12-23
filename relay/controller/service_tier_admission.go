@@ -67,25 +67,6 @@ func admitResponseServiceTier(c *gin.Context, meta *metalib.Meta, request *opena
 	return nil
 }
 
-// syncResponseServiceTier makes a raw Responses body state the admitted tier.
-// Parameters: root is the decoded body, changed in place, and tier is nil when the
-// caller stated none and none is added. Returns: whether root changed, or an
-// encoding error.
-func syncResponseServiceTier(root map[string]json.RawMessage, tier *string) (bool, error) {
-	if tier == nil {
-		return false, nil
-	}
-	encoded, err := json.Marshal(*tier)
-	if err != nil {
-		return false, errors.Wrap(err, "encode admitted service_tier")
-	}
-	if bytes.Equal(bytes.TrimSpace(root[serviceTierRootKey]), encoded) {
-		return false, nil
-	}
-	root[serviceTierRootKey] = encoded
-	return true, nil
-}
-
 // recordStatedServiceTier makes meta name the tier that the final provider request
 // states, so a tier an adaptor cannot forward is not charged. Parameters: meta
 // identifies the attempt and body is the provider request. OpenAI's own API is told

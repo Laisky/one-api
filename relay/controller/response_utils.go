@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -558,20 +557,4 @@ func isReasoningModel(modelName string) bool {
 		strings.HasSuffix(modelName, "-o1") ||
 		strings.HasSuffix(modelName, "-o3") ||
 		strings.HasSuffix(modelName, "-o4")
-}
-
-// applyResponseAPIStreamParams applies stream parameters from query to meta
-func applyResponseAPIStreamParams(c *gin.Context, meta *metalib.Meta) error {
-	streamParam := c.Query("stream")
-	if streamParam == "" {
-		meta.IsStream = false
-		return nil
-	}
-
-	stream, err := strconv.ParseBool(streamParam)
-	if err != nil {
-		return errors.Wrap(err, "parse stream query parameter")
-	}
-	meta.IsStream = stream
-	return nil
 }

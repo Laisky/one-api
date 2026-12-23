@@ -108,6 +108,8 @@ func logClientRequestPayload(c *gin.Context, label string) error {
 	return common.LogClientRequestPayload(c, label, debugLogBodyLimit)
 }
 
+// logUpstreamResponseFromCapture traces a provider response whose body went through
+// capture, which is nil for a response without a body.
 func logUpstreamResponseFromCapture(lg glog.Logger, resp *http.Response, capture *loggingReadCloser, label string) {
 	if resp == nil {
 		lg.Debug("upstream response missing",
@@ -115,7 +117,10 @@ func logUpstreamResponseFromCapture(lg glog.Logger, resp *http.Response, capture
 		)
 		return
 	}
-	_, _, total := capture.Snapshot()
+	total := 0
+	if capture != nil {
+		_, _, total = capture.Snapshot()
+	}
 	fields := make([]zap.Field, 0, 7)
 	fields = append(fields,
 		zap.String("label", label),

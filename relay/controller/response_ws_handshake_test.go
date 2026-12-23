@@ -10,6 +10,7 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
+	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -112,8 +113,8 @@ func TestResponseWSHandshakeTierOutputIsProvisional(t *testing.T) {
 			InputTokenThreshold: 1, Ratio: 5, CompletionRatio: 3,
 		}},
 	}}
-	meta := &metalib.Meta{ActualModelName: name}
-	handshake := responseWebSocketHandshakeTierRequest(meta, configs, provider, 1)
+	meta := &metalib.Meta{ActualModelName: name, APIType: apitype.Anthropic}
+	handshake := responseWebSocketHandshakeTierRequest(meta, attemptPrices{configs: configs, groupRatio: 1})
 	require.NotNil(t, handshake.MaxOutputTokens)
 	require.Equal(t, 20, *handshake.MaxOutputTokens)
 
@@ -123,7 +124,7 @@ func TestResponseWSHandshakeTierOutputIsProvisional(t *testing.T) {
 		"provider fixture must have a published limit greater than the channel estimate")
 	// A synthetic handshake limit must not be confused with a provider-enforced
 	// create-frame limit. Zero-cost and flat-tariff handshakes remain unchanged.
-	require.Nil(t, responseWebSocketHandshakeTierRequest(meta, configs, provider, 0).MaxOutputTokens)
+	require.Nil(t, responseWebSocketHandshakeTierRequest(meta, attemptPrices{configs: configs}).MaxOutputTokens)
 	flat := map[string]model.ModelConfigLocal{name: {MaxTokens: 20, Ratio: 1}}
-	require.Nil(t, responseWebSocketHandshakeTierRequest(meta, flat, provider, 1).MaxOutputTokens)
+	require.Nil(t, responseWebSocketHandshakeTierRequest(meta, attemptPrices{configs: flat, groupRatio: 1}).MaxOutputTokens)
 }

@@ -179,7 +179,7 @@ func claudeToolLoopFormat(t *testing.T, name, parts string) claudeWireFormat {
 		if apiErr != nil {
 			return apiErr
 		}
-		postConsumeQuota(gmw.Ctx(c), usage, info, request, 2, 0, held, 2, nil, 1, false, nil, nil)
+		postConsumeQuota(gmw.Ctx(c), usage, info, request, 0, held, false, attemptPrices{modelRatio: 2, groupRatio: 1})
 		return nil
 	}
 	return format

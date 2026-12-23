@@ -19,7 +19,6 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/logger"
 	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -157,21 +156,7 @@ func TestCacheAwareBillingPathsPersistLogFields(t *testing.T) {
 			wantPromptTokens:       120,
 			wantCachedPromptTokens: 70,
 			invoke: func(ctx context.Context, meta *metalib.Meta, requestID string, _ string, usage *relaymodel.Usage, modelName string) {
-				postConsumeQuota(
-					ctx,
-					cloneUsage(usage),
-					meta,
-					&relaymodel.GeneralOpenAIRequest{Model: modelName},
-					0,
-					0,
-					0,
-					1,
-					nil,
-					1,
-					false,
-					nil,
-					map[string]float64{modelName: 1},
-				)
+				postConsumeQuota(ctx, cloneUsage(usage), meta, &relaymodel.GeneralOpenAIRequest{Model: modelName}, 0, 0, false, attemptPrices{modelRatio: 1, groupRatio: 1, channelCompletionRatio: map[string]float64{modelName: 1}})
 			},
 		},
 		{
@@ -180,18 +165,7 @@ func TestCacheAwareBillingPathsPersistLogFields(t *testing.T) {
 			wantPromptTokens:       120,
 			wantCachedPromptTokens: 70,
 			invoke: func(ctx context.Context, meta *metalib.Meta, requestID string, _ string, usage *relaymodel.Usage, modelName string) {
-				postConsumeResponseAPIQuota(
-					ctx,
-					cloneUsage(usage),
-					meta,
-					&openai.ResponseAPIRequest{Model: modelName},
-					0,
-					1,
-					nil,
-					1,
-					nil,
-					map[string]float64{modelName: 1},
-				)
+				postConsumeResponseAPIQuota(ctx, cloneUsage(usage), meta, modelName, 0, attemptPrices{modelRatio: 1, groupRatio: 1, channelCompletionRatio: map[string]float64{modelName: 1}})
 			},
 		},
 		{

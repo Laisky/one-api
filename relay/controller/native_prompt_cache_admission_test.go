@@ -45,8 +45,7 @@ func TestNativePromptCacheAdmissionBoundary(t *testing.T) {
 				ActualModelName: "gpt-6-cyber", Mode: relaymode.ChatCompletions, StartTime: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)}
 			request := &relaymodel.GeneralOpenAIRequest{Model: "gpt-6-cyber", MaxTokens: maxOutput,
 				Messages: []relaymodel.Message{{Role: "user", Content: "fixture"}}}
-			quote, cache, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: tc.prompt},
-				10, 5, nil, 1, tc.configs, nil, m)
+			quote, cache, err := estimatePreConsumedQuotaWithCachePolicy(request, &relaymodel.Usage{PromptTokens: tc.prompt}, attemptPrices{modelRatio: 10, completionRatio: 5, groupRatio: 1, configs: tc.configs}, m, request)
 			require.NoError(t, err)
 			require.Equal(t, promptCacheAdmission{write5m: true}, cache)
 			require.Equal(t, int64(math.Ceil(tc.quote)), quote, "the hold must equal the highest permitted charge plus buffer")

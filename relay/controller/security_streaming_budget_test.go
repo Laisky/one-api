@@ -51,7 +51,7 @@ func TestSecurityStreamFundsEveryObservation(t *testing.T) {
 			require.Equal(t, 35, usage.CompletionTokens)
 			// Enforcement errors must not erase the already-observed failing delta.
 			meta := &metalib.Meta{UserId: fallbackUserID, TokenId: fallbackTokenID, ChannelId: fallbackChannelID, ActualModelName: "gpt-4", OriginModelName: "gpt-4"}
-			quota := postConsumeQuota(context.Background(), usage, meta, &relaymodel.GeneralOpenAIRequest{Model: "gpt-4"}, 1, 0, charged, 1, nil, 1, false, map[string]model.ModelConfigLocal{"gpt-4": {Ratio: 1, CompletionRatio: 1}}, nil)
+			quota := postConsumeQuota(context.Background(), usage, meta, &relaymodel.GeneralOpenAIRequest{Model: "gpt-4"}, 0, charged, false, attemptPrices{modelRatio: 1, groupRatio: 1, configs: map[string]model.ModelConfigLocal{"gpt-4": {Ratio: 1, CompletionRatio: 1}}})
 			require.EqualValues(t, 35, quota)
 			require.Equal(t, balance-35, reloadUserQuota(t))
 			var token model.Token

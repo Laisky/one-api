@@ -289,7 +289,7 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 	}
 	var total int64
 	if protocol == "chat" {
-		total = postConsumeQuota(gmw.Ctx(c), usage, meta, chatRequest, .05, held, incremental, .05, nil, 1, false, nil, nil)
+		total = postConsumeQuota(gmw.Ctx(c), usage, meta, chatRequest, held, incremental, false, attemptPrices{modelRatio: .05, groupRatio: 1})
 	} else {
 		total = postConsumeClaudeMessagesQuotaWithTraceID(gmw.Ctx(c), requestID, "", usage, meta, claudeRequest, .05, held, incremental, .05, nil, 1, nil, nil)
 	}

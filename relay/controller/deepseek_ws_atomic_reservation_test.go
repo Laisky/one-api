@@ -44,7 +44,7 @@ func TestDeepSeekWSConservativeAtomicConcurrentFunding(t *testing.T) {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses?model=deepseek-v4-pro", nil)
 		c.Set(ctxkey.ChannelModel, channel)
-		admit[i] = responseWebSocketToolAdmission(c, meta, &funded[i])
+		admit[i] = responseWebSocketToolAdmission(c, meta, &funded[i], newResponseWSTurns(c, meta, 0))
 	}
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -91,7 +91,7 @@ func TestDeepSeekWSConservativeMalformedCreateHasNoHold(t *testing.T) {
 		BaseURL: "https://api.deepseek.com", ActualModelName: "deepseek-v4-pro",
 		Mode: relaymode.ResponseAPI, UserId: fallbackUserID, TokenId: fallbackTokenID}
 	var funded atomic.Int64
-	admission := responseWebSocketToolAdmission(c, meta, &funded)
+	admission := responseWebSocketToolAdmission(c, meta, &funded, newResponseWSTurns(c, meta, 0))
 	err := admission(context.Background(), []byte(`{"type":"response.create","tools":[{"type":"web_search"}],"tools":[]}`), "wss://api.deepseek.com/v1/responses")
 	require.Error(t, err)
 	require.Zero(t, funded.Load())

@@ -6,7 +6,6 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/apitype"
@@ -35,23 +34,12 @@ type decisionsTariff struct {
 // attempt. It returns the tariff, or an adaptor.ErrRequestPricingNotConfigured
 // refusal for a model without a price.
 func resolveDecisionsTariff(c *gin.Context, m *metalib.Meta) (decisionsTariff, error) {
-	modelRatios, completionRatios := getChannelRatios(c)
-	configs, provider := getChannelModelConfigs(c), resolvePricingAdaptor(m)
-	config, known := pricing.ResolveModelConfigRatioOnly(m.ActualModelName, configs, provider, m.StartTime)
+	prices := resolveAttemptPrices(c, m, m.ActualModelName)
+	config, known := pricing.ResolveModelConfigRatioOnly(m.ActualModelName, prices.configs, resolvePricingAdaptor(m), m.StartTime)
 	if !known {
 		return decisionsTariff{}, adaptor.RequestPricingNotConfigured(errors.Errorf("model %q has no input price", m.ActualModelName))
 	}
-	tariff := decisionsTariff{input: quotautil.ComputeInput{
-		ModelName:              m.ActualModelName,
-		ModelRatio:             pricing.ResolveModelRatioAt(m.ActualModelName, configs, modelRatios, provider, m.StartTime),
-		ChannelModelRatio:      modelRatios,
-		GroupRatio:             c.GetFloat64(ctxkey.ChannelRatio),
-		ChannelModelConfigs:    configs,
-		ChannelCompletionRatio: completionRatios,
-		PricingAdaptor:         provider,
-		RequestTime:            m.StartTime,
-		ResidencyMultiplier:    adaptor.ResidencyMultiplier(provider, m),
-	}}
+	tariff := decisionsTariff{input: prices.computeInput(m, m.ActualModelName, nil)}
 	for _, tier := range config.Tiers {
 		if tier.InputTokenThreshold > 0 {
 			tariff.tierThresholds = append(tariff.tierThresholds, tier.InputTokenThreshold)

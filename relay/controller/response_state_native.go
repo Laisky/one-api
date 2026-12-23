@@ -181,7 +181,6 @@ func commitNativeResponseState(c *gin.Context, meta *metalib.Meta) {
 		)
 		return
 	}
-	store := state.Store()
 	rec := providerResponseRecord(commit.owner, state.ProviderBinding{ChannelID: meta.ChannelId, APIType: meta.APIType, ActualModel: meta.ActualModelName}, &resp)
 	rec.ParentResponseID, rec.ConversationID = c.GetString(ctxNativeGatewayParent), commit.conversationID
 	rec.InputItems, rec.Instructions, rec.RequestedModel = commit.inputItems, commit.instructions, commit.requestedModel
@@ -192,17 +191,7 @@ func commitNativeResponseState(c *gin.Context, meta *metalib.Meta) {
 	// not double-write (S05).
 	ctx, cancel := context.WithTimeout(detachedCommitContext(c), 5*time.Second)
 	defer cancel()
-	if _, err := store.CreateResponse(ctx, rec, resp.Id); err != nil {
-		metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitFailed)
+	if _, err := commitStateRecord(ctx, lg, rec, resp.Id); err != nil {
 		lg.Warn("commit native response state failed", zap.Error(err))
-		return
-	}
-	metrics.RecordStateEvent(metrics.StateCategoryCommit, metrics.StateOutcomeCommitted)
-
-	if commit.conversationID != "" {
-		appendItems := append(append([]state.ItemEnvelope{}, commit.inputItems...), rec.OutputItems...)
-		if _, err := store.AppendConversationItems(ctx, commit.owner, commit.conversationID, state.AnyVersion, appendItems, resp.Id); err != nil {
-			lg.Warn("append conversation items to gateway conversation failed", zap.Error(err))
-		}
 	}
 }

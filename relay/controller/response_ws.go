@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 
 	"github.com/Laisky/errors/v2"
-	glog "github.com/Laisky/go-utils/v7/log"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -15,8 +14,6 @@ import (
 
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -78,31 +75,17 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 
 	lg := gmw.GetLogger(c)
 
-	// --- Pre-consume quota ---
-	// For WebSocket, we don't have the request body yet (it arrives as a WS message),
-	// so we estimate based on a conservative default. The post-billing will reconcile.
-	channelModelRatio, channelCompletionRatio := getChannelRatios(c)
-	channelModelConfigs := getChannelModelConfigs(c)
-	pricingAdaptor := resolvePricingAdaptor(meta)
-	modelRatio := pricing.ResolveModelRatioAt(meta.ActualModelName, channelModelConfigs, channelModelRatio, pricingAdaptor, meta.StartTime)
-	completionRatio := pricing.ResolveCompletionRatioAt(meta.ActualModelName, channelModelConfigs, channelCompletionRatio, pricingAdaptor, meta.StartTime)
-	groupRatio := c.GetFloat64(ctxkey.ChannelRatio)
-	ratio := modelRatio * groupRatio
-	outputRatio := ratio * completionRatio
+	prices := resolveAttemptPrices(c, meta, meta.ActualModelName)
+	ratio := prices.inputRatio()
 
-	// Estimate a conservative pre-consume amount based on typical WS request size
+	// The handshake carries no request, so its hold assumes a typical one.
 	estimatedPromptTokens := config.PreconsumeTokenForBackgroundRequest
 	if estimatedPromptTokens <= 0 {
 		estimatedPromptTokens = 2000
 	}
 	meta.PromptTokens = estimatedPromptTokens
-	// The handshake is only a provisional hold: no provider create frame has
-	// been received yet. Keep the previous modest tier output estimate here.
-	// Per-frame funding still uses the provider's actual published ceiling when
-	// the CLIENT omits max_output_tokens, before forwarding that frame.
-	handshakeRequest := responseWebSocketHandshakeTierRequest(meta, channelModelConfigs, pricingAdaptor, groupRatio)
-	preConsumedQuota, bizErr := preConsumeResponseAPIQuota(c, handshakeRequest,
-		estimatedPromptTokens, ratio, outputRatio, false, meta)
+	preConsumedQuota, bizErr := preConsumeResponseAPIQuota(c, responseWebSocketHandshakeTierRequest(meta, prices),
+		estimatedPromptTokens, ratio, ratio*prices.completionRatio, false, meta, nil)
 	if bizErr != nil {
 		lg.Warn("preConsumeResponseAPIQuota failed for websocket",
 			zap.Error(bizErr.RawError),
@@ -112,8 +95,7 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	markPreConsumed(c, preConsumedQuota)
 	defer billingAuditSafetyNet(c)
 
-	provisionalLogId := recordProvisionalLog(c, meta, userVisibleModelName(meta, meta.ActualModelName), preConsumedQuota)
-	c.Set(ctxkey.ProvisionalLogId, provisionalLogId)
+	c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, meta, userVisibleModelName(meta, meta.ActualModelName), preConsumedQuota))
 
 	// The observer captures immutable policy and synchronized work counters.
 	// Both proxy legs drain before the request goroutine touches gin.Context.
@@ -156,16 +138,12 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 				Grace: responseWSDrainGrace()},
 		},
 	)
-	// Both proxy goroutines have drained. Include every incremental atomic
-	// frame hold (tier context and native tools) in the existing single settlement/refund and safety-net audit.
+	// Both proxy goroutines have drained; the holds of all frames settle with the
+	// handshake's.
 	preConsumedQuota = saturatingQuotaAdd(preConsumedQuota, frameFunded.Load())
 	markPreConsumed(c, preConsumedQuota)
 	if bizErrResult != nil {
-		// WS proxy failed - refund pre-consumed quota. scheduleConservativeRefund
-		// captures the token id on the request goroutine (value param) and marks
-		// billing reconciled synchronously, so neither the spawned refund goroutine
-		// nor the deferred billingAuditSafetyNet races gin's recycling of *c.
-		scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "ws_proxy_failed")
+		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "ws_proxy_failed")
 		return true, bizErrResult
 	}
 
@@ -177,7 +155,7 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	if turns.unused() {
 		// The caller sent no create, or the provider answered every one with an error
 		// before starting a response. Nothing was used, as for a refused HTTP request.
-		scheduleConservativeRefund(c, preConsumedQuota, c.GetInt(ctxkey.TokenId), "ws_without_provider_work")
+		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "ws_without_provider_work")
 		return true, nil
 	}
 	meter.settle(c, meta, &usage)
@@ -196,25 +174,9 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 		zap.String("model", meta.ActualModelName),
 	)
 
-	// --- Post-billing ---
-	//
-	// !! ZERO-USAGE GUARD !!
-	//
-	// OpenAI's WebSocket Response API does NOT reliably include usage
-	// (token counts) in its streaming events. When usage is absent,
-	// PromptTokens and CompletionTokens remain zero.
-	//
-	// If we were to proceed with post-billing using zero usage, the quota
-	// calculation would produce quota=0, resulting in:
-	//   quotaDelta = 0 - preConsumedQuota = -preConsumedQuota (negative)
-	// This negative delta would REFUND the pre-consumed amount, making
-	// the entire upstream request FREE — which is incorrect.
-	//
-	// Therefore: when usage is zero, we SKIP post-billing entirely and
-	// publish the pre-consumed quota as the final, estimated charge. Explicitly incomplete
-	// receipts instead use post-billing to finalize the estimated charge and its
-	// provenance in the consume log and request-cost record.
-	//
+	// OpenAI's WebSocket does not reliably state usage. Settling at zero would refund
+	// the reservation and make the work free, so the reservation is published as the
+	// final, estimated charge instead. An explicitly incomplete receipt settles below.
 	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.ToolsCost == 0 && usage.BillingEstimateReason == "" && len(usage.SettlementReceipts) == 0 {
 		lg.Warn("response api websocket returned zero usage, keeping pre-consumed quota as-is",
 			zap.Int64("pre_consumed_quota", preConsumedQuota),
@@ -226,35 +188,27 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 		return true, nil
 	}
 
-	markBillingReconciled(c)
-	requestId := c.GetString(ctxkey.RequestId)
-	// Capture quotaId on the request goroutine BEFORE spawning the post-billing
-	// goroutine. *gin.Context is recycled via sync.Pool once this handler returns,
-	// so reading c.GetInt(ctxkey.Id) from inside the goroutine would race the next
-	// request's c.reset(). This mirrors response.go which also pre-captures quotaId
-	// next to requestId before its postBilling GoCritical.
-	quotaId := c.GetInt(ctxkey.Id)
-
-	scheduleWebSocketPostBilling(c, lg, meta, usage, quotaId, requestId, preConsumedQuota,
-		modelRatio, channelModelRatio, groupRatio, channelModelConfigs, channelCompletionRatio, ratio)
-
+	settleAttempt(c, meta, meta.ActualModelName, usage, nil, prices.tokenEstimate(usage), func(ctx context.Context) int64 {
+		return postConsumeResponseAPIQuota(withSettlementFloor(ctx, usage), usage, meta, meta.ActualModelName, preConsumedQuota, prices)
+	})
 	return true, nil
 }
 
-// responseWebSocketHandshakeTierRequest reproduces the historical handshake
-// estimate without treating an unobserved future frame as an uncapped request.
-// It does NOT enforce a limit upstream. The per-frame guard must price and
-// reserve the actual create with the provider's published upper bound.
-func responseWebSocketHandshakeTierRequest(meta *metalib.Meta, configs map[string]model.ModelConfigLocal, provider adaptor.Adaptor, groupRatio float64) *openai.ResponseAPIRequest {
+// responseWebSocketHandshakeTierRequest returns the request that the handshake's hold
+// prices. No create frame has arrived yet, so for a model with context tiers it assumes
+// the published output ceiling; the quote of each frame decides what the frame needs.
+// Parameters: meta is the attempt and prices its tariff.
+func responseWebSocketHandshakeTierRequest(meta *metalib.Meta, prices attemptPrices) *openai.ResponseAPIRequest {
 	request := &openai.ResponseAPIRequest{Model: meta.ActualModelName}
-	if groupRatio == 0 {
+	if prices.groupRatio == 0 {
 		return request
 	}
-	cfg, known := pricing.ResolveModelConfigRatioOnly(meta.ActualModelName, configs, provider, meta.StartTime)
+	provider := resolvePricingAdaptor(meta)
+	cfg, known := pricing.ResolveModelConfigRatioOnly(meta.ActualModelName, prices.configs, provider, meta.StartTime)
 	if !known || len(cfg.Tiers) == 0 {
 		return request
 	}
-	effective, _ := pricing.ResolveModelConfig(meta.ActualModelName, configs, provider, meta.StartTime)
+	effective, _ := pricing.ResolveModelConfig(meta.ActualModelName, prices.configs, provider, meta.StartTime)
 	output := int(effective.MaxOutputTokens)
 	if output <= 0 {
 		output = int(effective.MaxTokens)
@@ -267,88 +221,4 @@ func responseWebSocketHandshakeTierRequest(meta *metalib.Meta, configs map[strin
 		request.MaxOutputTokens = &output
 	}
 	return request
-}
-
-// wsPostBillingGateForTest, when non-nil, blocks the asynchronous post-billing
-// goroutine spawned by scheduleWebSocketPostBilling until the channel is closed.
-// It exists solely to make the captured-vs-recycled quotaId guarantee
-// deterministically testable and is always nil in production builds.
-var wsPostBillingGateForTest chan struct{}
-
-// wsPostBillingObservedQuotaIDForTest, when non-nil, receives the quotaId the
-// post-billing goroutine actually uses when finalizing the request cost. Tests
-// use it to assert the goroutine observed the value captured at spawn time
-// rather than a value the request context was mutated to afterwards. It is
-// always nil in production builds.
-var wsPostBillingObservedQuotaIDForTest chan int
-
-// scheduleWebSocketPostBilling reconciles the final WebSocket Response API cost in a
-// lifecycle-managed critical goroutine so a slow DB never blocks the handler.
-//
-// quotaId and requestId are passed as value params captured on the request
-// goroutine BEFORE this is called. *gin.Context is recycled via sync.Pool the
-// instant the handler returns, so the spawned goroutine must never read
-// request-scoped values off *c; doing so would race the next request's
-// c.reset()/Set (concurrent map access).
-func scheduleWebSocketPostBilling(
-	c *gin.Context,
-	lg glog.Logger,
-	meta *metalib.Meta,
-	usage *relaymodel.Usage,
-	quotaId int,
-	requestId string,
-	preConsumedQuota int64,
-	modelRatio float64,
-	channelModelRatio map[string]float64,
-	groupRatio float64,
-	channelModelConfigs map[string]model.ModelConfigLocal,
-	channelCompletionRatio map[string]float64,
-	ratio float64,
-) {
-	gate := wsPostBillingGateForTest
-	// detachForBilling hands the goroutine a non-cancelled, c-free context carrying a
-	// snapshot of the request's billing identifiers, so postConsumeResponseAPIQuota
-	// resolves request id / provisional log id / trace id from the snapshot rather than
-	// off a *gin.Context that gin recycles once the handler returns. The gate + finalize
-	// stay inside the work callback so the existing post-billing race tests
-	// (wsPostBillingGateForTest / wsPostBillingObservedQuotaIDForTest) keep working.
-	runPostBillingWithTimeout(detachForBilling(c), "postBilling", lg, postBillingTimeoutInfo{
-		userID:              meta.UserId,
-		channelID:           meta.ChannelId,
-		model:               meta.ActualModelName,
-		requestID:           requestId,
-		startTime:           meta.StartTime,
-		estimatedQuota:      func() float64 { return float64(usage.PromptTokens+usage.CompletionTokens) * ratio },
-		guardTimeoutLog:     func() bool { return true },
-		logMessage:          "CRITICAL BILLING TIMEOUT (websocket)",
-		includeElapsedField: false,
-	}, func(ctx context.Context) {
-		quota := postConsumeResponseAPIQuota(withSettlementFloor(ctx, usage), usage, meta,
-			&openai.ResponseAPIRequest{Model: meta.ActualModelName},
-			preConsumedQuota, modelRatio, channelModelRatio, groupRatio,
-			channelModelConfigs, channelCompletionRatio)
-
-		if gate != nil {
-			<-gate
-		}
-		finalizeWebSocketRequestCost(lg, quotaId, requestId, quota)
-	})
-}
-
-// finalizeWebSocketRequestCost reconciles the request-cost record with the final
-// billed quota. quotaId is a value param so callers capture it on the request
-// goroutine, never off a recycled *gin.Context inside a background goroutine.
-func finalizeWebSocketRequestCost(lg glog.Logger, quotaId int, requestId string, quota int64) {
-	if wsPostBillingObservedQuotaIDForTest != nil {
-		// Test observation seam: report the quotaId actually used and skip the real
-		// DB write so the test stays deterministic and database-free. Always nil in
-		// production builds.
-		wsPostBillingObservedQuotaIDForTest <- quotaId
-		return
-	}
-	if requestId != "" {
-		if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, quota); err != nil {
-			lg.Error("update user request cost failed", zap.Error(err), zap.String("request_id", requestId))
-		}
-	}
 }

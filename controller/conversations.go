@@ -12,15 +12,12 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
-// logRelayStateBizError logs a relay/state biz error by severity (ST-023,
-// following the repository's log-level-by-status convention): typed 4xx
-// client/compatibility errors log at WARN without a stack trace; 5xx server-side
-// failures log at ERROR with the underlying error for alerting. Only the stable
-// machine code and status are logged — never prompts, payloads, or state content.
-func logRelayStateBizError(c *gin.Context, scope string, bizErr *relaymodel.ErrorWithStatusCode) {
-	if bizErr == nil {
-		return
-	}
+// refuseRelayStateRequest logs and answers a failed request on the response state. A typed
+// 4xx is a client or compatibility error and logs at WARN, a 5xx at ERROR with the
+// underlying error for alerting. Only the stable machine code and the status are logged,
+// never prompts, payloads, or state content. Parameters: c is the request, scope names it
+// in the log and bizErr is the failure.
+func refuseRelayStateRequest(c *gin.Context, scope string, bizErr *relaymodel.ErrorWithStatusCode) {
 	fields := []zap.Field{
 		zap.String("scope", scope),
 		zap.Int("status", bizErr.StatusCode),
@@ -32,61 +29,58 @@ func logRelayStateBizError(c *gin.Context, scope string, bizErr *relaymodel.Erro
 			fields = append(fields, zap.Error(bizErr.RawError))
 		}
 		lg.Error("relay request failed", fields...)
-		return
+	} else {
+		lg.Warn("relay request rejected", fields...)
 	}
-	lg.Warn("relay request rejected", fields...)
+	bizErr.Error.Message = clientErrorMessage(&bizErr.Error, c.GetString(helper.RequestIdKey))
+	c.JSON(bizErr.StatusCode, gin.H{"error": bizErr.Error})
 }
 
-// conversationHandler adapts a relay-controller conversation helper (which
-// returns a typed error) into a gin handler. Conversation CRUD performs no
-// upstream call and never enters channel distribution (proposal row V11).
-func conversationHandler(fn func(*gin.Context) *relaymodel.ErrorWithStatusCode) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if bizErr := fn(c); bizErr != nil {
-			logRelayStateBizError(c, "conversations", bizErr)
-			requestId := c.GetString(helper.RequestIdKey)
-			bizErr.Error.Message = clientErrorMessage(&bizErr.Error, requestId)
-			c.JSON(bizErr.StatusCode, gin.H{"error": bizErr.Error})
-		}
+// relayConversation runs a conversation action, which performs no upstream call and never
+// enters channel distribution. Parameters: c is the request and action answers it or
+// returns its typed error.
+func relayConversation(c *gin.Context, action func(*gin.Context) *relaymodel.ErrorWithStatusCode) {
+	if bizErr := action(c); bizErr != nil {
+		refuseRelayStateRequest(c, "conversations", bizErr)
 	}
 }
 
 // RelayConversationCreate handles POST /v1/conversations.
 func RelayConversationCreate(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationCreateHelper)(c)
+	relayConversation(c, rcontroller.ConversationCreateHelper)
 }
 
 // RelayConversationGet handles GET /v1/conversations/{id}.
 func RelayConversationGet(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationGetHelper)(c)
+	relayConversation(c, rcontroller.ConversationGetHelper)
 }
 
 // RelayConversationUpdate handles POST /v1/conversations/{id}.
 func RelayConversationUpdate(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationUpdateHelper)(c)
+	relayConversation(c, rcontroller.ConversationUpdateHelper)
 }
 
 // RelayConversationDelete handles DELETE /v1/conversations/{id}.
 func RelayConversationDelete(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationDeleteHelper)(c)
+	relayConversation(c, rcontroller.ConversationDeleteHelper)
 }
 
 // RelayConversationItemsCreate handles POST /v1/conversations/{id}/items.
 func RelayConversationItemsCreate(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationItemsCreateHelper)(c)
+	relayConversation(c, rcontroller.ConversationItemsCreateHelper)
 }
 
 // RelayConversationItemsList handles GET /v1/conversations/{id}/items.
 func RelayConversationItemsList(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationItemsListHelper)(c)
+	relayConversation(c, rcontroller.ConversationItemsListHelper)
 }
 
 // RelayConversationItemGet handles GET /v1/conversations/{id}/items/{item_id}.
 func RelayConversationItemGet(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationItemGetHelper)(c)
+	relayConversation(c, rcontroller.ConversationItemGetHelper)
 }
 
 // RelayConversationItemDelete handles DELETE /v1/conversations/{id}/items/{item_id}.
 func RelayConversationItemDelete(c *gin.Context) {
-	conversationHandler(rcontroller.ConversationItemDeleteHelper)(c)
+	relayConversation(c, rcontroller.ConversationItemDeleteHelper)
 }

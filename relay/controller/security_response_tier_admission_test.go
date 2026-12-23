@@ -318,12 +318,6 @@ func TestSecurityResponseTierPricingControls(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = quoteResponseTierAdmission(c, meta, request, 125, mismatch)
 	require.Error(t, err)
-	_, _, err = quoteResponseTierAdmission(nil, meta, request, 125, nil)
-	require.Error(t, err)
-	_, _, err = quoteResponseTierAdmission(c, nil, request, 125, nil)
-	require.Error(t, err)
-	_, _, err = quoteResponseTierAdmission(c, meta, nil, 125, nil)
-	require.Error(t, err)
 
 	// A known catalog output cap remains available when an operator supplies
 	// only a tier tariff. ContextLength never substitutes for that output cap.
@@ -372,13 +366,13 @@ func TestSecurityResponseTierMissingUsageHold(t *testing.T) {
 			meta := metalib.GetByContext(c)
 			meta.OriginModelName, meta.ActualModelName = name, name
 			request := &openai.ResponseAPIRequest{Model: name, MaxOutputTokens: &output}
-			held, apiErr := preConsumeResponseAPIQuota(c, request, 456, 1, 2, false, meta)
+			held, apiErr := preConsumeResponseAPIQuota(c, request, 456, 1, 2, false, meta, nil)
 			require.Nil(t, apiErr)
 			require.EqualValues(t, 2456, held)
 			markPreConsumed(c, held)
 			c.Set(ctxkey.ProvisionalLogId, recordProvisionalLog(c, meta, name, held))
 			rates, completion := getChannelRatios(c)
-			total := postConsumeResponseAPIQuota(gmw.Ctx(c), usage, meta, request, held, 1, rates, 1, getChannelModelConfigs(c), completion)
+			total := postConsumeResponseAPIQuota(gmw.Ctx(c), usage, meta, request.Model, held, attemptPrices{modelRatio: 1, groupRatio: 1, channelModelRatio: rates, channelCompletionRatio: completion, configs: getChannelModelConfigs(c)})
 			drainCriticalTasks(t)
 			require.Equal(t, held, total)
 			require.Equal(t, balance-total, reloadUserQuota(t))

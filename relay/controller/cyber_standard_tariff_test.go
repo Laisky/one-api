@@ -26,7 +26,7 @@ func admittedResponseBody(t *testing.T, channel int, actual, body string) (map[s
 	var request openai.ResponseAPIRequest
 	require.NoError(t, json.Unmarshal([]byte(body), &request))
 	request.Model = actual
-	prepared, err := prepareResponseTierBody(c, info, &request, resolvePricingAdaptor(info))
+	prepared, err := getResponseAPIRequestBody(c, info, &request)
 	if err != nil {
 		return nil, err
 	}

@@ -46,15 +46,9 @@ var rawGroupReaders = map[string]string{
 	"controller/realtime.go:relayRealtimeAttempt":                               withResidency,
 	"controller/live_admission.go:newLiveAdmission":                             withResidency,
 	"controller/realtime_call.go:openRealtimeCall":                              withResidency,
-	"relay/controller/text.go:RelayTextHelper":                                  withResidency,
+	"relay/controller/attempt_prices.go:resolveAttemptPrices":                   withResidency,
 	"relay/controller/claude_messages_billing.go:preConsumeClaudeMessagesQuota": withResidency,
-	"relay/controller/decisions_billing.go:resolveDecisionsTariff":              withResidency,
 	"relay/controller/mcp_round_quote.go:channelTariff":                         withResidency,
-	"relay/controller/response.go:RelayResponseAPIHelper":                       withResidency,
-	"relay/controller/response_fallback.go:relayResponseAPIThroughChat":         withResidency,
-	"relay/controller/response_tier_admission.go:quoteResponseTierAdmission":    withResidency,
-	"relay/controller/response_ws.go:maybeHandleResponseAPIWebSocket":           withResidency,
-	"relay/controller/response_ws_tier_policy.go:newResponseWSTierFunding":      withResidency,
 }
 
 // setsField reports whether a composite literal names field. Parameters: literal is

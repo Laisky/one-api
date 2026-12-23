@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -36,50 +35,50 @@ func responseWSToolPolicy(c *gin.Context, meta *metalib.Meta) tooling.HostedTool
 	return policy
 }
 
-// admitResponseWSTools applies the native HTTP tool policy to one client frame
-// before anything is reserved or forwarded. Parameters: ctx carries request
-// correlation, source is the socket's policy, modelName the pinned provider model
-// and frame the original client frame. Returns: nil for a frame that starts no
-// response or declares only permitted tools, otherwise a refusal with its code.
-func admitResponseWSTools(ctx context.Context, source tooling.HostedToolPolicy, modelName string, frame []byte) error {
+// readResponseWSTools returns the tools that one client frame declares, once the tools in
+// its input history are admitted. A frame this gateway cannot read could still start paid
+// work upstream, so it is an error. Parameter frame is the original client frame. Returns:
+// the raw array, possibly absent, whether the frame starts a response, and the refusal.
+func readResponseWSTools(frame []byte) (json.RawMessage, bool, error) {
 	var event struct {
 		Type  string          `json:"type"`
 		Tools json.RawMessage `json:"tools"`
 		Input json.RawMessage `json:"input"`
 	}
-	// A frame this gateway cannot read could still start paid work upstream, so
-	// it is refused rather than forwarded unchecked.
 	if err := common.ValidateUnambiguousJSONRootKeys(frame, event); err != nil {
-		return refuseResponseWSTools(toolBillingUnsupportedCode, errors.Wrap(err, "validate response websocket tool keys"))
+		return nil, false, errors.Wrap(err, "validate response websocket tool keys")
 	}
 	if err := json.Unmarshal(frame, &event); err != nil {
-		return refuseResponseWSTools(toolBillingUnsupportedCode, errors.Wrap(err, "decode response websocket frame"))
+		return nil, false, errors.Wrap(err, "decode response websocket frame")
 	}
 	if event.Type != "response.create" {
-		return nil
+		return nil, false, nil
 	}
 	items, err := openai.InspectResponseToolSearchInput(event.Input)
 	if err != nil {
-		return refuseResponseWSTools(toolBillingUnsupportedCode, errors.Wrap(err, "inspect response websocket discovery history"))
+		return nil, false, errors.Wrap(err, "inspect response websocket discovery history")
 	}
-	if err := validateResponseToolSearchItems(items); err != nil {
-		return refuseResponseWSTools(toolBillingUnsupportedCode, err)
-	}
-	tools, err := decodeResponseWSTools(event.Tools)
-	if err != nil {
-		return refuseResponseWSTools(toolBillingUnsupportedCode, err)
-	}
-	if code, err := admitNativeResponseTools(ctx, source, modelName, tools, event.Tools); err != nil {
-		return refuseResponseWSTools(code, err)
-	}
-	return nil
+	return event.Tools, true, validateResponseToolSearchItems(items)
 }
 
-// refuseResponseWSTools builds the refusal the proxy reports to the caller.
-// Parameters: code is the client error code and cause the reason. Returns: the
-// admission error.
-func refuseResponseWSTools(code string, cause error) error {
-	return &openai.ResponseAPIWSAdmissionFundingError{Code: code, StatusCode: http.StatusBadRequest, Cause: cause}
+// admitResponseWSTools applies the native HTTP tool policy to one client frame
+// before anything is reserved or forwarded. Parameters: ctx carries request
+// correlation, source is the socket's policy, modelName the pinned provider model
+// and frame the original client frame. Returns: the client error code and the reason
+// of a refusal; a frame that starts no response is admitted.
+func admitResponseWSTools(ctx context.Context, source tooling.HostedToolPolicy, modelName string, frame []byte) (string, error) {
+	declared, create, err := readResponseWSTools(frame)
+	if err != nil {
+		return toolBillingUnsupportedCode, err
+	}
+	if !create {
+		return "", nil
+	}
+	tools, err := decodeResponseWSTools(declared)
+	if err != nil {
+		return toolBillingUnsupportedCode, err
+	}
+	return admitNativeResponseTools(ctx, source, modelName, tools, declared)
 }
 
 // decodeResponseWSTools reads the declared tools of a frame for admission. Only

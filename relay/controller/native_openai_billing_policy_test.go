@@ -96,7 +96,10 @@ func TestResponseServiceTierPolicyMatrix(t *testing.T) {
 					continue
 				}
 				require.NoError(t, err, name)
-				changed, err := syncResponseServiceTier(root, request.ServiceTier)
+				changed := false
+				if request.ServiceTier != nil {
+					changed, err = syncRootField(root, serviceTierRootKey, request.ServiceTier, true)
+				}
 				require.NoError(t, err, name)
 				if want == unchanged {
 					require.False(t, changed, name)

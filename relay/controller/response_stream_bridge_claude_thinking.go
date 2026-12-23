@@ -8,7 +8,6 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -22,8 +21,8 @@ func (h *chatToResponseStreamBridge) handleLeadingItems(c *gin.Context, choice *
 	blocks := delta.ClaudeThinkingBlocks
 	if len(blocks) == 0 {
 		for _, text := range []*string{delta.Reasoning, delta.ReasoningContent, delta.Thinking} {
-			if text != nil && *text != "" {
-				h.appendReasoningDelta(c, *text)
+			if text != nil {
+				h.appendReasoning(c, choice, *text)
 			}
 		}
 	} else {
@@ -32,7 +31,7 @@ func (h *chatToResponseStreamBridge) handleLeadingItems(c *gin.Context, choice *
 		})
 	}
 	if len(delta.WebSearchCalls) > 0 && h.writeErr == nil {
-		h.handleWebSearchCalls(c, delta.WebSearchCalls)
+		h.handleWebSearchCalls(c, choice, delta.WebSearchCalls)
 	}
 	return blocks
 }
@@ -47,7 +46,7 @@ func (h *chatToResponseStreamBridge) handleLeadingItems(c *gin.Context, choice *
 func (h *chatToResponseStreamBridge) handleThinkingAndCalls(c *gin.Context, choice *responseChoiceState, blocks []model.ClaudeThinkingBlock, tools []model.Tool) {
 	if len(blocks) == 0 {
 		if len(tools) > 0 && h.writeErr == nil {
-			h.handleToolCalls(c, tools)
+			h.handleToolCalls(c, choice, tools)
 		}
 		return
 	}
@@ -56,7 +55,7 @@ func (h *chatToResponseStreamBridge) handleThinkingAndCalls(c *gin.Context, choi
 		if h.writeErr != nil {
 			return
 		}
-		h.handleToolCalls(c, tools[i:i+1])
+		h.handleToolCalls(c, choice, tools[i:i+1])
 	}
 	h.sealClaudeThinkingBlocks(c, choice, blocks, func(model.ClaudeThinkingBlock) bool { return true })
 }
@@ -75,7 +74,6 @@ func (h *chatToResponseStreamBridge) sealClaudeThinkingBlocks(c *gin.Context, ch
 	if next > 0 {
 		lg.Debug("bridged Claude thinking blocks to reasoning items",
 			zap.Int("thinking_blocks", next),
-			zap.Int("sealed_reasoning_items", len(choice.sealedReasoning)),
 			zap.Bool("include_encrypted_content", h.includeEncrypted),
 		)
 	}
@@ -94,30 +92,13 @@ func (h *chatToResponseStreamBridge) sealClaudeThinkingBlock(c *gin.Context, lg 
 	// The block's exact text is authoritative for the completed item; streamed
 	// deltas only served live display.
 	summary := strings.TrimSpace(block.Thinking)
-	if choice.reasoningInitialized {
-		if summary == "" {
-			summary = strings.TrimSpace(choice.reasoning.String())
-		}
-	} else {
-		h.beforeItemAdded(c, choice, itemKindReasoning)
-		choice.reasoningID, choice.reasoningIndex = newClaudeThinkingReasoningID(), h.nextOutputIndex()
-		added := &openai.OutputItem{Id: choice.reasoningID, Type: "reasoning", Status: "in_progress"}
-		h.emitEvent(c, "response.output_item.added", openai.ResponseAPIStreamEvent{OutputIndex: choice.reasoningIndex, Item: added})
+	if choice.reasoning.Len() == 0 {
+		h.openReasoning(c, choice)
 		if summary != "" {
-			h.emitEvent(c, "response.reasoning_summary_part.added", openai.ResponseAPIStreamEvent{ItemId: choice.reasoningID, OutputIndex: choice.reasoningIndex, Part: &openai.OutputContent{Type: "summary_text"}})
-			h.emitEvent(c, "response.reasoning_summary_text.delta", openai.ResponseAPIStreamEvent{ItemId: choice.reasoningID, OutputIndex: choice.reasoningIndex, Delta: rawMessageFromString(summary)})
+			h.emitReasoningDelta(c, choice, summary, true)
 		}
+	} else if summary == "" {
+		summary = strings.TrimSpace(choice.reasoning.String())
 	}
-	item := newClaudeThinkingReasoningItem(lg, choice.reasoningID, block, summary)
-	if summary != "" {
-		h.emitEvent(c, "response.reasoning_summary_text.done", openai.ResponseAPIStreamEvent{ItemId: choice.reasoningID, OutputIndex: choice.reasoningIndex, Text: summary})
-		h.emitEvent(c, "response.reasoning_summary_part.done", openai.ResponseAPIStreamEvent{ItemId: choice.reasoningID, OutputIndex: choice.reasoningIndex, Part: &openai.OutputContent{Type: "summary_text", Text: summary}})
-	}
-	visible := clientVisibleOutputItem(item, h.includeEncrypted)
-	h.emitEvent(c, "response.output_item.done", openai.ResponseAPIStreamEvent{OutputIndex: choice.reasoningIndex, Item: &visible})
-	choice.sealedReasoning = append(choice.sealedReasoning, sealedReasoningItem{index: choice.reasoningIndex, item: item})
-	// The next thinking block, if any, starts a fresh reasoning item.
-	choice.reasoning.Reset()
-	choice.reasoningInitialized = false
-	choice.reasoningID = ""
+	h.completeReasoning(c, choice, newClaudeThinkingReasoningItem(lg, choice.reasoningID, block, summary))
 }

@@ -34,7 +34,7 @@ func TestResponseTierInheritedTokensRequiresExplicitUsage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := responseTierInheritedTokens(json.RawMessage(tt.raw))
+			got, err := responseTierInheritedTokens(json.RawMessage(tt.raw), false)
 			if tt.ok {
 				require.NoError(t, err)
 				require.Equal(t, tt.want, got)
@@ -45,7 +45,7 @@ func TestResponseTierInheritedTokensRequiresExplicitUsage(t *testing.T) {
 	}
 }
 
-func TestResponseWSTierFundingRejectsAmbiguousPricingKeys(t *testing.T) {
+func TestResponseWSTurnsRejectsAmbiguousPricingKeys(t *testing.T) {
 	// These wire frames can be priced against a different value from the one
 	// a provider executes if a decoder chooses the first, rather than last,
 	// occurrence. Unknown provider extensions remain untouched.
@@ -56,72 +56,69 @@ func TestResponseWSTierFundingRejectsAmbiguousPricingKeys(t *testing.T) {
 		`{"type":"response.create","input":"hello","Max_Output_Tokens":10000}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
-			f := &responseWSTierFunding{enabled: true}
-			added, quoted, err := f.additionalQuote(context.Background(), []byte(raw))
+			turns := &responseWSTurns{tiered: true}
+			added, err := turns.quote(context.Background(), []byte(raw), false)
 			require.ErrorIs(t, err, common.ErrAmbiguousJSONKey)
 			require.Zero(t, added)
-			require.Zero(t, quoted)
-			require.Zero(t, f.reserved, "failed quote must not reserve funds")
-			require.Zero(t, f.quoted, "failed quote must not commit a turn")
+			require.Zero(t, turns.admitted.quota)
+			require.Zero(t, turns.reserved, "failed quote must not reserve funds")
+			require.Zero(t, turns.quoted, "failed quote must not commit a turn")
 		})
 	}
 }
 
-func TestResponseWSTierFundingObservedParentReceipts(t *testing.T) {
-	f := &responseWSTierFunding{
-		enabled: true,
-		meta:    metalib.Meta{ActualModelName: "gpt-5"},
-	}
+func TestResponseWSTurnsObservedParentReceipts(t *testing.T) {
+	turns := &responseWSTurns{tiered: true, meta: metalib.Meta{ActualModelName: "gpt-5"}, contexts: map[string]int{}}
 	// Native collector historically accepts response.completed with omitted
 	// status; every funded continuation must preserve that compatibility.
-	f.observe([]byte(`{"type":"response.completed","response":{"id":"legacy","usage":{"input_tokens":8,"output_tokens":2}}}`))
-	tokens, err := f.inherited(context.Background(), "legacy")
+	turns.observe([]byte(`{"type":"response.completed","response":{"id":"legacy","usage":{"input_tokens":8,"output_tokens":2}}}`))
+	tokens, err := turns.inheritedTokens(context.Background(), "legacy")
 	require.NoError(t, err)
 	require.Equal(t, 10, tokens)
 	// A later duplicate must not overwrite the first completed usage receipt.
-	f.observe([]byte(`{"type":"response.completed","response":{"id":"legacy","usage":{"input_tokens":1,"output_tokens":1}}}`))
-	tokens, err = f.inherited(context.Background(), "legacy")
+	turns.observe([]byte(`{"type":"response.completed","response":{"id":"legacy","usage":{"input_tokens":1,"output_tokens":1}}}`))
+	tokens, err = turns.inheritedTokens(context.Background(), "legacy")
 	require.NoError(t, err)
 	require.Equal(t, 10, tokens)
 
 	// Missing usage remains unpriceable, but a provider's canonical model
 	// echo is not the authenticated model selection made by the proxy.
-	f.observe([]byte(`{"type":"response.completed","response":{"id":"missing","usage":{"input_tokens":8}}}`))
-	_, err = f.inherited(context.Background(), "missing")
+	turns.observe([]byte(`{"type":"response.completed","response":{"id":"missing","usage":{"input_tokens":8}}}`))
+	_, err = turns.inheritedTokens(context.Background(), "missing")
 	require.ErrorIs(t, err, errResponseContinuationUnpriceable)
-	f.observe([]byte(`{"type":"response.completed","response":{"id":"alias-echo","model":"gpt-5-2026-10-01","usage":{"input_tokens":8,"output_tokens":2}}}`))
-	tokens, err = f.inherited(context.Background(), "alias-echo")
+	turns.observe([]byte(`{"type":"response.completed","response":{"id":"alias-echo","model":"gpt-5-2026-10-01","usage":{"input_tokens":8,"output_tokens":2}}}`))
+	tokens, err = turns.inheritedTokens(context.Background(), "alias-echo")
 	require.NoError(t, err, "provider canonical model echo must not override handshake model authorization")
 	require.Equal(t, 10, tokens)
 
 	// Both the funding observer and ownership guard must recognize incomplete
 	// terminal receipts. These requests may continue after a model output cap.
-	f.observe([]byte(`{"type":"response.incomplete","response":{"id":"incomplete","status":"incomplete","usage":{"input_tokens":11,"output_tokens":4}}}`))
-	tokens, err = f.inherited(context.Background(), "incomplete")
+	turns.observe([]byte(`{"type":"response.incomplete","response":{"id":"incomplete","status":"incomplete","usage":{"input_tokens":11,"output_tokens":4}}}`))
+	tokens, err = turns.inheritedTokens(context.Background(), "incomplete")
 	require.NoError(t, err)
 	require.Equal(t, 15, tokens)
 
 	// A raw terminal receipt can prove an explicit zero output, unlike older
 	// serialized state records whose omitempty fields lose zero-vs-absent.
-	f.observe([]byte(`{"type":"response.completed","response":{"id":"warmup","status":"completed","usage":{"input_tokens":8,"output_tokens":0}}}`))
-	tokens, err = f.inherited(context.Background(), "warmup")
+	turns.observe([]byte(`{"type":"response.completed","response":{"id":"warmup","status":"completed","usage":{"input_tokens":8,"output_tokens":0}}}`))
+	tokens, err = turns.inheritedTokens(context.Background(), "warmup")
 	require.NoError(t, err)
 	require.Equal(t, 8, tokens)
 }
 
-func TestResponseWSTierFundingIgnoresControlFrames(t *testing.T) {
-	f := &responseWSTierFunding{enabled: true}
+func TestResponseWSTurnsIgnoresControlFrames(t *testing.T) {
+	turns := &responseWSTurns{tiered: true}
 	for _, frame := range []string{
 		`{"type":"response.cancel"}`,
 		`{"type":"ping","extension":"preserve"}`,
 		`{"type":"session.update"}`,
 	} {
-		added, quoted, err := f.additionalQuote(context.Background(), []byte(frame))
+		added, err := turns.quote(context.Background(), []byte(frame), false)
 		require.NoError(t, err)
 		require.Zero(t, added, "non-creation frames must not consume quota")
-		require.Zero(t, quoted, "non-creation frames must not be priced")
-		require.Zero(t, f.reserved)
-		require.Zero(t, f.quoted)
+		require.Zero(t, turns.admitted.quota, "non-creation frames must not be priced")
+		require.Zero(t, turns.reserved)
+		require.Zero(t, turns.quoted)
 	}
 }
 

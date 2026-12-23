@@ -66,12 +66,9 @@ func TestChatToResponseStreamBridge_HandleUpstreamDone(t *testing.T) {
 	c, _ := newBridgeTestContext(t)
 	bridge := newTestBridge(t, c)
 
-	assert.False(t, bridge.upstreamDone)
-
 	ok, done := bridge.HandleUpstreamDone(c)
 	assert.True(t, ok)
 	assert.False(t, done)
-	assert.True(t, bridge.upstreamDone)
 }
 
 func TestChatToResponseStreamBridge_HandleChunkAfterDone(t *testing.T) {
@@ -278,8 +275,7 @@ func TestChatToResponseStreamBridge_FinalStatus_Direct(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.reason, func(t *testing.T) {
-			bridge := &chatToResponseStreamBridge{}
-			bridge.lastFinishReason = tt.reason
+			bridge := &chatToResponseStreamBridge{choices: []*responseChoiceState{{finishReason: tt.reason}}}
 			status, incomplete := bridge.finalStatus()
 			assert.Equal(t, tt.expectedStatus, status)
 			if tt.hasIncomplete {
@@ -394,14 +390,9 @@ func TestChatToResponseStreamBridge_ModelFallbackToMeta(t *testing.T) {
 	t.Parallel()
 	c, w := newBridgeTestContext(t)
 
-	// Create bridge with empty model in meta, so the model field stays empty
-	// until buildFinalResponse falls back to meta.ActualModelName
 	meta := &metalib.Meta{ActualModelName: "fallback-meta-model"}
 	request := &openai.ResponseAPIRequest{Model: "fallback-request-model"}
 	handler := newChatToResponseStreamBridge(c, meta, request).(*chatToResponseStreamBridge)
-
-	// Don't send any chunk with a model name, but clear the model set during construction
-	handler.model = ""
 
 	handler.HandleDone(c)
 
@@ -418,12 +409,10 @@ func TestChatToResponseStreamBridge_ModelFallbackToRequest(t *testing.T) {
 	t.Parallel()
 	c, w := newBridgeTestContext(t)
 
-	// Both meta and bridge model are empty, should fall back to request.Model
+	// The meta names no model, so the response shows the requested one.
 	meta := &metalib.Meta{ActualModelName: ""}
 	request := &openai.ResponseAPIRequest{Model: "fallback-request-model"}
 	handler := newChatToResponseStreamBridge(c, meta, request).(*chatToResponseStreamBridge)
-
-	handler.model = ""
 
 	handler.HandleDone(c)
 
@@ -444,14 +433,12 @@ func TestChatToResponseStreamBridge_PrefersOriginModel(t *testing.T) {
 
 	chunk := bridgeTextChunk("hello")
 	chunk.Model = "hidden-target"
-	handler.ensureInitialized(c, chunk)
+	handler.HandleChunk(c, chunk)
 
 	require.Contains(t, w.Body.String(), `"model":"public-alias"`)
 	require.NotContains(t, w.Body.String(), `"model":"hidden-target"`)
 
-	handler.model = "hidden-target"
-	resp := handler.buildFinalResponse("completed", nil, nil)
-	require.Equal(t, "public-alias", resp.Model)
+	require.Equal(t, "public-alias", handler.response("completed", nil).Model)
 }
 
 func TestChatToResponseStreamBridge_AppendEmptyTextDelta(t *testing.T) {
@@ -470,17 +457,12 @@ func TestChatToResponseStreamBridge_AppendEmptyTextDelta(t *testing.T) {
 	assert.Len(t, deltas, 1)
 }
 
-func TestChatToResponseStreamBridge_StringifyArguments(t *testing.T) {
+func TestToolArgumentsText(t *testing.T) {
 	t.Parallel()
-	bridge := &chatToResponseStreamBridge{}
-
-	assert.Equal(t, "hello", bridge.stringifyArguments("hello"))
-	assert.Equal(t, "bytes", bridge.stringifyArguments([]byte("bytes")))
-	assert.Equal(t, "", bridge.stringifyArguments(nil))
-
-	result := bridge.stringifyArguments(map[string]any{"key": "value"})
-	assert.Contains(t, result, `"key"`)
-	assert.Contains(t, result, `"value"`)
+	assert.Equal(t, "hello", toolArgumentsText("hello"))
+	assert.Equal(t, "bytes", toolArgumentsText([]byte("bytes")))
+	assert.Equal(t, "", toolArgumentsText(nil))
+	assert.Equal(t, `{"key":"value"}`, toolArgumentsText(map[string]any{"key": "value"}))
 }
 
 // ---------------------------------------------------------------------------
@@ -546,7 +528,7 @@ func TestChatToResponseStreamBridge_ResponseCreatedHasOutputArray(t *testing.T) 
 	c, w := newBridgeTestContext(t)
 	bridge := newTestBridge(t, c)
 
-	bridge.ensureInitialized(c, &openai_compatible.ChatCompletionsStreamResponse{})
+	bridge.HandleChunk(c, &openai_compatible.ChatCompletionsStreamResponse{})
 
 	body := w.Body.String()
 	assert.NotContains(t, body, `"output":null`, "response.created event must never serialize output as null")
@@ -623,25 +605,6 @@ func TestChatToResponseStreamBridge_FullEmptyStreamEmitsOutputArray(t *testing.T
 	}
 	assert.True(t, sawCreated, "expected to observe a response.created event")
 	assert.True(t, sawCompleted, "expected to observe a response.completed event")
-}
-
-// TestChatToResponseStreamBridge_BuildFinalResponseNilOutputDefaultsToEmptySlice
-// guards the buildFinalResponse seam: even if a future caller passes nil, the wire
-// response must still carry output:[] not output:null.
-func TestChatToResponseStreamBridge_BuildFinalResponseNilOutputDefaultsToEmptySlice(t *testing.T) {
-	t.Parallel()
-	c, _ := newBridgeTestContext(t)
-	bridge := newTestBridge(t, c)
-
-	resp := bridge.buildFinalResponse("completed", nil, nil)
-	require.NotNil(t, resp)
-	require.NotNil(t, resp.Output, "buildFinalResponse must coerce nil outputs to a non-nil slice")
-	assert.Equal(t, 0, len(resp.Output))
-
-	data, err := json.Marshal(resp)
-	require.NoError(t, err)
-	assert.Contains(t, string(data), `"output":[]`)
-	assert.NotContains(t, string(data), `"output":null`)
 }
 
 // TestChatToResponseStreamBridge_UpstreamDropWithFinishLength verifies that

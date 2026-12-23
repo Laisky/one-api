@@ -39,8 +39,6 @@ type responseWSControls struct {
 // responseWSAllowance is the quota a dispatched turn may cost.
 type responseWSAllowance struct {
 	quota int64
-	// tier is the service tier the turn asks for.
-	tier string
 	// uncapped prices the turn for a given output. It is set when the client set no
 	// output cap, so quota covers either the model's maximum or no output at all.
 	uncapped func(output int) int64
@@ -55,25 +53,37 @@ type responseWSAllowance struct {
 // never report usage. The client reader calls quote, accept and prepare; the
 // upstream reader calls observe and settle; finish runs after both have drained.
 type responseWSTurns struct {
-	tier *responseWSTierFunding
+	// The prices and the identity of the socket never change.
+	meta     metalib.Meta
+	prices   attemptPrices
+	provider adaptor.Adaptor
+	tariff   adaptor.ModelConfig
+	// tiered reports a model whose quotes need the whole context of a turn, because
+	// its rates depend on the context or its cache writes are metered.
+	tiered bool
 	// handshake is the hold the socket opened with.
 	handshake int64
-	// receiptOnly disables flat funding and turn estimates for providers whose
-	// tool receipts are settled against the whole reservation.
-	receiptOnly bool
+
+	// quoted is the allowance of all turns, less what finished ones did not use, and
+	// reserved the quota held for it. Only the client reader uses them.
+	quoted, reserved int64
 	// admitted is the allowance of the frame between quote and prepare.
 	admitted responseWSAllowance
 
-	mu       sync.Mutex
-	prepared int64
-	open     map[int64]responseWSAllowance
+	mu sync.Mutex
+	// receiptOnly disables flat funding and turn estimates for providers whose
+	// tool receipts are settled against the whole reservation.
+	receiptOnly bool
+	prepared    int64
+	open        map[int64]responseWSAllowance
 	// adjust is the pending change of committed funds: the charge of each finished
 	// turn less its allowance.
 	adjust int64
 	// charged is the price of all finished turns and measured their number.
 	charged  int64
 	measured int
-	// contexts maps response IDs of this socket to their input and output tokens.
+	// contexts maps response IDs of this socket to the tokens that a turn continuing
+	// them inherits, -1 when their receipt has no usable count.
 	contexts map[string]int
 	output   strings.Builder
 	// rawReasoning reports that output holds the reasoning text itself.
@@ -84,8 +94,20 @@ type responseWSTurns struct {
 // handshake request, meta its attempt and handshakeHold the quota already held.
 // Returns: the turn accounting, which reads c only here.
 func newResponseWSTurns(c *gin.Context, meta *metalib.Meta, handshakeHold int64) *responseWSTurns {
-	return &responseWSTurns{tier: newResponseWSTierFunding(c, meta, handshakeHold), handshake: handshakeHold,
-		open: map[int64]responseWSAllowance{}, contexts: map[string]int{}}
+	name, provider := meta.ActualModelName, resolvePricingAdaptor(meta)
+	prices := resolveAttemptPrices(c, meta, name)
+	tariff, known := pricing.ResolveModelConfigRatioOnly(name, prices.configs, provider, meta.StartTime)
+	return &responseWSTurns{
+		meta:      *meta,
+		prices:    prices,
+		provider:  provider,
+		tariff:    tariff,
+		tiered:    known && promptCacheContractFor(meta, name).completeAdmission(tariff) && prices.groupRatio != 0,
+		handshake: handshakeHold,
+		reserved:  handshakeHold,
+		open:      map[int64]responseWSAllowance{},
+		contexts:  map[string]int{},
+	}
 }
 
 // controlledCreate applies the priced request controls of a response.create frame:
@@ -101,8 +123,8 @@ func (s *responseWSTurns) controlledCreate(frame []byte) ([]byte, responseWSCont
 	if err := json.Unmarshal(frame, &controls); err != nil {
 		return nil, controls, "", errors.Wrap(err, "decode response.create pricing controls")
 	}
-	meta := &s.tier.meta
-	tier, err := openai.ResolveResponseServiceTier(meta.ChannelType, meta.ActualModelName, s.tier.tariff, controls.ServiceTier)
+	meta := &s.meta
+	tier, err := openai.ResolveResponseServiceTier(meta.ChannelType, meta.ActualModelName, s.tariff, controls.ServiceTier)
 	if err != nil {
 		return nil, controls, "", errors.Wrap(err, "admit service tier")
 	}
@@ -113,14 +135,12 @@ func (s *responseWSTurns) controlledCreate(frame []byte) ([]byte, responseWSCont
 	if err := refuseWSModelChoice(root); err != nil {
 		return nil, controls, "", err
 	}
-	var stated *string
-	if tier != "" {
-		stated = &tier
-	}
 	_, clientStated := root[serviceTierRootKey]
-	tierChanged, err := syncResponseServiceTier(root, stated)
-	if err != nil {
-		return nil, controls, "", err
+	tierChanged := false
+	if tier != "" {
+		if tierChanged, err = syncRootField(root, serviceTierRootKey, tier, true); err != nil {
+			return nil, controls, "", err
+		}
 	}
 	cacheChanged, err := normalizeNativeOpenAIControls(root, meta.ActualModelName, meta.ChannelType)
 	if err != nil {
@@ -144,10 +164,10 @@ func (s *responseWSTurns) controlledCreate(frame []byte) ([]byte, responseWSCont
 // quote prices the upper bound of one frame before it is dispatched, without side
 // effects on the balance. Parameters: ctx carries the request, frame is the
 // client's frame, and receiptOnly reports a provider without turn estimates.
-// Returns: the extra hold the frame needs and its whole allowance, or a refusal.
-func (s *responseWSTurns) quote(ctx context.Context, frame []byte, receiptOnly bool) (int64, int64, error) {
+// Returns: the extra hold the frame needs, or a refusal.
+func (s *responseWSTurns) quote(ctx context.Context, frame []byte, receiptOnly bool) (int64, error) {
 	s.mu.Lock()
-	s.tier.quoted = max(s.tier.quoted+s.adjust, 0)
+	s.quoted = max(s.quoted+s.adjust, 0)
 	s.adjust = 0
 	s.receiptOnly = receiptOnly
 	s.mu.Unlock()
@@ -156,37 +176,30 @@ func (s *responseWSTurns) quote(ctx context.Context, frame []byte, receiptOnly b
 		Type string `json:"type"`
 	}
 	if err := json.Unmarshal(frame, &event); err != nil {
-		return 0, 0, errors.Wrap(err, "decode WebSocket event type")
+		return 0, errors.Wrap(err, "decode WebSocket event type")
 	}
 	if event.Type != "response.create" {
-		return 0, 0, nil
+		return 0, nil
 	}
 	_, controls, tier, err := s.controlledCreate(frame)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
-	s.admitted.tier = tier
-	s.admitted.controls = readOutputControls(json.RawMessage(frame))
-	if s.tier.enabled {
-		added, quote, err := s.tier.additionalQuote(ctx, frame)
-		if err != nil {
-			return 0, 0, err
-		}
-		s.admitted.quota, s.admitted.uncapped = quote, s.tier.uncapped
-		return added, quote, nil
+	var allowance responseWSAllowance
+	switch {
+	case s.tiered:
+		allowance, err = s.tieredAllowance(ctx, frame, tier)
+	case receiptOnly || s.prices.groupRatio == 0:
+		return 0, nil
+	default:
+		allowance, err = s.flatAllowance(ctx, frame, controls, tier)
 	}
-	if receiptOnly || s.tier.groupRatio == 0 {
-		return 0, 0, nil
-	}
-	allowance, err := s.flatAllowance(ctx, frame, controls, tier)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
-	if allowance.quota > math.MaxInt64-s.tier.quoted {
-		return 0, 0, errors.New("WebSocket turn allowances overflow")
-	}
+	allowance.controls = readOutputControls(json.RawMessage(frame))
 	s.admitted = allowance
-	return max(s.tier.quoted+allowance.quota-s.tier.reserved, 0), allowance.quota, nil
+	return max(s.quoted+allowance.quota-s.reserved, 0), nil
 }
 
 // flatAllowance quotes a turn of a model without context tiers or metered cache
@@ -195,8 +208,7 @@ func (s *responseWSTurns) quote(ctx context.Context, frame []byte, receiptOnly b
 // decoded controls and tier the processing tier it uses. Returns: the allowance,
 // or an error when it cannot be represented.
 func (s *responseWSTurns) flatAllowance(ctx context.Context, frame []byte, controls responseWSControls, tier string) (responseWSAllowance, error) {
-	f := s.tier
-	name := f.meta.ActualModelName
+	name := s.meta.ActualModelName
 	var request openai.ResponseAPIRequest
 	prompt := 0
 	if err := json.Unmarshal(frame, &request); err != nil {
@@ -209,21 +221,27 @@ func (s *responseWSTurns) flatAllowance(ctx context.Context, frame []byte, contr
 	}
 	if controls.PreviousResponseID != nil {
 		if parent := strings.TrimSpace(*controls.PreviousResponseID); parent != "" {
-			prompt += s.inheritedTokens(ctx, parent)
+			// The quote covers only the context that the gateway can see, as over HTTP.
+			inherited, err := s.inheritedTokens(ctx, parent)
+			if err != nil {
+				gmw.GetLogger(ctx).Debug("quote a WebSocket continuation without its parent's context", zap.Error(err))
+			}
+			prompt += inherited
 		}
 	}
-	allowance := responseWSAllowance{tier: tier, controls: s.admitted.controls}
-	var limit *int
-	if controls.MaxOutputTokens != nil && *controls.MaxOutputTokens > 0 {
-		limit = controls.MaxOutputTokens
+	limit := controls.MaxOutputTokens
+	if limit != nil && *limit <= 0 {
+		limit = nil
 	}
-	input := f.modelRatio * f.groupRatio
-	output := input * pricing.ResolveCompletionRatioAt(name, f.configs, f.completionRatios, f.provider, f.meta.StartTime)
-	quota := calculateResponseAPIPreconsumeQuota(prompt, limit, input, quotautil.FlatAdmissionPromptRate(input, f.groupRatio, f.tariff), output, false)
+	input := s.prices.inputRatio()
+	quota := calculateResponseAPIPreconsumeQuota(prompt, limit, input, quotautil.FlatAdmissionPromptRate(input, s.prices.groupRatio, s.tariff), input*s.prices.completionRatio, false)
 	if quota < 0 {
 		return responseWSAllowance{}, errors.New("WebSocket turn quote exceeds quota range")
 	}
-	allowance.quota = scaleProcessingQuote(quota, quotautil.ProcessingAdmissionFactor(s.computeInput(nil, tier)))
+	allowance := responseWSAllowance{quota: scaleProcessingQuote(quota, quotautil.ProcessingAdmissionFactor(s.computeInput(nil, tier)))}
+	if allowance.quota > math.MaxInt64-s.quoted {
+		return responseWSAllowance{}, errors.New("WebSocket turn allowances overflow")
+	}
 	if limit == nil {
 		allowance.uncapped = func(output int) int64 {
 			return saturatingQuotaAdd(allowance.quota, s.price(relaymodel.UsageReceipt{CompletionTokens: output, ServiceTier: tier}).TotalQuota)
@@ -232,28 +250,10 @@ func (s *responseWSTurns) flatAllowance(ctx context.Context, frame []byte, contr
 	return allowance, nil
 }
 
-// inheritedTokens returns the context a turn continues, 0 when it is unknown: a
-// flat quote covers only what the gateway can see, as over HTTP. Parameters: ctx
-// carries the request and parentID is the previous response.
-func (s *responseWSTurns) inheritedTokens(ctx context.Context, parentID string) int {
-	s.mu.Lock()
-	tokens, known := s.contexts[parentID]
-	s.mu.Unlock()
-	if known {
-		return tokens
-	}
-	tokens, err := s.tier.inherited(ctx, parentID)
-	if err != nil {
-		gmw.GetLogger(ctx).Debug("quote a WebSocket continuation without its parent's context", zap.Error(err))
-		return 0
-	}
-	return tokens
-}
-
-// accept commits the funds of a quoted frame after its hold succeeded. Parameters:
-// quote and added are the results of quote.
-func (s *responseWSTurns) accept(quote, added int64) {
-	s.tier.accepted(quote, added)
+// accept commits the quoted frame after added was reserved for it.
+func (s *responseWSTurns) accept(added int64) {
+	s.quoted += s.admitted.quota
+	s.reserved += added
 }
 
 // prepare returns the frame to dispatch for the admitted create and opens its
@@ -275,7 +275,7 @@ func (s *responseWSTurns) prepare(frame []byte) ([]byte, string, error) {
 // observe collects streamed output while the running turn has no output bound.
 // Parameters: event is one provider event.
 func (s *responseWSTurns) observe(event []byte) {
-	s.tier.observe(event)
+	s.observeParent(event)
 	if !bytes.Contains(event, []byte(".delta")) || bytes.Contains(event, []byte(`.audio.`)) {
 		return
 	}
@@ -330,7 +330,7 @@ func (s *responseWSTurns) settle(outcome openai.ResponseAPIWSTurnOutcome) {
 	}
 	s.measured++
 	s.charged = saturatingQuotaAdd(s.charged, charge)
-	if receipt := outcome.Receipt; outcome.ResponseID != "" && len(s.contexts) < maxTrackedWSContexts {
+	if receipt := outcome.Receipt; !s.tiered && outcome.ResponseID != "" && len(s.contexts) < maxTrackedWSContexts {
 		s.contexts[outcome.ResponseID] = receipt.PromptTokens + receipt.CachedTokens + receipt.CacheWrite5mTokens +
 			receipt.CacheWrite1hTokens + receipt.CacheWrite12hTokens + receipt.CompletionTokens
 	}
@@ -361,7 +361,7 @@ func (s *responseWSTurns) finish(usage *relaymodel.Usage) {
 	for turn, allowance := range s.open {
 		floor = saturatingQuotaAdd(floor, s.unmeasuredTurn(allowance, turn == running))
 	}
-	if !s.tier.enabled || (s.charged == 0 && len(s.open) == 0) {
+	if !s.tiered || (s.charged == 0 && len(s.open) == 0) {
 		floor = max(floor, s.handshake)
 	}
 	usage.BillingEstimateQuotaFloor = floor
@@ -377,13 +377,12 @@ func (s *responseWSTurns) unmeasuredTurn(allowance responseWSAllowance, running 
 	if allowance.uncapped == nil {
 		return allowance.quota
 	}
-	f := s.tier
 	output, elapsed, seen := 0, time.Duration(0), false
 	if running {
-		output = openai.CountTokenText(s.output.String(), f.meta.ActualModelName)
+		output = openai.CountTokenText(s.output.String(), s.meta.ActualModelName)
 		elapsed, seen = max(time.Since(allowance.started), 0), s.rawReasoning
 	}
-	unseen := newUnseenOutput(&f.meta, f.meta.ActualModelName, f.configs, f.provider, allowance.controls)
+	unseen := newUnseenOutput(&s.meta, s.meta.ActualModelName, s.prices.configs, s.provider, allowance.controls)
 	output += unseen.hidden(output, relaymodel.LocalOutputEstimate(seen), elapsed)
 	// A quote without output means the model's maximum.
 	return allowance.uncapped(max(output, 1))
@@ -398,11 +397,9 @@ func (s *responseWSTurns) price(receipt relaymodel.UsageReceipt) quotautil.Compu
 // computeInput returns the socket's prices for one quota calculation. Parameters:
 // usage is the usage to price and tier the requested service tier.
 func (s *responseWSTurns) computeInput(usage *relaymodel.Usage, tier string) quotautil.ComputeInput {
-	f := s.tier
-	return quotautil.ComputeInput{Usage: usage, ModelName: f.meta.ActualModelName, ModelRatio: f.modelRatio,
-		ChannelModelRatio: f.modelRatios, GroupRatio: f.groupRatio, ChannelModelConfigs: f.configs,
-		ChannelCompletionRatio: f.completionRatios, PricingAdaptor: f.provider, RequestTime: f.meta.StartTime,
-		ServiceTier: tier, ResidencyMultiplier: adaptor.ResidencyMultiplier(f.provider, &f.meta)}
+	input := s.prices.computeInput(&s.meta, s.meta.ActualModelName, usage)
+	input.ServiceTier = tier
+	return input
 }
 
 // responseWSTurnRefusal converts a quote error into the reason the socket closes

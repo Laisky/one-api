@@ -67,7 +67,7 @@ func TestSecurityResponseZeroRatioConfiguration(t *testing.T) {
 			} else {
 				require.ErrorIs(t, err, errResponseContinuationUnpriceable)
 				require.Equal(t, 1, observed.reads)
-				held, apiErr := preConsumeResponseAPIQuota(c, request, 10, 1, 2, false, meta)
+				held, apiErr := preConsumeResponseAPIQuota(c, request, 10, 1, 2, false, meta, nil)
 				require.Zero(t, held)
 				require.NotNil(t, apiErr)
 				require.Equal(t, http.StatusBadRequest, apiErr.StatusCode)

@@ -1,8 +1,7 @@
 package controller
 
 import (
-	"encoding/json"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -20,183 +19,107 @@ type streamToolCallState struct {
 	toolset      string // the client toolset whose member name is, see model.Tool.ToolsetName
 	index        int
 	arguments    strings.Builder
-	streamIndex  *int
 }
 
-// handleToolCalls applies one chunk's tool-call deltas: it opens each call's
-// output item on first sight and forwards function argument deltas, while
+// handleToolCalls applies the tool-call deltas of one chunk of choice: it opens each
+// call's output item on first sight and forwards function argument deltas, while
 // custom-tool input and tool_search arguments are buffered until completion.
-// Parameters: c is the request context, tools the chunk's tool-call deltas.
-func (h *chatToResponseStreamBridge) handleToolCalls(c *gin.Context, tools []model.Tool) {
+func (h *chatToResponseStreamBridge) handleToolCalls(c *gin.Context, choice *responseChoiceState, tools []model.Tool) {
 	for _, tool := range tools {
-		state := h.ensureToolCallState(c, &tool)
-
-		if tool.Function == nil || tool.Function.Arguments == nil {
+		call := h.toolCall(c, choice, &tool)
+		if tool.Function == nil {
 			continue
 		}
-
-		args := h.stringifyArguments(tool.Function.Arguments)
+		args := toolArgumentsText(tool.Function.Arguments)
 		if args == "" {
 			continue
 		}
-
-		if h.toolKind(state) != openai.ResponseFallbackToolFunction {
-			// Custom input and tool_search arguments are JSON envelopes upstream;
-			// buffer them and release the decoded value when the call completes.
-			state.arguments.WriteString(args)
-			h.emitRequiredActionDelta(c, false)
-			continue
-		}
-
-		if !h.emitEvent(c, "response.function_call_arguments.delta", openai.ResponseAPIStreamEvent{
-			Type:        "response.function_call_arguments.delta",
-			ItemId:      state.id,
-			OutputIndex: state.index,
-			Delta:       rawMessageFromString(args),
-		}) {
+		// Custom input and tool_search arguments are JSON envelopes upstream; their
+		// decoded value is released when the call completes.
+		if h.toolKind(call) == openai.ResponseFallbackToolFunction &&
+			!h.emitEvent(c, "response.function_call_arguments.delta", openai.ResponseAPIStreamEvent{
+				ItemId: call.id, OutputIndex: call.index, Delta: rawMessageFromString(args),
+			}) {
 			return
 		}
-		state.arguments.WriteString(args)
-		h.emitRequiredActionDelta(c, false)
+		call.arguments.WriteString(args)
+		h.emitRequiredAction(c, false)
 	}
 }
 
-// ensureToolCallState returns the accumulated state for one upstream tool call,
-// matching deltas by stream index or ID, and emits response.output_item.added
-// with the kind-specific item when the call is first seen. Parameters: c is the
-// request context, tool the tool-call delta. Returns: the call's stream state.
-func (h *chatToResponseStreamBridge) ensureToolCallState(c *gin.Context, tool *model.Tool) *streamToolCallState {
-	// Text-only streams never use tool state, so allocate these maps only when
-	// the first tool delta arrives instead of on every bridged response.
-	if h.toolCalls == nil {
-		h.toolCalls = make(map[string]*streamToolCallState)
+// toolCall returns the call that one tool-call delta of choice belongs to, by its ID, its
+// stream index or its position, and announces a call seen for the first time.
+func (h *chatToResponseStreamBridge) toolCall(c *gin.Context, choice *responseChoiceState, tool *model.Tool) *streamToolCallState {
+	id := ensureResponseAPICallID(tool.Id)
+	call := choice.toolsByID[id]
+	if index := tool.Index; call == nil && index != nil {
+		call = choice.toolsByIndex[*index]
+		if call == nil && *index >= 0 && *index < len(choice.tools) {
+			call = choice.tools[*index]
+		}
 	}
-	if tool.Index != nil && h.toolIndex == nil {
-		h.toolIndex = make(map[string]*streamToolCallState)
-	}
-	if h.choiceToolOrder == nil {
-		h.choiceToolOrder = make(map[int][]string)
-	}
-	choice := h.activeChoiceIndex
-	key := func(id string) string { return strconv.Itoa(choice) + ":" + id }
-
-	normalizedID := ""
-	if trimmed := strings.TrimSpace(tool.Id); trimmed != "" {
-		normalizedID = ensureResponseAPICallID(trimmed)
-	}
-
-	var state *streamToolCallState
-	if normalizedID != "" {
-		state = h.toolCalls[key(normalizedID)]
-	}
-	if state == nil && tool.Index != nil {
-		idx := *tool.Index
-		if existing, ok := h.toolIndex[key(strconv.Itoa(idx))]; ok {
-			state = existing
-		} else if idx >= 0 && idx < len(h.choiceToolOrder[choice]) {
-			if id := h.choiceToolOrder[choice][idx]; id != "" {
-				if candidate, ok := h.toolCalls[id]; ok {
-					state = candidate
-				}
-			}
+	created := call == nil
+	if created {
+		call = &streamToolCallState{id: id}
+		if id == "" || slices.ContainsFunc(h.tools, func(other *streamToolCallState) bool { return other.id == id }) {
+			call.id = "call_" + random.GetRandomString(16)
+		}
+		h.closeItems(c, choice)
+		call.index = h.nextOutputIndex()
+		h.tools = append(h.tools, call)
+		choice.tools = append(choice.tools, call)
+		if choice.toolsByID == nil {
+			choice.toolsByID = make(map[string]*streamToolCallState)
+			choice.toolsByIndex = make(map[int]*streamToolCallState)
 		}
 	}
 
-	created := false
-	if state == nil {
-		id := normalizedID
-		if id == "" {
-			id = "call_" + random.GetRandomString(16)
-		}
-		for _, existingKey := range h.toolOrder {
-			if h.toolCalls[existingKey].id == id {
-				id = "call_" + random.GetRandomString(16)
-				break
-			}
-		}
-		h.beforeItemAdded(c, h.choices[choice], itemKindOther)
-		state = &streamToolCallState{
-			id:    id,
-			index: h.nextOutputIndex(),
-		}
-		if tool.Index != nil {
-			idx := *tool.Index
-			state.streamIndex = new(int)
-			*state.streamIndex = idx
-			h.toolIndex[key(strconv.Itoa(idx))] = state
-		}
-		storageKey := key(state.id)
-		h.toolCalls[storageKey] = state
-		h.toolOrder = append(h.toolOrder, storageKey)
-		h.choiceToolOrder[choice] = append(h.choiceToolOrder[choice], storageKey)
-		created = true
+	// An upstream may reveal the ID only after the call was announced. Clients never
+	// revisit the announced ID, so the call keeps it and the upstream's is an alias.
+	if id != "" {
+		choice.toolsByID[id] = call
 	}
-
-	if normalizedID != "" && normalizedID != state.id {
-		// Reaching here means the state already existed, so response.output_item.added
-		// has already published state.id as this call's id and call_id. Clients that
-		// build the tool call identity from the added event never revisit it, so an
-		// upstream that reveals the real tool-call ID only in a later delta must not
-		// rename the call underneath them — doing so made output_item.done contradict
-		// output_item.added. Keep the published ID and register the upstream ID as an
-		// alias so later deltas still resolve to this state. The ID only has to be
-		// self-consistent within the conversation: it is converted back by
-		// convertResponseAPIIDToToolCall on replay and never has to match what the
-		// upstream originally issued.
-		h.toolCalls[key(normalizedID)] = state
-	}
-
 	if tool.Index != nil {
-		idx := *tool.Index
-		if state.streamIndex == nil {
-			state.streamIndex = new(int)
-		}
-		*state.streamIndex = idx
-		h.toolIndex[key(strconv.Itoa(idx))] = state
+		choice.toolsByIndex[*tool.Index] = call
 	}
-
 	if tool.Function != nil && tool.Function.Name != "" {
-		state.name = tool.Function.Name
+		call.name = tool.Function.Name
 	}
 	if tool.ToolsetName != "" {
-		state.toolset = tool.ToolsetName
+		call.toolset = tool.ToolsetName
 	}
-
 	if tool.ExtraContent != nil {
-		state.extraContent = tool.ExtraContent
+		call.extraContent = tool.ExtraContent
 	}
 
 	if created {
-		// Clients such as pi derive the tool call identity from call_id on the added
-		// event and never revisit it, so the added item must already carry call_id.
-		item := h.toolItem(state, "in_progress", false)
-
-		h.emitEvent(c, "response.output_item.added", openai.ResponseAPIStreamEvent{
-			Type:        "response.output_item.added",
-			OutputIndex: state.index,
-			Item:        &item,
-		})
+		h.emitItem(c, "response.output_item.added", call.index, h.toolItem(call, "in_progress", false))
 	}
-
-	h.emitRequiredActionDelta(c, false)
-
-	return state
+	h.emitRequiredAction(c, false)
+	return call
 }
 
-// stringifyArguments returns upstream tool-call arguments as a JSON string:
-// strings and byte slices verbatim, other values JSON-encoded, nil as "".
-func (h *chatToResponseStreamBridge) stringifyArguments(args any) string {
-	switch v := args.(type) {
-	case string:
-		return v
-	case []byte:
-		return string(v)
-	case nil:
-		return ""
-	default:
-		if data, err := json.Marshal(v); err == nil {
-			return string(data)
-		}
-		return ""
+// emitRequiredAction streams the tool calls so far in the Assistants-style
+// submit_tool_outputs shape, a gateway extension for clients that track tool progress that
+// way; spec clients ignore it. A done event follows when done is set. It returns the
+// payload, nil without tool calls.
+func (h *chatToResponseStreamBridge) emitRequiredAction(c *gin.Context, done bool) *openai.ResponseAPIRequiredAction {
+	calls := make([]openai.ResponseAPIToolCall, 0, len(h.tools))
+	for _, call := range h.tools {
+		calls = append(calls, requiredToolCall(call.id, call.name, call.arguments.String(), call.extraContent))
 	}
+	required := submitToolOutputs(calls)
+	if required == nil {
+		return nil
+	}
+	eventType := "response.required_action.delta"
+	if !h.requiredActionInitialized {
+		eventType = "response.required_action.added"
+		h.requiredActionInitialized = true
+	}
+	h.emitEvent(c, eventType, openai.ResponseAPIStreamEvent{RequiredAction: required})
+	if done {
+		h.emitEvent(c, "response.required_action.done", openai.ResponseAPIStreamEvent{RequiredAction: required})
+	}
+	return required
 }

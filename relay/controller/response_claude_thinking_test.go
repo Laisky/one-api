@@ -191,10 +191,15 @@ func TestStreamBridgeEmitsClaudeThinkingItems(t *testing.T) {
 			require.NotContains(t, recorder.Body.String(), "encrypted_content")
 		}
 		// State persistence always keeps the envelopes.
-		sealed := bridge.choices[0].sealedReasoning
-		require.Len(t, sealed, 3)
-		for i, item := range sealed {
-			requireClaudeEnvelope(t, item.item, blocks[i])
+		var stored []openai.OutputItem
+		for _, item := range bridge.sortedOutput() {
+			if item.Type == "reasoning" {
+				stored = append(stored, item)
+			}
+		}
+		require.Len(t, stored, 3)
+		for i, item := range stored {
+			requireClaudeEnvelope(t, item, blocks[i])
 		}
 	}
 }
@@ -240,16 +245,16 @@ func TestStreamBridgeRendersWholeClaudeMessageInOrder(t *testing.T) {
 // shared Chat sanitizer removes blocks before any OpenAI-compatible wire.
 func TestClaudeThinkingReplayPolicy(t *testing.T) {
 	t.Parallel()
-	require.True(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.Anthropic}))
-	require.True(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.AwsClaude, ActualModelName: "claude-opus-5-5"}))
-	require.False(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.AwsClaude, ActualModelName: "llama3-70b"}))
-	require.True(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.VertexAI, ActualModelName: "claude-sonnet-5"}))
-	require.False(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.VertexAI, ActualModelName: "gemini-2.5-pro"}))
-	require.True(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.Azure, ChannelType: channeltype.Azure, ActualModelName: "claude-opus-5-5"}))
-	require.False(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.Azure, ChannelType: channeltype.Azure, ActualModelName: "gpt-5"}))
-	require.False(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.DeepSeek}))
-	require.False(t, responseFallbackReplaysClaudeThinking(&metalib.Meta{APIType: apitype.OpenAI}))
-	require.False(t, responseFallbackReplaysClaudeThinking(nil))
+	require.True(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.Anthropic}))
+	require.True(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.AwsClaude, ActualModelName: "claude-opus-5-5"}))
+	require.False(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.AwsClaude, ActualModelName: "llama3-70b"}))
+	require.True(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.VertexAI, ActualModelName: "claude-sonnet-5"}))
+	require.False(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.VertexAI, ActualModelName: "gemini-2.5-pro"}))
+	require.True(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.Azure, ChannelType: channeltype.Azure, ActualModelName: "claude-opus-5-5"}))
+	require.False(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.Azure, ChannelType: channeltype.Azure, ActualModelName: "gpt-5"}))
+	require.False(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.DeepSeek}))
+	require.False(t, responseFallbackLowersToClaude(&metalib.Meta{APIType: apitype.OpenAI}))
+	require.False(t, responseFallbackLowersToClaude(nil))
 
 	blocks := []relaymodel.ClaudeThinkingBlock{{Type: "thinking", Signature: "sig1"}}
 	original := []relaymodel.Message{{Role: "user", Content: "q"}, {Role: "assistant", Content: "a", ClaudeThinkingBlocks: blocks}}

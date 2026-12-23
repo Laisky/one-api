@@ -12,7 +12,6 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -86,24 +85,18 @@ func RelayDecisionsHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return settleDecisionsTransportFailure(c, m, reserved, err)
 	}
 	capture := wrapUpstreamResponse(resp)
-	userID, requestID := c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId)
-	if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, reserved); err != nil {
-		lg.Warn("record provisional user request cost failed", zap.Error(err))
-	}
+	recordProvisionalCost(c, reserved)
 
 	var usage *relaymodel.Usage
 	var respErr *relaymodel.ErrorWithStatusCode
 	if resp.StatusCode/100 == 2 {
-		c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 		usage, respErr = openai.DecisionsHandler(c, resp)
 		logUpstreamResponseFromCapture(lg, resp, capture, "decisions")
 	} else {
 		usage = paidUpstreamErrorUsage(c, m, requestAdaptor, resp)
 		if usage == nil {
-			recordUpstreamErrorAnswer(c, resp)
-			scheduleConservativeRefund(c, reserved, m.TokenId, upstreamHTTPErrorReason)
-			if err := recordZeroCostAfterFailure(c, userID, requestID); err != nil {
-				lg.Warn("update user request cost to zero failed", zap.Error(err))
+			if releaseRefusedAttempt(c, m, resp, reserved) {
+				clearProvisionalCost(c)
 			}
 			return RelayErrorHandlerWithContext(c, resp)
 		}
@@ -113,24 +106,9 @@ func RelayDecisionsHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		zap.Int("status_code", resp.StatusCode), zap.Int("input_tokens", usage.PromptTokens),
 		zap.String("billing_estimate_reason", usage.BillingEstimateReason))
 
-	markBillingReconciled(c)
-	runPostBillingWithTimeout(detachForBilling(c), "postBillingDecisions", lg, postBillingTimeoutInfo{
-		userID:              m.UserId,
-		channelID:           m.ChannelId,
-		model:               m.ActualModelName,
-		requestID:           requestID,
-		startTime:           m.StartTime,
-		estimatedQuota:      func() float64 { return float64(reserved) },
-		guardTimeoutLog:     func() bool { return true },
-		logMessage:          "CRITICAL BILLING TIMEOUT",
-		includeElapsedField: true,
-	}, func(ctx context.Context) {
-		quota := tariff.settle(ctx, m, usage, reserved)
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, quota); err != nil {
-			gmw.GetLogger(ctx).Error("update user request cost failed", zap.Error(err))
-		}
+	settleAttempt(c, m, m.ActualModelName, usage, respErr, float64(reserved), func(ctx context.Context) int64 {
+		return tariff.settle(ctx, m, usage, reserved)
 	})
-	markResponseSettlement(c, usage, respErr)
 	return respErr
 }
 

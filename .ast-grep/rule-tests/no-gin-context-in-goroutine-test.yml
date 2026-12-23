@@ -98,3 +98,10 @@ invalid:
             _ = c.GetInt("id")
         })
     }
+  # c read inside the settleAttempt charge callback, which runs in the same goroutine.
+  - |
+    func bad7(c *gin.Context) {
+        settleAttempt(c, meta, "model", usage, nil, 0, func(ctx context.Context) int64 {
+            return c.GetInt64("quota")
+        })
+    }
