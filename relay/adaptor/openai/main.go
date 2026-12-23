@@ -98,8 +98,8 @@ func Handler(c *gin.Context, resp *http.Response, promptTokens int, modelName st
 	if err := json.Unmarshal(body, &answer); err != nil {
 		return ErrorWrapper(err, "unmarshal_response_body_failed", http.StatusInternalServerError), nil
 	}
-	if answer.Error != nil && answer.Error.Type != "" {
-		return &model.ErrorWithStatusCode{Error: *answer.Error, StatusCode: resp.StatusCode}, nil
+	if stated := answer.Error; stated != nil && (stated.Type != "" || stated.Message != "" && len(answer.Choices) == 0) {
+		return &model.ErrorWithStatusCode{Error: *stated, StatusCode: resp.StatusCode}, nil
 	}
 
 	logger := gmw.GetLogger(c)

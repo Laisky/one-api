@@ -14,6 +14,7 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/doubao"
+	"github.com/Laisky/one-api/relay/adaptor/minimax"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	"github.com/Laisky/one-api/relay/adaptor/openrouter"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -32,7 +33,11 @@ func (a *Adaptor) DoRequest(c *gin.Context,
 	// initiates a WebSocket upgrade. For regular HTTP POST requests we always
 	// use the standard HTTP transport — it is more stable and avoids the extra
 	// complexity of a WS→SSE bridge.
-	return adaptor.DoRequestHelper(a, c, meta, requestBody)
+	resp, err := adaptor.DoRequestHelper(a, c, meta, requestBody)
+	if err == nil && meta.ChannelType == channeltype.Minimax {
+		minimax.RestateFailure(resp)
+	}
+	return resp, err
 }
 
 // DoResponse renders the upstream response for the client mode (including
