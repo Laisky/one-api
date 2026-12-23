@@ -67,7 +67,7 @@ func (a *Adaptor) streamResponseAPI(c *gin.Context, resp *http.Response, meta *m
 		if !received {
 			return nil
 		}
-		if reported := usage.toModelUsage(); reported != nil && reported.PromptTokens > 0 && reported.CompletionTokens > 0 {
+		if reported := usage.ToModelUsage(); reported != nil && reported.PromptTokens > 0 && reported.CompletionTokens > 0 {
 			return reported
 		}
 		if interrupted {
@@ -150,13 +150,4 @@ func (u *ResponseAPIUsage) restatedLine(line []byte) []byte {
 		return line
 	}
 	return slices.Concat(line[:start], restated, line[end+1:])
-}
-
-// toModelUsage converts a recovered usage block, tolerating a nil receiver so
-// callers can hand back "nothing was reported" without a nil check at each site.
-func (u *ResponseAPIUsage) toModelUsage() *model.Usage {
-	if u == nil {
-		return nil
-	}
-	return u.ToModelUsage()
 }

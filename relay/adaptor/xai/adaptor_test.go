@@ -583,179 +583,66 @@ func TestGetCompletionRatio(t *testing.T) {
 	assert.Greater(t, ratio, 0.0)
 }
 
-func TestResponseAPIInputTokensDetails_UnmarshalJSON(t *testing.T) {
+// TestResponseUsageDetailsDecoding verifies that the counters of both detail blocks are
+// read whatever stands beside them, and that a fraction or a value of another kind never
+// costs the receipt.
+func TestResponseUsageDetailsDecoding(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name        string
-		jsonInput   string
-		expected    *ResponseAPIInputTokensDetails
-		expectError bool
-	}{
-		{
-			name:      "Full structure with all fields",
-			jsonInput: `{"cached_tokens": 100, "audio_tokens": 50, "text_tokens": 200, "image_tokens": 25, "web_search": {"query": "test"}, "custom_field": "value"}`,
-			expected: &ResponseAPIInputTokensDetails{
-				CachedTokens: 100,
-				AudioTokens:  50,
-				TextTokens:   200,
-				ImageTokens:  25,
-				WebSearch:    map[string]any{"query": "test"},
-			},
-			expectError: false,
-		},
-		{
-			name:      "Partial fields",
-			jsonInput: `{"cached_tokens": 10, "text_tokens": 20}`,
-			expected: &ResponseAPIInputTokensDetails{
-				CachedTokens: 10,
-				TextTokens:   20,
-			},
-			expectError: false,
-		},
-		{
-			name:      "Empty object",
-			jsonInput: `{}`,
-			expected: &ResponseAPIInputTokensDetails{
-				CachedTokens: 0,
-				AudioTokens:  0,
-				TextTokens:   0,
-				ImageTokens:  0,
-			},
-			expectError: false,
-		},
-		{
-			name:      "Float values (should be converted to int)",
-			jsonInput: `{"cached_tokens": 10.5, "audio_tokens": 5.7}`,
-			expected: &ResponseAPIInputTokensDetails{
-				CachedTokens: 10,
-				AudioTokens:  5,
-			},
-			expectError: false,
-		},
-		{
-			name:        "Invalid JSON structure",
-			jsonInput:   `{"cached_tokens": }`, // Invalid JSON syntax
-			expected:    nil,
-			expectError: true,
-		},
+	input := func(details ResponseAPIInputTokensDetails) *ResponseAPIUsage {
+		return &ResponseAPIUsage{InputTokensDetails: &details}
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	output := func(details ResponseAPIOutputTokensDetails) *ResponseAPIUsage {
+		return &ResponseAPIUsage{OutputTokensDetails: &details}
+	}
+	for name, tc := range map[string]struct {
+		body string
+		want *ResponseAPIUsage
+	}{
+		"input with all fields": {
+			`{"input_tokens_details":{"cached_tokens": 100, "audio_tokens": 50, "text_tokens": 200, "image_tokens": 25, "web_search": {"query": "test"}, "custom_field": "value"}}`,
+			input(ResponseAPIInputTokensDetails{CachedTokens: 100, AudioTokens: 50, TextTokens: 200, ImageTokens: 25}),
+		},
+		"input with some fields": {
+			`{"input_tokens_details":{"cached_tokens": 10, "text_tokens": 20}}`,
+			input(ResponseAPIInputTokensDetails{CachedTokens: 10, TextTokens: 20}),
+		},
+		"empty input": {`{"input_tokens_details":{}}`, input(ResponseAPIInputTokensDetails{})},
+		"input fractions": {
+			`{"input_tokens_details":{"cached_tokens": 10.5, "audio_tokens": 5.7}}`,
+			input(ResponseAPIInputTokensDetails{CachedTokens: 10, AudioTokens: 5}),
+		},
+		"input of another kind": {
+			`{"input_tokens_details":{"cached_tokens": "10", "audio_tokens": null, "image_tokens": {}, "text_tokens": 7}}`,
+			input(ResponseAPIInputTokensDetails{TextTokens: 7}),
+		},
+		"invalid input": {`{"input_tokens_details":{"cached_tokens": }}`, nil},
+		"output with all fields": {
+			`{"output_tokens_details":{"reasoning_tokens": 100, "audio_tokens": 50, "accepted_prediction_tokens": 20, "rejected_prediction_tokens": 5, "text_tokens": 200, "cached_tokens": 25, "custom_field": "value"}}`,
+			output(ResponseAPIOutputTokensDetails{
+				ReasoningTokens: 100, AudioTokens: 50, AcceptedPredictionTokens: 20, RejectedPredictionTokens: 5, TextTokens: 200, CachedTokens: 25,
+			}),
+		},
+		"output with some fields": {
+			`{"output_tokens_details":{"reasoning_tokens": 10, "text_tokens": 20}}`,
+			output(ResponseAPIOutputTokensDetails{ReasoningTokens: 10, TextTokens: 20}),
+		},
+		"empty output": {`{"output_tokens_details":{}}`, output(ResponseAPIOutputTokensDetails{})},
+		"output fractions": {
+			`{"output_tokens_details":{"reasoning_tokens": 10.5, "audio_tokens": 5.7, "accepted_prediction_tokens": 2.3}}`,
+			output(ResponseAPIOutputTokensDetails{ReasoningTokens: 10, AudioTokens: 5, AcceptedPredictionTokens: 2}),
+		},
+		"invalid output": {`{"output_tokens_details":{"reasoning_tokens": }}`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var result ResponseAPIInputTokensDetails
-			err := json.Unmarshal([]byte(tt.jsonInput), &result)
-
-			if tt.expectError {
-				assert.Error(t, err)
+			var usage ResponseAPIUsage
+			err := json.Unmarshal([]byte(tc.body), &usage)
+			if tc.want == nil {
+				require.Error(t, err)
 				return
 			}
-
 			require.NoError(t, err)
-			require.NotNil(t, tt.expected)
-
-			assert.Equal(t, tt.expected.CachedTokens, result.CachedTokens)
-			assert.Equal(t, tt.expected.AudioTokens, result.AudioTokens)
-			assert.Equal(t, tt.expected.TextTokens, result.TextTokens)
-			assert.Equal(t, tt.expected.ImageTokens, result.ImageTokens)
-			assert.Equal(t, tt.expected.WebSearch, result.WebSearch)
-
-			// Check that additional fields are stored if present
-			if strings.Contains(tt.jsonInput, "custom_field") {
-				assert.NotNil(t, result.additional)
-				assert.Equal(t, "value", result.additional["custom_field"])
-			}
-		})
-	}
-}
-
-func TestResponseAPIOutputTokensDetails_UnmarshalJSON(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		jsonInput   string
-		expected    *ResponseAPIOutputTokensDetails
-		expectError bool
-	}{
-		{
-			name:      "Full structure with all fields",
-			jsonInput: `{"reasoning_tokens": 100, "audio_tokens": 50, "accepted_prediction_tokens": 20, "rejected_prediction_tokens": 5, "text_tokens": 200, "cached_tokens": 25, "custom_field": "value"}`,
-			expected: &ResponseAPIOutputTokensDetails{
-				ReasoningTokens:          100,
-				AudioTokens:              50,
-				AcceptedPredictionTokens: 20,
-				RejectedPredictionTokens: 5,
-				TextTokens:               200,
-				CachedTokens:             25,
-			},
-			expectError: false,
-		},
-		{
-			name:      "Partial fields",
-			jsonInput: `{"reasoning_tokens": 10, "text_tokens": 20}`,
-			expected: &ResponseAPIOutputTokensDetails{
-				ReasoningTokens: 10,
-				TextTokens:      20,
-			},
-			expectError: false,
-		},
-		{
-			name:      "Empty object",
-			jsonInput: `{}`,
-			expected: &ResponseAPIOutputTokensDetails{
-				ReasoningTokens:          0,
-				AudioTokens:              0,
-				AcceptedPredictionTokens: 0,
-				RejectedPredictionTokens: 0,
-				TextTokens:               0,
-				CachedTokens:             0,
-			},
-			expectError: false,
-		},
-		{
-			name:      "Float values (should be converted to int)",
-			jsonInput: `{"reasoning_tokens": 10.5, "audio_tokens": 5.7, "accepted_prediction_tokens": 2.3}`,
-			expected: &ResponseAPIOutputTokensDetails{
-				ReasoningTokens:          10,
-				AudioTokens:              5,
-				AcceptedPredictionTokens: 2,
-			},
-			expectError: false,
-		},
-		{
-			name:        "Invalid JSON structure",
-			jsonInput:   `{"reasoning_tokens": }`, // Invalid JSON syntax
-			expected:    nil,
-			expectError: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var result ResponseAPIOutputTokensDetails
-			err := json.Unmarshal([]byte(tt.jsonInput), &result)
-
-			if tt.expectError {
-				assert.Error(t, err)
-				return
-			}
-
-			require.NoError(t, err)
-			require.NotNil(t, tt.expected)
-
-			assert.Equal(t, tt.expected.ReasoningTokens, result.ReasoningTokens)
-			assert.Equal(t, tt.expected.AudioTokens, result.AudioTokens)
-			assert.Equal(t, tt.expected.AcceptedPredictionTokens, result.AcceptedPredictionTokens)
-			assert.Equal(t, tt.expected.RejectedPredictionTokens, result.RejectedPredictionTokens)
-			assert.Equal(t, tt.expected.TextTokens, result.TextTokens)
-			assert.Equal(t, tt.expected.CachedTokens, result.CachedTokens)
-
-			// Check that additional fields are stored if present
-			if strings.Contains(tt.jsonInput, "custom_field") {
-				assert.NotNil(t, result.additional)
-				assert.Equal(t, "value", result.additional["custom_field"])
-			}
+			require.Equal(t, tc.want, &usage)
 		})
 	}
 }

@@ -39,42 +39,13 @@ func (a *Adaptor) PrepareVideoRequest(c *gin.Context, request *model.VideoReques
 	if payload == nil || strings.TrimSpace(request.Model) == "" {
 		return 0, errors.New("xAI video request requires a model and JSON object")
 	}
-	var duration float64
-	for _, field := range []string{"duration", "seconds", "duration_seconds"} {
-		raw, exists := payload[field]
-		if !exists {
-			continue
-		}
-		var value float64
-		if err := json.Unmarshal(raw, &value); err != nil {
-			return 0, errors.Wrapf(err, "xAI video %s must be a number", field)
-		}
-		if value < 1 || value > 15 || math.Trunc(value) != value || math.IsNaN(value) || math.IsInf(value, 0) {
-			return 0, errors.New("xAI video duration must be an integer from 1 through 15 seconds")
-		}
-		if duration != 0 && duration != value {
-			return 0, errors.New("conflicting video duration, seconds or duration_seconds")
-		}
-		duration = value
+	duration, err := videoDuration(payload)
+	if err != nil {
+		return 0, err
 	}
-	if duration == 0 {
-		return 0, errors.New("specify duration explicitly so the video job can be priced before submission")
-	}
-	resolution := strings.ToLower(strings.TrimSpace(request.Resolution))
-	size := strings.ToLower(strings.TrimSpace(request.Size))
-	if size != "" {
-		// Only resolution labels are aliases. Pixel dimensions need an explicit
-		// aspect-ratio conversion and must not silently change the provider job.
-		if resolution != "" && size != resolution {
-			return 0, errors.New("conflicting video size and resolution; use resolution")
-		}
-		resolution = size
-	}
-	if resolution == "" {
-		resolution = "480p"
-	}
-	if resolution != "480p" && resolution != "720p" && resolution != "1080p" {
-		return 0, errors.New("xAI video resolution must be 480p, 720p or 1080p")
+	resolution, err := videoResolution(request)
+	if err != nil {
+		return 0, err
 	}
 	for _, field := range []string{"video", "remix_id", "reference_id"} {
 		if _, exists := payload[field]; exists {
@@ -111,10 +82,59 @@ func (a *Adaptor) PrepareVideoRequest(c *gin.Context, request *model.VideoReques
 	request.Duration, request.Seconds, request.DurationSeconds = &duration, nil, nil
 	request.Resolution, request.Size = resolution, ""
 	c.Set(ctxkey.KeyRequestBody, body)
-	if lg := gmw.GetLogger(c); lg != nil {
-		lg.Debug("normalized xAI video billing inputs", zap.Float64("duration_seconds", duration), zap.String("resolution", resolution), zap.Int("input_images", images))
-	}
+	gmw.GetLogger(c).Debug("normalized xAI video billing inputs", zap.Float64("duration_seconds", duration), zap.String("resolution", resolution), zap.Int("input_images", images))
 	return images, nil
+}
+
+// videoDuration reads the job length from its native field and its aliases. Parameters:
+// payload is the request object. Returns: whole seconds, or an error when the length is
+// missing, out of range or stated twice with different values.
+func videoDuration(payload map[string]json.RawMessage) (float64, error) {
+	var duration float64
+	for _, field := range []string{"duration", "seconds", "duration_seconds"} {
+		raw, exists := payload[field]
+		if !exists {
+			continue
+		}
+		var value float64
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return 0, errors.Wrapf(err, "xAI video %s must be a number", field)
+		}
+		if value < 1 || value > 15 || math.Trunc(value) != value {
+			return 0, errors.New("xAI video duration must be an integer from 1 through 15 seconds")
+		}
+		if duration != 0 && duration != value {
+			return 0, errors.New("conflicting video duration, seconds or duration_seconds")
+		}
+		duration = value
+	}
+	if duration == 0 {
+		return 0, errors.New("specify duration explicitly so the video job can be priced before submission")
+	}
+	return duration, nil
+}
+
+// videoResolution reads the priced resolution, which a client may also state as size.
+// Parameters: request is the parsed request. Returns: the resolution label, 480p without
+// one, or an error for another value.
+func videoResolution(request *model.VideoRequest) (string, error) {
+	resolution := strings.ToLower(strings.TrimSpace(request.Resolution))
+	if size := strings.ToLower(strings.TrimSpace(request.Size)); size != "" {
+		// Only resolution labels are aliases. Pixel dimensions need an explicit
+		// aspect-ratio conversion and must not silently change the provider job.
+		if resolution != "" && size != resolution {
+			return "", errors.New("conflicting video size and resolution; use resolution")
+		}
+		resolution = size
+	}
+	switch resolution {
+	case "":
+		return "480p", nil
+	case "480p", "720p", "1080p":
+		return resolution, nil
+	default:
+		return "", errors.New("xAI video resolution must be 480p, 720p or 1080p")
+	}
 }
 
 // countVideoInputImages validates image references in a JSON object and returns
