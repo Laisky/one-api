@@ -28,12 +28,8 @@ type requestMediaBudget struct {
 	urlDocuments bool
 }
 
-// newRequestMediaBudget returns a budget of limit bytes bound to ctx; a nil
-// ctx is treated as context.Background.
+// newRequestMediaBudget returns a budget of limit bytes bound to ctx.
 func newRequestMediaBudget(ctx context.Context, limit int) *requestMediaBudget {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	return &requestMediaBudget{ctx: ctx, remaining: limit}
 }
 
@@ -41,9 +37,6 @@ func newRequestMediaBudget(ctx context.Context, limit int) *requestMediaBudget {
 // returns a validation error when the request was cancelled or the images of
 // the request would exceed the per-request byte limit.
 func (b *requestMediaBudget) check(size int) error {
-	if b == nil {
-		return nil
-	}
 	if err := b.ctx.Err(); err != nil {
 		return errors.Wrap(err, "validation failed: request cancelled while loading images")
 	}
@@ -51,26 +44,6 @@ func (b *requestMediaBudget) check(size int) error {
 		return errors.Errorf("validation failed: images exceed %d MiB per request", maxRequestMediaBytes>>20)
 	}
 	return nil
-}
-
-// reserve charges size bytes against the budget after check succeeds. It
-// returns the same errors as check.
-func (b *requestMediaBudget) reserve(size int) error {
-	if err := b.check(size); err != nil {
-		return err
-	}
-	if b != nil {
-		b.remaining -= size
-	}
-	return nil
-}
-
-// context returns the request context fetches must honor.
-func (b *requestMediaBudget) context() context.Context {
-	if b == nil {
-		return context.Background()
-	}
-	return b.ctx
 }
 
 // load fetches one image through the shared, size-limited and SSRF-guarded
@@ -88,18 +61,19 @@ func (b *requestMediaBudget) load(url string) (mimeType, data string, err error)
 	if err := b.check(precheck); err != nil {
 		return "", "", err
 	}
-	mimeType, data, err = image.GetImageFromUrlWithContext(b.context(), url)
+	mimeType, data, err = image.GetImageFromUrlWithContext(b.ctx, url)
 	if err != nil {
-		if ctxErr := b.context().Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+		if ctxErr := b.ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
 			// The transport may report cancellation as a generic I/O failure;
 			// keep the cancellation visible to callers that classify it.
 			return "", "", errors.Wrapf(ctxErr, "validation failed: load image: %v", err)
 		}
 		return "", "", errors.Wrap(err, "validation failed: load image")
 	}
-	if err := b.reserve(len(data)); err != nil {
+	if err := b.check(len(data)); err != nil {
 		return "", "", err
 	}
+	b.remaining -= len(data)
 	return mimeType, data, nil
 }
 

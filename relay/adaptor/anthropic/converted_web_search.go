@@ -220,19 +220,13 @@ func SetConvertedWebSearchTool(c *gin.Context, tool *Tool) {
 	c.Set(ctxkey.ClaudeConvertedWebSearchTool, tool)
 }
 
-// ConvertedWebSearchTool returns the hosted web search that the current attempt forwards.
-// Parameters: c is the request context. Returns: a copy, or nil when there is none.
-func ConvertedWebSearchTool(c *gin.Context) *Tool {
-	return convertedWebSearchTool(c)
-}
-
 // appendConvertedWebSearchTool appends the attempt's recorded web search
 // declaration to a converted tool list. A caller tool already named
 // web_search keeps the name (Claude rejects duplicate tool names), so the
 // server tool is skipped and no search can run or be billed. Parameters: c is
 // the request context and tools the converted caller tools. Returns: the list.
 func appendConvertedWebSearchTool(c *gin.Context, tools []Tool) []Tool {
-	search := convertedWebSearchTool(c)
+	search := ConvertedWebSearchTool(c)
 	if search == nil {
 		return tools
 	}
@@ -246,27 +240,22 @@ func appendConvertedWebSearchTool(c *gin.Context, tools []Tool) []Tool {
 	return append(tools, *search)
 }
 
-// convertedWebSearchTool returns a copy of the attempt's recorded web search
-// declaration, or nil when none was recorded. Parameters: c is the request
-// context. Returns: the declaration to append to a converted Claude request.
-func convertedWebSearchTool(c *gin.Context) *Tool {
+// ConvertedWebSearchTool returns the hosted web search that the current attempt forwards.
+// Parameters: c is the request context and may be nil. Returns: a copy, or nil when there
+// is none.
+func ConvertedWebSearchTool(c *gin.Context) *Tool {
 	if c == nil {
 		return nil
 	}
-	raw, ok := c.Get(ctxkey.ClaudeConvertedWebSearchTool)
-	if !ok {
-		return nil
-	}
-	tool, ok := raw.(*Tool)
-	if !ok || tool == nil {
+	raw, _ := c.Get(ctxkey.ClaudeConvertedWebSearchTool)
+	tool, _ := raw.(*Tool)
+	if tool == nil {
 		return nil
 	}
 	cloned := *tool
-	cloned.AllowedDomains = append([]string(nil), tool.AllowedDomains...)
-	cloned.BlockedDomains = append([]string(nil), tool.BlockedDomains...)
+	cloned.AllowedDomains, cloned.BlockedDomains = slices.Clone(tool.AllowedDomains), slices.Clone(tool.BlockedDomains)
 	if tool.UserLocation != nil {
-		location := *tool.UserLocation
-		cloned.UserLocation = &location
+		cloned.UserLocation = new(*tool.UserLocation)
 	}
 	return &cloned
 }

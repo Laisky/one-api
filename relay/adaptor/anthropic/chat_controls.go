@@ -20,28 +20,29 @@ func decodeClaudeJSON(raw []byte, value any) error {
 	return errors.Wrap(decoder.Decode(value), "decode Claude JSON")
 }
 
-// prepareClaudeChatControls normalizes request-local controls without mutating caller-owned data.
+// prepareClaudeChatControls settles the controls of a Chat request that have a native Claude
+// form. Parameters: c is the request context and request the Chat request, of which it
+// changes nothing that the caller still holds. Returns: the request with native controls, or
+// a validation error for one that the model does not accept.
 func prepareClaudeChatControls(c *gin.Context, request model.GeneralOpenAIRequest) (model.GeneralOpenAIRequest, error) {
 	if request.MaxCompletionTokens != nil && *request.MaxCompletionTokens > 0 {
 		request.MaxTokens = *request.MaxCompletionTokens
 	}
 	if request.Thinking != nil {
-		copy := *request.Thinking
-		request.Thinking = &copy
-	}
-	if request.Thinking == nil && request.ExtraBody["thinking"] != nil {
-		raw, err := json.Marshal(request.ExtraBody["thinking"])
+		request.Thinking = new(*request.Thinking)
+	} else if extension := request.ExtraBody["thinking"]; extension != nil {
+		raw, err := marshalControl("thinking extension", extension)
 		if err != nil {
-			return request, errors.Wrap(err, "validation failed: encode thinking extension")
+			return request, err
 		}
 		if err := json.Unmarshal(raw, &request.Thinking); err != nil {
 			return request, errors.Wrap(err, "validation failed: decode thinking extension")
 		}
 	}
-	if len(request.OutputConfig) == 0 && request.ExtraBody["output_config"] != nil {
-		raw, err := json.Marshal(request.ExtraBody["output_config"])
+	if extension := request.ExtraBody["output_config"]; len(request.OutputConfig) == 0 && extension != nil {
+		raw, err := marshalControl("output_config extension", extension)
 		if err != nil {
-			return request, errors.Wrap(err, "validation failed: encode output_config extension")
+			return request, err
 		}
 		request.OutputConfig = raw
 	}
@@ -52,60 +53,80 @@ func prepareClaudeChatControls(c *gin.Context, request model.GeneralOpenAIReques
 		if effort == nil && request.Reasoning != nil {
 			effort = request.Reasoning.Effort
 		}
-		if effort != nil {
-			output := map[string]json.RawMessage{}
-			if len(request.OutputConfig) > 0 {
-				if err := json.Unmarshal(request.OutputConfig, &output); err != nil {
-					return request, errors.Wrap(err, "validation failed: decode output_config")
-				}
-				if output == nil {
-					return request, errors.New("validation failed: output_config must be an object")
-				}
-			}
-			if _, explicit := output["effort"]; !explicit {
-				raw, err := json.Marshal(*effort)
-				if err != nil {
-					return request, errors.Wrap(err, "validation failed: encode effort")
-				}
-				output["effort"] = raw
-				request.OutputConfig, err = json.Marshal(output)
-				if err != nil {
-					return request, errors.Wrap(err, "validation failed: encode output_config")
-				}
-			}
+		config, err := withDefaultEffort(request.OutputConfig, effort)
+		if err != nil {
+			return request, err
+		}
+		request.OutputConfig = config
+	}
+	return request, normalizeChatControls(name, &request)
+}
+
+// marshalControl encodes one control. Parameters: name says which in an error and value is
+// the control. Returns: its JSON, or a validation error.
+func marshalControl(name string, value any) (json.RawMessage, error) {
+	raw, err := json.Marshal(value)
+	return raw, errors.Wrapf(err, "validation failed: encode %s", name)
+}
+
+// withDefaultEffort adds an effort to an output_config that states none. Parameters: config
+// is the raw output_config, which may be empty, and effort the portable effort, or nil.
+// Returns: the output_config to send, or a validation error.
+func withDefaultEffort(config json.RawMessage, effort *string) (json.RawMessage, error) {
+	if effort == nil {
+		return config, nil
+	}
+	output := map[string]json.RawMessage{}
+	if len(config) > 0 {
+		if err := json.Unmarshal(config, &output); err != nil {
+			return nil, errors.Wrap(err, "validation failed: decode output_config")
 		}
 	}
+	if output == nil {
+		return nil, errors.New("validation failed: output_config must be an object")
+	}
+	if _, explicit := output["effort"]; explicit {
+		return config, nil
+	}
+	raw, err := marshalControl("effort", *effort)
+	if err != nil {
+		return nil, err
+	}
+	output["effort"] = raw
+	return marshalControl("output_config", output)
+}
+
+// normalizeChatControls applies the controls of a model that has its own. Parameters: name
+// is the compatibility model and request the Chat request, whose thinking it replaces.
+// Returns: a validation error for a control that the model does not accept.
+func normalizeChatControls(name string, request *model.GeneralOpenAIRequest) error {
 	policy := controlsOf(name)
 	if policy == nil {
-		return request, nil
+		return nil
 	}
 	controls := map[string]json.RawMessage{}
-	if request.Thinking != nil {
-		raw, err := json.Marshal(request.Thinking)
-		if err != nil {
-			return request, errors.Wrap(err, "validation failed: encode thinking")
-		}
-		controls["thinking"] = raw
-	}
 	if len(request.OutputConfig) > 0 {
 		controls["output_config"] = request.OutputConfig
 	}
-	if request.ToolChoice != nil {
-		raw, err := json.Marshal(request.ToolChoice)
-		if err != nil {
-			return request, errors.Wrap(err, "validation failed: encode tool_choice")
+	var err error
+	if request.Thinking != nil {
+		if controls["thinking"], err = marshalControl("thinking", request.Thinking); err != nil {
+			return err
 		}
-		controls["tool_choice"] = raw
+	}
+	if request.ToolChoice != nil {
+		if controls["tool_choice"], err = marshalControl("tool_choice", request.ToolChoice); err != nil {
+			return err
+		}
 	}
 	if err := policy.normalize(controls); err != nil {
-		return request, err
+		return err
 	}
-	if raw, exists := controls["thinking"]; exists {
-		if err := json.Unmarshal(raw, &request.Thinking); err != nil {
-			return request, errors.Wrap(err, "decode normalized thinking")
-		}
+	if request.Thinking == nil {
+		return nil
 	}
-	return request, nil
+	request.Thinking = nil
+	return errors.Wrap(json.Unmarshal(controls["thinking"], &request.Thinking), "decode normalized thinking")
 }
 
 // convertClaudeStop maps supported portable stop forms without silently dropping stopping constraints.
