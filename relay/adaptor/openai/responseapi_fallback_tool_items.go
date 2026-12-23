@@ -624,35 +624,22 @@ func responseHasCacheControl(message *model.Message) bool {
 
 // mergeAssistantTurnText folds an assistant message item into the open
 // assistant tool-call message of the same turn. Parameters: target is the open
-// assistant message, msg the lowered assistant item, pendingReasoning staged
-// reasoning that belongs to this turn. Text is joined with a newline; staged
-// reasoning attaches when the turn has none yet and is then cleared.
-func mergeAssistantTurnText(target *model.Message, msg *model.Message, pendingReasoning *string) {
-	if target == nil || msg == nil {
-		return
-	}
+// assistant message and msg the lowered assistant item. Text is joined with a
+// newline; reasoning attaches when the turn has none yet. It returns nothing.
+func mergeAssistantTurnText(target, msg *model.Message) {
 	if responseHasGoogleTextMetadata(target) || responseHasGoogleTextMetadata(msg) ||
 		responseHasCacheControl(target) || responseHasCacheControl(msg) {
 		target.Content = append(responseGoogleMessageParts(target), responseGoogleMessageParts(msg)...)
 		target.ExtraContent = nil
 	} else if text := msg.StringContent(); text != "" {
 		if existing := target.StringContent(); existing != "" {
-			target.Content = existing + "\n" + text
-		} else {
-			target.Content = text
+			text = existing + "\n" + text
 		}
+		target.Content = text
 	}
-	reasoning := ""
-	if msg.ReasoningContent != nil {
-		reasoning = *msg.ReasoningContent
-	}
-	if reasoning == "" && pendingReasoning != nil {
-		reasoning = *pendingReasoning
-	}
-	if reasoning != "" && (target.ReasoningContent == nil || *target.ReasoningContent == "") {
-		target.ReasoningContent = &reasoning
-	}
-	if pendingReasoning != nil {
-		*pendingReasoning = ""
+	if target.ReasoningContent == nil || *target.ReasoningContent == "" {
+		if msg.ReasoningContent != nil && *msg.ReasoningContent != "" {
+			target.ReasoningContent = msg.ReasoningContent
+		}
 	}
 }

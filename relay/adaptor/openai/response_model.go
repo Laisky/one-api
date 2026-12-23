@@ -3,650 +3,419 @@ package openai
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// findToolCallName finds the function name for a given tool call ID
-// func findToolCallName(toolCalls []model.Tool, toolCallId string) string {
-// 	for _, toolCall := range toolCalls {
-// 		if toolCall.Id == toolCallId {
-// 			return toolCall.Function.Name
-// 		}
-// 	}
-// 	return "unknown_function"
-// }
-
-// convertMessageToResponseAPIFormat converts a ChatCompletion message to Response API format
-// This function handles the content type conversion from ChatCompletion format to Response API format
+// convertMessageToResponseAPIFormat converts a Chat message to a Responses input
+// message. Parameters: message is the Chat message without its tool calls. Returns:
+// the input item, or nil when the message has no content the API accepts.
 func convertMessageToResponseAPIFormat(message model.Message) map[string]any {
-	responseMsg := map[string]any{
-		"role": message.Role,
-	}
-
-	// Determine the appropriate content type based on message role
-	// For Response API: user messages use "input_text", assistant messages use "output_text"
-	textContentType := "input_text"
+	textType := "input_text"
 	if message.Role == "assistant" {
-		textContentType = "output_text"
+		textType = "output_text"
 	}
 
-	// Handle different content types
+	var parts []map[string]any
+	add := func(part map[string]any) {
+		if part = sanitizeResponseAPIContentItem(part, textType); part != nil {
+			parts = append(parts, part)
+		}
+	}
 	switch content := message.Content.(type) {
 	case string:
-		// Simple string content - convert to appropriate text format based on role
 		if content != "" {
-			responseMsg["content"] = []map[string]any{
-				{
-					"type": textContentType,
-					"text": content,
-				},
-			}
+			parts = append(parts, map[string]any{"type": textType, "text": content})
 		}
 	case []model.MessageContent:
-		// Structured content - convert each part to Response API format
-		var convertedContent []map[string]any
 		for _, part := range content {
-			switch part.Type {
-			case model.ContentTypeText:
-				if part.Text != nil && *part.Text != "" {
-					item := map[string]any{
-						"type": textContentType,
-						"text": *part.Text,
-					}
-					convertedContent = append(convertedContent, sanitizeResponseAPIContentItem(item, textContentType)...)
-				}
-			case model.ContentTypeImageURL:
-				if part.ImageURL != nil && part.ImageURL.Url != "" {
-					item := map[string]any{
-						"type":      "input_image",
-						"image_url": part.ImageURL.Url,
-					}
-					// Preserve detail if provided
-					if part.ImageURL.Detail != "" {
-						item["detail"] = part.ImageURL.Detail
-					}
-					convertedContent = append(convertedContent, sanitizeResponseAPIContentItem(item, textContentType)...)
-				}
-			case model.ContentTypeInputAudio:
-				if part.InputAudio != nil {
-					item := map[string]any{
-						"type":        "input_audio",
-						"input_audio": part.InputAudio,
-					}
-					convertedContent = append(convertedContent, sanitizeResponseAPIContentItem(item, textContentType)...)
-				}
-			default:
-				// For unknown types, try to preserve as much as possible
-				partMap := map[string]any{
-					"type": textContentType, // Use appropriate text type based on role
-				}
-				if part.Text != nil {
-					partMap["text"] = *part.Text
-				}
-				convertedContent = append(convertedContent, sanitizeResponseAPIContentItem(partMap, textContentType)...)
-			}
-		}
-		if len(convertedContent) > 0 {
-			responseMsg["content"] = convertedContent
+			add(chatContentPartItem(part))
 		}
 	case []any:
-		// Handle generic interface array (from JSON unmarshaling)
-		var convertedContent []map[string]any
-		for _, item := range content {
-			if itemMap, ok := item.(map[string]any); ok {
-				convertedItem := make(map[string]any)
-				maps.Copy(convertedItem, itemMap)
-				// Convert content types to Response API format based on message role
-				if itemType, exists := itemMap["type"]; exists {
-					switch itemType {
-					case "text":
-						convertedItem["type"] = textContentType
-					case "image_url":
-						convertedItem["type"] = "input_image"
-						// Flatten image_url object to string and hoist detail per Response API spec
-						if iu, ok := itemMap["image_url"].(map[string]any); ok {
-							if urlVal, ok2 := iu["url"].(string); ok2 {
-								convertedItem["image_url"] = urlVal
-							}
-							if detailVal, ok2 := iu["detail"].(string); ok2 && detailVal != "" {
-								convertedItem["detail"] = detailVal
-							}
-						} else if urlStr, ok := itemMap["image_url"].(string); ok {
-							convertedItem["image_url"] = urlStr
-						}
-					}
-				}
-				sanitizedItems := sanitizeResponseAPIContentItem(convertedItem, textContentType)
-				if len(sanitizedItems) > 0 {
-					convertedContent = append(convertedContent, sanitizedItems...)
-				}
+		// Decoded JSON keeps its generic form.
+		for _, raw := range content {
+			if part, ok := raw.(map[string]any); ok {
+				add(flattenChatImageURL(part))
 			}
-		}
-		if len(convertedContent) > 0 {
-			responseMsg["content"] = convertedContent
 		}
 	default:
-		// Fallback: convert to string and treat as appropriate text type based on role
-		if contentStr := fmt.Sprintf("%v", content); contentStr != "" && contentStr != "<nil>" {
-			responseMsg["content"] = []map[string]any{
-				{
-					"type": textContentType,
-					"text": contentStr,
-				},
-			}
+		if text := fmt.Sprintf("%v", content); text != "" && text != "<nil>" {
+			parts = append(parts, map[string]any{"type": textType, "text": text})
 		}
 	}
 
 	if message.Role == "assistant" && message.Refusal != "" {
 		// Chat has a field for what is a content part here.
-		parts, _ := responseMsg["content"].([]map[string]any)
-		responseMsg["content"] = append(parts, map[string]any{"type": "refusal", "refusal": string(message.Refusal)})
+		parts = append(parts, map[string]any{"type": "refusal", "refusal": string(message.Refusal)})
+	}
+	if len(parts) == 0 {
+		return nil
 	}
 
-	// Add other message fields if present
+	item := map[string]any{"role": message.Role, "content": parts}
 	if message.Name != nil {
-		responseMsg["name"] = *message.Name
+		item["name"] = *message.Name
 	}
-
-	if _, hasContent := responseMsg["content"]; !hasContent {
-		return nil
-	}
-
-	return responseMsg
+	return item
 }
 
-func sanitizeResponseAPIContentItem(item map[string]any, textContentType string) []map[string]any {
-	if item == nil {
+// chatContentPartItem states a typed Chat content part as the generic item that
+// sanitizeResponseAPIContentItem reads. Parameters: part is the Chat part. Returns:
+// the item, or nil for a part without a value.
+func chatContentPartItem(part model.MessageContent) map[string]any {
+	switch {
+	case part.Type == model.ContentTypeImageURL:
+		if part.ImageURL == nil {
+			return nil
+		}
+		return map[string]any{"type": "input_image", "image_url": part.ImageURL.Url, "detail": part.ImageURL.Detail}
+	case part.Type == model.ContentTypeInputAudio:
+		if part.InputAudio == nil {
+			return nil
+		}
+		return map[string]any{"type": "input_audio", "input_audio": part.InputAudio}
+	case part.Text == nil:
 		return nil
+	default:
+		return map[string]any{"type": "text", "text": *part.Text}
 	}
+}
 
+// flattenChatImageURL turns the image object of a Chat part into the URL and detail
+// fields of the Responses API. Parameters: part is the decoded part, which is not
+// modified. Returns: part itself, or a flattened copy.
+func flattenChatImageURL(part map[string]any) map[string]any {
+	image, ok := part["image_url"].(map[string]any)
+	if !ok || part["type"] != "image_url" {
+		return part
+	}
+	flat := maps.Clone(part)
+	if url, ok := image["url"].(string); ok {
+		flat["image_url"] = url
+	}
+	if detail, ok := image["detail"].(string); ok && detail != "" {
+		flat["detail"] = detail
+	}
+	return flat
+}
+
+// sanitizeResponseAPIContentItem reduces a content part to the fields the Responses
+// API accepts. Parameters: item is the decoded part and textContentType the type of
+// text in the message's role. Returns: the new part, or nil when nothing is usable.
+func sanitizeResponseAPIContentItem(item map[string]any, textContentType string) map[string]any {
 	itemType, _ := item["type"].(string)
-	normalizedType := strings.ToLower(strings.TrimSpace(itemType))
-
-	// Reasoning items from non-OpenAI providers may carry encrypted payloads that OpenAI cannot verify.
-	// Convert them into plain text summaries to preserve user-visible context while avoiding upstream errors.
-	if normalizedType == "reasoning" {
-		if summaryText := extractReasoningSummaryText(item); summaryText != "" {
-			return []map[string]any{{
-				"type": textContentType,
-				"text": summaryText,
-			}}
-		}
-		if text, ok := item["text"].(string); ok && strings.TrimSpace(text) != "" {
-			return []map[string]any{{
-				"type": textContentType,
-				"text": text,
-			}}
-		}
-		// Drop unverifiable reasoning items if no readable summary is available.
-		return nil
-	}
-
-	if refusal, ok := item["refusal"].(string); ok && normalizedType == "refusal" && textContentType == "output_text" && refusal != "" {
-		return []map[string]any{{"type": "refusal", "refusal": refusal}}
-	}
-
-	if textItem := sanitizeResponseAPITextContent(item, normalizedType, textContentType); textItem != nil {
-		return []map[string]any{textItem}
-	}
-
-	if imageItem := sanitizeResponseAPIImageContent(item, normalizedType); imageItem != nil {
-		return []map[string]any{imageItem}
-	}
-
-	if audioItem := sanitizeResponseAPIAudioContent(item, normalizedType); audioItem != nil {
-		return []map[string]any{audioItem}
-	}
-
-	if fileItem := sanitizeResponseAPIFileContent(item, normalizedType); fileItem != nil {
-		return []map[string]any{fileItem}
-	}
-
-	if text, ok := item["text"].(string); ok && strings.TrimSpace(text) != "" {
-		return []map[string]any{{
-			"type": textContentType,
-			"text": text,
-		}}
-	}
-
-	return nil
-}
-
-// sanitizeResponseAPITextContent returns a Response API compatible text content item.
-func sanitizeResponseAPITextContent(item map[string]any, normalizedType, textContentType string) map[string]any {
-	if normalizedType != "input_text" && normalizedType != "output_text" && normalizedType != "text" {
-		return nil
-	}
-
+	kind := strings.ToLower(strings.TrimSpace(itemType))
 	text, _ := item["text"].(string)
 	if strings.TrimSpace(text) == "" {
+		text = ""
+	}
+
+	switch kind {
+	case "reasoning":
+		// Reasoning of other providers may carry encrypted payloads that OpenAI cannot
+		// verify. Its readable summary survives as text; without one it is dropped.
+		if summary := extractReasoningSummaryText(item); summary != "" {
+			text = summary
+		}
+	case "refusal":
+		if refusal, _ := item["refusal"].(string); refusal != "" && textContentType == "output_text" {
+			return map[string]any{"type": "refusal", "refusal": refusal}
+		}
+	case "input_text", "output_text":
+		textContentType = kind
+	case "input_image", "image_url":
+		image := copyTextFields("input_image", item, "image_url", "file_id")
+		if len(image) > 1 {
+			maps.Copy(image, copyTextFields("input_image", item, "detail"))
+			return image
+		}
+	case "input_audio":
+		if audio := item["input_audio"]; audio != nil {
+			return map[string]any{"type": "input_audio", "input_audio": audio}
+		}
+	case "input_file":
+		if file := copyTextFields("input_file", item, "file_id", "file_url", "file_data", "filename"); len(file) > 1 {
+			return file
+		}
+	}
+
+	if text == "" {
 		return nil
 	}
-
-	targetType := normalizedType
-	if normalizedType == "text" || targetType == "" {
-		targetType = textContentType
-	}
-
-	return map[string]any{
-		"type": targetType,
-		"text": text,
-	}
+	return map[string]any{"type": textContentType, "text": text}
 }
 
-// sanitizeResponseAPIImageContent returns a Response API compatible image content item.
-func sanitizeResponseAPIImageContent(item map[string]any, normalizedType string) map[string]any {
-	if normalizedType != "input_image" && normalizedType != "image_url" {
-		return nil
+// copyTextFields builds a content part from the text fields of another. Parameters:
+// kind is the type of the new part, item the source and fields the names to copy
+// when they are not blank. Returns: the new part.
+func copyTextFields(kind string, item map[string]any, fields ...string) map[string]any {
+	part := map[string]any{"type": kind}
+	for _, field := range fields {
+		if value, _ := item[field].(string); strings.TrimSpace(value) != "" {
+			part[field] = value
+		}
 	}
-
-	sanitized := map[string]any{"type": "input_image"}
-
-	if imageURL, ok := item["image_url"].(string); ok && strings.TrimSpace(imageURL) != "" {
-		sanitized["image_url"] = imageURL
-	}
-	if fileID, ok := item["file_id"].(string); ok && strings.TrimSpace(fileID) != "" {
-		sanitized["file_id"] = fileID
-	}
-	if detail, ok := item["detail"].(string); ok && strings.TrimSpace(detail) != "" {
-		sanitized["detail"] = detail
-	}
-
-	if _, hasImageURL := sanitized["image_url"]; hasImageURL {
-		return sanitized
-	}
-	if _, hasFileID := sanitized["file_id"]; hasFileID {
-		return sanitized
-	}
-
-	return nil
+	return part
 }
 
-// sanitizeResponseAPIAudioContent returns a Response API compatible audio content item.
-func sanitizeResponseAPIAudioContent(item map[string]any, normalizedType string) map[string]any {
-	if normalizedType != "input_audio" {
-		return nil
-	}
-
-	inputAudio, exists := item["input_audio"]
-	if !exists || inputAudio == nil {
-		return nil
-	}
-
-	return map[string]any{
-		"type":        "input_audio",
-		"input_audio": inputAudio,
-	}
-}
-
-// sanitizeResponseAPIFileContent returns a Response API compatible file content item.
-func sanitizeResponseAPIFileContent(item map[string]any, normalizedType string) map[string]any {
-	if normalizedType != "input_file" {
-		return nil
-	}
-
-	sanitized := map[string]any{"type": "input_file"}
-	if fileID, ok := item["file_id"].(string); ok && strings.TrimSpace(fileID) != "" {
-		sanitized["file_id"] = fileID
-	}
-	if fileURL, ok := item["file_url"].(string); ok && strings.TrimSpace(fileURL) != "" {
-		sanitized["file_url"] = fileURL
-	}
-	if fileData, ok := item["file_data"].(string); ok && strings.TrimSpace(fileData) != "" {
-		sanitized["file_data"] = fileData
-	}
-	if fileName, ok := item["filename"].(string); ok && strings.TrimSpace(fileName) != "" {
-		sanitized["filename"] = fileName
-	}
-
-	if len(sanitized) == 1 {
-		return nil
-	}
-
-	return sanitized
-}
-
+// extractReasoningSummaryText joins the summary texts of a reasoning part.
+// Parameters: item is the decoded part. Returns: the lines, or "" without a summary.
 func extractReasoningSummaryText(item map[string]any) string {
-	summary, ok := item["summary"].([]any)
-	if !ok {
-		return ""
+	summary, _ := item["summary"].([]any)
+	var lines []string
+	for _, raw := range summary {
+		entry, _ := raw.(map[string]any)
+		text, _ := entry["text"].(string)
+		if text = strings.TrimSpace(text); text != "" {
+			lines = append(lines, text)
+		}
 	}
-
-	var builder strings.Builder
-	for _, entry := range summary {
-		entryMap, ok := entry.(map[string]any)
-		if !ok {
-			continue
-		}
-		text, ok := entryMap["text"].(string)
-		if !ok {
-			continue
-		}
-		trimmed := strings.TrimSpace(text)
-		if trimmed == "" {
-			continue
-		}
-		if builder.Len() > 0 {
-			builder.WriteString("\n")
-		}
-		builder.WriteString(trimmed)
-	}
-
-	return builder.String()
+	return strings.Join(lines, "\n")
 }
 
-// ConvertChatCompletionToResponseAPI converts a ChatCompletion request to Response API format
+// ConvertChatCompletionToResponseAPI converts a Chat request to the Responses API.
+// Parameters: request is the Chat request; its reasoning effort is normalized for the
+// model in place. Returns: the Responses request, which shares the request's values.
 func ConvertChatCompletionToResponseAPI(request *model.GeneralOpenAIRequest) *ResponseAPIRequest {
 	responseReq := &ResponseAPIRequest{
-		Model: request.Model,
-		Input: make(ResponseAPIInput, 0, len(request.Messages)),
+		Model:             request.Model,
+		Temperature:       request.Temperature,
+		TopP:              request.TopP,
+		Stream:            &request.Stream,
+		User:              &request.User,
+		Store:             request.Store,
+		Metadata:          request.Metadata,
+		ServiceTier:       request.ServiceTier,
+		ParallelToolCalls: request.ParallelTooCalls,
+		// Carries the client value plus any tenant-scoped forwarded value; only a
+		// value the native OpenAI converter scoped is ever encoded upstream.
+		PromptCacheKey: request.PromptCacheKey,
 	}
+	responseReq.Instructions, responseReq.Input = chatMessagesToResponseInput(request.Messages)
 
-	// Convert messages to input - Response API expects messages directly in the input array
-	customCalls := make(map[string]bool)
-	// leadingSystemItem records whether the leading system message produced an
-	// input item; an empty system message produces none and must not consume
-	// the following turn when it moves to instructions.
-	leadingSystemItem := false
-
-	for index, message := range request.Messages {
-		switch message.Role {
-		case "assistant":
-			if convertedMsg := convertMessageToResponseAPIFormat(message); convertedMsg != nil {
-				responseReq.Input = append(responseReq.Input, convertedMsg)
-			}
-			if len(message.ToolCalls) == 0 {
-				continue
-			}
-			for _, toolCall := range message.ToolCalls {
-				if item, ok := convertChatCustomCall(toolCall); ok {
-					customCalls[toolCall.Id] = true
-					responseReq.Input = append(responseReq.Input, item)
-					continue
-				}
-				fcID, callID := convertToolCallIDToResponseAPI(toolCall.Id)
-				item := map[string]any{
-					"type": "function_call",
-				}
-				if fcID != "" {
-					item["id"] = fcID
-				}
-				if callID != "" {
-					item["call_id"] = callID
-				}
-				if toolCall.Function != nil {
-					if toolCall.Function.Name != "" {
-						item["name"] = toolCall.Function.Name
-					}
-					if args := toolCall.Function.Arguments; args != "" {
-						item["arguments"] = args
-					}
-				}
-				responseReq.Input = append(responseReq.Input, item)
-			}
-		case "tool":
-			fcID, callID := convertToolCallIDToResponseAPI(message.ToolCallId)
-			item := map[string]any{
-				"type": "function_call_output",
-			}
-			if customCalls[message.ToolCallId] {
-				item["type"], fcID = customToolOutputType, ""
-			}
-			if fcID != "" {
-				item["id"] = fcID
-			}
-			if callID != "" {
-				item["call_id"] = callID
-			}
-			output := message.StringContent()
-			item["output"] = output
-			responseReq.Input = append(responseReq.Input, item)
-		default:
-			if convertedMsg := convertMessageToResponseAPIFormat(message); convertedMsg != nil {
-				responseReq.Input = append(responseReq.Input, convertedMsg)
-				leadingSystemItem = leadingSystemItem || (index == 0 && message.Role == "system")
-			}
-		}
-	}
-
-	// Map other fields
-	// Prefer MaxCompletionTokens; fall back to deprecated MaxTokens for compatibility
+	// Prefer MaxCompletionTokens; fall back to MaxTokens for compatibility.
 	if request.MaxCompletionTokens != nil && *request.MaxCompletionTokens > 0 {
 		responseReq.MaxOutputTokens = request.MaxCompletionTokens
 	} else if request.MaxTokens > 0 {
 		responseReq.MaxOutputTokens = &request.MaxTokens
 	}
 
-	responseReq.Temperature = request.Temperature
-	responseReq.TopP = request.TopP
-	responseReq.Stream = &request.Stream
-	responseReq.User = &request.User
-	responseReq.Store = request.Store
-	responseReq.Metadata = request.Metadata
-	// Carries the client value plus any tenant-scoped forwarded value; only a
-	// value the native OpenAI converter scoped is ever encoded upstream.
-	responseReq.PromptCacheKey = request.PromptCacheKey
-
-	if request.ServiceTier != nil {
-		responseReq.ServiceTier = request.ServiceTier
-	}
-
-	if request.ParallelTooCalls != nil {
-		responseReq.ParallelToolCalls = request.ParallelTooCalls
-	}
-
-	// Handle tools (modern format)
-	// Sized from the tool list alone; append grows it for legacy functions and
-	// web search without an overflow-prone sum of request-controlled lengths.
-	responseAPITools := make([]ResponseAPITool, 0, len(request.Tools))
-	webSearchAdded := false
-
-	if len(request.Tools) > 0 {
-		for _, tool := range request.Tools {
-			switch tool.Type {
-			case "mcp":
-				responseAPITools = append(responseAPITools, ResponseAPITool{
-					Type:            tool.Type,
-					ServerLabel:     tool.ServerLabel,
-					ServerUrl:       tool.ServerUrl,
-					RequireApproval: tool.RequireApproval,
-					AllowedTools:    tool.AllowedTools,
-					Headers:         tool.Headers,
-				})
-			default:
-				if search, ok := convertHostedSearchTool(tool, request.WebSearchOptions); ok {
-					responseAPITools = append(responseAPITools, search)
-					responseReq.limitToolCalls(tool.MaxUses)
-					webSearchAdded = true
-					continue
-				}
-				if custom, ok := convertChatCustomTool(tool); ok {
-					responseAPITools = append(responseAPITools, custom)
-					continue
-				}
-				if tool.Function == nil {
-					// The API has no such tool; the caller of the conversion
-					// refuses the request, see tooling.TypedTools.
-					continue
-				}
-				responseAPITool := ResponseAPITool{
-					Type:        tool.Type,
-					Name:        tool.Function.Name,
-					Description: tool.Function.Description,
-					Function: &model.Function{
-						Name:        tool.Function.Name,
-						Description: tool.Function.Description,
-						Parameters:  tool.Function.Parameters,
-						Required:    tool.Function.Required,
-						Strict:      tool.Function.Strict,
-					},
-				}
-				if tool.Function.Parameters != nil {
-					if params, ok := tool.Function.Parameters.(map[string]any); ok {
-						responseAPITool.Parameters = params
-					}
-				}
-				responseAPITools = append(responseAPITools, responseAPITool)
-			}
-		}
-		if request.ToolChoice != nil {
-			if forced, ok := forcedSearchChoice(request.ToolChoice, responseAPITools); ok {
-				responseReq.ToolChoice = forced
-			} else if normalized, changed := NormalizeToolChoiceForResponse(request.ToolChoice); changed {
-				responseReq.ToolChoice = normalized
-			} else {
-				responseReq.ToolChoice = request.ToolChoice
-			}
-		}
-	}
-
-	if len(request.Functions) > 0 {
-		for _, function := range request.Functions {
-			responseAPITool := ResponseAPITool{
-				Type:        "function",
-				Name:        function.Name,
-				Description: function.Description,
-				Function: &model.Function{
-					Name:        function.Name,
-					Description: function.Description,
-					Parameters:  function.Parameters,
-					Required:    function.Required,
-					Strict:      function.Strict,
-				},
-			}
-			if function.Parameters != nil {
-				if params, ok := function.Parameters.(map[string]any); ok {
-					responseAPITool.Parameters = params
-				}
-			}
-			responseAPITools = append(responseAPITools, responseAPITool)
-		}
-		if request.FunctionCall != nil {
-			if normalized, changed := NormalizeToolChoiceForResponse(request.FunctionCall); changed {
-				responseReq.ToolChoice = normalized
-			} else {
-				responseReq.ToolChoice = request.FunctionCall
-			}
-		}
-	}
-
-	if !webSearchAdded && request.WebSearchOptions != nil {
-		search, _ := convertHostedSearchTool(model.Tool{Type: webSearchToolType}, request.WebSearchOptions)
-		responseAPITools = append(responseAPITools, search)
-		webSearchAdded = true
-	}
-
-	if len(responseAPITools) > 0 {
-		responseReq.Tools = responseAPITools
-	}
+	responseReq.setChatTools(request)
 	// The request's own limit counts the calls of all tools, as the provider does.
 	if request.MaxToolCalls != nil {
 		responseReq.MaxToolCalls = request.MaxToolCalls
 	}
 
-	// Handle thinking/reasoning
-	if isModelSupportedReasoning(request.Model) {
-		if responseReq.Reasoning == nil {
-			responseReq.Reasoning = &model.OpenAIResponseReasoning{}
-		}
-
-		normalizedEffort := normalizeReasoningEffortForModel(request.Model, request.ReasoningEffort)
-		responseReq.Reasoning.Effort = normalizedEffort
-		request.ReasoningEffort = normalizedEffort
-
-		if responseReq.Reasoning.Summary == nil {
-			reasoningSummary := DefaultResponseReasoningSummaryForModel(request.Model)
-			responseReq.Reasoning.Summary = &reasoningSummary
-		}
-		// Ensure the default (or user-provided) summary is compatible with the target model.
-		_ = NormalizeResponseReasoningSummaryForModel(request.Model, responseReq.Reasoning)
-	} else {
+	if !isModelSupportedReasoning(request.Model) {
 		request.ReasoningEffort = nil
+	} else {
+		request.ReasoningEffort = normalizeReasoningEffortForModel(request.Model, request.ReasoningEffort)
+		responseReq.Reasoning = &model.OpenAIResponseReasoning{
+			Effort:  request.ReasoningEffort,
+			Summary: new(DefaultResponseReasoningSummaryForModel(request.Model)),
+		}
+		// Ensure the default summary is compatible with the target model.
+		_ = NormalizeResponseReasoningSummaryForModel(request.Model, responseReq.Reasoning)
 	}
 
-	// Handle response format
-	if request.ResponseFormat != nil {
-		textConfig := &ResponseTextConfig{
-			Format: &ResponseTextFormat{
-				Type: request.ResponseFormat.Type,
-			},
+	if format := request.ResponseFormat; format != nil {
+		text := &ResponseTextFormat{Type: format.Type}
+		if schema := format.JsonSchema; schema != nil {
+			text.Name, text.Description, text.Schema, text.Strict = schema.Name, schema.Description, schema.Schema, schema.Strict
 		}
-
-		// Handle structured output with JSON schema
-		if request.ResponseFormat.JsonSchema != nil {
-			textConfig.Format.Name = request.ResponseFormat.JsonSchema.Name
-			textConfig.Format.Description = request.ResponseFormat.JsonSchema.Description
-			textConfig.Format.Schema = request.ResponseFormat.JsonSchema.Schema
-			textConfig.Format.Strict = request.ResponseFormat.JsonSchema.Strict
-		}
-
-		responseReq.Text = textConfig
+		responseReq.Text = &ResponseTextConfig{Format: text}
 	}
-
-	// Handle verbosity parameter (GPT-5 series)
-	// In Response API, verbosity goes into text.verbosity
+	// Verbosity (GPT-5 series) belongs to the text settings here.
 	if request.Verbosity != nil {
 		if responseReq.Text == nil {
 			responseReq.Text = &ResponseTextConfig{}
 		}
 		responseReq.Text.Verbosity = request.Verbosity
 	}
-
-	// Handle system message as instructions
-	if len(request.Messages) > 0 && request.Messages[0].Role == "system" {
-		systemContent := request.Messages[0].StringContent()
-		responseReq.Instructions = &systemContent
-
-		// Remove system message from input since it's now in instructions
-		if leadingSystemItem {
-			responseReq.Input = responseReq.Input[1:]
-		}
-	}
-
 	return responseReq
 }
 
-func sanitizeToolChoiceAgainstTools(choice any, tools []model.Tool) any {
-	if choice == nil {
-		return nil
+// chatMessagesToResponseInput converts a Chat conversation. Parameters: messages are
+// the Chat messages. Returns: the instructions, taken from a leading system message
+// or nil, and the input items.
+func chatMessagesToResponseInput(messages []model.Message) (*string, ResponseAPIInput) {
+	input := make(ResponseAPIInput, 0, len(messages))
+	var instructions *string
+	if len(messages) > 0 && messages[0].Role == "system" {
+		instructions = new(messages[0].StringContent())
+		messages = messages[1:]
 	}
 
+	customCalls := make(map[string]bool)
+	for _, message := range messages {
+		if message.Role == "tool" {
+			input = append(input, chatToolResultItem(message, customCalls[message.ToolCallId]))
+			continue
+		}
+		if converted := convertMessageToResponseAPIFormat(message); converted != nil {
+			input = append(input, converted)
+		}
+		if message.Role != "assistant" {
+			continue
+		}
+		for _, call := range message.ToolCalls {
+			if item, ok := convertChatCustomCall(call); ok {
+				customCalls[call.Id] = true
+				input = append(input, item)
+				continue
+			}
+			input = append(input, chatFunctionCallItem(call))
+		}
+	}
+	return instructions, input
+}
+
+// chatFunctionCallItem converts a function call of the history. Parameters: call is
+// the Chat tool call. Returns: the function_call item.
+func chatFunctionCallItem(call model.Tool) map[string]any {
+	item := toolItem("function_call", call.Id)
+	if call.Function == nil {
+		return item
+	}
+	if call.Function.Name != "" {
+		item["name"] = call.Function.Name
+	}
+	if call.Function.Arguments != "" {
+		item["arguments"] = call.Function.Arguments
+	}
+	return item
+}
+
+// chatToolResultItem converts a tool message. Parameters: message is the Chat message
+// and custom marks the result of a custom tool, whose item has no ID of its own.
+// Returns: the output item.
+func chatToolResultItem(message model.Message, custom bool) map[string]any {
+	item := toolItem("function_call_output", message.ToolCallId)
+	if custom {
+		item["type"] = customToolOutputType
+		delete(item, "id")
+	}
+	item["output"] = message.StringContent()
+	return item
+}
+
+// toolItem starts an input item of a tool call. Parameters: kind is the item type and
+// callID the Chat tool-call ID. Returns: the item with the IDs the API expects.
+func toolItem(kind, callID string) map[string]any {
+	item := map[string]any{"type": kind}
+	if callID != "" {
+		item["id"], item["call_id"] = convertToolCallIDToResponseAPI(callID)
+	}
+	return item
+}
+
+// setChatTools converts the tools, legacy functions and tool choice of a Chat request.
+// Parameters: request is the Chat request. Returns nothing.
+func (responseReq *ResponseAPIRequest) setChatTools(request *model.GeneralOpenAIRequest) {
+	// Sized from the tool list alone; append grows it for legacy functions and
+	// web search without an overflow-prone sum of request-controlled lengths.
+	tools := make([]ResponseAPITool, 0, len(request.Tools))
+	searches := false
+	for _, tool := range request.Tools {
+		if tool.Type == "mcp" {
+			tools = append(tools, ResponseAPITool{
+				Type:            tool.Type,
+				ServerLabel:     tool.ServerLabel,
+				ServerUrl:       tool.ServerUrl,
+				RequireApproval: tool.RequireApproval,
+				AllowedTools:    tool.AllowedTools,
+				Headers:         tool.Headers,
+			})
+		} else if search, ok := convertHostedSearchTool(tool, request.WebSearchOptions); ok {
+			tools = append(tools, search)
+			responseReq.limitToolCalls(tool.MaxUses)
+			searches = true
+		} else if custom, ok := convertChatCustomTool(tool); ok {
+			tools = append(tools, custom)
+		} else if tool.Function != nil {
+			tools = append(tools, responseFunctionTool(tool.Type, tool.Function))
+		}
+		// The API has no other tool; the caller of the conversion refuses the
+		// request, see tooling.TypedTools.
+	}
+	if len(request.Tools) > 0 && request.ToolChoice != nil {
+		if forced, ok := forcedSearchChoice(request.ToolChoice, tools); ok {
+			responseReq.ToolChoice = forced
+		} else {
+			responseReq.ToolChoice = responseChoice(request.ToolChoice)
+		}
+	}
+
+	for _, function := range request.Functions {
+		tools = append(tools, responseFunctionTool("function", &function))
+	}
+	if len(request.Functions) > 0 && request.FunctionCall != nil {
+		responseReq.ToolChoice = responseChoice(request.FunctionCall)
+	}
+
+	if !searches && request.WebSearchOptions != nil {
+		search, _ := convertHostedSearchTool(model.Tool{Type: webSearchToolType}, request.WebSearchOptions)
+		tools = append(tools, search)
+	}
+	if len(tools) > 0 {
+		responseReq.Tools = tools
+	}
+}
+
+// responseFunctionTool converts a function definition. Parameters: kind is the tool
+// type and function the Chat definition. Returns: the Responses tool, which states
+// the definition both flat and nested.
+func responseFunctionTool(kind string, function *model.Function) ResponseAPITool {
+	parameters, _ := function.Parameters.(map[string]any)
+	return ResponseAPITool{
+		Type:        kind,
+		Name:        function.Name,
+		Description: function.Description,
+		Parameters:  parameters,
+		Function: &model.Function{
+			Name:        function.Name,
+			Description: function.Description,
+			Parameters:  function.Parameters,
+			Required:    function.Required,
+			Strict:      function.Strict,
+		},
+	}
+}
+
+// responseChoice converts a Chat tool choice. Parameters: choice is the client's
+// value. Returns: the Responses form, or choice itself when it needs no change.
+func responseChoice(choice any) any {
+	if normalized, changed := NormalizeToolChoiceForResponse(choice); changed {
+		return normalized
+	}
+	return choice
+}
+
+// sanitizeToolChoiceAgainstTools replaces a forced choice of a tool that the request
+// does not define. Parameters: choice is the client's tool choice and tools are the
+// tools sent upstream. Returns: the normalized choice, or an automatic one.
+func sanitizeToolChoiceAgainstTools(choice any, tools []model.Tool) any {
 	normalized, _ := NormalizeToolChoice(choice)
-	asMap, ok := normalized.(map[string]any)
+	named, ok := normalized.(map[string]any)
 	if !ok {
 		return normalized
 	}
 
-	typeVal, _ := asMap["type"].(string)
-	switch strings.ToLower(strings.TrimSpace(typeVal)) {
-	case "", "auto", "none":
-		return normalized
+	kind, _ := named["type"].(string)
+	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "tool":
-		name, _ := asMap["name"].(string)
-		if name == "" {
-			return normalized
-		}
-		for _, tool := range tools {
-			if tool.Function != nil && tool.Function.Name == name {
-				return normalized
-			}
-		}
-		return map[string]any{"type": "auto"}
 	case "function":
-		functionPayload, _ := asMap["function"].(map[string]any)
-		name, _ := functionPayload["name"].(string)
-		if name == "" {
-			return normalized
-		}
-		for _, tool := range tools {
-			if tool.Function != nil && tool.Function.Name == name {
-				return normalized
-			}
-		}
-		return map[string]any{"type": "auto"}
+		named, _ = named["function"].(map[string]any)
 	default:
 		return normalized
 	}
+	name, _ := named["name"].(string)
+	if name == "" || slices.ContainsFunc(tools, func(tool model.Tool) bool {
+		return tool.Function != nil && tool.Function.Name == name
+	}) {
+		return normalized
+	}
+	return map[string]any{"type": "auto"}
 }
