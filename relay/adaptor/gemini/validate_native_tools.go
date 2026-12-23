@@ -170,13 +170,6 @@ func nativeEffectiveModel(c *gin.Context, modelName string) string {
 	return modelName
 }
 
-// ConvertNativeRequest is the legacy no-error conversion entrypoint. New callers
-// must use ConvertNativeRequestChecked so validation errors reach the client.
-func ConvertNativeRequest(c *gin.Context, request model.GeneralOpenAIRequest) *ChatRequest {
-	converted, _ := ConvertNativeRequestChecked(c, request)
-	return converted
-}
-
 // ConvertNativeRequestChecked resolves mapped model contracts and preserves
 // conversion errors for all native Gemini and Vertex requests. The source
 // request is copied by value; its public model alias is never overwritten.

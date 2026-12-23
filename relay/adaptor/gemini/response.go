@@ -35,17 +35,6 @@ func geminiAnswerEnded(event *ChatResponse) bool {
 	return event.PromptFeedback.BlockReason != "" || slices.ContainsFunc(event.Candidates, func(candidate ChatCandidate) bool { return candidate.FinishReason != "" })
 }
 
-// GetResponseText returns the first text part from the first Gemini candidate, or an empty string.
-func (g *ChatResponse) GetResponseText() string {
-	if g == nil {
-		return ""
-	}
-	if len(g.Candidates) > 0 && len(g.Candidates[0].Content.Parts) > 0 {
-		return g.Candidates[0].Content.Parts[0].Text
-	}
-	return ""
-}
-
 // ChatCandidate represents one candidate returned by Gemini.
 type ChatCandidate struct {
 	Content       ChatContent        `json:"content"`

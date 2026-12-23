@@ -52,7 +52,7 @@ func TestNanoBananaSystemInstructionCase(t *testing.T) {
 	require.False(t, IsModelSupportSystemInstruction("Gemini-2.5-flash"), "preserve legacy case-sensitive lookup")
 	for _, name := range []string{"gemini-nano-banana-2.1", "Gemini-Nano-Banana-2.1", "gemini-2.5-flash"} {
 		t.Run(name, func(t *testing.T) {
-			converted := ConvertRequest(model.GeneralOpenAIRequest{Model: name, Messages: []model.Message{{Role: "system", Content: "instruction"}, {Role: "user", Content: "hello"}}})
+			converted := convertNative(t, model.GeneralOpenAIRequest{Model: name, Messages: []model.Message{{Role: "system", Content: "instruction"}, {Role: "user", Content: "hello"}}})
 			require.NotNil(t, converted.SystemInstruction)
 			require.Equal(t, "instruction", converted.SystemInstruction.Parts[0].Text)
 			require.Len(t, converted.Contents, 1)

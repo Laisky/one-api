@@ -62,7 +62,9 @@ var defaultMaxTokensConverters = map[string]func(t *testing.T, req relaymodel.Ge
 		return chatRequest.Input.MaxTokens
 	},
 	"gemini": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
-		return gemini.ConvertRequest(req).GenerationConfig.MaxOutputTokens
+		converted, err := gemini.ConvertNativeRequestChecked(defaultMaxTokensContext(), req)
+		require.NoError(t, err)
+		return converted.GenerationConfig.MaxOutputTokens
 	},
 	"cohere": func(t *testing.T, req relaymodel.GeneralOpenAIRequest) int {
 		converted, err := cohere.ConvertRequest(req)

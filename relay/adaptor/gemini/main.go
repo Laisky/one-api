@@ -36,15 +36,6 @@ var mimeTypeMap = map[string]string{
 	"text":        "text/plain",
 }
 
-// ConvertRequest converts an OpenAI-compatible chat completion request to Gemini's native ChatRequest format.
-// It transforms messages, handles tool definitions, sets safety settings based on configuration,
-// and configures generation parameters like temperature, top_p, max_tokens, etc.
-// Safety settings are configured to the lowest possible thresholds by default.
-func ConvertRequest(textRequest model.GeneralOpenAIRequest) *ChatRequest {
-	converted, _ := convertRequest(context.Background(), textRequest, false)
-	return converted
-}
-
 // convertRequest builds a native request and optionally rejects invalid input images.
 // Parameters: ctx cancels remote image downloads; textRequest is the source request;
 // strictImages enables controlled image failures.

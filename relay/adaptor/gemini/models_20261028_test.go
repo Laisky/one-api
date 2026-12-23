@@ -25,7 +25,7 @@ func TestGeminiOctober28NanoBananaGenerateContent(t *testing.T) {
 	require.Equal(t, geminiOpenaiCompatible.ModelRatios[modelName], ModelRatios[modelName])
 	require.True(t, IsModelSupportSystemInstruction(modelName))
 
-	converted := ConvertRequest(model.GeneralOpenAIRequest{
+	converted := convertNative(t, model.GeneralOpenAIRequest{
 		Model:       modelName,
 		Temperature: &temp,
 		TopP:        &topP,
@@ -49,7 +49,7 @@ func TestGeminiOctober28NanoBananaGenerateContent(t *testing.T) {
 	require.NotContains(t, string(encoded), `"temperature"`)
 	require.NotContains(t, string(encoded), `"topP"`)
 
-	legacy := ConvertRequest(model.GeneralOpenAIRequest{
+	legacy := convertNative(t, model.GeneralOpenAIRequest{
 		Model:    "gemini-3.1-flash-image",
 		Messages: []model.Message{{Role: "user", Content: "Create an image."}},
 	})

@@ -210,7 +210,7 @@ func TestSystematicCatalogModelExposure(t *testing.T) {
 					// Live-only models route through the native Vertex Live
 					// WebSocket handler, which serves any model on the channel, and
 					// speech models through the native /v1/audio/speech relay.
-					routed := vertexai.GetAdaptor(name) != nil || relayadaptor.IsLiveOnlyGoogleModel(name) || tts.SupportsModel(name)
+					routed := vertexai.GetAdaptor(name) != nil || relayadaptor.IsLiveOnlyGoogleModel(name) || tts.CanonicalModelID(name) != ""
 					require.True(t, routed, "unadvertised Vertex legacy pricing must retain its adapter, Live or speech route")
 				}
 				// A fixed effort may be informational when the model is not tunable.

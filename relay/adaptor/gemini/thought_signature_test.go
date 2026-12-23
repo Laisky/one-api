@@ -29,7 +29,7 @@ func TestGeminiThoughtSignatureInput(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"model":"gemini-3.8-flash","messages":[{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"lookup","arguments":"{}"},"extra_content":{"google":{"thought_signature":"c2lnLUE="}}},{"id":"b","type":"function","function":{"name":"lookup","arguments":"{}"}},{"id":"c","type":"function","function":{"name":"other","arguments":"{}"},"extra_content":{"google":{"thought_signature":"c2lnLUI="}}}]}]}`), &request))
 	before, err := json.Marshal(request)
 	require.NoError(t, err)
-	converted := ConvertRequest(request)
+	converted := convertNative(t, request)
 	require.NotNil(t, converted)
 	raw, err := json.Marshal(converted)
 	require.NoError(t, err)
@@ -134,14 +134,14 @@ func TestGeminiThoughtSignatureTextParts(t *testing.T) {
 		} `json:"choices"`
 	}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
-	converted := ConvertRequest(model.GeneralOpenAIRequest{Model: "gemini-3.8-flash", Messages: []model.Message{response.Choices[0].Message}})
+	converted := convertNative(t, model.GeneralOpenAIRequest{Model: "gemini-3.8-flash", Messages: []model.Message{response.Choices[0].Message}})
 	require.Len(t, converted.Contents, 1)
 	raw, err := json.Marshal(converted.Contents[0])
 	require.NoError(t, err)
 	require.JSONEq(t, `{"role":"model","parts":[{"text":"first","thought":true,"thoughtSignature":"c2lnLUE="},{"text":"answer"},{"text":"","thoughtSignature":"c2lnLUI="}]}`, string(raw))
 	var scalar model.GeneralOpenAIRequest
 	require.NoError(t, json.Unmarshal([]byte(`{"model":"gemini-3.8-flash","messages":[{"role":"assistant","content":"signed scalar","extra_content":{"google":{"thought_signature":"c2lnLUM="}}}]}`), &scalar))
-	scalarWire, err := json.Marshal(ConvertRequest(scalar).Contents[0])
+	scalarWire, err := json.Marshal(convertNative(t, scalar).Contents[0])
 	require.NoError(t, err)
 	require.JSONEq(t, `{"role":"model","parts":[{"text":"signed scalar","thoughtSignature":"c2lnLUM="}]}`, string(scalarWire))
 }

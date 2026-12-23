@@ -76,7 +76,7 @@ func TestPrepareRejectsUnsupportedInput(t *testing.T) {
 	for _, name := range []string{"gemini-3.8-live", "gemini-2.5-flash", "gemini-99-tts"} {
 		_, err := Prepare(nil, name, GeminiAPI)
 		require.Error(t, err)
-		require.False(t, SupportsModel(name))
+		require.Empty(t, CanonicalModelID(name))
 	}
 }
 

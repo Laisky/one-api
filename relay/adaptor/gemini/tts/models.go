@@ -74,12 +74,6 @@ func CanonicalModelID(model string) string {
 	return entry.id
 }
 
-// SupportsModel reports whether model speaks a protocol that this package implements.
-func SupportsModel(model string) bool {
-	_, ok := findModel(model)
-	return ok
-}
-
 // outputLimit checks the output token limit of a caller. Parameters: requested is the
 // caller's value, 0 for none, and provider the API that serves the request. Returns:
 // the most tokens that the answer can have, and an error for a limit out of range or

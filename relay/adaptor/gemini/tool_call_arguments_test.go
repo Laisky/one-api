@@ -38,7 +38,7 @@ func TestConvertRequestSurvivesMalformedToolCalls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var converted *ChatRequest
 			require.NotPanics(t, func() {
-				converted = ConvertRequest(model.GeneralOpenAIRequest{
+				converted = convertNative(t, model.GeneralOpenAIRequest{
 					Model: "gemini-2.5-flash",
 					Messages: []model.Message{
 						{Role: "assistant", Content: "calling a tool", ToolCalls: []model.Tool{tc.toolCall}},
@@ -90,7 +90,7 @@ func TestConvertRequestOmitsEmptyToolDeclarations(t *testing.T) {
 			tc.request.Messages = []model.Message{{Role: "user", Content: "hi"}}
 
 			var converted *ChatRequest
-			require.NotPanics(t, func() { converted = ConvertRequest(tc.request) })
+			require.NotPanics(t, func() { converted = convertNative(t, tc.request) })
 			require.NotNil(t, converted)
 
 			body, err := json.Marshal(converted)

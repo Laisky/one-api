@@ -82,8 +82,8 @@ func TestConvertedClaudeDiscoveryContract(t *testing.T) {
 			if tc.mode != "" {
 				require.Equal(t, tc.mode, chat.ToolChoice)
 			}
-			wire := gemini.ConvertRequest(*chat)
-			require.NotNil(t, wire)
+			wire, err := gemini.ConvertNativeRequestChecked(c, *chat)
+			require.NoError(t, err)
 			if tc.native == "" {
 				require.Nil(t, wire.ToolConfig)
 			} else {

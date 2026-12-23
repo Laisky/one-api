@@ -19,6 +19,15 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
+// convertNative converts request as the adaptors do and fails the test on a refusal.
+// Parameters: t is the test and request the Chat request. Returns: the native request.
+func convertNative(t *testing.T, request model.GeneralOpenAIRequest) *ChatRequest {
+	t.Helper()
+	converted, err := ConvertNativeRequestChecked(nil, request)
+	require.NoError(t, err)
+	return converted
+}
+
 // TestEmbeddingHandlerFallsBackToPromptTokens verifies Gemini embedding responses keep the locally counted prompt tokens when upstream omits usage.
 // Parameters: t coordinates the test case execution. Returns: no values.
 func TestEmbeddingHandlerFallsBackToPromptTokens(t *testing.T) {
@@ -369,7 +378,7 @@ func TestConvertRequestSetsToolConfig(t *testing.T) {
 	}
 
 	t.Logf("tool_choice type: %T", req.ToolChoice)
-	converted := ConvertRequest(req)
+	converted := convertNative(t, req)
 	require.NotNil(t, converted.ToolConfig)
 	require.Equal(t, "ANY", converted.ToolConfig.FunctionCallingConfig.Mode)
 	require.Equal(t, []string{"get_weather"}, converted.ToolConfig.FunctionCallingConfig.AllowedFunctionNames)
@@ -581,7 +590,7 @@ func TestConvertRequestWithToolsRegression(t *testing.T) {
 	}
 
 	startTime := time.Now()
-	geminiRequest := ConvertRequest(textRequest)
+	geminiRequest := convertNative(t, textRequest)
 	elapsed := time.Since(startTime)
 
 	require.Less(t, elapsed, 200*time.Millisecond, "ConvertRequest took too long")
@@ -655,7 +664,7 @@ func TestConvertRequest_SystemInstructionSupportedNoDummy(t *testing.T) {
 		},
 	}
 
-	gReq := ConvertRequest(textRequest)
+	gReq := convertNative(t, textRequest)
 	require.NotNil(t, gReq)
 	require.NotNil(t, gReq.SystemInstruction, "supported models should keep system_instruction field")
 	require.Len(t, gReq.Contents, 1, "only the user prompt should be forwarded to contents")
@@ -678,7 +687,7 @@ func TestConvertRequest_SystemInstructionFallbackAddsDummy(t *testing.T) {
 		},
 	}
 
-	gReq := ConvertRequest(textRequest)
+	gReq := convertNative(t, textRequest)
 	require.NotNil(t, gReq)
 	require.Nil(t, gReq.SystemInstruction, "models without support should not set system_instruction")
 	require.GreaterOrEqual(t, len(gReq.Contents), 3, "system prompt, dummy model reply, and user question expected")
@@ -896,7 +905,7 @@ func TestOriginalErrorScenario(t *testing.T) {
 	}
 
 	startTime := time.Now().UTC()
-	geminiRequest := ConvertRequest(textRequest)
+	geminiRequest := convertNative(t, textRequest)
 	elapsed := time.Since(startTime)
 
 	require.Less(t, elapsed, 200*time.Millisecond, "ConvertRequest took too long")
@@ -1167,7 +1176,7 @@ func TestOriginalLogErrorFixed(t *testing.T) {
 	}
 
 	// Convert the request - this should not panic or fail
-	geminiRequest := ConvertRequest(openAIRequest)
+	geminiRequest := convertNative(t, openAIRequest)
 
 	// Verify the conversion worked
 	require.NotNil(t, geminiRequest, "ConvertRequest returned nil")
@@ -1188,129 +1197,33 @@ func TestOriginalLogErrorFixed(t *testing.T) {
 	t.Logf("Successfully converted request without additionalProperties errors")
 }
 
+// TestUsageMetadataPriority verifies that Handler prefers the provider's receipt and
+// counts the answer itself when the receipt is missing or empty.
 func TestUsageMetadataPriority(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	_ = ctx
 
-	tests := []struct {
-		name     string
-		response ChatResponse
-		expected model.Usage
-		fallback int // expected prompt tokens for fallback calculation
+	for _, tt := range []struct {
+		name, text, metadata string
+		promptTokens         int
+		expected             model.Usage
 	}{
-		{
-			name: "use gemini usage metadata when available",
-			response: ChatResponse{
-				Candidates: []ChatCandidate{
-					{
-						Content: ChatContent{
-							Role: "model",
-							Parts: []Part{
-								{Text: "Hello there! The classic first program.\n\nHow can I help you today?"},
-							},
-						},
-						FinishReason: "STOP",
-					},
-				},
-				UsageMetadata: &UsageMetadata{
-					PromptTokenCount:     3,
-					CandidatesTokenCount: 16,
-					TotalTokenCount:      1127, // This includes thoughts tokens
-				},
-			},
-			expected: model.Usage{
-				PromptTokens:     3,
-				CompletionTokens: 16,
-				TotalTokens:      1127,
-			},
-			fallback: 100, // This should not be used
-		},
-		{
-			name: "fallback to manual calculation when metadata is nil",
-			response: ChatResponse{
-				Candidates: []ChatCandidate{
-					{
-						Content: ChatContent{
-							Role: "model",
-							Parts: []Part{
-								{Text: "Hello"},
-							},
-						},
-						FinishReason: "STOP",
-					},
-				},
-				UsageMetadata: nil,
-			},
-			expected: model.Usage{
-				PromptTokens:     50, // fallback value
-				CompletionTokens: 1,  // calculated from "Hello"
-				TotalTokens:      51, // sum
-			},
-			fallback: 50,
-		},
-		{
-			name: "fallback when metadata has zero total tokens",
-			response: ChatResponse{
-				Candidates: []ChatCandidate{
-					{
-						Content: ChatContent{
-							Role: "model",
-							Parts: []Part{
-								{Text: "Hi"},
-							},
-						},
-						FinishReason: "STOP",
-					},
-				},
-				UsageMetadata: &UsageMetadata{
-					PromptTokenCount:     0,
-					CandidatesTokenCount: 0,
-					TotalTokenCount:      0, // Zero should trigger fallback
-				},
-			},
-			expected: model.Usage{
-				PromptTokens:     25, // fallback value
-				CompletionTokens: 1,  // calculated from "Hi"
-				TotalTokens:      26, // sum
-			},
-			fallback: 25,
-		},
-	}
-
-	for _, tt := range tests {
+		{"use gemini usage metadata when available", "Hello there! The classic first program.\n\nHow can I help you today?",
+			`{"promptTokenCount":3,"candidatesTokenCount":16,"totalTokenCount":1127}`, 100,
+			model.Usage{PromptTokens: 3, CompletionTokens: 16, TotalTokens: 1127}},
+		{"fallback to manual calculation when metadata is nil", "Hello", `null`, 50,
+			model.Usage{PromptTokens: 50, CompletionTokens: 1, TotalTokens: 51}},
+		{"fallback when metadata has zero total tokens", "Hello", `{}`, 25,
+			model.Usage{PromptTokens: 25, CompletionTokens: 1, TotalTokens: 26}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// Mock the responseGeminiChat2OpenAI and CountTokenText functions by creating usage manually
-			var actualUsage model.Usage
-
-			// Simulate the logic from Handler function
-			if tt.response.UsageMetadata != nil && tt.response.UsageMetadata.TotalTokenCount > 0 {
-				// Use Gemini's provided token counts
-				actualUsage = model.Usage{
-					PromptTokens:     tt.response.UsageMetadata.PromptTokenCount,
-					CompletionTokens: tt.response.UsageMetadata.CandidatesTokenCount,
-					TotalTokens:      tt.response.UsageMetadata.TotalTokenCount,
-				}
-			} else {
-				// Fall back to manual calculation
-				// Simple mock: count characters divided by 4 (rough token estimation)
-				responseText := tt.response.GetResponseText()
-				completionTokens := len(responseText) / 4
-				if completionTokens == 0 {
-					completionTokens = 1 // minimum 1 token
-				}
-				actualUsage = model.Usage{
-					PromptTokens:     tt.fallback,
-					CompletionTokens: completionTokens,
-					TotalTokens:      tt.fallback + completionTokens,
-				}
-			}
-
-			// Verify the usage matches expected values
-			require.Equal(t, tt.expected.PromptTokens, actualUsage.PromptTokens, "PromptTokens mismatch")
-			require.Equal(t, tt.expected.CompletionTokens, actualUsage.CompletionTokens, "CompletionTokens mismatch")
-			require.Equal(t, tt.expected.TotalTokens, actualUsage.TotalTokens, "TotalTokens mismatch")
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			body := fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":%q}]},"finishReason":"STOP"}],"usageMetadata":%s}`, tt.text, tt.metadata)
+			failure, usage := Handler(c, &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, tt.promptTokens, "gemini-2.5-flash")
+			require.Nil(t, failure)
+			require.Equal(t, tt.expected.PromptTokens, usage.PromptTokens)
+			require.Equal(t, tt.expected.CompletionTokens, usage.CompletionTokens)
+			require.Equal(t, tt.expected.TotalTokens, usage.TotalTokens)
 		})
 	}
 }
