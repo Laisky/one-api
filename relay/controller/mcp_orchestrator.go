@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -33,7 +34,6 @@ const (
 
 type mcpToolRegistry struct {
 	candidatesByName map[string][]mcp.ToolCandidate
-	requestHeaders   map[string]map[string]string
 	originalTools    []relaymodel.Tool
 	toolNameByIndex  map[int]string
 	selectedIndex    map[string]int
@@ -61,10 +61,6 @@ func (r *mcpToolRegistry) isMCPTool(name string) bool {
 	}
 	_, ok := r.candidatesByName[strings.ToLower(r.catalogName(name))]
 	return ok
-}
-
-type mcpExecutionSummary struct {
-	summary *model.ToolUsageSummary
 }
 
 // hasMCPBuiltinsInResponseRequest determines whether a Response API request references MCP tools.
@@ -165,7 +161,6 @@ func expandMCPBuiltinsInChatRequest(c *gin.Context, meta *metalib.Meta, channelR
 
 	registry := &mcpToolRegistry{
 		candidatesByName: make(map[string][]mcp.ToolCandidate),
-		requestHeaders:   make(map[string]map[string]string),
 		originalTools:    append([]relaymodel.Tool(nil), request.Tools...),
 		toolNameByIndex:  make(map[int]string),
 		selectedIndex:    make(map[string]int),
@@ -176,50 +171,33 @@ func expandMCPBuiltinsInChatRequest(c *gin.Context, meta *metalib.Meta, channelR
 	for i, tool := range request.Tools {
 		switch strings.ToLower(strings.TrimSpace(tool.Type)) {
 		case "function", "":
-			if tool.Function != nil {
-				updatedTools = append(updatedTools, tool)
-				continue
-			}
 		case "mcp":
 			return nil, nil, errors.New("explicit mcp tool definitions are not supported; use standard built-in tool types instead")
 		default:
-			requested, functionTool, matched, err := expandAliasedMCPTool(catalog, channelBlacklist, user.MCPToolBlacklist, tool.CallerType())
+			name, candidates, functionTool, err := expandAliasedMCPTool(catalog, channelBlacklist, user.MCPToolBlacklist, tool.CallerType())
 			if err != nil {
 				return nil, nil, errors.Wrapf(err, "expand aliased mcp tool %q", tool.CallerType())
 			}
-			if matched {
-				name := strings.ToLower(requested.Name)
-				mcpNames[name] = struct{}{}
-				if builtin := tooling.NormalizeBuiltinType(tool.Type); builtin != "" {
-					mcpNames[builtin] = struct{}{}
-				}
-				registry.candidatesByName[name] = requested.Candidates
-				registry.toolNameByIndex[i] = name
-				registry.selectedIndex[name] = 0
-				registry.limits.limitTool(name, tool.MaxUses)
-				functionTool.CacheControl = tool.CacheControl
-				updatedTools = append(updatedTools, functionTool)
-				paramKeys := []string{}
-				if functionTool.Function != nil {
-					if params, ok := functionTool.Function.Parameters.(map[string]any); ok {
-						for key := range params {
-							paramKeys = append(paramKeys, key)
-						}
-					}
-				}
-				lg.Debug("converted tool to mcp",
-					zap.String("tool", tool.Type),
-					zap.Bool("has_parameters", functionTool.Function != nil && functionTool.Function.Parameters != nil),
-					zap.Strings("parameter_keys", paramKeys),
-				)
-				continue
+			if len(candidates) == 0 {
+				break
 			}
-			if tooling.NormalizeBuiltinType(tool.Type) != "" {
-				updatedTools = append(updatedTools, tool)
-				continue
+			name = strings.ToLower(name)
+			mcpNames[name] = struct{}{}
+			if builtin := tooling.NormalizeBuiltinType(tool.Type); builtin != "" {
+				mcpNames[builtin] = struct{}{}
 			}
+			registry.candidatesByName[name] = candidates
+			registry.toolNameByIndex[i] = name
+			registry.selectedIndex[name] = 0
+			registry.limits.limitTool(name, tool.MaxUses)
+			functionTool.CacheControl = tool.CacheControl
+			params, _ := functionTool.Function.Parameters.(map[string]any)
+			lg.Debug("converted tool to mcp",
+				zap.String("tool", tool.Type),
+				zap.Strings("parameter_keys", argumentKeys(params)),
+			)
+			tool = functionTool
 		}
-
 		updatedTools = append(updatedTools, tool)
 	}
 
@@ -231,107 +209,33 @@ func expandMCPBuiltinsInChatRequest(c *gin.Context, meta *metalib.Meta, channelR
 	return registry, mcpNames, nil
 }
 
-type mcpResolvedRequest struct {
-	Name       string
-	Candidates []mcp.ToolCandidate
-	Headers    map[string]string
-}
-
-// expandExplicitMCPTool expands a type=mcp tool into per-tool function tools.
-func expandExplicitMCPTool(catalog *mcpToolCatalog, channelBlacklist []string, userBlacklist []string, tool relaymodel.Tool) ([]mcpResolvedRequest, []relaymodel.Tool, error) {
-	if tool.ServerLabel == "" {
-		return nil, nil, errors.New("mcp tool requires server_label")
-	}
-	server := catalog.serverByLabel[strings.ToLower(tool.ServerLabel)]
-	if server == nil {
-		return nil, nil, errors.Errorf("mcp server %s not found", tool.ServerLabel)
-	}
-	allowed := tool.AllowedTools
-	if len(allowed) == 0 {
-		resolvedTools, err := mcp.ResolveTools(server, catalog.toolsByServer[server.Id], channelBlacklist, userBlacklist, nil)
-		if err != nil {
-			return nil, nil, errors.Wrapf(err, "resolve MCP tools for server %s", tool.ServerLabel)
-		}
-		resolved := make([]mcpResolvedRequest, 0, len(resolvedTools))
-		functionTools := make([]relaymodel.Tool, 0, len(resolvedTools))
-		for _, entry := range resolvedTools {
-			if !entry.Policy.Allowed || entry.Tool == nil {
-				continue
-			}
-			candidates, err := mcp.BuildToolCandidates([]*model.MCPServer{server}, catalog.toolsByServer, channelBlacklist, userBlacklist, []string{entry.Tool.Name}, entry.Tool.Name, "")
-			if err != nil {
-				return nil, nil, errors.Wrapf(err, "build MCP tool candidates for %s", entry.Tool.Name)
-			}
-			if len(candidates) == 0 {
-				continue
-			}
-			functionTool, err := buildFunctionToolFromMCP(candidates[0])
-			if err != nil {
-				return nil, nil, errors.Wrapf(err, "build function tool from MCP candidate %s", entry.Tool.Name)
-			}
-			resolved = append(resolved, mcpResolvedRequest{Name: entry.Tool.Name, Candidates: candidates, Headers: tool.Headers})
-			functionTools = append(functionTools, functionTool)
-		}
-		if len(functionTools) == 0 {
-			return nil, nil, errors.New("no eligible MCP tools found")
-		}
-		return resolved, functionTools, nil
-	}
-
-	resolved := make([]mcpResolvedRequest, 0, len(allowed))
-	functionTools := make([]relaymodel.Tool, 0, len(allowed))
-
-	for _, name := range allowed {
-		candidates, err := mcp.BuildToolCandidates([]*model.MCPServer{server}, catalog.toolsByServer, channelBlacklist, userBlacklist, []string{name}, name, "")
-		if err != nil {
-			return nil, nil, errors.Wrapf(err, "build MCP tool candidates for %s", name)
-		}
-		if len(candidates) == 0 {
-			return nil, nil, errors.Errorf("no eligible MCP tool found for %s", name)
-		}
-		functionTool, err := buildFunctionToolFromMCP(candidates[0])
-		if err != nil {
-			return nil, nil, errors.Wrapf(err, "build function tool from MCP candidate %s", name)
-		}
-		resolved = append(resolved, mcpResolvedRequest{Name: name, Candidates: candidates, Headers: tool.Headers})
-		functionTools = append(functionTools, functionTool)
-	}
-
-	return resolved, functionTools, nil
-}
-
-// expandAliasedMCPTool resolves tool type aliases to MCP tools when available.
-func expandAliasedMCPTool(catalog *mcpToolCatalog, channelBlacklist []string, userBlacklist []string, toolType string) (mcpResolvedRequest, relaymodel.Tool, bool, error) {
-	serverLabel, toolName := splitMCPToolName(toolType)
-	name := toolName
+// expandAliasedMCPTool resolves a tool type, optionally qualified as server.tool, to an MCP
+// tool of the catalog. Parameters: channelBlacklist and userBlacklist exclude tools, and
+// toolType is the declared type. Returns: the tool's name, its candidate servers, none when
+// the catalog has no such tool, and the function that declares it to the provider.
+func expandAliasedMCPTool(catalog *mcpToolCatalog, channelBlacklist, userBlacklist []string, toolType string) (string, []mcp.ToolCandidate, relaymodel.Tool, error) {
+	serverLabel, name := splitMCPToolName(toolType)
+	name = cmp.Or(name, strings.TrimSpace(toolType))
 	if name == "" {
-		name = strings.TrimSpace(toolType)
+		return "", nil, relaymodel.Tool{}, nil
 	}
-	if name == "" {
-		return mcpResolvedRequest{}, relaymodel.Tool{}, false, nil
-	}
-
 	servers := catalog.servers
 	if serverLabel != "" {
 		server := catalog.serverByLabel[strings.ToLower(serverLabel)]
 		if server == nil {
-			return mcpResolvedRequest{}, relaymodel.Tool{}, false, nil
+			return "", nil, relaymodel.Tool{}, nil
 		}
 		servers = []*model.MCPServer{server}
 	}
-
 	candidates, err := mcp.BuildToolCandidates(servers, catalog.toolsByServer, channelBlacklist, userBlacklist, []string{name}, name, "")
 	if err != nil {
-		return mcpResolvedRequest{}, relaymodel.Tool{}, false, errors.Wrapf(err, "build MCP tool candidates for alias %s", name)
+		return "", nil, relaymodel.Tool{}, errors.Wrapf(err, "build MCP tool candidates for alias %s", name)
 	}
 	if len(candidates) == 0 {
-		return mcpResolvedRequest{}, relaymodel.Tool{}, false, nil
+		return "", nil, relaymodel.Tool{}, nil
 	}
 	functionTool, err := buildFunctionToolFromMCP(candidates[0])
-	if err != nil {
-		return mcpResolvedRequest{}, relaymodel.Tool{}, false, errors.Wrapf(err, "build function tool from MCP alias %s", name)
-	}
-	return mcpResolvedRequest{Name: name, Candidates: candidates}, functionTool, true, nil
+	return name, candidates, functionTool, errors.Wrapf(err, "build function tool from MCP alias %s", name)
 }
 
 // normalizeChatToolChoiceForMCP coerces tool_choice to function when it targets an MCP alias.
@@ -363,7 +267,7 @@ func normalizeChatToolChoiceForMCP(choice any, mcpNames map[string]struct{}) any
 }
 
 // executeChatMCPToolLoop runs a multi-round tool execution loop for MCP tools.
-func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest, registry *mcpToolRegistry, basePreConsumedQuota int64) (*openai.TextResponse, *relaymodel.Usage, *mcpExecutionSummary, int64, *relaymodel.ErrorWithStatusCode) {
+func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest, registry *mcpToolRegistry, basePreConsumedQuota int64) (*openai.TextResponse, *relaymodel.Usage, *model.ToolUsageSummary, int64, *relaymodel.ErrorWithStatusCode) {
 	if request == nil || registry == nil {
 		return nil, nil, nil, 0, nil
 	}
@@ -391,7 +295,7 @@ func executeChatMCPToolLoop(c *gin.Context, meta *metalib.Meta, request *relaymo
 	var reported loopReportedUsage
 	var incrementalCharged int64
 	executedToolCalls := make(map[string]struct{})
-	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{Counts: map[string]int{}, CostByTool: map[string]int64{}}}
+	summary := &model.ToolUsageSummary{Counts: map[string]int{}, CostByTool: map[string]int64{}}
 
 	for round := 0; round < maxRounds; round++ {
 		prepared, preparationErr := prepareMCPChatRound(c, meta, adaptorInstance, request)
@@ -681,7 +585,7 @@ func allMCPToolCalls(calls []relaymodel.Tool, registry *mcpToolRegistry) bool {
 }
 
 // executeMCPToolCalls invokes MCP tools and returns tool result messages.
-func executeMCPToolCalls(c *gin.Context, registry *mcpToolRegistry, calls []relaymodel.Tool, executed map[string]struct{}, summary *mcpExecutionSummary) ([]relaymodel.Message, error) {
+func executeMCPToolCalls(c *gin.Context, registry *mcpToolRegistry, calls []relaymodel.Tool, executed map[string]struct{}, summary *model.ToolUsageSummary) ([]relaymodel.Message, error) {
 	results := make([]relaymodel.Message, 0, len(calls))
 	lg := gmw.GetLogger(c)
 	for _, call := range calls {

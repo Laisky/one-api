@@ -84,7 +84,7 @@ func clientCompatibilityClaudePaidErrorLoop(t *testing.T, turns []string) client
 	stored := &model.MCPServer{Name: "client-compatibility-loop", Status: model.MCPServerStatusEnabled, BaseURL: mcpServer.URL}
 	require.NoError(t, model.DB.Create(stored).Error)
 	t.Cleanup(func() { require.NoError(t, model.DB.Delete(stored).Error) })
-	registry := &claudeToolSearchMCPRegistry{candidatesByName: map[string][]mcp.ToolCandidate{}, requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{}}
+	registry := &mcpToolRegistry{candidatesByName: map[string][]mcp.ToolCandidate{}, selectedIndex: map[string]int{}}
 	for _, name := range []string{"probe_a", "probe_b"} {
 		tool := &model.MCPTool{ServerId: stored.Id, Name: name, InputSchema: `{"type":"object","properties":{}}`}
 		require.NoError(t, model.DB.Create(tool).Error)

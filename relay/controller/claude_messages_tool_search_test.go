@@ -116,7 +116,7 @@ func TestIsToolSearchType(t *testing.T) {
 func TestExtractMCPToolCalls(t *testing.T) {
 	t.Parallel()
 
-	registry := &claudeToolSearchMCPRegistry{
+	registry := &mcpToolRegistry{
 		candidatesByName: map[string][]mcp.ToolCandidate{
 			"get_weather": {{ResolvedTool: mcp.ResolvedTool{ServerID: 1}}},
 			"search_db":   {{ResolvedTool: mcp.ResolvedTool{ServerID: 2}}},
@@ -125,7 +125,8 @@ func TestExtractMCPToolCalls(t *testing.T) {
 	}
 
 	t.Run("nil response", func(t *testing.T) {
-		calls := extractMCPToolCalls(nil, registry)
+		calls, err := extractMCPToolCalls(nil, registry)
+		require.NoError(t, err)
 		assert.Nil(t, calls)
 	})
 
@@ -137,7 +138,8 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "text", Text: "Hello"},
 			},
 		}
-		calls := extractMCPToolCalls(resp, registry)
+		calls, err := extractMCPToolCalls(resp, registry)
+		require.NoError(t, err)
 		assert.Nil(t, calls)
 	})
 
@@ -151,7 +153,8 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "tool_use", Id: "toolu_456", Name: "search_db", Input: map[string]any{"query": "test"}},
 			},
 		}
-		calls := extractMCPToolCalls(resp, registry)
+		calls, err := extractMCPToolCalls(resp, registry)
+		require.NoError(t, err)
 		require.Len(t, calls, 2)
 		assert.Equal(t, "toolu_123", calls[0].ID)
 		assert.Equal(t, "get_weather", calls[0].Name)
@@ -168,7 +171,8 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "tool_use", Id: "toolu_789", Name: "unknown_tool", Input: map[string]any{}},
 			},
 		}
-		calls := extractMCPToolCalls(resp, registry)
+		calls, err := extractMCPToolCalls(resp, registry)
+		require.NoError(t, err)
 		assert.Nil(t, calls)
 	})
 
@@ -181,7 +185,8 @@ func TestExtractMCPToolCalls(t *testing.T) {
 				{Type: "tool_use", Id: "toolu_2", Name: "unknown_tool", Input: map[string]any{}},
 			},
 		}
-		calls := extractMCPToolCalls(resp, registry)
+		calls, err := extractMCPToolCalls(resp, registry)
+		require.NoError(t, err)
 		require.Len(t, calls, 1)
 		assert.Equal(t, "get_weather", calls[0].Name)
 	})
@@ -199,7 +204,8 @@ func TestBuildClaudeAssistantMessage(t *testing.T) {
 		},
 	}
 
-	msg := buildClaudeAssistantMessage(resp)
+	msg, err := buildClaudeAssistantMessage(resp)
+	require.NoError(t, err)
 	assert.Equal(t, "assistant", msg.Role)
 
 	blocks, ok := msg.Content.([]any)
@@ -270,7 +276,7 @@ func TestClaudeToolSearchMCPRegistry(t *testing.T) {
 	t.Parallel()
 
 	t.Run("isMCPTool", func(t *testing.T) {
-		registry := &claudeToolSearchMCPRegistry{
+		registry := &mcpToolRegistry{
 			candidatesByName: map[string][]mcp.ToolCandidate{
 				"get_weather": {{ResolvedTool: mcp.ResolvedTool{ServerID: 1}}},
 			},
@@ -281,19 +287,19 @@ func TestClaudeToolSearchMCPRegistry(t *testing.T) {
 		assert.False(t, registry.isMCPTool("unknown"))
 		assert.False(t, registry.isMCPTool(""))
 
-		var nilReg *claudeToolSearchMCPRegistry
+		var nilReg *mcpToolRegistry
 		assert.False(t, nilReg.isMCPTool("get_weather"))
 	})
 
 	t.Run("selectedCandidateIndex", func(t *testing.T) {
-		registry := &claudeToolSearchMCPRegistry{
+		registry := &mcpToolRegistry{
 			selectedIndex: map[string]int{"tool_a": 2},
 		}
 		assert.Equal(t, 2, registry.selectedCandidateIndex("tool_a"))
 		assert.Equal(t, 0, registry.selectedCandidateIndex("tool_b"))
 		assert.Equal(t, 0, registry.selectedCandidateIndex(""))
 
-		var nilReg *claudeToolSearchMCPRegistry
+		var nilReg *mcpToolRegistry
 		assert.Equal(t, 0, nilReg.selectedCandidateIndex("tool_a"))
 	})
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
@@ -132,7 +133,7 @@ func renderClaudeMessagesFromChatResponse(c *gin.Context, response *openai.TextR
 type claudeMCPRoutePlan struct {
 	// native runs the rounds in the Messages format of a Claude upstream; registry
 	// and request run them as Chat for every other provider.
-	native   *claudeToolSearchMCPRegistry
+	native   *mcpToolRegistry
 	registry *mcpToolRegistry
 	names    map[string]struct{}
 	request  *relaymodel.GeneralOpenAIRequest
@@ -141,7 +142,7 @@ type claudeMCPRoutePlan struct {
 // runChat executes the converted Messages plan using the opening hold. Only
 // intermediate rounds use Chat mode. Restore the downstream flags before
 // rendering or settling any result, including a failure with accepted usage.
-func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold int64) (*openai.TextResponse, *relaymodel.Usage, *mcpExecutionSummary, int64, *relaymodel.ErrorWithStatusCode) {
+func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold int64) (*openai.TextResponse, *relaymodel.Usage, *model.ToolUsageSummary, int64, *relaymodel.ErrorWithStatusCode) {
 	plan.request.ToolChoice = normalizeChatToolChoiceForMCP(plan.request.ToolChoice, plan.names)
 	// Every round is buffered; the caller renders the answer as the client asked.
 	plan.request.Stream, plan.request.StreamOptions = false, nil

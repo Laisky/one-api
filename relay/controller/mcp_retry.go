@@ -157,7 +157,7 @@ func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, nameKey 
 			}
 		}
 
-		selected, result, err := invokeMCPTool(c, registry, nameKey, candidate, args)
+		selected, result, err := invokeMCPTool(c, candidate, args)
 		if err == nil {
 			return selected, result, nil
 		}
@@ -173,14 +173,13 @@ func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, nameKey 
 }
 
 // invokeMCPTool sends an MCP tool call to the selected server.
-func invokeMCPTool(c *gin.Context, registry *mcpToolRegistry, nameKey string, candidate mcp.ToolCandidate, args map[string]any) (mcp.ToolCandidate, *mcp.CallToolResult, error) {
+func invokeMCPTool(c *gin.Context, candidate mcp.ToolCandidate, args map[string]any) (mcp.ToolCandidate, *mcp.CallToolResult, error) {
 	server := resolveServerByID(candidate.ServerID)
 	if server == nil {
 		return mcp.ToolCandidate{}, nil, errors.New("mcp server not loaded")
 	}
-	headers := registry.requestHeaders[nameKey]
 	lg := gmw.GetLogger(c)
-	client := mcp.NewStreamableHTTPClientWithLogger(server, headers, time.Duration(config.MCPToolCallTimeoutSec)*time.Second, lg)
+	client := mcp.NewStreamableHTTPClientWithLogger(server, nil, time.Duration(config.MCPToolCallTimeoutSec)*time.Second, lg)
 	lg.Debug("invoking mcp tool",
 		zap.String("tool", candidate.Tool.Name),
 		zap.Int("server_id", candidate.ServerID),

@@ -271,10 +271,10 @@ func runMCPTierFollowupFixture(t *testing.T, protocol, scenario string) {
 	var incremental int64
 	var apiErr *relaymodel.ErrorWithStatusCode
 	if protocol == "chat" {
-		registry := &mcpToolRegistry{candidatesByName: candidates, requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{}}
+		registry := &mcpToolRegistry{candidatesByName: candidates, selectedIndex: map[string]int{}}
 		_, usage, _, incremental, apiErr = executeChatMCPToolLoop(c, meta, chatRequest, registry, held)
 	} else {
-		registry := &claudeToolSearchMCPRegistry{candidatesByName: candidates, requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{}}
+		registry := &mcpToolRegistry{candidatesByName: candidates, selectedIndex: map[string]int{}}
 		_, usage, _, incremental, apiErr = executeClaudeToolSearchMCPLoop(c, meta, claudeRequest, registry, providerAdaptor, held)
 	}
 	require.NotNil(t, usage)

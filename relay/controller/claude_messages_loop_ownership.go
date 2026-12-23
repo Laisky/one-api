@@ -10,7 +10,7 @@ import (
 )
 
 // claudeTurnHasClientToolCalls detects any call the gateway does not own before execution.
-func claudeTurnHasClientToolCalls(response *anthropic.Response, registry *claudeToolSearchMCPRegistry) bool {
+func claudeTurnHasClientToolCalls(response *anthropic.Response, registry *mcpToolRegistry) bool {
 	if response == nil || response.StopReason == nil || *response.StopReason != "tool_use" {
 		return false
 	}

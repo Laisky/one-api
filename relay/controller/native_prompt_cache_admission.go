@@ -4,10 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/Laisky/errors/v2"
-	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 )
@@ -87,24 +84,6 @@ func promptCacheWriteIntent(root map[string]json.RawMessage) (openai.PromptCache
 	intent.Breakpoints += chat.Breakpoints
 	intent.Extended = intent.Extended || chat.Extended
 	return intent, nil
-}
-
-// tierAdmissionCacheWritesForDispatch is decideTierAdmissionCacheWrites for
-// callers that quote only the 5-minute and 1-hour buckets. Parameters: m,
-// modelName and payload match decideTierAdmissionCacheWrites; the request
-// context, prompt size, channel prices and provider do not affect the decision.
-// It returns the 5m and 1h write eligibility, or a refusal, which includes a
-// 12-hour lifetime because such a caller cannot fund it.
-func tierAdmissionCacheWritesForDispatch(_ *gin.Context, m *metalib.Meta, modelName string, payload any, _ int,
-	_ map[string]model.ModelConfigLocal, _ adaptor.Adaptor) (bool, bool, error) {
-	decision, err := decideTierAdmissionCacheWrites(m, modelName, payload)
-	if err != nil {
-		return false, false, err
-	}
-	if decision.write12h {
-		return false, false, errors.WithStack(openai.ErrExtendedLifetimeUnsupported())
-	}
-	return decision.write5m, decision.write1h, nil
 }
 
 // tierAdmissionPayloadJSON returns payload's JSON encoding without

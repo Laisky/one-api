@@ -95,19 +95,9 @@ func (p promptCacheContract) meteredAutomaticWrites() bool {
 	return p.host != promptCacheHostNone
 }
 
-// admissionOptions returns the shared quota estimator options for one quote.
-// Parameters: write5m and write1h name the cache-write buckets the prepared
-// payload permits, and outputCount is the number of generated choices (zero
-// means one). The flat-tariff opt-in is derived from the contract, so no call
-// site can forget it.
-func (p promptCacheContract) admissionOptions(write5m, write1h bool, outputCount int) quotautil.AdmissionOptions {
-	return p.quoteOptions(promptCacheAdmission{write5m: write5m, write1h: write1h}, outputCount)
-}
-
-// quoteOptions is admissionOptions for a complete cache-write decision,
-// including 12-hour writes. Parameters: cache is the decision for the prepared
-// payload and outputCount the number of generated choices (zero means one).
-// Returns: the shared quota estimator options.
+// quoteOptions returns the quota estimator options for cache, the cache-write
+// decision of the prepared payload, and outputCount generated choices (zero
+// means one).
 func (p promptCacheContract) quoteOptions(cache promptCacheAdmission, outputCount int) quotautil.AdmissionOptions {
 	return quotautil.AdmissionOptions{
 		CacheWrite5m:      cache.write5m,

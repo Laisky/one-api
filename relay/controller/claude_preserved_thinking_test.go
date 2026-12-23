@@ -140,7 +140,7 @@ func TestRewriteClaudeRequestBody_AdaptiveThinkingPreservesBindingAndFutureField
 		"messages":[{"role":"user","content":"hello"}]
 	}`)
 
-	result, err := rewriteClaudeRequestBody(raw, &ClaudeMessagesRequest{Model: "claude-fable-5-1"})
+	result, _, err := rewriteAndSanitizeClaudeRequestBody(raw, &ClaudeMessagesRequest{Model: "claude-fable-5-1"})
 	require.NoError(t, err)
 
 	var root map[string]json.RawMessage
@@ -172,7 +172,7 @@ func TestRewriteClaudeRequestBody_AdaptiveThinkingNullDoesNotPanic(t *testing.T)
 		"messages":[{"role":"user","content":"hello"}]
 	}`)
 
-	result, err := rewriteClaudeRequestBody(raw, &ClaudeMessagesRequest{Model: "claude-fable-5-1"})
+	result, _, err := rewriteAndSanitizeClaudeRequestBody(raw, &ClaudeMessagesRequest{Model: "claude-fable-5-1"})
 	require.NoError(t, err)
 
 	var root map[string]json.RawMessage

@@ -130,45 +130,10 @@ func rewriteClaudeAdaptiveThinking(rawThinking json.RawMessage) (json.RawMessage
 	return json.RawMessage(rewritten), true, nil
 }
 
-// rewriteClaudeRequestBody updates the raw JSON payload to reflect sanitized request fields.
-//
-// IMPORTANT: This function uses map[string]json.RawMessage to preserve the exact byte
-// representation of nested values (especially the "messages" array). This is critical
-// because Claude's extended thinking feature includes cryptographic "signature" fields
-// in thinking blocks. A full json.Unmarshal -> map[string]any -> json.Marshal round-trip
-// would corrupt these signatures due to:
-//   - Go's default HTML escaping of <, >, & characters in strings
-//   - Potential floating-point precision loss for numbers
-//   - Key reordering within nested objects
-//
-// By using json.RawMessage, only the top-level fields we explicitly modify (model,
-// extra_body, temperature, top_p, top_k, and adaptive-thinking normalization) are re-encoded;
-// all other fields pass through byte-for-byte.
-func rewriteClaudeRequestBody(raw []byte, request *ClaudeMessagesRequest) ([]byte, error) {
-	if len(raw) == 0 || request == nil {
-		return raw, nil
-	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, errors.Wrap(err, "unmarshal raw claude body for rewrite")
-	}
-	if err := applyClaudeRequestRewriteFields(obj, request); err != nil {
-		return nil, errors.Wrap(err, "apply Claude rewrite fields")
-	}
-
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(obj); err != nil {
-		return nil, errors.Wrap(err, "marshal rewritten claude body")
-	}
-	// json.Encoder.Encode appends a trailing newline; trim it
-	return bytes.TrimRight(buf.Bytes(), "\n"), nil
-}
-
-// rewriteAndSanitizeClaudeRequestBody combines rewriteClaudeRequestBody and
-// stripClaudeUnsignedThinkingFromAssistantHistory into a single JSON parse/encode pass.
-// This avoids parsing the (potentially very large) request body twice.
+// rewriteAndSanitizeClaudeRequestBody applies the fields one-api changes in request
+// to the client's raw body and drops unsigned thinking blocks from its assistant
+// history. Untouched fields stay raw, so signed blocks keep their exact bytes.
+// It returns the new body and what was dropped.
 func rewriteAndSanitizeClaudeRequestBody(raw []byte, request *ClaudeMessagesRequest) ([]byte, claudeUnsignedThinkingStats, error) {
 	var stats claudeUnsignedThinkingStats
 	if len(raw) == 0 || request == nil {
@@ -512,61 +477,6 @@ func stripClaudeUnsignedThinkingFromAssistantMessage(messageRaw json.RawMessage,
 	}
 
 	return encodedMessage, stats, true, nil
-}
-
-// stripClaudeUnsignedThinkingFromAssistantHistory removes replayed assistant thinking blocks that are missing required signatures.
-// stripClaudeUnsignedThinkingFromAssistantHistory preserves untouched fields where possible and returns the rewritten payload plus removal stats.
-func stripClaudeUnsignedThinkingFromAssistantHistory(raw []byte) ([]byte, claudeUnsignedThinkingStats, error) {
-	var stats claudeUnsignedThinkingStats
-	if len(raw) == 0 {
-		return raw, stats, nil
-	}
-
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, stats, errors.Wrap(err, "unmarshal Claude request for unsigned thinking sanitization")
-	}
-
-	rawMessages, ok := obj["messages"]
-	if !ok {
-		return raw, stats, nil
-	}
-
-	var messages []json.RawMessage
-	if err := json.Unmarshal(rawMessages, &messages); err != nil {
-		return nil, stats, errors.Wrap(err, "unmarshal Claude request messages for unsigned thinking sanitization")
-	}
-
-	keptMessages := make([]json.RawMessage, 0, len(messages))
-	for messageIndex, messageRaw := range messages {
-		sanitizedMessage, messageStats, keepMessage, err := stripClaudeUnsignedThinkingFromAssistantMessage(messageRaw, messageIndex)
-		if err != nil {
-			return nil, stats, errors.Wrap(err, "sanitize Claude assistant message for unsigned thinking")
-		}
-		stats.RemovedThinkingBlocks += messageStats.RemovedThinkingBlocks
-		stats.RemovedAssistantMessages += messageStats.RemovedAssistantMessages
-		stats.Locations = append(stats.Locations, messageStats.Locations...)
-		if keepMessage {
-			keptMessages = append(keptMessages, sanitizedMessage)
-		}
-	}
-
-	if stats.RemovedThinkingBlocks == 0 {
-		return raw, stats, nil
-	}
-
-	encodedMessages, err := encodeClaudeRawJSONArray(keptMessages)
-	if err != nil {
-		return nil, stats, errors.Wrap(err, "marshal sanitized Claude request messages")
-	}
-	obj["messages"] = json.RawMessage(encodedMessages)
-
-	encodedRequest, err := encodeClaudeRawJSONObject(obj)
-	if err != nil {
-		return nil, stats, errors.Wrap(err, "marshal sanitized Claude request")
-	}
-
-	return encodedRequest, stats, nil
 }
 
 // messageLocation names one content block in validation errors, e.g.

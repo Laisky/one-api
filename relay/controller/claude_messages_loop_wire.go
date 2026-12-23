@@ -57,7 +57,7 @@ func newClaudeNativeLoopWire(c *gin.Context) (*claudeNativeLoopWire, error) {
 // it names, which keeps the caller's cache breakpoint. Parameters: request is the
 // first turn and registry marks the replaced tools by index. Returns: an error when
 // the tools or messages cannot be encoded.
-func (w *claudeNativeLoopWire) adopt(request *ClaudeMessagesRequest, registry *claudeToolSearchMCPRegistry) error {
+func (w *claudeNativeLoopWire) adopt(request *ClaudeMessagesRequest, registry *mcpToolRegistry) error {
 	w.original.Messages = request.Messages
 	messages, err := json.Marshal(request.Messages)
 	if err != nil {

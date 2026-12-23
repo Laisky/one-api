@@ -24,10 +24,6 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
-// claudeToolSearchMCPRegistry shares candidate ownership and fallback selection
-// with Chat while native Messages keeps its own deferred wire format.
-type claudeToolSearchMCPRegistry = mcpToolRegistry
-
 // hasToolSearchInClaudeRequest checks if the Claude request contains tool search tools.
 func hasToolSearchInClaudeRequest(request *ClaudeMessagesRequest) bool {
 	if request == nil {
@@ -52,7 +48,7 @@ func isToolSearchType(typeName string) bool {
 
 // injectDeferredMCPToolsForToolSearch loads MCP tools from the catalog and injects them
 // as deferred Claude tools into the request. Returns a registry for later MCP execution.
-func injectDeferredMCPToolsForToolSearch(c *gin.Context, request *ClaudeMessagesRequest) (*claudeToolSearchMCPRegistry, error) {
+func injectDeferredMCPToolsForToolSearch(c *gin.Context, request *ClaudeMessagesRequest) (*mcpToolRegistry, error) {
 	if request == nil {
 		return nil, nil
 	}
@@ -77,9 +73,8 @@ func injectDeferredMCPToolsForToolSearch(c *gin.Context, request *ClaudeMessages
 		return nil, nil
 	}
 
-	registry := &claudeToolSearchMCPRegistry{
+	registry := &mcpToolRegistry{
 		candidatesByName: make(map[string][]mcp.ToolCandidate),
-		requestHeaders:   make(map[string]map[string]string),
 		selectedIndex:    make(map[string]int),
 	}
 
@@ -181,10 +176,10 @@ func executeClaudeToolSearchMCPLoop(
 	c *gin.Context,
 	meta *metalib.Meta,
 	request *ClaudeMessagesRequest,
-	registry *claudeToolSearchMCPRegistry,
+	registry *mcpToolRegistry,
 	adaptorInstance adaptor.Adaptor,
 	preConsumedQuota int64,
-) (*anthropic.Response, *relaymodel.Usage, *mcpExecutionSummary, int64, *relaymodel.ErrorWithStatusCode) {
+) (*anthropic.Response, *relaymodel.Usage, *model.ToolUsageSummary, int64, *relaymodel.ErrorWithStatusCode) {
 	if request == nil || registry == nil {
 		return nil, nil, nil, 0, nil
 	}
@@ -217,10 +212,7 @@ func executeClaudeToolSearchMCPLoop(
 	var reported loopReportedUsage
 	var incrementalCharged int64
 	executedToolCalls := make(map[string]struct{})
-	summary := &mcpExecutionSummary{summary: &model.ToolUsageSummary{
-		Counts:     map[string]int{},
-		CostByTool: map[string]int64{},
-	}}
+	summary := &model.ToolUsageSummary{Counts: map[string]int{}, CostByTool: map[string]int64{}}
 
 	for round := 0; round < maxRounds; round++ {
 		var prepared []byte
@@ -299,7 +291,7 @@ func executeClaudeToolSearchMCPLoop(
 			return claudeResp, accumulated, summary, incrementalCharged, nil
 		}
 		// Check if response has MCP tool calls
-		mcpToolCalls, toolInputErr := extractMCPToolCallsChecked(claudeResp, registry)
+		mcpToolCalls, toolInputErr := extractMCPToolCalls(claudeResp, registry)
 		if toolInputErr != nil {
 			return nil, accumulated, summary, incrementalCharged,
 				openai.ErrorWrapper(toolInputErr, "invalid_claude_mcp_tool_input", http.StatusBadGateway)
@@ -314,7 +306,7 @@ func executeClaudeToolSearchMCPLoop(
 			zap.Int("mcp_tool_calls", len(mcpToolCalls)),
 		)
 
-		assistantMessage, reconstructionErr := buildClaudeAssistantMessageChecked(claudeResp)
+		assistantMessage, reconstructionErr := buildClaudeAssistantMessage(claudeResp)
 		if reconstructionErr != nil {
 			return nil, accumulated, summary, incrementalCharged,
 				openai.ErrorWrapper(reconstructionErr, "claude_mcp_content_failed", http.StatusBadGateway)
@@ -461,14 +453,8 @@ type claudeMCPToolCall struct {
 	Input map[string]any
 }
 
-// extractMCPToolCalls finds tool_use content blocks in the Claude response that reference MCP tools.
-func extractMCPToolCalls(resp *anthropic.Response, registry *claudeToolSearchMCPRegistry) []claudeMCPToolCall {
-	calls, _ := extractMCPToolCallsChecked(resp, registry)
-	return calls
-}
-
-// extractMCPToolCallsChecked decodes exact argument tokens only at the execution boundary.
-func extractMCPToolCallsChecked(resp *anthropic.Response, registry *claudeToolSearchMCPRegistry) ([]claudeMCPToolCall, error) {
+// extractMCPToolCalls decodes exact argument tokens only at the execution boundary.
+func extractMCPToolCalls(resp *anthropic.Response, registry *mcpToolRegistry) ([]claudeMCPToolCall, error) {
 	if resp == nil || registry == nil || resp.StopReason == nil || *resp.StopReason != "tool_use" {
 		return nil, nil
 	}
@@ -489,10 +475,10 @@ func extractMCPToolCallsChecked(resp *anthropic.Response, registry *claudeToolSe
 // executeClaudeMCPToolCalls invokes MCP tools and returns a map of callID -> result content string.
 func executeClaudeMCPToolCalls(
 	c *gin.Context,
-	registry *claudeToolSearchMCPRegistry,
+	registry *mcpToolRegistry,
 	calls []claudeMCPToolCall,
 	executed map[string]struct{},
-	summary *mcpExecutionSummary,
+	summary *model.ToolUsageSummary,
 ) (map[string]string, error) {
 	lg := gmw.GetLogger(c)
 	results := make(map[string]string, len(calls))
@@ -555,14 +541,8 @@ func executeClaudeMCPToolCalls(
 	return results, nil
 }
 
-// buildClaudeAssistantMessage converts a Claude API response into a ClaudeMessage for the assistant turn.
-func buildClaudeAssistantMessage(resp *anthropic.Response) relaymodel.ClaudeMessage {
-	message, _ := buildClaudeAssistantMessageChecked(resp)
-	return message
-}
-
-// buildClaudeAssistantMessageChecked reconstructs lossless native content before any tool side effect.
-func buildClaudeAssistantMessageChecked(resp *anthropic.Response) (relaymodel.ClaudeMessage, error) {
+// buildClaudeAssistantMessage reconstructs lossless native content before any tool side effect.
+func buildClaudeAssistantMessage(resp *anthropic.Response) (relaymodel.ClaudeMessage, error) {
 	// Keep the historical []any map view while preserving all opaque content
 	// fields and exact numeric tokens in newly reconstructed native turns.
 	blocks := append([]anthropic.Content(nil), resp.Content...)
@@ -662,31 +642,4 @@ func writeClaudeResponse(c *gin.Context, resp *anthropic.Response, modelName str
 		}
 	}
 	return writeClaudeMessage(c, body, stream)
-}
-
-// resolveServerByIDFromCatalog looks up a server from the catalog by its ID.
-func resolveServerByIDFromCatalog(catalog *mcpToolCatalog, serverID int) *model.MCPServer {
-	if catalog == nil {
-		return nil
-	}
-	for _, server := range catalog.servers {
-		if server != nil && server.Id == serverID {
-			return server
-		}
-	}
-	return nil
-}
-
-// toolUseInputOrEmpty substitutes an empty object for a missing tool_use input.
-//
-// Parameters:
-//   - input: the block's decoded input, which may be nil.
-//
-// Return values:
-//   - any: input when present, otherwise an empty object.
-func toolUseInputOrEmpty(input any) any {
-	if input == nil {
-		return map[string]any{}
-	}
-	return input
 }

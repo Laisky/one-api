@@ -20,15 +20,6 @@ import (
 // can read and whose model is outside the high-resolution tier.
 const claudeFileImageFallbackTokens = claudevision.StandardMaxImageTokens
 
-// fastTokenEstimateThreshold names the former shortcut boundary for compatibility regressions.
-const fastTokenEstimateThreshold = 1 * 1024 * 1024
-
-// estimateClaudeMessagesPromptTokens counts the same semantic content for every serialized body size.
-// The body size does not justify a lower quote; transport limits bound accepted input separately.
-func estimateClaudeMessagesPromptTokens(ctx context.Context, request *ClaudeMessagesRequest, _ int) (int, error) {
-	return getClaudeMessagesPromptTokens(ctx, request)
-}
-
 // getClaudeMessagesPromptTokens returns a native prompt estimate or an error
 // for malformed PDF sources or unrepresentable document and prompt token sums.
 func getClaudeMessagesPromptTokens(ctx context.Context, request *ClaudeMessagesRequest) (int, error) {
@@ -278,36 +269,4 @@ func claudeImageCountingURL(block map[string]any) (*relaymodel.ImageURL, bool) {
 		imageURL.Detail = detail
 	}
 	return imageURL, imageURL.Url != ""
-}
-
-// convertClaudeToolsToOpenAI converts Claude tools to OpenAI format for token counting.
-func convertClaudeToolsToOpenAI(claudeTools []relaymodel.ClaudeTool) []relaymodel.Tool {
-	var openaiTools []relaymodel.Tool
-
-	for _, tool := range claudeTools {
-		openaiTool := relaymodel.Tool{
-			Type: "function",
-			Function: &relaymodel.Function{
-				Name:        tool.Name,
-				Description: tool.Description,
-			},
-		}
-
-		// Convert input schema
-		if tool.InputSchema != nil {
-			if schemaMap, ok := tool.InputSchema.(map[string]any); ok {
-				openaiTool.Function.Parameters = schemaMap
-			}
-		}
-
-		openaiTools = append(openaiTools, openaiTool)
-	}
-
-	return openaiTools
-}
-
-// calculateClaudeStructuredOutputCost calculates additional cost for structured output in Claude Messages API.
-func calculateClaudeStructuredOutputCost(_ *ClaudeMessagesRequest, _ int, _ float64, _ float64) int64 {
-	// No surcharge for structured outputs
-	return 0
 }

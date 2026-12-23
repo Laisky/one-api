@@ -83,21 +83,11 @@ func TestNativePromptCacheAdmissionScope(t *testing.T) {
 		require.Equal(t, promptCacheAdmission{write5m: tc.implied}, decision)
 	}
 
-	// A caller that quotes only the 5m and 1h buckets must refuse a 12-hour
-	// lifetime, which it could not fund; a complete quote funds both lifetimes.
 	cyber := &metalib.Meta{ChannelType: channeltype.OpenAI, ActualModelName: "gpt-6-cyber", StartTime: time.Now()}
 	extended := map[string]any{"input": "hi", "prompt_cache_options": map[string]any{"ttl": "12h"}}
-	_, _, err := tierAdmissionCacheWritesForDispatch(nil, cyber, "gpt-6-cyber", extended, 1_000, nil, nil)
-	require.True(t, adaptor.IsUnbillableRequestControl(err), "an unfunded 12h write must be refused: %v", err)
 	decision, err := decideTierAdmissionCacheWrites(cyber, "gpt-6-cyber", extended)
 	require.NoError(t, err)
-	require.Equal(t, promptCacheAdmission{write5m: true, write12h: true}, decision)
-	for _, prompt := range []int{272_000, 272_001} {
-		write5m, write1h, err := tierAdmissionCacheWritesForDispatch(nil, cyber, "gpt-6-cyber", map[string]any{"input": "hi"}, prompt, nil, nil)
-		require.NoError(t, err)
-		require.True(t, write5m)
-		require.False(t, write1h)
-	}
+	require.Equal(t, promptCacheAdmission{write5m: true, write12h: true}, decision, "a 12h request funds both lifetimes")
 	// Chat Completions does not sell the 12-hour lifetime.
 	chat := &metalib.Meta{ChannelType: channeltype.OpenAI, ActualModelName: "gpt-6-cyber", StartTime: time.Now(), ResponseAPIFallback: true}
 	extended["messages"] = []any{map[string]any{"role": "user", "content": "hi"}}

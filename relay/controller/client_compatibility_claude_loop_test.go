@@ -86,7 +86,7 @@ func clientCompatibilityClaudeLoop(t *testing.T, turns []string, controllerEntry
 	stored := &model.MCPServer{Name: "client-compatibility-loop", Status: model.MCPServerStatusEnabled, BaseURL: mcpServer.URL}
 	require.NoError(t, model.DB.Create(stored).Error)
 	t.Cleanup(func() { require.NoError(t, model.DB.Delete(stored).Error) })
-	registry := &claudeToolSearchMCPRegistry{candidatesByName: map[string][]mcp.ToolCandidate{}, requestHeaders: map[string]map[string]string{}, selectedIndex: map[string]int{}}
+	registry := &mcpToolRegistry{candidatesByName: map[string][]mcp.ToolCandidate{}, selectedIndex: map[string]int{}}
 	for _, name := range []string{"probe_a", "probe_b"} {
 		tool := &model.MCPTool{ServerId: stored.Id, Name: name, InputSchema: `{"type":"object","properties":{}}`}
 		require.NoError(t, model.DB.Create(tool).Error)
@@ -274,7 +274,8 @@ func TestClientCompatibilityClaudeOriginalControls(t *testing.T) {
 func TestClientCompatibilityClaudeAssistantOpaqueReconstruction(t *testing.T) {
 	var response anthropic.Response
 	require.NoError(t, json.Unmarshal([]byte(clientCompatibilityClaudeTurn(clientCompatibilityClaudeOpaque, "tool_use")), &response))
-	message := buildClaudeAssistantMessage(&response)
+	message, err := buildClaudeAssistantMessage(&response)
+	require.NoError(t, err)
 	encoded, err := json.Marshal(message.Content)
 	require.NoError(t, err)
 	require.JSONEq(t, clientCompatibilityClaudeOpaque, string(encoded))
@@ -294,7 +295,8 @@ func TestClientCompatibilityClaudeMCPExecutionPrecision(t *testing.T) {
 	var response anthropic.Response
 	require.NoError(t, json.Unmarshal([]byte(turn), &response))
 	response.Content[0].Input = map[string]any{"exact": json.Number("9007199254740995")}
-	calls := extractMCPToolCalls(&response, &claudeToolSearchMCPRegistry{candidatesByName: map[string][]mcp.ToolCandidate{"probe_a": {{}}}})
+	calls, err := extractMCPToolCalls(&response, &mcpToolRegistry{candidatesByName: map[string][]mcp.ToolCandidate{"probe_a": {{}}}})
+	require.NoError(t, err)
 	require.Len(t, calls, 1)
 	encoded, err := json.Marshal(calls[0].Input)
 	require.NoError(t, err)

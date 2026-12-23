@@ -265,7 +265,7 @@ func TestRewriteClaudeRequestBody_PreservesThinkingSignatures(t *testing.T) {
 		MaxTokens: 8192,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	// The signature must be preserved exactly byte-for-byte
@@ -288,7 +288,7 @@ func TestRewriteClaudeRequestBody_PreservesHTMLCharsInThinking(t *testing.T) {
 		MaxTokens: 1024,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	// HTML characters must NOT be escaped to \u003c, \u003e, \u0026
@@ -314,7 +314,7 @@ func TestRewriteClaudeRequestBody_PreservesExactSignatureBytes(t *testing.T) {
 		MaxTokens: 8192,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	// Signature must be preserved exactly, including +, /, = characters
@@ -331,7 +331,7 @@ func TestRewriteClaudeRequestBody_ModelRewriting(t *testing.T) {
 		MaxTokens: 1024,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	var parsed map[string]json.RawMessage
@@ -352,7 +352,7 @@ func TestRewriteClaudeRequestBody_DeletesExtraBody(t *testing.T) {
 		MaxTokens: 1024,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	assert.NotContains(t, string(result), `"extra_body"`)
@@ -370,7 +370,7 @@ func TestRewriteClaudeRequestBody_DeletesTopPWhenNil(t *testing.T) {
 		TopP:      nil, // top_p should be deleted
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	assert.NotContains(t, string(result), `"top_p"`)
@@ -388,7 +388,7 @@ func TestRewriteClaudeRequestBody_PreservesTopPWhenSet(t *testing.T) {
 		TopP:      &topP,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	assert.Contains(t, string(result), `"top_p"`)
@@ -398,13 +398,13 @@ func TestRewriteClaudeRequestBody_NilAndEmptyInputs(t *testing.T) {
 	t.Parallel()
 
 	t.Run("nil request", func(t *testing.T) {
-		result, err := rewriteClaudeRequestBody([]byte(`{}`), nil)
+		result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(`{}`), nil)
 		require.NoError(t, err)
 		assert.Equal(t, `{}`, string(result))
 	})
 
 	t.Run("empty raw body", func(t *testing.T) {
-		result, err := rewriteClaudeRequestBody(nil, &ClaudeMessagesRequest{})
+		result, _, err := rewriteAndSanitizeClaudeRequestBody(nil, &ClaudeMessagesRequest{})
 		require.NoError(t, err)
 		assert.Nil(t, result)
 	})
@@ -429,7 +429,7 @@ func TestRewriteClaudeRequestBody_PreservesMultipleSignatures(t *testing.T) {
 		MaxTokens: 8192,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	// All signatures must be preserved
@@ -451,7 +451,7 @@ func TestRewriteClaudeRequestBody_PreservesUnicodeInThinking(t *testing.T) {
 		MaxTokens: 1024,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	// Unicode text must be preserved as-is (not re-escaped)
@@ -469,7 +469,7 @@ func TestRewriteClaudeRequestBody_PreservesToolUseBlocks(t *testing.T) {
 		MaxTokens: 8192,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	assert.Contains(t, string(result), `"signature":"sigTool=="`)
@@ -488,7 +488,7 @@ func TestRewriteClaudeRequestBody_PreservesRedactedThinking(t *testing.T) {
 		MaxTokens: 1024,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	assert.Contains(t, string(result), `"type":"redacted_thinking"`)
@@ -507,7 +507,7 @@ func TestRewriteClaudeRequestBody_OutputIsValidJSON(t *testing.T) {
 		TopP:      nil,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	// Must be valid JSON
@@ -543,7 +543,7 @@ func TestRewriteClaudeRequestBody_RawMessagesPreservedBytewise(t *testing.T) {
 		MaxTokens: 1024,
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	// The messages value should be preserved exactly
@@ -655,7 +655,7 @@ func TestRewriteClaudeRequestBody_BackwardCompatibility(t *testing.T) {
 		TopP:        nil, // sanitized: should remove top_p
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	var parsed map[string]json.RawMessage
@@ -698,7 +698,7 @@ func TestRewriteClaudeRequestBody_ClaudeOpus47DeletesUnsupportedFieldsAndRewrite
 		},
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	var parsed map[string]json.RawMessage
@@ -730,7 +730,7 @@ func TestRewriteClaudeRequestBody_ClaudeSonnet5DeletesUnsupportedFieldsAndRewrit
 		},
 	}
 
-	result, err := rewriteClaudeRequestBody([]byte(rawBody), request)
+	result, _, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), request)
 	require.NoError(t, err)
 
 	var parsed map[string]json.RawMessage
@@ -798,7 +798,7 @@ func TestStripClaudeUnsignedThinkingFromAssistantHistory(t *testing.T) {
 	// blocks in messages[2] and messages[4] are dropped.
 	rawBody := `{"model":"claude-opus-4-6","messages":[{"role":"user","content":"Hello"},{"role":"assistant","content":[{"type":"thinking","thinking":"signed","signature":"sig1=="},{"type":"text","text":"Answer 1"}]},{"role":"assistant","content":[{"type":"thinking","thinking":"missing signature"},{"type":"text","text":"Answer 2"},{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"q":"x"}}]},{"role":"assistant","content":[{"type":"redacted_thinking","data":"opaque"}]},{"role":"assistant","content":[{"type":"thinking","thinking":"unsigned only"}]},{"role":"user","content":"Follow up"}]}`
 
-	sanitized, stats, err := stripClaudeUnsignedThinkingFromAssistantHistory([]byte(rawBody))
+	sanitized, stats, err := rewriteAndSanitizeClaudeRequestBody([]byte(rawBody), &ClaudeMessagesRequest{Model: "claude-opus-4-6"})
 	require.NoError(t, err)
 	require.True(t, json.Valid(sanitized))
 	assert.Equal(t, 2, stats.RemovedThinkingBlocks)
@@ -851,19 +851,7 @@ func TestRewriteAndSanitizeClaudeRequestBody_NoThinkingToStrip(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, json.Valid(result))
 
-	assert.Contains(t, string(result), `"new-model"`)
-	assert.Equal(t, 0, stats.RemovedThinkingBlocks)
-	assert.Contains(t, string(result), `"signature":"sig1=="`)
-}
-
-func TestStripClaudeUnsignedThinkingFromAssistantHistory_NoUnsignedThinking(t *testing.T) {
-	t.Parallel()
-
-	rawBody := `{"model":"claude-opus-4-6","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"signed","signature":"sig1=="},{"type":"text","text":"Answer"}]}]}`
-
-	sanitized, stats, err := stripClaudeUnsignedThinkingFromAssistantHistory([]byte(rawBody))
-	require.NoError(t, err)
-	assert.Equal(t, rawBody, string(sanitized))
+	assert.JSONEq(t, strings.Replace(rawBody, "old-model", "new-model", 1), string(result))
 	assert.Equal(t, 0, stats.RemovedThinkingBlocks)
 	assert.Equal(t, 0, stats.RemovedAssistantMessages)
 	assert.Empty(t, stats.Locations)

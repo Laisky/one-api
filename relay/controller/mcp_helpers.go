@@ -406,19 +406,19 @@ func updateMCPRequestCostEstimate(c *gin.Context, meta *metalib.Meta, usage *rel
 }
 
 // resolveMCPToolCostSnapshot returns the current total MCP tool cost for delta calculations.
-func resolveMCPToolCostSnapshot(summary *mcpExecutionSummary) int64 {
-	if summary == nil || summary.summary == nil {
+func resolveMCPToolCostSnapshot(summary *model.ToolUsageSummary) int64 {
+	if summary == nil {
 		return 0
 	}
-	return summary.summary.TotalCost
+	return summary.TotalCost
 }
 
 // applyMCPToolCostDelta applies incremental MCP tool costs to usage for billing.
-func applyMCPToolCostDelta(usage *relaymodel.Usage, previousCost int64, summary *mcpExecutionSummary) *relaymodel.Usage {
-	if summary == nil || summary.summary == nil {
+func applyMCPToolCostDelta(usage *relaymodel.Usage, previousCost int64, summary *model.ToolUsageSummary) *relaymodel.Usage {
+	if summary == nil {
 		return usage
 	}
-	costDelta := summary.summary.TotalCost - previousCost
+	costDelta := summary.TotalCost - previousCost
 	if costDelta <= 0 {
 		return usage
 	}
@@ -434,8 +434,8 @@ func applyMCPToolCostDelta(usage *relaymodel.Usage, previousCost int64, summary 
 }
 
 // recordMCPToolUsage updates tool usage summary for MCP tool calls.
-func recordMCPToolUsage(summary *mcpExecutionSummary, selected mcp.ToolCandidate, name string) {
-	if summary == nil || summary.summary == nil {
+func recordMCPToolUsage(summary *model.ToolUsageSummary, selected mcp.ToolCandidate, name string) {
+	if summary == nil {
 		return
 	}
 	qualifiedName := name
@@ -443,12 +443,12 @@ func recordMCPToolUsage(summary *mcpExecutionSummary, selected mcp.ToolCandidate
 		qualifiedName = selected.ServerLabel + "." + name
 	}
 	cost := resolveMCPToolCost(selected.Policy.Pricing)
-	summary.summary.TotalCost += cost
-	summary.summary.Counts[qualifiedName]++
+	summary.TotalCost += cost
+	summary.Counts[qualifiedName]++
 	if cost > 0 {
-		summary.summary.CostByTool[qualifiedName] += cost
+		summary.CostByTool[qualifiedName] += cost
 	}
-	summary.summary.Entries = append(summary.summary.Entries, model.ToolUsageEntry{
+	summary.Entries = append(summary.Entries, model.ToolUsageEntry{
 		Tool:     qualifiedName,
 		Source:   mcpToolSourceOneAPI,
 		ServerID: selected.ServerID,
@@ -510,13 +510,13 @@ func splitMCPToolName(name string) (string, string) {
 
 // recordMCPSummary adds completed local invocations to the request's provider
 // charges. Chat, Responses and both Messages loops share this settlement step.
-func recordMCPSummary(c *gin.Context, summary *mcpExecutionSummary) {
-	if summary == nil || summary.summary == nil {
+func recordMCPSummary(c *gin.Context, summary *model.ToolUsageSummary) {
+	if summary == nil {
 		return
 	}
 	raw, _ := c.Get(ctxkey.ToolInvocationSummary)
 	existing, _ := raw.(*model.ToolUsageSummary)
-	c.Set(ctxkey.ToolInvocationSummary, mergeToolUsageSummaries(existing, summary.summary))
+	c.Set(ctxkey.ToolInvocationSummary, mergeToolUsageSummaries(existing, summary))
 }
 
 // mergeToolUsageSummaries merges MCP summary into existing summary when available.
