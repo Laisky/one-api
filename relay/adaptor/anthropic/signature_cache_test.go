@@ -26,11 +26,6 @@ func TestThinkingSignatureCache(t *testing.T) {
 	// Test non-existent key
 	nonExistentResult := cache.Get("non_existent_key")
 	require.Nil(t, nonExistentResult, "Expected nil for non-existent key")
-
-	// Test Delete
-	cache.Delete(key)
-	deletedResult := cache.Get(key)
-	require.Nil(t, deletedResult, "Expected nil after deletion")
 }
 
 func TestSignatureCacheTTL(t *testing.T) {
@@ -120,25 +115,6 @@ func TestGetTokenIDFromRequest(t *testing.T) {
 	require.Equal(t, expected, result)
 }
 
-func TestCacheSize(t *testing.T) {
-	cache := NewThinkingSignatureCache(time.Hour)
-
-	// Initially empty
-	require.Equal(t, 0, cache.Size(), "Cache should be empty initially")
-
-	// Add some entries
-	cache.Store("key1", "sig1")
-	cache.Store("key2", "sig2")
-	cache.Store("key3", "sig3")
-
-	require.Equal(t, 3, cache.Size())
-
-	// Delete one entry
-	cache.Delete("key2")
-
-	require.Equal(t, 2, cache.Size())
-}
-
 func TestCacheCleanup(t *testing.T) {
 	// Test that cleanup removes expired entries
 	cache := NewThinkingSignatureCache(50 * time.Millisecond)
@@ -148,7 +124,7 @@ func TestCacheCleanup(t *testing.T) {
 	cache.Store("key2", "sig2")
 
 	// Verify they exist
-	require.Equal(t, 2, cache.Size(), "Expected 2 entries before expiration")
+	require.Len(t, cache.signatures, 2, "Expected 2 entries before expiration")
 
 	// Wait for expiration
 	time.Sleep(100 * time.Millisecond)
@@ -157,85 +133,5 @@ func TestCacheCleanup(t *testing.T) {
 	cache.cleanupExpired()
 
 	// Should be empty now
-	require.Equal(t, 0, cache.Size())
-}
-
-// Mock backend for testing
-type mockBackend struct {
-	data map[string]string
-	fail bool
-}
-
-func (m *mockBackend) Store(key, signature string, ttl time.Duration) error {
-	if m.fail {
-		return &mockError{}
-	}
-	if m.data == nil {
-		m.data = make(map[string]string)
-	}
-	m.data[key] = signature
-	return nil
-}
-
-func (m *mockBackend) Get(key string) (*string, error) {
-	if m.fail {
-		return nil, &mockError{}
-	}
-	if value, exists := m.data[key]; exists {
-		return &value, nil
-	}
-	return nil, nil
-}
-
-func (m *mockBackend) Delete(key string) error {
-	if m.fail {
-		return &mockError{}
-	}
-	delete(m.data, key)
-	return nil
-}
-
-type mockError struct{}
-
-func (e *mockError) Error() string {
-	return "mock error"
-}
-
-func TestCacheWithBackend(t *testing.T) {
-	cache := NewThinkingSignatureCache(time.Hour)
-	backend := &mockBackend{}
-	cache.SetBackend(backend)
-
-	// Test Store and Get with backend
-	key := "backend_test_key"
-	signature := "backend_test_signature"
-
-	cache.Store(key, signature)
-
-	// Should retrieve from backend
-	result := cache.Get(key)
-	require.NotNil(t, result, "Should retrieve signature from backend")
-	require.Equal(t, signature, *result)
-
-	// Verify it's actually in the backend
-	backendValue, exists := backend.data[key]
-	require.True(t, exists, "Signature should exist in backend")
-	require.Equal(t, signature, backendValue, "Signature should be stored in backend")
-}
-
-func TestCacheBackendFallback(t *testing.T) {
-	cache := NewThinkingSignatureCache(time.Hour)
-	backend := &mockBackend{fail: true} // Backend that always fails
-	cache.SetBackend(backend)
-
-	// Test Store fallback to in-memory
-	key := "fallback_test_key"
-	signature := "fallback_test_signature"
-
-	cache.Store(key, signature)
-
-	// Should fallback to in-memory cache
-	result := cache.Get(key)
-	require.NotNil(t, result, "Should fallback to in-memory cache when backend fails")
-	require.Equal(t, signature, *result)
+	require.Empty(t, cache.signatures)
 }

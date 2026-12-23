@@ -10,26 +10,12 @@ import (
 	"github.com/Laisky/one-api/relay/model"
 )
 
-// SignatureCacheBackend defines the interface for signature cache backends
-type SignatureCacheBackend interface {
-	Store(key, signature string, ttl time.Duration) error
-	Get(key string) (*string, error)
-	Delete(key string) error
-}
-
 // ThinkingSignatureCache manages caching of Claude thinking block signatures
 type ThinkingSignatureCache struct {
 	signatures map[string]string
 	expiry     map[string]time.Time
 	mutex      sync.RWMutex
 	ttl        time.Duration
-	backend    SignatureCacheBackend // Optional Redis backend
-}
-
-// SignatureCacheEntry represents a cached signature with metadata
-type SignatureCacheEntry struct {
-	Signature string
-	ExpiresAt time.Time
 }
 
 // NewThinkingSignatureCache creates a new signature cache with specified TTL
@@ -46,21 +32,8 @@ func NewThinkingSignatureCache(ttl time.Duration) *ThinkingSignatureCache {
 	return cache
 }
 
-// SetBackend sets the cache backend (e.g., Redis)
-func (tsc *ThinkingSignatureCache) SetBackend(backend SignatureCacheBackend) {
-	tsc.backend = backend
-}
-
 // Store stores a signature in the cache with TTL
 func (tsc *ThinkingSignatureCache) Store(key, signature string) {
-	// Try backend first if available
-	if tsc.backend != nil {
-		if err := tsc.backend.Store(key, signature, tsc.ttl); err == nil {
-			return // Successfully stored in backend
-		}
-		// Fall back to in-memory cache if backend fails
-	}
-
 	tsc.mutex.Lock()
 	defer tsc.mutex.Unlock()
 
@@ -70,14 +43,6 @@ func (tsc *ThinkingSignatureCache) Store(key, signature string) {
 
 // Get retrieves a signature from the cache
 func (tsc *ThinkingSignatureCache) Get(key string) *string {
-	// Try backend first if available
-	if tsc.backend != nil {
-		if signature, err := tsc.backend.Get(key); err == nil && signature != nil {
-			return signature
-		}
-		// Fall back to in-memory cache if backend fails or returns nil
-	}
-
 	tsc.mutex.RLock()
 	defer tsc.mutex.RUnlock()
 
@@ -91,15 +56,6 @@ func (tsc *ThinkingSignatureCache) Get(key string) *string {
 	}
 
 	return nil
-}
-
-// Delete removes a signature from the cache
-func (tsc *ThinkingSignatureCache) Delete(key string) {
-	tsc.mutex.Lock()
-	defer tsc.mutex.Unlock()
-
-	delete(tsc.signatures, key)
-	delete(tsc.expiry, key)
 }
 
 // startCleanup runs periodic cleanup of expired entries
@@ -124,14 +80,6 @@ func (tsc *ThinkingSignatureCache) cleanupExpired() {
 			delete(tsc.expiry, key)
 		}
 	}
-}
-
-// Size returns the current number of cached signatures
-func (tsc *ThinkingSignatureCache) Size() int {
-	tsc.mutex.RLock()
-	defer tsc.mutex.RUnlock()
-
-	return len(tsc.signatures)
 }
 
 // generateSignatureKey creates a unique cache key for a thinking block signature

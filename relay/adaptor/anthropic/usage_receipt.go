@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 
@@ -37,19 +38,22 @@ type httpUsageReceipt struct {
 }
 
 type httpUsageUpdate struct {
-	ServiceTier   *string `json:"service_tier"`
-	Speed         *string `json:"speed"`
-	InferenceGeo  *string `json:"inference_geo"`
-	Input         *int    `json:"input_tokens"`
-	Output        *int    `json:"output_tokens"`
-	Cached        *int    `json:"cache_read_input_tokens"`
-	Creation      *int    `json:"cache_creation_input_tokens"`
-	CacheCreation *struct {
-		Write5m *int `json:"ephemeral_5m_input_tokens"`
-		Write1h *int `json:"ephemeral_1h_input_tokens"`
-	} `json:"cache_creation"`
-	ServerToolUse json.RawMessage `json:"server_tool_use"`
-	Iterations    json.RawMessage `json:"iterations"`
+	ServiceTier   *string              `json:"service_tier"`
+	Speed         *string              `json:"speed"`
+	InferenceGeo  *string              `json:"inference_geo"`
+	Input         *int                 `json:"input_tokens"`
+	Output        *int                 `json:"output_tokens"`
+	Cached        *int                 `json:"cache_read_input_tokens"`
+	Creation      *int                 `json:"cache_creation_input_tokens"`
+	CacheCreation *cacheCreationUpdate `json:"cache_creation"`
+	ServerToolUse json.RawMessage      `json:"server_tool_use"`
+	Iterations    json.RawMessage      `json:"iterations"`
+}
+
+// cacheCreationUpdate splits the cache writes by lifetime.
+type cacheCreationUpdate struct {
+	Write5m *int `json:"ephemeral_5m_input_tokens"`
+	Write1h *int `json:"ephemeral_1h_input_tokens"`
 }
 
 // apply validates and atomically merges an upstream cumulative usage object.
@@ -170,29 +174,26 @@ func (r *httpUsageReceipt) applyCounters(update httpUsageUpdate) error {
 		values = append(values, next.creation)
 	}
 	for _, v := range values {
-		if v == nil {
-			continue
-		}
-		if *v > math.MaxInt-sum {
+		if count(v) > math.MaxInt-sum {
 			return errors.New("Claude usage token total overflows")
 		}
-		sum += *v
+		sum += count(v)
 	}
-	if next.creation != nil && (next.write5m != nil || next.write1h != nil) {
-		split := 0
-		if next.write5m != nil {
-			split += *next.write5m
-		}
-		if next.write1h != nil {
-			split += *next.write1h
-		}
-		if split != *next.creation {
-			return errors.New("Claude cache creation total contradicts its TTL split")
-		}
+	if next.creation != nil && (next.write5m != nil || next.write1h != nil) &&
+		count(next.write5m)+count(next.write1h) != *next.creation {
+		return errors.New("Claude cache creation total contradicts its TTL split")
 	}
 	next.tools = next.tools.withReceipts(toolCounters)
 	*r = next
 	return nil
+}
+
+// count returns the value of a counter, 0 for one that was not reported.
+func count(counter *int) int {
+	if counter == nil {
+		return 0
+	}
+	return *counter
 }
 
 // complete reports whether the provider stated both input and output tokens.
@@ -206,29 +207,13 @@ func (r *httpUsageReceipt) snapshot() *model.Usage {
 	}
 	// Messages input_tokens never counts cache reads or writes, whatever the
 	// model is called (Claude, or another model served over Messages).
-	usage := &model.Usage{ServiceTier: r.serviceTier, Speed: r.speed, InferenceGeo: r.geo, PromptCache: model.PromptCacheExcluded}
-	if len(r.settlement) > 0 {
-		usage.SettlementReceipts = append([]model.UsageReceipt(nil), r.settlement...)
+	tokens := r.tokenReceipt(false)
+	usage := &model.Usage{ServiceTier: r.serviceTier, Speed: r.speed, InferenceGeo: r.geo, PromptCache: model.PromptCacheExcluded,
+		PromptTokens: tokens.PromptTokens, CompletionTokens: tokens.CompletionTokens, TotalTokens: tokens.PromptTokens + tokens.CompletionTokens,
+		CacheWrite5mTokens: tokens.CacheWrite5mTokens, CacheWrite1hTokens: tokens.CacheWrite1hTokens,
+		SettlementReceipts: slices.Clone(r.settlement)}
+	if tokens.CachedTokens > 0 {
+		usage.PromptTokensDetails = &model.UsagePromptTokensDetails{CachedTokens: tokens.CachedTokens}
 	}
-	if r.input != nil {
-		usage.PromptTokens = *r.input
-	}
-	if r.output != nil {
-		usage.CompletionTokens = *r.output
-	}
-	if r.cached != nil && *r.cached > 0 {
-		usage.PromptTokensDetails = &model.UsagePromptTokensDetails{CachedTokens: *r.cached}
-	}
-	if r.write5m != nil || r.write1h != nil {
-		if r.write5m != nil {
-			usage.CacheWrite5mTokens = *r.write5m
-		}
-		if r.write1h != nil {
-			usage.CacheWrite1hTokens = *r.write1h
-		}
-	} else if r.creation != nil {
-		usage.CacheWrite5mTokens = *r.creation
-	}
-	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	return usage
 }

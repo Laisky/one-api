@@ -145,20 +145,14 @@ func compactedModel(following []httpUsageIteration, answer string) string {
 // speed or location. Parameters: longWrites prices cache writes whose lifetime
 // the provider left out as one-hour writes instead of the five-minute default.
 func (r *httpUsageReceipt) tokenReceipt(longWrites bool) model.UsageReceipt {
-	value := func(count *int) int {
-		if count == nil {
-			return 0
-		}
-		return *count
-	}
-	part := model.UsageReceipt{PromptTokens: value(r.input), CompletionTokens: value(r.output), CachedTokens: value(r.cached),
-		CacheWrite5mTokens: value(r.write5m), CacheWrite1hTokens: value(r.write1h)}
-	if r.write5m == nil && r.write1h == nil {
-		if longWrites {
-			part.CacheWrite1hTokens = value(r.creation)
-		} else {
-			part.CacheWrite5mTokens = value(r.creation)
-		}
+	part := model.UsageReceipt{PromptTokens: count(r.input), CompletionTokens: count(r.output), CachedTokens: count(r.cached),
+		CacheWrite5mTokens: count(r.write5m), CacheWrite1hTokens: count(r.write1h)}
+	switch {
+	case r.write5m != nil || r.write1h != nil:
+	case longWrites:
+		part.CacheWrite1hTokens = count(r.creation)
+	default:
+		part.CacheWrite5mTokens = count(r.creation)
 	}
 	return part
 }

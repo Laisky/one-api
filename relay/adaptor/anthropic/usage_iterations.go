@@ -112,10 +112,7 @@ func addHTTPUsageIterationCounter(target **int, value *int) error {
 	if value == nil {
 		return nil
 	}
-	previous := 0
-	if *target != nil {
-		previous = **target
-	}
+	previous := count(*target)
 	if *value < 0 || *value > math.MaxInt-previous {
 		return errors.New("Claude usage iteration total overflows")
 	}
@@ -189,64 +186,40 @@ func latestHTTPUsageIterationBaseline(previous []httpUsageIteration, ordinary ht
 func applyHTTPUsageIterationComponent(ordinary *httpUsageReceipt, states []httpUsageIteration, root httpUsageUpdate) error {
 	answer := fallbackAnswerModel(states)
 	var included []httpUsageReceipt
-	var present httpUsageUpdate
-	var splits struct{ write5m, write1h bool }
+	// input to write1h report which counters the indexed components state.
+	var input, output, cached, creation, write5m, write1h bool
 	for _, state := range states {
 		if !state.inRootCounters(answer) {
 			continue
 		}
 		included = append(included, state.receipt)
-		for _, field := range [][2]**int{{&present.Input, &state.updated.Input}, {&present.Output, &state.updated.Output},
-			{&present.Cached, &state.updated.Cached}, {&present.Creation, &state.updated.Creation}} {
-			if *field[1] != nil {
-				*field[0] = *field[1]
-			}
-		}
-		if split := state.updated.CacheCreation; split != nil {
-			splits.write5m = splits.write5m || split.Write5m != nil
-			splits.write1h = splits.write1h || split.Write1h != nil
+		updated := state.updated
+		input, output = input || updated.Input != nil, output || updated.Output != nil
+		cached, creation = cached || updated.Cached != nil, creation || updated.Creation != nil
+		if split := updated.CacheCreation; split != nil {
+			write5m, write1h = write5m || split.Write5m != nil, write1h || split.Write1h != nil
 		}
 	}
 	total, err := sumHTTPUsageReceipts(included)
 	if err != nil {
 		return err
 	}
-	// exceeds reports a root counter of this snapshot above its indexed sum.
-	exceeds := func(reported, sum *int) bool {
-		return reported != nil && *reported > 0 && (sum == nil || *reported > *sum)
-	}
-	update := httpUsageUpdate{}
-	if present.Input != nil && !exceeds(root.Input, total.input) {
-		update.Input = total.input
-	}
-	if present.Output != nil && !exceeds(root.Output, total.output) {
-		update.Output = total.output
-	}
-	if present.Cached != nil && !exceeds(root.Cached, total.cached) {
-		update.Cached = total.cached
-	}
-	creation := 0
-	for _, write := range []*int{total.write5m, total.write1h} {
-		if write != nil {
-			creation += *write
+	// overlay returns a sum that the components state, nil for one below the root counter.
+	overlay := func(stated bool, sum, reported *int) *int {
+		if !stated || count(reported) > count(sum) {
+			return nil
 		}
+		return sum
 	}
-	if !exceeds(root.Creation, &creation) {
-		if present.Creation != nil {
-			update.Creation = &creation
-		}
-		if splits.write5m || splits.write1h {
-			update.CacheCreation = &struct {
-				Write5m *int `json:"ephemeral_5m_input_tokens"`
-				Write1h *int `json:"ephemeral_1h_input_tokens"`
-			}{}
-			if splits.write5m {
-				update.CacheCreation.Write5m = total.write5m
-			}
-			if splits.write1h {
-				update.CacheCreation.Write1h = total.write1h
-			}
-		}
+	writes := count(total.write5m) + count(total.write1h)
+	update := httpUsageUpdate{
+		Input:    overlay(input, total.input, root.Input),
+		Output:   overlay(output, total.output, root.Output),
+		Cached:   overlay(cached, total.cached, root.Cached),
+		Creation: overlay(creation, &writes, root.Creation),
+	}
+	if (write5m || write1h) && count(root.Creation) <= writes {
+		update.CacheCreation = &cacheCreationUpdate{Write5m: overlay(write5m, total.write5m, nil), Write1h: overlay(write1h, total.write1h, nil)}
 	}
 	next := *ordinary
 	// A new explicit TTL split replaces the older aggregate baseline. Omitted
