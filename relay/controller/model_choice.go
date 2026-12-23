@@ -19,6 +19,7 @@ import (
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
+	quotautil "github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
 
@@ -91,8 +92,8 @@ func planModelChoice(c *gin.Context, meta *metalib.Meta) *relaymodel.ErrorWithSt
 // forwardsModelChoice reports whether the attempt sends the caller's choice of models to
 // the provider: its request has the Chat, Responses or Messages format. OpenAI and Azure
 // receive it only from a Chat caller in their Chat format, whose unknown fields they
-// judge themselves; every conversion for those two leaves out what they do not define. Parameters:
-// c is the request and meta identifies the attempt.
+// judge themselves; every conversion for those two leaves out what they do not define.
+// Parameters: c is the request and meta identifies the attempt.
 func forwardsModelChoice(c *gin.Context, meta *metalib.Meta) bool {
 	switch meta.APIType {
 	case apitype.Anthropic:
@@ -119,31 +120,24 @@ func forwardsModelChoice(c *gin.Context, meta *metalib.Meta) bool {
 	}
 }
 
+// modelChooser admits the models that one request lets the provider choose from.
+type modelChooser struct {
+	c      *gin.Context
+	meta   *metalib.Meta
+	prices quotautil.ComputeInput
+	// reported reports that the provider states what each answer cost.
+	reported bool
+	named    int
+	choice   *metalib.ModelChoice
+}
+
 // admitModelChoice reads and checks every field that lets the provider choose. Parameters:
 // c and meta identify the attempt and root is the caller's request. Returns: the choice,
 // nil when the request states none, or the refusal.
 func admitModelChoice(c *gin.Context, meta *metalib.Meta, root map[string]json.RawMessage) (*metalib.ModelChoice, error) {
-	reported := adaptor.BillsAtLeastReportedCost(resolvePricingAdaptor(meta))
 	prices := channelModelPrices(c, meta)
-	choice := &metalib.ModelChoice{Fields: map[string]json.RawMessage{}}
-	named := 0
-	admit := func(field, model string) (string, error) {
-		if named++; named > maxChosenModels {
-			return "", errors.Errorf("%s: a request can name at most %d other models", field, maxChosenModels)
-		}
-		if allowed := c.GetString(ctxkey.AvailableModels); allowed != "" && !slices.Contains(strings.Split(allowed, ","), model) {
-			return "", errors.Errorf("%s: this token has no access to model %q", field, model)
-		}
-		mapped := metalib.GetMappedModelName(model, meta.ModelMapping)
-		switch priced := prices.HasModelPrice(mapped); {
-		case mapped == meta.ActualModelName || slices.Contains(choice.Priced, mapped):
-		case priced:
-			choice.Priced = append(choice.Priced, mapped)
-		case !reported:
-			return "", errors.Errorf("%s: model %q has no price on this channel, so its answers cannot be billed; remove it or set its price in the channel's model_configs", field, model)
-		}
-		return mapped, nil
-	}
+	chooser := modelChooser{c: c, meta: meta, prices: prices, reported: adaptor.BillsAtLeastReportedCost(prices.PricingAdaptor),
+		choice: &metalib.ModelChoice{Fields: map[string]json.RawMessage{}}}
 	for _, field := range modelChoiceFields {
 		key := field.path[0]
 		for spelling := range root {
@@ -155,34 +149,60 @@ func admitModelChoice(c *gin.Context, meta *metalib.Meta, root map[string]json.R
 		if !stated || bytes.Equal(bytes.TrimSpace(sent), []byte("null")) {
 			continue
 		}
-		switch {
-		case field.harmless:
-			choice.Fields[key] = sent
-		case field.opaque && !reported:
-			return nil, errors.Errorf("%s is not supported on this channel: it does not state which models can answer, and the provider does not report what an answer costs", field.name())
-		case field.opaque && meta.ForcedSystemPrompt != "":
-			return nil, errors.Errorf("%s is not supported on this channel: it could replace the system prompt that the operator set", field.name())
-		case field.opaque:
-			choice.Fields[key] = sent
-		case key == "fallbacks" && meta.APIType == apitype.Anthropic && bytes.Equal(bytes.TrimSpace(sent), []byte(`"`+providerDefaultFallbacks+`"`)):
-			choice.Fields[key] = sent
-		default:
-			mapped, err := mapChosenModels(sent, field.path[1:], func(model string) (string, error) { return admit(field.name(), model) })
-			if errors.Is(err, errNotModelList) {
-				return nil, errors.Wrap(err, field.name())
-			}
-			if err != nil {
-				return nil, err
-			}
-			if mapped != nil {
-				choice.Fields[key] = mapped
-			}
+		admitted, err := chooser.field(field, sent)
+		if err != nil {
+			return nil, err
+		}
+		if admitted != nil {
+			chooser.choice.Fields[key] = admitted
 		}
 	}
-	if len(choice.Fields) == 0 {
+	if len(chooser.choice.Fields) == 0 {
 		return nil, nil
 	}
-	return choice, nil
+	return chooser.choice, nil
+}
+
+// field admits one stated field. Parameters: field describes it and sent is its value.
+// Returns: the value for the provider, nil when it states no models, or the refusal.
+func (m *modelChooser) field(field modelChoiceField, sent json.RawMessage) (json.RawMessage, error) {
+	switch {
+	case field.harmless:
+		return sent, nil
+	case field.opaque && !m.reported:
+		return nil, errors.Errorf("%s is not supported on this channel: it does not state which models can answer, and the provider does not report what an answer costs", field.name())
+	case field.opaque && m.meta.ForcedSystemPrompt != "":
+		return nil, errors.Errorf("%s is not supported on this channel: it could replace the system prompt that the operator set", field.name())
+	case field.opaque:
+		return sent, nil
+	case field.path[0] == "fallbacks" && m.meta.APIType == apitype.Anthropic && bytes.Equal(bytes.TrimSpace(sent), []byte(`"`+providerDefaultFallbacks+`"`)):
+		return sent, nil
+	}
+	mapped, err := mapChosenModels(sent, field.path[1:], func(model string) (string, error) { return m.admit(field.name(), model) })
+	if errors.Is(err, errNotModelList) {
+		return nil, errors.Wrap(err, field.name())
+	}
+	return mapped, err
+}
+
+// admit checks one named model. Parameters: field is the name of its field and model the
+// client's model name. Returns: the provider's name of the model, or the refusal.
+func (m *modelChooser) admit(field, model string) (string, error) {
+	if m.named++; m.named > maxChosenModels {
+		return "", errors.Errorf("%s: a request can name at most %d other models", field, maxChosenModels)
+	}
+	if allowed := m.c.GetString(ctxkey.AvailableModels); allowed != "" && !slices.Contains(strings.Split(allowed, ","), model) {
+		return "", errors.Errorf("%s: this token has no access to model %q", field, model)
+	}
+	mapped := metalib.GetMappedModelName(model, m.meta.ModelMapping)
+	switch {
+	case mapped == m.meta.ActualModelName || slices.Contains(m.choice.Priced, mapped):
+	case m.prices.HasModelPrice(mapped):
+		m.choice.Priced = append(m.choice.Priced, mapped)
+	case !m.reported:
+		return "", errors.Errorf("%s: model %q has no price on this channel, so its answers cannot be billed; remove it or set its price in the channel's model_configs", field, model)
+	}
+	return mapped, nil
 }
 
 // refuseWSModelChoice refuses a WebSocket turn that lets the provider choose the model:

@@ -23,8 +23,9 @@ const responseSettlementKey = "billing_response_settlement_started"
 const servedModelMetadataKey = "served_model"
 
 // BillingAllowsRetry reports whether another upstream attempt can be made
-// without replaying committed output or a response submitted for settlement. It does not certify that settlement has committed. A
-// caller whose Responses WebSocket is connected but not served has received nothing.
+// without replaying committed output or a response submitted for settlement. It does not
+// certify that settlement has committed. A caller whose Responses WebSocket is connected
+// but not served has received nothing.
 func BillingAllowsRetry(c *gin.Context) bool {
 	return c != nil && (c.Writer == nil || !c.Writer.Written() || openai.HeldResponseWSClient(c) != nil) &&
 		!c.GetBool(responseSettlementKey)
@@ -46,20 +47,22 @@ func hasBillableUsage(usage *relaymodel.Usage) bool {
 	if usage == nil {
 		return false
 	}
-	if usage.PromptTokens > 0 || usage.CompletionTokens > 0 || usage.ToolsCost > 0 ||
-		usage.CacheWrite5mTokens > 0 || usage.CacheWrite1hTokens > 0 || usage.CacheWrite12hTokens > 0 || usage.CacheWriteTokens > 0 || usage.PromptAudioSeconds > 0 || usage.Realtime != nil {
+	if usage.Realtime != nil || usage.ToolsCost > 0 || usage.PromptAudioSeconds > 0 {
 		return true
 	}
+	tokens := max(usage.PromptTokens, usage.CompletionTokens,
+		usage.CacheWrite5mTokens, usage.CacheWrite1hTokens, usage.CacheWrite12hTokens, usage.CacheWriteTokens)
 	if d := usage.PromptTokensDetails; d != nil {
-		if d.CachedTokens > 0 || d.AudioTokens > 0 || d.TextTokens > 0 || d.ImageTokens > 0 ||
-			d.VideoTokens > 0 || d.DocumentTokens > 0 || d.ImageCount > 0 || d.AudioSeconds > 0 || d.VideoFrames > 0 || d.DocumentPages > 0 {
+		if d.AudioSeconds > 0 {
 			return true
 		}
+		tokens = max(tokens, d.CachedTokens, d.AudioTokens, d.TextTokens, d.ImageTokens, d.VideoTokens, d.DocumentTokens,
+			d.ImageCount, d.VideoFrames, d.DocumentPages)
 	}
 	if d := usage.CompletionTokensDetails; d != nil {
-		return d.AudioTokens > 0 || d.TextTokens > 0 || d.ReasoningTokens > 0
+		tokens = max(tokens, d.AudioTokens, d.TextTokens, d.ReasoningTokens)
 	}
-	return false
+	return tokens > 0
 }
 
 // unpricedUsageEstimateReason marks a settlement that retained its reservation
@@ -74,9 +77,7 @@ func retainUnpricedUsage(ctx context.Context, usage *relaymodel.Usage, result qu
 	if usage == nil || !result.UnpricedUsage {
 		return false
 	}
-	if usage.BillingEstimateReason == "" {
-		usage.BillingEstimateReason = unpricedUsageEstimateReason
-	}
+	usage.BillingEstimateReason = cmp.Or(usage.BillingEstimateReason, unpricedUsageEstimateReason)
 	gmw.GetLogger(ctx).Warn("settlement could not price the receipt; retaining the reservation",
 		zap.Int64("priced_quota", result.TotalQuota),
 		zap.Strings("billing_issues", result.BillingIssues))
