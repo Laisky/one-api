@@ -98,21 +98,25 @@ func (a *googleAnswer) claudeContent(blocks []model.ClaudeContent, streamed bool
 // claudeSearches returns the call and the result of every query. Google does not tell which
 // query found a page, so the last result lists them all. It takes no parameters.
 func (a *googleAnswer) claudeSearches() []model.ClaudeContent {
+	pages := []claudeSource{}
+	for _, grounding := range a.grounding {
+		for _, chunk := range grounding.Chunks {
+			known := chunk.Web == nil || slices.ContainsFunc(pages, func(page claudeSource) bool { return page.URL == chunk.Web.URI })
+			if !known && chunk.Web.URI != "" {
+				pages = append(pages, claudeSource{Type: "web_search_result", URL: chunk.Web.URI, Title: chunk.Web.Title, Encrypted: new(string)})
+			}
+		}
+	}
 	var blocks []model.ClaudeContent
 	calls := a.searches(0)
 	for i, call := range calls {
-		sources := []claudeSource{}
-		for _, grounding := range a.grounding {
-			for _, chunk := range grounding.Chunks {
-				known := chunk.Web == nil || slices.ContainsFunc(sources, func(source claudeSource) bool { return source.URL == chunk.Web.URI })
-				if i == len(calls)-1 && !known && chunk.Web.URI != "" {
-					sources = append(sources, claudeSource{Type: "web_search_result", URL: chunk.Web.URI, Title: chunk.Web.Title, Encrypted: new(string)})
-				}
-			}
+		found := []claudeSource{}
+		if i == len(calls)-1 {
+			found = pages
 		}
 		blocks = append(blocks,
 			model.ClaudeContent{Type: "server_tool_use", ID: claudeServerToolID(call.ID), Name: "web_search", Input: claudeJSON(map[string]string{"query": call.Query})},
-			model.ClaudeContent{Type: "web_search_tool_result", ToolUseID: claudeServerToolID(call.ID), Content: claudeJSON(sources)})
+			model.ClaudeContent{Type: "web_search_tool_result", ToolUseID: claudeServerToolID(call.ID), Content: claudeJSON(found)})
 	}
 	return blocks
 }

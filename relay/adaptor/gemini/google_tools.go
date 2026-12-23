@@ -78,12 +78,9 @@ func DeclaredGoogleTools(request *model.GeneralOpenAIRequest, modelName string, 
 	functions := len(request.Functions) > 0
 	searches := false
 	add := func(name, spelling string) {
-		for _, known := range tools {
-			if known.Name == name {
-				return
-			}
+		if !slices.ContainsFunc(tools, func(known GoogleTool) bool { return known.Name == name }) {
+			tools = append(tools, GoogleTool{Name: name, Spelling: strings.TrimSpace(spelling)})
 		}
-		tools = append(tools, GoogleTool{Name: name, Spelling: strings.TrimSpace(spelling)})
 	}
 	for _, tool := range request.Tools {
 		if tool.Function != nil {
