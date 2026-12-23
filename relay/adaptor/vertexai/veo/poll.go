@@ -19,6 +19,7 @@ import (
 	"github.com/Laisky/one-api/common/client"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/vertexai/internal/googleerror"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -33,6 +34,10 @@ const (
 	// failures (transport errors, 429, 5xx) end polling. The accepted job keeps
 	// running upstream, so one blip must not abandon it.
 	maxConsecutivePollFailures = 3
+	// maxPollBodyBytes bounds a fetchPredictOperation response. A completed
+	// operation inlines base64 video bytes when the request set no storageUri,
+	// so it is far larger than an ordinary JSON envelope.
+	maxPollBodyBytes = 256 << 20
 )
 
 // operationIDPattern accepts only opaque operation IDs, so the client-visible
@@ -164,7 +169,7 @@ func (p *operationPoller) poll(ctx context.Context) pollOutcome {
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		body, tooLarge, readErr := readBoundedBody(resp.Body, maxErrorBodyBytes)
+		body, tooLarge, readErr := googleerror.ReadBody(resp.Body, googleerror.MaxBodyBytes)
 		if readErr != nil {
 			// The provider status is authoritative; an unreadable error body
 			// only degrades the message to the generic status text.
@@ -174,14 +179,14 @@ func (p *operationPoller) poll(ctx context.Context) pollOutcome {
 		if tooLarge {
 			body = nil
 		}
-		message := p.acceptedPrefix() + upstreamErrorMessage(body, resp.StatusCode)
+		message := p.acceptedPrefix() + googleerror.Message(body, resp.StatusCode)
 		return pollOutcome{
 			transient: isTransientStatus(resp.StatusCode),
 			err:       openai.UpstreamErrorWrapper(errors.New(message), "poll_request_failed_status", resp.StatusCode),
 		}
 	}
 
-	body, tooLarge, err := readBoundedBody(resp.Body, maxPollBodyBytes)
+	body, tooLarge, err := googleerror.ReadBody(resp.Body, maxPollBodyBytes)
 	if err != nil {
 		return pollOutcome{transient: true, err: openai.ErrorWrapper(
 			errors.Wrap(err, p.acceptedPrefix()+"read_poll_response_failed"), "read_poll_response_failed", http.StatusBadGateway)}
@@ -297,7 +302,7 @@ func operationFailure(ref string, opErr *OperationError) *model.ErrorWithStatusC
 	if ref != "" {
 		label += " " + ref
 	}
-	detail := sanitizeProviderMessage(opErr.Message)
+	detail := googleerror.SanitizeMessage(opErr.Message)
 	if detail == "" {
 		detail = fmt.Sprintf("upstream reported operation error code %d", opErr.Code)
 	}

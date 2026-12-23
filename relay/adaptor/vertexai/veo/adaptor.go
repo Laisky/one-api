@@ -10,10 +10,15 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/adaptor/vertexai/internal/googleerror"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/model"
 )
+
+// maxCreateBodyBytes bounds the predictLongRunning response, which only names the
+// long-running operation.
+const maxCreateBodyBytes = 1 << 20
 
 var (
 	veoTextImageInputs = []string{"text", "image"}
@@ -279,12 +284,12 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 // returns the usage and the relay error, if any.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, wrapErr *model.ErrorWithStatusCode) {
 	accepted := resp.StatusCode == http.StatusOK
-	limit := int64(maxErrorBodyBytes)
+	limit := int64(googleerror.MaxBodyBytes)
 	if accepted {
 		limit = maxCreateBodyBytes
 		usage = acceptedVideoUsage(c)
 	}
-	respBody, tooLarge, err := readBoundedBody(resp.Body, limit)
+	respBody, tooLarge, err := googleerror.ReadBody(resp.Body, limit)
 	if err != nil {
 		return usage, openai.ErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
 	}
@@ -296,7 +301,7 @@ func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Met
 		if tooLarge {
 			respBody = nil
 		}
-		return nil, openai.UpstreamErrorWrapper(errors.New(upstreamErrorMessage(respBody, resp.StatusCode)), "veo_api_error", resp.StatusCode)
+		return nil, openai.UpstreamErrorWrapper(errors.New(googleerror.Message(respBody, resp.StatusCode)), "veo_api_error", resp.StatusCode)
 	}
 	if tooLarge {
 		return usage, openai.ErrorWrapper(errors.Errorf("veo create response exceeds %d bytes", maxCreateBodyBytes), "unmarshal_poll_response_failed", http.StatusInternalServerError)

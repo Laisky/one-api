@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Laisky/one-api/relay/adaptor/vertexai/internal/googleerror"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/relaymode"
 )
@@ -98,7 +99,7 @@ func TestReadImagenResponse_SuccessBodyIsBounded(t *testing.T) {
 }
 
 // TestReadImagenResponse_ErrorBodyIsBoundedToOneMiB verifies an error body
-// is read only up to maxErrorBodyBytes and yields no body for parsing.
+// is read only up to googleerror.MaxBodyBytes and yields no body for parsing.
 func TestReadImagenResponse_ErrorBodyIsBoundedToOneMiB(t *testing.T) {
 	t.Parallel()
 	source := &countingReader{Reader: io.LimitReader(zeroReader{}, 8<<20)}
@@ -107,7 +108,7 @@ func TestReadImagenResponse_ErrorBodyIsBoundedToOneMiB(t *testing.T) {
 	data, got := readImagenResponse(newImagenTestContext(t), resp)
 	require.Nil(t, got)
 	require.Nil(t, data)
-	require.LessOrEqual(t, source.read.Load(), int64(maxErrorBodyBytes+1))
+	require.LessOrEqual(t, source.read.Load(), int64(googleerror.MaxBodyBytes+1))
 }
 
 // zeroReader yields an endless stream of zero bytes.
@@ -130,13 +131,4 @@ func (r *countingReader) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
 	r.read.Add(int64(n))
 	return n, err
-}
-
-// TestSanitizeProviderMessage verifies invalid UTF-8 is rejected and long
-// messages are bounded on a rune boundary.
-func TestSanitizeProviderMessage(t *testing.T) {
-	t.Parallel()
-	require.Empty(t, sanitizeProviderMessage("bad \xff utf8"))
-	bounded := sanitizeProviderMessage(strings.Repeat("é", providerMessageLimit))
-	require.Equal(t, strings.Repeat("é", providerMessageLimit/2), bounded)
 }
