@@ -240,7 +240,7 @@ func (s *Stream) merge(c *gin.Context, raw []byte, usage json.RawMessage) error 
 	if event.Delta.StopReason != nil && *event.Delta.StopReason != "" {
 		s.finished = true
 		if !s.native {
-			s.terminal, _ = StreamResponseClaude2OpenAI(c, &event)
+			s.terminal = streamChunk(c, &event)
 		}
 	}
 	return nil
@@ -261,61 +261,73 @@ func (s *Stream) stop(raw []byte) error {
 	return nil
 }
 
-// track checks a content event against the open blocks. It reads only the members it
-// needs, so that unknown blocks of a native stream pass. Parameters: kind is the event type
+// contentEvent holds the members of a content event that the stream itself reads, so that
+// unknown blocks of a native stream pass.
+type contentEvent struct {
+	Index *int `json:"index"`
+	Block *struct {
+		Type      string          `json:"type"`
+		Name      string          `json:"name"`
+		Citations json.RawMessage `json:"citations"`
+	} `json:"content_block"`
+	Delta *struct {
+		Type        string          `json:"type"`
+		PartialJSON string          `json:"partial_json"`
+		Citation    json.RawMessage `json:"citation"`
+	} `json:"delta"`
+}
+
+// track checks a content event against the open blocks. Parameters: kind is the event type
 // and raw the event. Returns: the block, or a protocol error.
 func (s *Stream) track(kind string, raw []byte) (*contentBlock, error) {
 	if !s.started {
 		return nil, errors.New("Claude content precedes message_start")
 	}
-	var event struct {
-		Index *int `json:"index"`
-		Block *struct {
-			Type      string          `json:"type"`
-			Name      string          `json:"name"`
-			Citations json.RawMessage `json:"citations"`
-		} `json:"content_block"`
-		Delta *struct {
-			Type        string          `json:"type"`
-			PartialJSON string          `json:"partial_json"`
-			Citation    json.RawMessage `json:"citation"`
-		} `json:"delta"`
-	}
+	var event contentEvent
 	if err := decodeClaudeJSON(raw, &event); err != nil {
 		return nil, err
 	}
 	if event.Index == nil || *event.Index < 0 {
 		return nil, errors.New("invalid Claude content index")
 	}
+	if kind == "content_block_start" {
+		return s.open(&event)
+	}
 	block := s.blocks[*event.Index]
-	switch kind {
-	case "content_block_start":
-		if block != nil || event.Block == nil || event.Block.Type == "" {
-			return nil, errors.New("invalid Claude content_block_start")
-		}
-		block = &contentBlock{index: *event.Index, kind: event.Block.Type, toolIndex: s.tools}
-		if block.kind == "tool_use" {
-			s.tools++
-		}
-		s.receipt.tools.observeBlock(event.Block.Type, event.Block.Name)
-		block.text.citations = claudeCitationList(event.Block.Citations)
-		s.blocks[block.index] = block
-	case "content_block_delta":
-		if block == nil || block.closed || event.Delta == nil {
-			return nil, errors.New("Claude delta has no open content block")
-		}
-		if event.Delta.Type == "input_json_delta" && event.Delta.PartialJSON != "" {
-			block.arguments = true
-		}
-		if citation, ok := claudeURLCitation(event.Delta.Citation); ok && event.Delta.Type == "citations_delta" {
-			block.text.citations = append(block.text.citations, citation)
-		}
-	case "content_block_stop":
+	if kind == "content_block_stop" {
 		if block == nil || block.closed {
 			return nil, errors.New("Claude content stop has no open block")
 		}
 		block.closed = true
+		return block, nil
 	}
+	if block == nil || block.closed || event.Delta == nil {
+		return nil, errors.New("Claude delta has no open content block")
+	}
+	switch event.Delta.Type {
+	case "input_json_delta":
+		block.arguments = block.arguments || event.Delta.PartialJSON != ""
+	case "citations_delta":
+		if citation, ok := claudeURLCitation(event.Delta.Citation); ok {
+			block.text.citations = append(block.text.citations, citation)
+		}
+	}
+	return block, nil
+}
+
+// open registers a started block and counts its tools. Parameters: event is the checked
+// content_block_start. Returns: the block, or a protocol error.
+func (s *Stream) open(event *contentEvent) (*contentBlock, error) {
+	if s.blocks[*event.Index] != nil || event.Block == nil || event.Block.Type == "" {
+		return nil, errors.New("invalid Claude content_block_start")
+	}
+	block := &contentBlock{index: *event.Index, kind: event.Block.Type, toolIndex: s.tools}
+	block.text.citations = claudeCitationList(event.Block.Citations)
+	if block.kind == "tool_use" {
+		s.tools++
+	}
+	s.receipt.tools.observeBlock(event.Block.Type, event.Block.Name)
+	s.blocks[block.index] = block
 	return block, nil
 }
 
@@ -329,13 +341,7 @@ func (s *Stream) convert(c *gin.Context, kind string, raw []byte, block *content
 		return s.consumeServerBlock(c, kind, raw, block)
 	}
 	if kind == "content_block_stop" {
-		if completed := s.thinking.Complete(block.index); completed != nil {
-			return s.writeChat(c, chatChunk(model.Message{Role: "assistant", ClaudeThinkingBlocks: []model.ClaudeThinkingBlock{*completed}}))
-		}
-		if block.kind == "tool_use" && !block.arguments {
-			return s.writeChat(c, chatChunk(model.Message{ToolCalls: []model.Tool{{Index: &block.toolIndex, Function: &model.Function{Arguments: "{}"}}}}))
-		}
-		return s.writeCitations(c, block)
+		return s.closeBlock(c, block)
 	}
 	var event StreamResponse
 	if err := decodeClaudeJSON(raw, &event); err != nil {
@@ -345,13 +351,13 @@ func (s *Stream) convert(c *gin.Context, kind string, raw []byte, block *content
 		return nil // a citation carries no text; it is written when its block ends
 	}
 	s.thinking.Observe(block.index, &event)
-	chunk, _ := StreamResponseClaude2OpenAI(c, &event)
+	chunk := streamChunk(c, &event)
+	delta := &chunk.Choices[0].Delta
 	if block.kind == "text" {
-		s.placeText(chunk, &block.text)
+		s.placeText(delta, &block.text)
 	}
-	calls := chunk.Choices[0].Delta.ToolCalls
-	for i := range calls {
-		calls[i].Index = &block.toolIndex
+	for i := range delta.ToolCalls {
+		delta.ToolCalls[i].Index = &block.toolIndex
 		if event.ContentBlock == nil || event.ContentBlock.Input == nil {
 			continue
 		}
@@ -360,11 +366,24 @@ func (s *Stream) convert(c *gin.Context, kind string, raw []byte, block *content
 			return errors.Wrap(err, "encode initial Claude tool arguments")
 		}
 		if string(initial) != "{}" {
-			calls[i].Function.Arguments = string(initial)
+			delta.ToolCalls[i].Function.Arguments = string(initial)
 			block.arguments = true
 		}
 	}
 	return s.writeChat(c, chunk)
+}
+
+// closeBlock writes what a Chat client gets only at the end of a block: the whole thinking
+// block, the arguments of a call without any, or the web sources. Parameters: c is the
+// request context and block the block. Returns: a delivery error.
+func (s *Stream) closeBlock(c *gin.Context, block *contentBlock) error {
+	if completed := s.thinking.Complete(block.index); completed != nil {
+		return s.writeChat(c, chatChunk(model.Message{Role: "assistant", ClaudeThinkingBlocks: []model.ClaudeThinkingBlock{*completed}}))
+	}
+	if block.kind == "tool_use" && !block.arguments {
+		return s.writeChat(c, chatChunk(model.Message{ToolCalls: []model.Tool{{Index: &block.toolIndex, Function: &model.Function{Arguments: "{}"}}}}))
+	}
+	return s.writeCitations(c, block)
 }
 
 // Finish writes the withheld end of a complete stream. Parameters: c is the request context

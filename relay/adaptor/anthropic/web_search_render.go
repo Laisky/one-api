@@ -9,7 +9,6 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
 
@@ -37,9 +36,6 @@ func isClaudeServerSideBlock(kind string) bool {
 // webSearchQueryFromInput extracts the query from a server_tool_use input.
 // Parameters: raw is the input JSON. Returns: the query, or "" when absent.
 func webSearchQueryFromInput(raw []byte) string {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return ""
-	}
 	var input struct {
 		Query string `json:"query"`
 	}
@@ -110,30 +106,7 @@ func (s *Stream) consumeServerBlock(c *gin.Context, eventType string, raw []byte
 	server := &block.server
 	switch eventType {
 	case "content_block_start":
-		var start struct {
-			Block struct {
-				ID        string          `json:"id"`
-				Name      string          `json:"name"`
-				Input     json.RawMessage `json:"input"`
-				ToolUseID string          `json:"tool_use_id"`
-				Content   json.RawMessage `json:"content"`
-			} `json:"content_block"`
-		}
-		if err := decodeClaudeJSON(raw, &start); err != nil {
-			return errors.Wrap(err, "decode Claude server block")
-		}
-		switch {
-		case block.kind == "server_tool_use" && start.Block.Name == webSearchToolName:
-			server.searchID = start.Block.ID
-			if trimmed := bytes.TrimSpace(start.Block.Input); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("{}")) {
-				server.appendInput(trimmed)
-			}
-		case block.kind == "web_search_tool_result":
-			call := model.WebSearchCall{ID: start.Block.ToolUseID, Status: webSearchResultStatus(start.Block.Content)}
-			call.Query = s.searchQueries[call.ID]
-			delete(s.searchQueries, call.ID)
-			return s.writeWebSearchCall(c, call)
-		}
+		return s.startServerBlock(c, raw, block)
 	case "content_block_delta":
 		if server.searchID == "" {
 			return nil
@@ -155,15 +128,46 @@ func (s *Stream) consumeServerBlock(c *gin.Context, eventType string, raw []byte
 		if server.searchID == "" {
 			return nil
 		}
-		query := ""
+		call := model.WebSearchCall{ID: server.searchID, Status: model.WebSearchCallInProgress}
 		if !server.overflow {
-			query = webSearchQueryFromInput(server.searchInput)
+			call.Query = webSearchQueryFromInput(server.searchInput)
 		}
 		if s.searchQueries == nil {
 			s.searchQueries = make(map[string]string)
 		}
-		s.searchQueries[server.searchID] = query
-		return s.writeWebSearchCall(c, model.WebSearchCall{ID: server.searchID, Query: query, Status: model.WebSearchCallInProgress})
+		s.searchQueries[call.ID] = call.Query
+		return s.writeWebSearchCall(c, call)
+	}
+	return nil
+}
+
+// startServerBlock begins a web search or reports the result of one. Parameters: c is the
+// request context, raw the content_block_start event and block the registered block.
+// Returns: a decode or delivery error.
+func (s *Stream) startServerBlock(c *gin.Context, raw []byte, block *contentBlock) error {
+	var start struct {
+		Block struct {
+			ID        string          `json:"id"`
+			Name      string          `json:"name"`
+			Input     json.RawMessage `json:"input"`
+			ToolUseID string          `json:"tool_use_id"`
+			Content   json.RawMessage `json:"content"`
+		} `json:"content_block"`
+	}
+	if err := decodeClaudeJSON(raw, &start); err != nil {
+		return errors.Wrap(err, "decode Claude server block")
+	}
+	switch {
+	case block.kind == "server_tool_use" && start.Block.Name == webSearchToolName:
+		block.server.searchID = start.Block.ID
+		if input := bytes.TrimSpace(start.Block.Input); !bytes.Equal(input, []byte("{}")) {
+			block.server.appendInput(input)
+		}
+	case block.kind == "web_search_tool_result":
+		call := model.WebSearchCall{ID: start.Block.ToolUseID, Status: webSearchResultStatus(start.Block.Content)}
+		call.Query = s.searchQueries[call.ID]
+		delete(s.searchQueries, call.ID)
+		return s.writeWebSearchCall(c, call)
 	}
 	return nil
 }
@@ -190,15 +194,15 @@ func (s *Stream) writeWebSearchCall(c *gin.Context, call model.WebSearchCall) er
 
 // placeText prefixes the first text written after a server-tool round with
 // claudeServerTextSeparator, and records which characters of the converted message the
-// text covers. Parameters: chunk is a converted text chunk, updated in place, and block
-// the text block it belongs to.
-func (s *Stream) placeText(chunk *openai.ChatCompletionsStreamResponse, block *streamTextBlock) {
-	text, ok := chunk.Choices[0].Delta.Content.(string)
-	if !ok || text == "" {
+// text covers. Parameters: delta is the converted text, updated in place, and block the
+// text block it belongs to.
+func (s *Stream) placeText(delta *model.Message, block *streamTextBlock) {
+	text, _ := delta.Content.(string)
+	if text == "" {
 		return
 	}
 	if s.separatorPending {
-		chunk.Choices[0].Delta.Content = claudeServerTextSeparator + text
+		delta.Content = claudeServerTextSeparator + text
 		s.textLength += utf8.RuneCountInString(claudeServerTextSeparator)
 		s.separatorPending = false
 	}

@@ -131,7 +131,7 @@ func ConvertRequest(c *gin.Context, textRequest model.GeneralOpenAIRequest) (*Re
 // Claude cannot have.
 func convertTools(c *gin.Context, tools []model.Tool) ([]Tool, error) {
 	converted := make([]Tool, 0, len(tools))
-	forwardsSearch, typedTools := convertedWebSearchTool(c) != nil, TypedToolsAdmitted(c)
+	forwardsSearch, typedTools := ConvertedWebSearchTool(c) != nil, TypedToolsAdmitted(c)
 	findsTools := c != nil && c.GetBool(ctxkey.ClaudeToolSearchEnabled)
 	for _, tool := range tools {
 		if forwardsSearch && openai.IsHostedWebSearch(tool.Type) {
@@ -409,5 +409,8 @@ func (h *historyConversion) cachedSignature() *string {
 	}
 	conversationID := generateConversationID(h.source.Messages)
 	h.c.Set(ctxkey.ConversationId, conversationID)
-	return GetSignatureCache().Get(generateSignatureKey(getTokenIDFromRequest(tokenID), conversationID, len(h.request.Messages), 0))
+	if cached, ok := signatureCache.Get(signatureKey(tokenID, conversationID, len(h.request.Messages), 0)); ok {
+		return new(cached.(string))
+	}
+	return nil
 }

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -909,7 +908,7 @@ func TestConvertRequest_ThinkingBlocksConversion(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	// Create a proper test context with a request
 	req := httptest.NewRequest("POST", "/v1/chat/completions?thinking=true", nil)
@@ -984,12 +983,11 @@ func TestConvertRequest_ThinkingBlocksConversion(t *testing.T) {
 	}
 
 	// Pre-cache a signature to ensure thinking block is created (not fallback)
-	tokenIDStr := getTokenIDFromRequest(12345)
 	conversationID := generateConversationID(openaiRequest.Messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
 	testSignature := "test_signature_123"
 
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	claudeRequest, err := ConvertRequest(c, openaiRequest)
 	require.NoError(t, err)
@@ -1047,7 +1045,7 @@ func TestConvertRequest_ThinkingBlocksWithComplexContent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	// Create a proper test context with a request
 	req := httptest.NewRequest("POST", "/v1/chat/completions?thinking=true", nil)
@@ -1126,12 +1124,11 @@ func TestConvertRequest_ThinkingBlocksWithComplexContent(t *testing.T) {
 	}
 
 	// Pre-cache a signature to ensure thinking block is created (not fallback)
-	tokenIDStr := getTokenIDFromRequest(12345)
 	conversationID := generateConversationID(openaiRequest.Messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
 	testSignature := "test_signature_123"
 
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	claudeRequest, err := ConvertRequest(c, openaiRequest)
 	require.NoError(t, err)
@@ -1251,7 +1248,7 @@ func TestConvertRequest_BugScenario_FullWorkflow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// Initialize signature cache
-	InitSignatureCache(time.Hour)
+	signatureCache.Flush()
 
 	// Create a test context with thinking parameter
 	req := httptest.NewRequest("POST", "/v1/chat/completions?thinking=true", nil)
@@ -1304,12 +1301,11 @@ func TestConvertRequest_BugScenario_FullWorkflow(t *testing.T) {
 	}
 
 	// Pre-cache a signature to ensure thinking block is created (not fallback)
-	tokenIDStr := getTokenIDFromRequest(12345)
 	conversationID := generateConversationID(firstRequest.Messages)
-	cacheKey := generateSignatureKey(tokenIDStr, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
+	cacheKey := signatureKey(12345, conversationID, 1, 0) // messageIndex=1 (based on len(claudeRequest.Messages) at processing time)
 	testSignature := "test_signature_123"
 
-	GetSignatureCache().Store(cacheKey, testSignature)
+	signatureCache.SetDefault(cacheKey, testSignature)
 
 	// First request should work (this was working in the bug report)
 	claudeRequest1, err := ConvertRequest(c, firstRequest)
@@ -1384,10 +1380,10 @@ func TestConvertRequest_BugScenario_FullWorkflow(t *testing.T) {
 
 	// Pre-cache a signature for the second request too
 	conversationID2 := generateConversationID(secondRequest.Messages)
-	cacheKey2 := generateSignatureKey(tokenIDStr, conversationID2, 1, 0) // messageIndex=1 for assistant message
+	cacheKey2 := signatureKey(12345, conversationID2, 1, 0) // messageIndex=1 for assistant message
 	testSignature2 := "test_signature_456"
 
-	GetSignatureCache().Store(cacheKey2, testSignature2)
+	signatureCache.SetDefault(cacheKey2, testSignature2)
 
 	// Second request should now work (this was failing before the fix)
 	claudeRequest2, err := ConvertRequest(c, secondRequest)

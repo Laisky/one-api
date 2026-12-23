@@ -22,6 +22,27 @@ func ThinkingBlocksRequested(c *gin.Context) bool {
 	return ok
 }
 
+// thinkingBlock reads the thinking or redacted_thinking block that item starts.
+// Parameters: item is the content block, and toolCalls and sawText say what the message
+// had before it. Returns: the block, which need not be replayable, or nil for other blocks.
+func thinkingBlock(item *Content, toolCalls int, sawText bool) *model.ClaudeThinkingBlock {
+	if item.Type != model.ClaudeThinkingBlockTypeThinking && item.Type != model.ClaudeThinkingBlockTypeRedacted {
+		return nil
+	}
+	return &model.ClaudeThinkingBlock{
+		Type: item.Type, ToolCallsBefore: toolCalls, AfterText: sawText,
+		Thinking: deref(item.Thinking), Signature: deref(item.Signature), Data: deref(item.Data),
+	}
+}
+
+// deref returns the value of an optional member, or the zero value without one.
+func deref[T any](value *T) T {
+	if value == nil {
+		return *new(T)
+	}
+	return *value
+}
+
 // claudeThinkingBlocksFromContent extracts every replayable thinking and
 // redacted_thinking block of one Claude message in original order, recording
 // each block's position relative to the Chat-visible text and tool_use blocks.
@@ -30,22 +51,11 @@ func ThinkingBlocksRequested(c *gin.Context) bool {
 func claudeThinkingBlocksFromContent(content []Content) []model.ClaudeThinkingBlock {
 	var blocks []model.ClaudeThinkingBlock
 	toolCalls, sawText := 0, false
-	for _, item := range content {
-		switch item.Type {
-		case model.ClaudeThinkingBlockTypeThinking, model.ClaudeThinkingBlockTypeRedacted:
-			block := model.ClaudeThinkingBlock{Type: item.Type, ToolCallsBefore: toolCalls, AfterText: sawText}
-			if item.Thinking != nil {
-				block.Thinking = *item.Thinking
-			}
-			if item.Signature != nil {
-				block.Signature = *item.Signature
-			}
-			if item.Data != nil {
-				block.Data = *item.Data
-			}
-			if block.Replayable() {
-				blocks = append(blocks, block)
-			}
+	for i := range content {
+		if block := thinkingBlock(&content[i], toolCalls, sawText); block != nil && block.Replayable() {
+			blocks = append(blocks, *block)
+		}
+		switch content[i].Type {
 		case "text":
 			sawText = true
 		case "tool_use":
@@ -82,44 +92,25 @@ func (t *ThinkingBlockTracker) Observe(index int, event *StreamResponse) {
 	if t == nil || event == nil {
 		return
 	}
-	switch event.Type {
-	case "content_block_start":
-		if event.ContentBlock == nil {
-			return
-		}
-		switch event.ContentBlock.Type {
-		case model.ClaudeThinkingBlockTypeThinking, model.ClaudeThinkingBlockTypeRedacted:
-			block := &model.ClaudeThinkingBlock{Type: event.ContentBlock.Type, ToolCallsBefore: t.toolCalls, AfterText: t.sawText}
-			if event.ContentBlock.Thinking != nil {
-				block.Thinking = *event.ContentBlock.Thinking
-			}
-			if event.ContentBlock.Signature != nil {
-				block.Signature = *event.ContentBlock.Signature
-			}
-			if event.ContentBlock.Data != nil {
-				block.Data = *event.ContentBlock.Data
-			}
+	switch {
+	case event.Type == "content_block_start" && event.ContentBlock != nil:
+		if block := thinkingBlock(event.ContentBlock, t.toolCalls, t.sawText); block != nil {
 			t.open[index] = block
 			t.checkSize(index)
+		}
+		switch event.ContentBlock.Type {
 		case "text":
 			t.sawText = true
 		case "tool_use":
 			t.toolCalls++
 		}
-	case "content_block_delta":
+	case event.Type == "content_block_delta" && event.Delta != nil && t.open[index] != nil && !t.oversized[index]:
 		block := t.open[index]
-		if block == nil || event.Delta == nil || t.oversized[index] {
-			return
-		}
 		switch event.Delta.Type {
 		case "thinking_delta":
-			if event.Delta.Thinking != nil {
-				block.Thinking += *event.Delta.Thinking
-			}
+			block.Thinking += deref(event.Delta.Thinking)
 		case "signature_delta":
-			if event.Delta.Signature != nil {
-				block.Signature += *event.Delta.Signature
-			}
+			block.Signature += deref(event.Delta.Signature)
 		}
 		t.checkSize(index)
 	}
@@ -130,9 +121,6 @@ func (t *ThinkingBlockTracker) Observe(index int, event *StreamResponse) {
 // is the Claude content index of the block to check.
 func (t *ThinkingBlockTracker) checkSize(index int) {
 	block := t.open[index]
-	if block == nil {
-		return
-	}
 	if len(block.Thinking)+len(block.Signature)+len(block.Data) > model.MaxClaudeThinkingEnvelopeBytes {
 		t.oversized[index] = true
 		block.Thinking, block.Signature, block.Data = "", "", ""
