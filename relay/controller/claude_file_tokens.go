@@ -19,11 +19,10 @@ import (
 )
 
 // chatAdmissionPromptTokens estimates the prompt of a Chat request for quota
-// admission. A file sent to Claude is counted as the block the converter sends,
-// with the page allowance of native Claude Messages, so every client format
-// reserves the same amount for it. Parameters: c is the request context, meta the
-// resolved upstream and request the Chat request, which is not modified. Returns:
-// the estimate, or a 400 for a file Claude cannot read.
+// admission. A file sent to Claude is counted as the block the converter sends, so
+// every client format reserves the same amount for it. Parameters: meta is the
+// resolved upstream and request stays unchanged. Returns: the estimate, or a 400 for a
+// file Claude cannot read.
 func chatAdmissionPromptTokens(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest) (int, *relaymodel.ErrorWithStatusCode) {
 	if meta.Mode != relaymode.ChatCompletions || !responseFallbackLowersToClaude(meta) {
 		return getPromptTokens(gmw.Ctx(c), request, meta.Mode), nil
@@ -50,9 +49,8 @@ func chatAdmissionPromptTokens(c *gin.Context, meta *metalib.Meta, request *rela
 
 // claudeFileCountingView replaces the files of a Chat request with the text and
 // image parts that native Claude Messages admission counts for the same blocks.
-// Parameters: c selects the hosting platform and request is the Chat request.
-// Returns: request itself without files, otherwise a copy that shares every other
-// part, with the Claude blocks of the files; or the refusal of the converter.
+// Returns: request itself without files, otherwise a copy and the Claude blocks of its
+// files, or the refusal of the converter.
 func claudeFileCountingView(c *gin.Context, request *relaymodel.GeneralOpenAIRequest) (*relaymodel.GeneralOpenAIRequest, []any, error) {
 	var files []any
 	project := func(part relaymodel.MessageContent) ([]relaymodel.MessageContent, error) {

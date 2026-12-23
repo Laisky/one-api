@@ -113,31 +113,17 @@ func mergeServiceTier(left, right relaymodel.Usage) (string, bool) {
 	}
 }
 
-// mergeUsage accumulates independent upstream receipts across tool rounds.
-// Parameters: base is the owned accumulator and next is a provider snapshot.
-// Returns: merged counters or an error before mutating either operand when a
-// count is negative or unrepresentable. Established uncertainty and quote floors
-// survive later rounds; overlapping quote floors are retained by maximum.
+// mergeUsage adds the usage of a tool round to that of the earlier ones. Parameters: base
+// is the sum so far, changed in place, and next the round; either may be nil. Returns: the
+// sum, or an error that leaves base as it was, for a count that is negative or too large.
+// An estimate stays an estimate, with the higher floor of the two.
 func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usage, error) {
 	if base == nil && next == nil {
 		return nil, nil
 	}
-	var left, right relaymodel.Usage
-	if base != nil {
-		left = *base
-	}
-	if next != nil {
-		right = *next
-	}
-	merged := left
-	if base == nil {
-		merged = right
-	}
-	for _, field := range []struct {
-		name        string
-		target      *int
-		left, right int
-	}{
+	left, right := *cmp.Or(base, &relaymodel.Usage{}), *cmp.Or(next, &relaymodel.Usage{})
+	merged := *cmp.Or(base, next)
+	if err := sumRoundCounters([]roundCounter{
 		{"input", &merged.PromptTokens, left.PromptTokens, right.PromptTokens},
 		{"output", &merged.CompletionTokens, left.CompletionTokens, right.CompletionTokens},
 		{"total", &merged.TotalTokens, left.TotalTokens, right.TotalTokens},
@@ -149,12 +135,8 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 		{"cache_write_1h", &merged.CacheWrite1hTokens, left.CacheWrite1hTokens, right.CacheWrite1hTokens},
 		{"cache_write_12h", &merged.CacheWrite12hTokens, left.CacheWrite12hTokens, right.CacheWrite12hTokens},
 		{"candidate_image", &merged.CandidateImageTokens, left.CandidateImageTokens, right.CandidateImageTokens},
-	} {
-		sum, err := checkedMCPUsageSum(field.left, field.right, field.name)
-		if err != nil {
-			return nil, err
-		}
-		*field.target = sum
+	}); err != nil {
+		return nil, err
 	}
 	if _, err := checkedMCPUsageSum(merged.PromptTokens, merged.CompletionTokens, "input_output_total"); err != nil {
 		return nil, err
@@ -172,49 +154,24 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 		return nil, errors.New("MCP billing estimate floor is negative")
 	}
 	merged.BillingEstimateQuotaFloor = max(left.BillingEstimateQuotaFloor, right.BillingEstimateQuotaFloor)
-	if left.BillingEstimateReason != "" {
-		merged.BillingEstimateReason = left.BillingEstimateReason
-	} else {
-		merged.BillingEstimateReason = right.BillingEstimateReason
-	}
+	merged.BillingEstimateReason = cmp.Or(left.BillingEstimateReason, right.BillingEstimateReason)
 	merged.BillingUpperBoundReason = cmp.Or(left.BillingUpperBoundReason, right.BillingUpperBoundReason)
 	merged.OutputEstimate = max(left.OutputEstimate, right.OutputEstimate)
 	merged.ServiceTier, merged.ServiceTierUnverified = mergeServiceTier(left, right)
-	if err := mergeRoundProcessing(&merged, &left, &right); err != nil {
-		return nil, err
-	}
-	cachedLeft, cachedRight := 0, 0
-	details := left.PromptTokensDetails
-	if details == nil {
-		details = right.PromptTokensDetails
-	}
-	if left.PromptTokensDetails != nil {
-		cachedLeft = left.PromptTokensDetails.CachedTokens
-	}
-	if right.PromptTokensDetails != nil {
-		cachedRight = right.PromptTokensDetails.CachedTokens
-	}
-	cached, err := checkedMCPUsageSum(cachedLeft, cachedRight, "cache_read")
+	err := mergeRoundProcessing(&merged, &left, &right)
 	if err != nil {
 		return nil, err
 	}
-	merged.NativeGoogleAudio, err = mergeNativeGoogleAudio(left.NativeGoogleAudio, right.NativeGoogleAudio)
-	if err != nil {
+	if merged.PromptTokensDetails, err = mergeRoundPromptDetails(left.PromptTokensDetails, right.PromptTokensDetails); err != nil {
+		return nil, err
+	}
+	if merged.NativeGoogleAudio, err = mergeNativeGoogleAudio(left.NativeGoogleAudio, right.NativeGoogleAudio); err != nil {
 		return nil, errors.Wrap(err, "aggregate native audio usage")
 	}
-	if details != nil {
-		owned := *details
-		owned.CachedTokens = cached
-		if err := mergeRoundPromptModalities(&owned, left.PromptTokensDetails, right.PromptTokensDetails); err != nil {
-			return nil, err
-		}
-		if merged.NativeGoogleAudio != nil {
-			owned.AudioTokens = merged.NativeGoogleAudio.Tokens
-		}
-		merged.PromptTokensDetails = &owned
+	if merged.NativeGoogleAudio != nil && merged.PromptTokensDetails != nil {
+		merged.PromptTokensDetails.AudioTokens = merged.NativeGoogleAudio.Tokens
 	}
-	merged.CompletionTokensDetails, err = mergeRoundOutputModalities(left.CompletionTokensDetails, right.CompletionTokensDetails)
-	if err != nil {
+	if merged.CompletionTokensDetails, err = mergeRoundOutputDetails(left.CompletionTokensDetails, right.CompletionTokensDetails); err != nil {
 		return nil, err
 	}
 	if base == nil {
@@ -222,6 +179,26 @@ func mergeUsage(base *relaymodel.Usage, next *relaymodel.Usage) (*relaymodel.Usa
 	}
 	*base = merged
 	return base, nil
+}
+
+// roundCounter is a token count that two tool rounds state, and where their sum belongs.
+type roundCounter struct {
+	name        string
+	sum         *int
+	left, right int
+}
+
+// sumRoundCounters sums every one of counters. Returns: an error naming the first count
+// that is negative or too large.
+func sumRoundCounters(counters []roundCounter) error {
+	for _, counter := range counters {
+		sum, err := checkedMCPUsageSum(counter.left, counter.right, counter.name)
+		if err != nil {
+			return err
+		}
+		*counter.sum = sum
+	}
+	return nil
 }
 
 // checkedMCPUsageSum adds one pair of nonnegative token counters exactly.

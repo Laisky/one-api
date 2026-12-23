@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -164,31 +165,18 @@ func receiptCountersSuffice(usage *relaymodel.Usage) bool {
 	return !usesPromptCache(usage) || usage.PromptCache != relaymodel.PromptCacheUnspecified
 }
 
-// mergeRoundPromptModalities sums the prompt modalities of two tool rounds, which
-// have prices of their own. Parameters: merged is the breakdown to change, a copy of
-// one round's, and left and right are the rounds' breakdowns, either of which may be
-// nil. Returns: an error for a negative or unrepresentable count.
-func mergeRoundPromptModalities(merged, left, right *relaymodel.UsagePromptTokensDetails) error {
-	if left == nil || right == nil {
-		// One round alone states modalities; merged already carries them.
-		return nil
+// mergeRoundPromptDetails sums the prompt breakdowns of two tool rounds, whose parts have
+// prices of their own. Parameters: left and right are the breakdowns, either of which may
+// be nil. Returns: a breakdown that the caller owns, nil when no round has one, or an error
+// for a negative or unrepresentable count.
+func mergeRoundPromptDetails(left, right *relaymodel.UsagePromptTokensDetails) (*relaymodel.UsagePromptTokensDetails, error) {
+	if left == nil && right == nil {
+		return nil, nil
 	}
-	for _, field := range []struct {
-		name        string
-		target      *int
-		left, right int
-	}{
-		{"input_audio", &merged.AudioTokens, left.AudioTokens, right.AudioTokens},
-		{"input_text", &merged.TextTokens, left.TextTokens, right.TextTokens},
-		{"input_image", &merged.ImageTokens, left.ImageTokens, right.ImageTokens},
-		{"input_video", &merged.VideoTokens, left.VideoTokens, right.VideoTokens},
-		{"input_document", &merged.DocumentTokens, left.DocumentTokens, right.DocumentTokens},
-	} {
-		sum, err := checkedMCPUsageSum(field.left, field.right, field.name)
-		if err != nil {
-			return err
-		}
-		*field.target = sum
+	merged := *cmp.Or(left, right)
+	if left == nil || right == nil {
+		_, err := checkedMCPUsageSum(merged.CachedTokens, 0, "cache_read")
+		return &merged, err
 	}
 	// The cache split of one round says nothing about the other's.
 	if left.CachedTokensDetails != nil && right.CachedTokensDetails != nil {
@@ -200,41 +188,30 @@ func mergeRoundPromptModalities(merged, left, right *relaymodel.UsagePromptToken
 	} else if left.CachedTokens > 0 && right.CachedTokens > 0 {
 		merged.CachedTokensDetails = nil
 	}
-	return nil
+	return &merged, sumRoundCounters([]roundCounter{
+		{"cache_read", &merged.CachedTokens, left.CachedTokens, right.CachedTokens},
+		{"input_audio", &merged.AudioTokens, left.AudioTokens, right.AudioTokens},
+		{"input_text", &merged.TextTokens, left.TextTokens, right.TextTokens},
+		{"input_image", &merged.ImageTokens, left.ImageTokens, right.ImageTokens},
+		{"input_video", &merged.VideoTokens, left.VideoTokens, right.VideoTokens},
+		{"input_document", &merged.DocumentTokens, left.DocumentTokens, right.DocumentTokens},
+	})
 }
 
-// mergeRoundOutputModalities sums the output breakdowns of two tool rounds.
-// Parameters: left and right are the rounds' breakdowns, either of which may be nil.
-// Returns: a breakdown that the caller owns, nil when no round has one, or an error
-// for a negative or unrepresentable count.
-func mergeRoundOutputModalities(left, right *relaymodel.UsageCompletionTokensDetails) (*relaymodel.UsageCompletionTokensDetails, error) {
+// mergeRoundOutputDetails is mergeRoundPromptDetails for the output of the rounds.
+func mergeRoundOutputDetails(left, right *relaymodel.UsageCompletionTokensDetails) (*relaymodel.UsageCompletionTokensDetails, error) {
 	if left == nil && right == nil {
 		return nil, nil
 	}
-	rounds := [2]relaymodel.UsageCompletionTokensDetails{}
-	for index, details := range []*relaymodel.UsageCompletionTokensDetails{left, right} {
-		if details != nil {
-			rounds[index] = *details
-		}
-	}
-	merged := rounds[0]
-	for _, field := range []struct {
-		name   string
-		target *int
-		right  int
-	}{
-		{"output_audio", &merged.AudioTokens, rounds[1].AudioTokens},
-		{"output_text", &merged.TextTokens, rounds[1].TextTokens},
-		{"reasoning", &merged.ReasoningTokens, rounds[1].ReasoningTokens},
-		{"output_cached", &merged.CachedTokens, rounds[1].CachedTokens},
-		{"accepted_prediction", &merged.AcceptedPredictionTokens, rounds[1].AcceptedPredictionTokens},
-		{"rejected_prediction", &merged.RejectedPredictionTokens, rounds[1].RejectedPredictionTokens},
-	} {
-		sum, err := checkedMCPUsageSum(*field.target, field.right, field.name)
-		if err != nil {
-			return nil, err
-		}
-		*field.target = sum
-	}
-	return &merged, nil
+	left = cmp.Or(left, &relaymodel.UsageCompletionTokensDetails{})
+	right = cmp.Or(right, &relaymodel.UsageCompletionTokensDetails{})
+	merged := *left
+	return &merged, sumRoundCounters([]roundCounter{
+		{"output_audio", &merged.AudioTokens, left.AudioTokens, right.AudioTokens},
+		{"output_text", &merged.TextTokens, left.TextTokens, right.TextTokens},
+		{"reasoning", &merged.ReasoningTokens, left.ReasoningTokens, right.ReasoningTokens},
+		{"output_cached", &merged.CachedTokens, left.CachedTokens, right.CachedTokens},
+		{"accepted_prediction", &merged.AcceptedPredictionTokens, left.AcceptedPredictionTokens, right.AcceptedPredictionTokens},
+		{"rejected_prediction", &merged.RejectedPredictionTokens, left.RejectedPredictionTokens, right.RejectedPredictionTokens},
+	})
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
-	"slices"
 
 	"github.com/Laisky/errors/v2"
 
@@ -50,12 +49,11 @@ func keepCallerChatFields(meta *metalib.Meta, original, rebuilt []byte) ([]byte,
 	if err != nil {
 		return rebuilt, nil, nil // a form has no JSON to keep; the typed request stands for it
 	}
-	unpriced := []string{promptCacheOptionsRootKey} // finalizeChatProviderBody sets it where it has a price
 	var omit []string
 	var root map[string]json.RawMessage
 	for name, sent := range caller {
-		if slices.ContainsFunc(unpriced, func(field string) bool { return common.JSONKeyMatches(name, field) }) {
-			omit = append(omit, name)
+		if common.JSONKeyMatches(name, promptCacheOptionsRootKey) {
+			omit = append(omit, name) // finalizeChatProviderBody sets it where it has a price
 			continue
 		}
 		field, known := chatProtocolFields[name]

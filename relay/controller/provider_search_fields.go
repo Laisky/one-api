@@ -35,11 +35,10 @@ func applyAttemptFields(meta *metalib.Meta, body []byte) ([]byte, error) {
 	return applyModelChoice(meta, body)
 }
 
-// applySearchFields states the web search of a Chat request as the provider reads it.
-// Alibaba Model Studio has enable_search instead of web_search_options, and iFlytek's
-// Spark models search on every request that does not switch the search off, although a
-// caller who did not ask for it has not agreed to its cost. Other requests are returned
-// unchanged. Sources read on 2026-12-22:
+// applySearchFields states the web search of a Chat request as the provider reads it:
+// Alibaba Model Studio has enable_search instead of web_search_options, and iFlytek's Spark
+// models search, at the caller's cost, unless the request switches it off. Other requests
+// are returned unchanged. Sources read on 2026-12-22:
 // https://www.alibabacloud.com/help/en/model-studio/web-search and
 // https://www.xfyun.cn/doc/spark/HTTP%E8%B0%83%E7%94%A8%E6%96%87%E6%A1%A3.html
 // Parameters: meta identifies the attempt and body is the request.

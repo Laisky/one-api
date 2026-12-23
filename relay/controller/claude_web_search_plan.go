@@ -38,16 +38,12 @@ type claudeHostedSearch struct {
 }
 
 // forwardClaudeWebSearch records search as Claude's server-side web search tool for the
-// request converter, and the paid allowance the Chat reservation adds: max_uses at the
-// admitted price of a search. The tool's max_uses is the lowest limit, at most
-// anthropic.ConvertedWebSearchMaxUses, so the hold bounds the searches. Billing itself
-// uses the provider's usage.server_tool_use count through the shared server-tool path.
-//
-// Parameters: c is the request context; meta the mapped request metadata; channel and
-// provider the admission policy sources; request the Chat request to convert, whose
-// tool_choice is rewritten when it names the search; search what to forward. Returns:
-// why the search was not forwarded, "" when it was, and a 400 error for settings that
-// cannot be represented or priced.
+// request converter, and its paid allowance for the reservation: the lowest limit on its
+// uses, at most anthropic.ConvertedWebSearchMaxUses, at the admitted price. The charge
+// itself follows the provider's count. Parameters: channel and provider are the policy
+// sources and request the Chat request to convert, whose tool_choice is rewritten when it
+// names the search. Returns: why the search was not forwarded, "" when it was, and a 400
+// error for settings that cannot be represented or priced.
 func forwardClaudeWebSearch(c *gin.Context, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor,
 	request *relaymodel.GeneralOpenAIRequest, search claudeHostedSearch) (string, *relaymodel.ErrorWithStatusCode) {
 	lg := gmw.GetLogger(c)

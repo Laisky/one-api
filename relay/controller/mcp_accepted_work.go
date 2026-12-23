@@ -28,9 +28,8 @@ const (
 )
 
 // recordRoundError notes that the provider answered a round with an error and stated no
-// paid work, and judges the answer by the rule of a request without gateway tools.
-// Parameters: c is the request context and resp the answer, whose body stays readable.
-// It returns nothing.
+// paid work, and judges the answer, whose body stays readable, by the rule of a request
+// without gateway tools.
 func recordRoundError(c *gin.Context, resp *http.Response) {
 	verdict := roundUncertain
 	if recordAnswerVerdict(c, resp) {
@@ -49,11 +48,10 @@ func firstRoundFailedAtProvider(c *gin.Context, accumulated *relaymodel.Usage) b
 }
 
 // releaseUnpaidLoopHold disposes of the hold of a gateway loop that ended before any paid
-// work, by the rules of a request without gateway tools: the hold of an answer that
-// proves a refusal is refunded, and the hold of an uncertain one is kept. Parameters: ctx
-// bounds the refund, c is the request context, failure what the loop returned, base the
-// opening hold and added the holds of its rounds, tokenID the debited token and reason
-// the label of a failure that is not a provider error. It returns nothing.
+// work, by the rules of a request without gateway tools: a proven refusal is refunded, and
+// the hold of an uncertain answer is kept. Parameters: ctx bounds the refund, failure is
+// what the loop returned, base the opening hold, added the holds of its rounds, tokenID the
+// debited token and reason the label of a failure that is not a provider error.
 func releaseUnpaidLoopHold(ctx context.Context, c *gin.Context, failure *relaymodel.ErrorWithStatusCode, base, added int64, tokenID int, reason string) {
 	hold := base + added
 	if added > 0 {
@@ -76,10 +74,9 @@ func releaseUnpaidLoopHold(ctx context.Context, c *gin.Context, failure *relaymo
 	_ = returnPreConsumedQuotaConservative(ctx, c, hold, tokenID, reason)
 }
 
-// retainMCPAcceptedUsage preserves valid evidence for an accepted but uncertain round.
-// Parameters: prior is the last verified receipt and reason labels missing evidence.
-// Returns: an independent usage value retaining established counters and quote floor;
-// the existing estimate policy retains actual reservations without inventing a charge.
+// retainMCPAcceptedUsage returns a copy of prior, the usage of the earlier rounds or nil,
+// marked as an estimate: the provider accepted a round of unknown cost, so the settlement
+// keeps its hold. reason names the missing evidence unless prior already gives one.
 func retainMCPAcceptedUsage(prior *relaymodel.Usage, reason string) *relaymodel.Usage {
 	retained := &relaymodel.Usage{}
 	if prior != nil {
@@ -125,13 +122,11 @@ var unreadableAnswerCodes = []any{
 }
 
 // deferFailedFirstRound applies the retry policy of a request without gateway tools to a
-// failed first round that states no counters. The hold of a round without an answer, or
-// with an error that the provider reported inside a success answer, goes to that policy:
-// it returns the hold when another channel takes over and the provider provably did no
-// work. The loop charges an answer that nobody can read itself, and another channel may
-// still answer. Parameters: c is the request context, accumulated the receipts of
-// earlier rounds, usage and failure the result of this one and hold everything reserved
-// so far. Returns: whether the round was handed over.
+// failed first round that states no counters. A round without an answer, or with an error
+// inside a success answer, is handed over with its hold. An answer that nobody can read is
+// charged by the loop, and another channel may still answer. Parameters: accumulated holds
+// the receipts of earlier rounds, usage and failure are the result of this one and hold is
+// everything reserved so far. Returns: whether the round was handed over.
 func deferFailedFirstRound(c *gin.Context, accumulated, usage *relaymodel.Usage, failure *relaymodel.ErrorWithStatusCode, hold int64) bool {
 	if failure == nil || accumulated != nil || usage == nil || hasBillableUsage(usage) {
 		return false

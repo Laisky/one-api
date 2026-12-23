@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -34,18 +33,12 @@ func (e *mcpToolSchemaMismatchError) Error() string {
 	return fmt.Sprintf("mcp tool schema mismatch for %s: arguments do not satisfy schema", e.ToolName)
 }
 
-// selectedCandidateIndex returns the index of the server that runs a tool. Parameters:
-// name is the registry key of the tool.
-func (r *mcpToolRegistry) selectedCandidateIndex(name string) int {
-	return r.selectedIndex[name]
-}
-
 // rebuildRequestTools declares the gateway tools of request with the schemas of their
 // selected servers. It returns an error when a schema cannot be read.
 func (r *mcpToolRegistry) rebuildRequestTools(request *relaymodel.GeneralOpenAIRequest) error {
 	tools := slices.Clone(r.originalTools)
 	for index, name := range r.toolNameByIndex {
-		function, err := buildFunctionToolFromMCP(r.candidatesByName[name][r.selectedCandidateIndex(name)])
+		function, err := buildFunctionToolFromMCP(r.candidatesByName[name][r.selectedIndex[name]])
 		if err != nil {
 			return errors.Wrap(err, "build function tool from MCP")
 		}
@@ -67,7 +60,7 @@ func (r *mcpToolRegistry) rebuildRequestTools(request *relaymodel.GeneralOpenAIR
 // *mcpToolSchemaMismatchError when the next server needs other arguments.
 func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, key string, args map[string]any, callID string) (mcp.ToolCandidate, *mcp.CallToolResult, error) {
 	lg := gmw.GetLogger(c)
-	candidates, selected := registry.candidatesByName[key], registry.selectedCandidateIndex(key)
+	candidates, selected := registry.candidatesByName[key], registry.selectedIndex[key]
 	lastErr := errors.New("no candidates executed")
 	for index := selected; index < len(candidates); index++ {
 		candidate := candidates[index]
@@ -152,15 +145,7 @@ func validateMCPToolArguments(args map[string]any, candidate mcp.ToolCandidate) 
 
 // argumentKeys returns sorted argument keys for logging.
 func argumentKeys(args map[string]any) []string {
-	if len(args) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(args))
-	for key := range args {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(args))
 }
 
 // releaseChatToolChoice lets the model answer once it made a forced call: forcing it

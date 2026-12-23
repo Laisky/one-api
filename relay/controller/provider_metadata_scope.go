@@ -41,8 +41,9 @@ func chatProviderMetadataScope(meta *metalib.Meta) relaymodel.ProviderMetadataSc
 // scopeChatRequestForDestination scopes the Chat request's provider metadata to the selected channel.
 // The request object is kept (adaptors normalize it in place and billing reads those fields); only
 // its message and tool slices are replaced by clones when a carrier changes. What a provider added
-// to a replayed answer goes to no provider, except OpenRouter's reasoning details to OpenRouter. Parameters: c carries the request logger, meta the selected
-// channel and request the destination-bound request.
+// to a replayed answer goes to no provider, except OpenRouter's reasoning details to OpenRouter.
+// Parameters: c carries the request logger, meta the selected channel and request the
+// destination-bound request.
 func scopeChatRequestForDestination(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest) {
 	request.Messages = withoutAnswerDetails(request.Messages, meta != nil && meta.ChannelType == channeltype.OpenRouter)
 	if !responseFallbackLowersToClaude(meta) {

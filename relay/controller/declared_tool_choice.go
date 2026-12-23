@@ -53,10 +53,8 @@ func (r *mcpToolRegistry) servedName(index int) string {
 	if !ok {
 		return ""
 	}
-	if candidates := r.candidatesByName[key]; r.selectedCandidateIndex(key) < len(candidates) {
-		if tool := candidates[r.selectedCandidateIndex(key)].Tool; tool != nil {
-			return tool.Name
-		}
+	if candidates, selected := r.candidatesByName[key], r.selectedIndex[key]; selected < len(candidates) && candidates[selected].Tool != nil {
+		return candidates[selected].Tool.Name
 	}
 	return key
 }

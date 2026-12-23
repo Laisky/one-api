@@ -87,22 +87,18 @@ func usableConvertedMessage(contentType string, body []byte) bool {
 	return json.Unmarshal(body, &message) == nil && message.Type == "message"
 }
 
-// convertedClaudeBodyUsage derives billing usage from a converted Claude body
-// for converters that record no receipt: a Claude JSON usage object (read with
-// the OpenAI-semantics counters those converters emit), an SSE stream, or a
-// prompt-only estimate. Missing counters keep the prepared admission quote and
-// mark the usage as estimated. Parameters: lg is the request logger, body the
-// converted payload, contentType its media type, promptTokens the admission
-// estimate, and modelName the upstream model. Returns: the usage to settle.
+// convertedClaudeBodyUsage derives billing usage from a converted Claude body for
+// converters that record no receipt: from its JSON usage object, whose counters have
+// OpenAI semantics there, from an SSE stream, or as a prompt-only estimate. Parameters:
+// contentType is the media type of body, promptTokens the admission estimate and
+// modelName the upstream model. Returns: the usage to settle, marked as an estimate when a
+// counter is missing.
 func convertedClaudeBodyUsage(lg glog.Logger, body []byte, contentType string, promptTokens int, modelName string) *relaymodel.Usage {
-	// 1) Try Claude JSON body with usage
 	var claudeResp relaymodel.ClaudeResponse
 	if parseErr := json.Unmarshal(body, &claudeResp); parseErr != nil {
-		// 2) If not Claude JSON, it may be SSE (OpenAI-compatible). Detect and compute from stream text.
 		if strings.Contains(strings.ToLower(contentType), "text/event-stream") || bytes.HasPrefix(body, []byte("data:")) || bytes.Contains(body, []byte("\ndata:")) {
 			return extractConvertedClaudeSSEUsage(body, promptTokens, modelName)
 		}
-		// 3) Fallback: estimate prompt only
 		return &relaymodel.Usage{
 			PromptTokens:          promptTokens,
 			CompletionTokens:      0,
@@ -112,8 +108,6 @@ func convertedClaudeBodyUsage(lg glog.Logger, body []byte, contentType string, p
 		}
 	}
 	if claudeResp.Usage.InputTokens <= 0 && claudeResp.Usage.OutputTokens <= 0 {
-		// No receipt provided: preserve the prepared admission quote and
-		// mark inferred completion usage so settlement cannot refund uncertain work.
 		completion, reasoningSeen := claudeContentTokens(claudeResp.Content, modelName)
 		return &relaymodel.Usage{
 			PromptTokens:          promptTokens,

@@ -83,13 +83,10 @@ func addReportedUsage(sum, next any) any {
 }
 
 // settleRoundEstimate completes the settlement usage of a round that the provider did not
-// fully report, before the round joins the others: it counts the prompt when nothing is
-// known and adds the output that the answer cannot show. The charge, the consume log and
-// the usage told to the client then count the same tokens, and an unreported round is not
-// taken for a free one because another round was reported. Parameters: c and meta select
-// the channel, modelName is the billed model, usage is the round's settlement usage,
-// changed in place when it is an estimate, prompt is the round's admitted input, hold the
-// quota reserved so far and started the time of the dispatch.
+// fully report, before a reported round can hide that: it counts the prompt when nothing is
+// known and adds the output that the answer cannot show. Parameters: modelName is the billed
+// model, usage is changed in place when it is an estimate, prompt is the round's admitted
+// input, hold the quota reserved so far and started the time of the dispatch.
 func settleRoundEstimate(c *gin.Context, meta *metalib.Meta, modelName string, usage *relaymodel.Usage, prompt int, hold int64, started time.Time) {
 	if usage == nil || usage.BillingEstimateReason == "" {
 		return

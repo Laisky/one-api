@@ -280,15 +280,6 @@ func TestClaudeToolSearchMCPRegistry(t *testing.T) {
 		assert.False(t, registry.isMCPTool("unknown"))
 		assert.False(t, registry.isMCPTool(""))
 	})
-
-	t.Run("selectedCandidateIndex", func(t *testing.T) {
-		registry := &mcpToolRegistry{
-			selectedIndex: map[string]int{"tool_a": 2},
-		}
-		assert.Equal(t, 2, registry.selectedCandidateIndex("tool_a"))
-		assert.Equal(t, 0, registry.selectedCandidateIndex("tool_b"))
-		assert.Equal(t, 0, registry.selectedCandidateIndex(""))
-	})
 }
 
 func TestDeferLoadingFieldSerialization(t *testing.T) {
