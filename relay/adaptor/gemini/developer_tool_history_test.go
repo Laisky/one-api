@@ -62,7 +62,7 @@ func TestGeminiDeveloperToolIDs(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	var candidate ChatCandidate
 	require.NoError(t, json.Unmarshal([]byte(`{"content":{"parts":[{"functionCall":{"id":"req42","name":"lookup","args":{}}},{"functionCall":{"name":"lookup"}}]}}`), &candidate))
-	for _, calls := range [][]model.Tool{getToolCalls(c, &candidate), getStreamingToolCalls(c, &candidate)} {
+	for _, calls := range [][]model.Tool{geminiToolCalls(c, &candidate, false), geminiToolCalls(c, &candidate, true)} {
 		require.Len(t, calls, 2)
 		require.Equal(t, "req42", calls[0].Id)
 		require.NotEmpty(t, calls[1].Id)
@@ -72,7 +72,7 @@ func TestGeminiDeveloperToolIDs(t *testing.T) {
 	require.Len(t, blocks, 1)
 	require.Equal(t, "req42", blocks[0].ID)
 	EnableVertexPartPositions(c)
-	vertexCalls := getToolCalls(c, &candidate)
+	vertexCalls := geminiToolCalls(c, &candidate, false)
 	require.Len(t, vertexCalls, 2)
 	require.NotEqual(t, "req42", vertexCalls[0].Id)
 }
@@ -83,7 +83,7 @@ func TestGeminiDeveloperLegacyHistory(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	candidate := ChatCandidate{Content: ChatContent{Parts: []Part{{FunctionCall: &FunctionCall{FunctionName: "read"}}}}}
-	calls := getToolCalls(c, &candidate)
+	calls := geminiToolCalls(c, &candidate, false)
 	source := model.GeneralOpenAIRequest{Model: "gemini-2.5-flash", Messages: []model.Message{{Role: "assistant", ToolCalls: calls}}}
 	converted, err := (&Adaptor{}).ConvertRequest(c, relaymode.ChatCompletions, &source)
 	require.NoError(t, err)

@@ -102,7 +102,7 @@ func TestGeminiOctober28NanoBananaImageResponse(t *testing.T) {
 	require.Len(t, parts, 2)
 	require.NotNil(t, parts[1].ImageURL)
 	require.Equal(t, "data:image/png;base64,aW1hZ2U=", parts[1].ImageURL.Url)
-	require.Equal(t, 1, countGeminiOutputImages(received).Total)
+	require.Equal(t, 1, countGeminiImages(received, false).total())
 }
 
 // TestNanoBananaNativeDiscoveryMatchesTransport verifies native discovery only advertises supported inputs.

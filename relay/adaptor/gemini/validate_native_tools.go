@@ -175,12 +175,11 @@ func nativeEffectiveModel(c *gin.Context, modelName string) string {
 // request is copied by value; its public model alias is never overwritten.
 func ConvertNativeRequestChecked(c *gin.Context, request model.GeneralOpenAIRequest) (*ChatRequest, error) {
 	request.Model = nativeEffectiveModel(c, request.Model)
-	isNanoBanana := geminiOpenaiCompatible.IsGeminiNanoBanana21Model(request.Model)
-	converted, err := convertRequest(requestContext(c), request, isNanoBanana)
+	converted, err := convertRequest(requestContext(c), request)
 	if err != nil {
 		return nil, errors.Wrap(err, "convert native Gemini request")
 	}
-	if isNanoBanana {
+	if geminiOpenaiCompatible.IsGeminiNanoBanana21Model(request.Model) {
 		// A client no-tools constraint must not become an unsupported native
 		// function-calling configuration on Nano Banana 2.1.
 		converted.ToolConfig = nil

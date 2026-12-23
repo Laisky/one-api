@@ -1228,7 +1228,7 @@ func TestUsageMetadataPriority(t *testing.T) {
 	}
 }
 
-// TestGetToolCalls_EmptyParts tests that getToolCalls handles empty Parts slice gracefully.
+// TestGetToolCalls_EmptyParts tests that geminiToolCalls handles empty Parts slice gracefully.
 // This is a regression test for the panic: "runtime error: index out of range [0] with length 0"
 // that occurred when Gemini returned candidates with empty Parts arrays.
 func TestGetToolCalls_EmptyParts(t *testing.T) {
@@ -1346,7 +1346,7 @@ func TestGetToolCalls_EmptyParts(t *testing.T) {
 			c, _ := gin.CreateTestContext(w)
 
 			// This should not panic
-			toolCalls := getToolCalls(c, &tt.candidate)
+			toolCalls := geminiToolCalls(c, &tt.candidate, false)
 
 			require.Len(t, toolCalls, tt.expectedLength,
 				"expected %d tool calls, got %d", tt.expectedLength, len(toolCalls))
@@ -1362,7 +1362,7 @@ func TestGetToolCalls_EmptyParts(t *testing.T) {
 	}
 }
 
-// TestGetStreamingToolCalls_EmptyParts tests that getStreamingToolCalls handles empty Parts slice gracefully.
+// TestGetStreamingToolCalls_EmptyParts tests that geminiToolCalls handles empty Parts slice gracefully.
 func TestGetStreamingToolCalls_EmptyParts(t *testing.T) {
 	t.Parallel()
 
@@ -1422,7 +1422,7 @@ func TestGetStreamingToolCalls_EmptyParts(t *testing.T) {
 			c, _ := gin.CreateTestContext(w)
 
 			// This should not panic
-			toolCalls := getStreamingToolCalls(c, &tt.candidate)
+			toolCalls := geminiToolCalls(c, &tt.candidate, true)
 
 			require.Len(t, toolCalls, tt.expectedLength)
 
@@ -1548,7 +1548,7 @@ func (m *mockResponseWriter) WriteHeader(statusCode int) {
 	m.status = statusCode
 }
 
-// TestGetToolCalls_MultipleFunctionCalls verifies that getToolCalls now processes
+// TestGetToolCalls_MultipleFunctionCalls verifies that geminiToolCalls now processes
 // all function calls in the Parts array, not just the first one.
 func TestGetToolCalls_MultipleFunctionCalls(t *testing.T) {
 	t.Parallel()
@@ -1580,7 +1580,7 @@ func TestGetToolCalls_MultipleFunctionCalls(t *testing.T) {
 	w := &mockResponseWriter{}
 	c, _ := gin.CreateTestContext(w)
 
-	toolCalls := getToolCalls(c, &candidate)
+	toolCalls := geminiToolCalls(c, &candidate, false)
 
 	require.Len(t, toolCalls, 2, "should extract both function calls")
 

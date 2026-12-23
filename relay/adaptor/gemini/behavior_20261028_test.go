@@ -44,7 +44,7 @@ func TestStreamPreservesMultipleParts(t *testing.T) {
 	require.Equal(t, "data:image/png;base64,YQ==", parts[1].ImageURL.URL)
 	require.Equal(t, "https://example.test/b.png", parts[2].ImageURL.URL)
 	require.Equal(t, "after", parts[3].Text)
-	require.Equal(t, 2, countGeminiOutputImages(response).Total)
+	require.Equal(t, 2, countGeminiImages(response, false).total())
 }
 
 // TestNanoBananaSystemInstructionCase verifies case variants preserve system instructions.
