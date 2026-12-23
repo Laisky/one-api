@@ -87,10 +87,8 @@ func publishRetained(c *gin.Context, m *metalib.Meta, held, amount int64, tokenI
 	goDetachedBillingWork(relayctx.Detach(c), stage, func(ctx context.Context) {
 		defer close(done)
 		billing.PostConsumeQuotaWithLog(ctx, tokenID, amount-held, amount, entry, provisionalID)
-		if requestID != "" && recordCost {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, amount); err != nil {
-				gmw.GetLogger(ctx).Error("record retained reservation cost failed", zap.Error(err))
-			}
+		if recordCost {
+			settleRequestCost(ctx, userID, requestID, amount)
 		}
 	})
 	return done
@@ -185,10 +183,6 @@ func refundRejectedAdmission(c *gin.Context, amount int64, tokenID int, reason s
 		cost = amount
 		c.Set(responseSettlementKey, true)
 	}
-	if requestID := c.GetString(ctxkey.RequestId); requestID != "" {
-		if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), requestID, cost); err != nil {
-			gmw.GetLogger(c).Error("record provider admission refund cost failed", zap.Error(err))
-		}
-	}
+	recordRequestCost(c, cost)
 	return true, refunded
 }

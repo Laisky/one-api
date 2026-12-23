@@ -1,12 +1,10 @@
 package controller
 
 import (
-	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
@@ -15,15 +13,12 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/metrics"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
-	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // RelayOCRHelper serves POST /v1/layout_parsing and /api/paas/v4/layout_parsing. It reserves
@@ -83,11 +78,7 @@ func RelayOCRHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if isErrorHappened(m, resp) {
 		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, held, m.TokenId, upstreamHTTPErrorReason)
-		if requestID := c.GetString(ctxkey.RequestId); requestID != "" {
-			if err := recordZeroCostAfterFailure(c, m.UserId, requestID); err != nil {
-				lg.Warn("update user request cost to zero failed", zap.Error(err))
-			}
-		}
+		clearProvisionalCost(c)
 		return RelayErrorHandlerWithContext(c, resp)
 	}
 
@@ -108,28 +99,14 @@ func RelayOCRHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			zap.String("billing_unit", string(plan.unit)),
 			zap.Int64("estimated_quota", settlement.quota))
 	}
+	usage := &relaymodel.Usage{PromptTokens: settlement.promptTokens, CompletionTokens: settlement.completionTokens, BillingEstimateReason: settlement.estimateReason}
+	recordRelayUsage(c, m, usage, respErr == nil)
+	entry := plan.consumeLog(newConsumeLog(detachForBilling(c), m, request.Model), settlement)
 	// An error after accepted work must never be replayed on another channel.
-	markResponseSettlement(c, &relaymodel.Usage{BillingEstimateReason: settlement.estimateReason}, respErr)
-	recordOCRUsageMetrics(c, m, settlement, respErr == nil)
-	settleAccepted(c, m, "postBillingOCR", held, settlement.quota, plan.consumeLog(newConsumeLog(detachForBilling(c), m, request.Model), settlement))
+	settleAttempt(c, m, entry.ModelName, usage, respErr, float64(settlement.quota), func(ctx context.Context) int64 {
+		return chargeAttempt(ctx, m, held, settlement.quota, entry)
+	})
 	return respErr
-}
-
-// recordOCRUsageMetrics records relay, user and model metrics for one settled
-// OCR request using the validated receipt counters.
-// Parameters: c is the request context, meta is the relay metadata, settlement
-// carries the measured counters, and delivered reports whether the response
-// reached the client. It returns no value.
-func recordOCRUsageMetrics(c *gin.Context, meta *metalib.Meta, settlement ocrSettlement, delivered bool) {
-	userIdStr := strconv.Itoa(meta.UserId)
-	group := cmp.Or(meta.Group, "default")
-	channelName := channeltype.IdToName(meta.ChannelType)
-	metrics.Recorder().RecordRelayRequest(meta.StartTime, meta.ChannelId, channelName, meta.ActualModelName,
-		userIdStr, group, strconv.Itoa(meta.TokenId), cmp.Or(c.GetString(ctxkey.APIFormat), "unknown"), relaymode.String(meta.Mode), delivered,
-		settlement.promptTokens, settlement.completionTokens, 0)
-	metrics.Recorder().RecordUserMetrics(userIdStr, cmp.Or(c.GetString(ctxkey.Username), "unknown"), group, 0,
-		settlement.promptTokens, settlement.completionTokens, float64(getUserQuotaFromContext(c)))
-	metrics.Recorder().RecordModelUsage(meta.ActualModelName, channelName, time.Since(meta.StartTime))
 }
 
 // getAndValidateOCRRequest decodes the OCR request body of c and checks that

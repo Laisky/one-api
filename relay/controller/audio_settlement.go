@@ -370,9 +370,7 @@ func estimatedSpeechSeconds(text string, speed float64) float64 {
 // same way unless the provider provably did no work (ResetPerAttemptBillingForRetry).
 func failAudioAttempt(c *gin.Context, tokenID int, held, owed int64, reason string) {
 	lg := gmw.GetLogger(c)
-	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId), 0); err != nil {
-		lg.Warn("reconcile failed audio request cost", zap.Error(err))
-	}
+	recordRequestCost(c, 0)
 	markBillingReconciled(c)
 	if held <= 0 {
 		return

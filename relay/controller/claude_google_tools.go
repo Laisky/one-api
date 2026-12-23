@@ -45,6 +45,6 @@ func admitClaudeGoogleTools(c *gin.Context, meta *metalib.Meta, plan *claudeMCPR
 	if plan.request != nil {
 		return 0, nil
 	}
-	_, reserved, err := tooling.AdmitGoogleTools(c, chat, meta, claudeChannelRecord(c), relay.GetAdaptor(meta.APIType))
+	_, reserved, err := tooling.AdmitGoogleTools(c, chat, meta, attemptChannel(c), relay.GetAdaptor(meta.APIType))
 	return reserved, errors.WithStack(err)
 }

@@ -70,7 +70,7 @@ func TestClientCompatibilityMCPLaterEstimateRetainsReservation(t *testing.T) {
 	usage, mergeErr := mergeUsage(&relaymodel.Usage{PromptTokens: 11, CompletionTokens: 7, TotalTokens: 18}, &relaymodel.Usage{PromptTokens: 5, CompletionTokens: 3, TotalTokens: 8, BillingEstimateReason: "later_round_estimated", BillingEstimateQuotaFloor: reservation})
 	require.NoError(t, mergeErr)
 	markBillingReconciled(c)
-	charged := postConsumeClaudeMessagesQuotaWithTraceID(detachForBilling(c), requestID, "", usage, m, request, 1, reservation, 0, 1, nil, 1, local, nil)
+	charged := postConsumeClaudeMessagesQuota(detachForBilling(c), usage, m, request, reservation, 0, attemptPrices{modelRatio: 1, groupRatio: 1, configs: local})
 	drainCriticalTasks(t)
 	require.Equal(t, reservation, charged)
 	require.Equal(t, charged, start-reloadUserQuota(t))

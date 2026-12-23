@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
@@ -211,22 +209,10 @@ func checkedMCPUsageSum(left, right int, name string) (int, error) {
 	return left + right, nil
 }
 
-// recordMCPRequestCost stores quota as the cost of the request so far.
-func recordMCPRequestCost(c *gin.Context, quota int64) {
-	requestID := c.GetString(ctxkey.RequestId)
-	if requestID == "" {
-		return
-	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), requestID, quota); err != nil {
-		lg := gmw.GetLogger(c)
-		lg.Warn("record mcp request cost failed", zap.Error(err), zap.String("request_id", requestID))
-	}
-}
-
 // updateMCPRequestCostEstimate stores the price of the rounds so far as the cost of the
 // request. Parameter input is their settlement input.
 func updateMCPRequestCostEstimate(c *gin.Context, input quotautil.ComputeInput) {
-	recordMCPRequestCost(c, max(quotautil.Compute(input).TotalQuota, 0))
+	recordRequestCost(c, max(quotautil.Compute(input).TotalQuota, 0))
 }
 
 // applyMCPToolCostDelta adds cost, the price of the tools that ran in a round, to usage.

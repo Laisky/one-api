@@ -26,23 +26,36 @@ func logAdmissionFailure(c *gin.Context, step string, refusal *relaymodel.ErrorW
 	gmw.GetLogger(c).Debug(step+" failed", zap.String("err_msg", refusal.Message), zap.Int("status_code", refusal.StatusCode))
 }
 
-// recordProvisionalCost records the expected cost of a request once it is dispatched,
-// so a request the client cancels stays visible. The settlement replaces it.
-func recordProvisionalCost(c *gin.Context, estimated int64) {
+// recordRequestCost shows quota as the cost of the request until its settlement replaces
+// it, so that a request the client cancels has one too. Parameter c is the attempt's
+// context. It returns nothing; a failure is logged.
+func recordRequestCost(c *gin.Context, quota int64) {
 	requestID := c.GetString(ctxkey.RequestId)
 	if requestID == "" {
 		return
 	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), requestID, estimated); err != nil {
-		gmw.GetLogger(c).Warn("record provisional user request cost failed", zap.Error(err), zap.String("request_id", requestID))
+	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), requestID, quota); err != nil {
+		gmw.GetLogger(c).Warn("record provisional user request cost failed", zap.Error(err), zap.Int64("quota", quota))
+	}
+}
+
+// settleRequestCost replaces the provisional cost of a request by its charge. Parameters:
+// ctx carries the logger, userID and requestID identify the request and total is the
+// charge. It returns nothing; a failure is logged.
+func settleRequestCost(ctx context.Context, userID int, requestID string, total int64) {
+	if requestID == "" {
+		return
+	}
+	if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, total); err != nil {
+		gmw.GetLogger(ctx).Error("update user request cost failed", zap.Error(err), zap.String("request_id", requestID))
 	}
 }
 
 // clearProvisionalCost records that a failed attempt cost nothing, unless its
 // reservation could not be returned.
 func clearProvisionalCost(c *gin.Context) {
-	if err := recordZeroCostAfterFailure(c, c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId)); err != nil {
-		gmw.GetLogger(c).Warn("update user request cost to zero failed", zap.Error(err))
+	if !c.GetBool(responseSettlementKey) {
+		recordRequestCost(c, 0)
 	}
 }
 
@@ -87,23 +100,15 @@ func settleAttempt(c *gin.Context, m *metalib.Meta, modelName string, usage *rel
 	// Before the detached write, which the deferred safety net could overwrite.
 	markBillingReconciled(c)
 	runPostBillingWithTimeout(detachForBilling(c), "postBilling", lg, postBillingTimeoutInfo{
-		userID:              m.UserId,
-		channelID:           m.ChannelId,
-		model:               modelName,
-		requestID:           requestID,
-		startTime:           m.StartTime,
-		estimatedQuota:      func() float64 { return estimated },
-		guardTimeoutLog:     func() bool { return usage != nil },
-		logMessage:          "CRITICAL BILLING TIMEOUT",
-		includeElapsedField: true,
+		userID:          m.UserId,
+		channelID:       m.ChannelId,
+		model:           modelName,
+		requestID:       requestID,
+		startTime:       m.StartTime,
+		estimatedQuota:  func() float64 { return estimated },
+		guardTimeoutLog: func() bool { return usage != nil },
 	}, func(ctx context.Context) {
-		quota := charge(ctx)
-		if requestID == "" {
-			return
-		}
-		if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, quota); err != nil {
-			lg.Error("update user request cost failed", zap.Error(err), zap.String("request_id", requestID))
-		}
+		settleRequestCost(ctx, userID, requestID, charge(ctx))
 	})
 	markResponseSettlement(c, usage, respErr)
 }

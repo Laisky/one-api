@@ -108,9 +108,7 @@ func relayUnmeteredRequest(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		model.UpdateChannelUsedQuotaWithContext(ctx, channelId, 0)
 
 		// Reconcile user request cost (proxy does not consume quota)
-		if err := model.UpdateUserRequestCostQuotaByRequestID(quotaId, requestId, 0); err != nil {
-			gmw.GetLogger(ctx).Error("update user request cost failed", zap.Error(err))
-		}
+		settleRequestCost(ctx, quotaId, requestId, 0)
 	})
 
 	return nil

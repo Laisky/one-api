@@ -117,7 +117,6 @@ func TestBilling_CrossPathConcurrency_ExactAccounting(t *testing.T) {
 				startTime:       time.Now(),
 				estimatedQuota:  func() float64 { return 0 },
 				guardTimeoutLog: func() bool { return true },
-				logMessage:      "CRITICAL BILLING TIMEOUT",
 			}, func(ctx context.Context) {
 				if e := model.PostConsumeTokenQuota(ctx, fallbackTokenID, A-P); e != nil {
 					atomic.AddInt64(&dbErrs, 1)

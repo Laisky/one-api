@@ -210,10 +210,6 @@ func settleSystemOne(c *gin.Context, m *metalib.Meta, usage *relaymodel.Usage, r
 		model.UpdateUserUsedQuotaAndRequestCountWithContext(ctx, m.UserId, total)
 		model.UpdateChannelUsedQuotaWithContext(ctx, m.ChannelId, total)
 	}
-	if entry.RequestId != "" {
-		if err := model.UpdateUserRequestCostQuotaByRequestID(m.UserId, entry.RequestId, total); err != nil {
-			lg.Error("record TypeSafe request cost failed after settlement", zap.Error(err))
-		}
-	}
+	settleRequestCost(ctx, m.UserId, entry.RequestId, total)
 	return nil
 }

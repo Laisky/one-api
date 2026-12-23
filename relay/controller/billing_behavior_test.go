@@ -101,22 +101,7 @@ func TestPostConsumeQuotaParityAcrossAPIs(t *testing.T) {
 
 			responseQuota := postConsumeResponseAPIQuota(context.Background(), cloneUsage(tc.usage), meta, tc.modelName, 0, attemptPrices{modelRatio: tc.modelRatio, groupRatio: tc.groupRatio, channelCompletionRatio: completionOverrides})
 
-			claudeQuota := postConsumeClaudeMessagesQuotaWithTraceID(
-				context.Background(),
-				"",
-				"",
-				cloneUsage(tc.usage),
-				meta,
-				&ClaudeMessagesRequest{Model: tc.modelName},
-				0,
-				0,
-				0,
-				tc.modelRatio,
-				nil,
-				tc.groupRatio,
-				nil,
-				completionOverrides,
-			)
+			claudeQuota := postConsumeClaudeMessagesQuota(context.Background(), cloneUsage(tc.usage), meta, &ClaudeMessagesRequest{Model: tc.modelName}, 0, 0, attemptPrices{modelRatio: tc.modelRatio, groupRatio: tc.groupRatio, channelCompletionRatio: completionOverrides})
 
 			require.Equal(t, expected, chatQuota)
 			require.Equal(t, expected, responseQuota)

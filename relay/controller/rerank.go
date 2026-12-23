@@ -117,7 +117,7 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 	upstreamCapture := wrapUpstreamResponse(resp)
 
-	recordProvisionalCost(c, cmp.Or(preConsumedQuota, max(totalQuota, 0)))
+	recordRequestCost(c, cmp.Or(preConsumedQuota, max(totalQuota, 0)))
 	if isErrorHappened(meta, resp) {
 		if releaseRefusedAttempt(c, meta, resp, preConsumedQuota) {
 			clearProvisionalCost(c)

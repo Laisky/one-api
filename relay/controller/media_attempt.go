@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
-	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/client"
@@ -40,19 +39,6 @@ func openReservation(c *gin.Context, m *metalib.Meta, quote int64, stage, logMod
 	return held, nil
 }
 
-// startRequestCost shows quota as the request's cost until the settlement replaces it, so
-// that a cancelled request has one too. Parameter c is the attempt's context. It returns
-// nothing; a failure is logged.
-func startRequestCost(c *gin.Context, quota int64) {
-	requestID := c.GetString(ctxkey.RequestId)
-	if requestID == "" {
-		return
-	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), requestID, quota); err != nil {
-		gmw.GetLogger(c).Warn("record provisional user request cost failed", zap.Error(err), zap.String("request_id", requestID))
-	}
-}
-
 // refundRefusal returns the reservation of a request that this channel turned out not to
 // serve before anything was sent. Parameters: c is the attempt's context, m its metadata,
 // held the reservation and refusal the error, whose code labels the refund. Returns: refusal.
@@ -74,7 +60,7 @@ func dispatchReserved(c *gin.Context, m *metalib.Meta, provider adaptor.Adaptor,
 		return nil, nil, openai.ErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
 	lg, capture := gmw.GetLogger(c), wrapUpstreamResponse(resp)
-	startRequestCost(c, cost)
+	recordRequestCost(c, cost)
 	return resp, func() {
 		if capture == nil {
 			logUpstreamResponseFromBytes(lg, resp, nil, label)
@@ -97,43 +83,10 @@ func newConsumeLog(ctx context.Context, m *metalib.Meta, modelName string) *mode
 
 // chargeAttempt moves the ledger from the reservation to the final charge. Parameters: ctx
 // comes from detachForBilling, m is the attempt, held its reservation, total the charge and
-// entry the consume log. It returns nothing; failures are logged.
-func chargeAttempt(ctx context.Context, m *metalib.Meta, held, total int64, entry *model.Log) {
+// entry the consume log. Returns: total; failures are logged.
+func chargeAttempt(ctx context.Context, m *metalib.Meta, held, total int64, entry *model.Log) int64 {
 	billing.PostConsumeQuotaWithLog(ctx, m.TokenId, total-held, total, entry, billingIdentityFromContext(ctx).provisionalLogID)
-}
-
-// settleAccepted charges an attempt that the provider accepted, on a detached goroutine with
-// the audit of slow billing. Parameters: c is the attempt's context, m its metadata, task
-// names the work, held is the reservation, total the charge, and entry the consume log. It
-// returns nothing.
-func settleAccepted(c *gin.Context, m *metalib.Meta, task string, held, total int64, entry *model.Log) {
-	markBillingReconciled(c)
-	runPostBillingWithTimeout(detachForBilling(c), task, gmw.GetLogger(c), postBillingTimeoutInfo{
-		userID:              m.UserId,
-		channelID:           m.ChannelId,
-		model:               entry.ModelName,
-		requestID:           entry.RequestId,
-		startTime:           m.StartTime,
-		estimatedQuota:      func() float64 { return float64(total) },
-		guardTimeoutLog:     func() bool { return true },
-		logMessage:          "CRITICAL BILLING TIMEOUT",
-		includeElapsedField: true,
-	}, func(ctx context.Context) {
-		chargeAttempt(ctx, m, held, total, entry)
-		finishRequestCost(ctx, m.UserId, entry.RequestId, total)
-	})
-}
-
-// finishRequestCost replaces the provisional cost of a request by its charge. Parameters:
-// ctx carries the logger, userID and requestID identify the request and total is the
-// charge. It returns nothing; a failure is logged.
-func finishRequestCost(ctx context.Context, userID int, requestID string, total int64) {
-	if requestID == "" {
-		return
-	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, total); err != nil {
-		gmw.GetLogger(ctx).Error("update user request cost failed", zap.Error(err), zap.String("request_id", requestID))
-	}
+	return total
 }
 
 // sendTracedRequest sends a request whose loss must be judged by whether the provider got

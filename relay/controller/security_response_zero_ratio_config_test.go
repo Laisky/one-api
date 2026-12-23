@@ -34,7 +34,8 @@ func TestSecurityResponseZeroRatioConfiguration(t *testing.T) {
 				legacy := `{"native-zero-ratio-continuation-fixture":0}`
 				channel.ModelRatio = &legacy
 			}
-			ratios, configs := getChannelModelPricingFromContext(c)
+			ratios, _ := getChannelRatios(c)
+			configs := getChannelModelConfigs(c)
 			_, explicit := ratios[name]
 			require.False(t, explicit, "a zero modern ratio is omitted, not a scalar override")
 			require.Len(t, configs[name].Tiers, 1, "the configured tier contract remains active")

@@ -55,7 +55,7 @@ func mediaTariffAdmission(c *gin.Context, info *meta.Meta, fallback int64, stage
 	if !found || base.PricingProvenance == nil {
 		return fallback, nil
 	}
-	_, overrides := getChannelModelPricingFromContext(c)
+	overrides := getChannelModelConfigs(c)
 	cfg, _ := pricing.ResolveModelConfig(info.ActualModelName, overrides, provider, info.StartTime)
 	if err := pricing.ValidateTariffProvenance(cfg, info.StartTime); err != nil {
 		return 0, openai.ErrorWrapper(err, "unresolved_media_tariff", http.StatusBadRequest)

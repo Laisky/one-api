@@ -12,7 +12,6 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	applog "github.com/Laisky/one-api/common/logger"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -189,7 +188,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if prepared || estimated <= 0 {
 		estimated = max(estimated, preConsumedQuota)
 	}
-	recordProvisionalCost(c, estimated)
+	recordRequestCost(c, estimated)
 
 	// A provider error carrying a usage receipt is paid work: settle it below
 	// instead of refunding or replaying the attempt.
@@ -198,9 +197,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	if resp.StatusCode != http.StatusOK {
 		if usage = paidUpstreamErrorUsage(c, meta, requestAdaptor, resp); usage == nil {
 			if releaseRefusedAttempt(c, meta, resp, preConsumedQuota) {
-				if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId), 0); err != nil {
-					lg.Warn("update user request cost to zero failed", zap.Error(err))
-				}
+				clearProvisionalCost(c)
 			}
 			return RelayErrorHandlerWithContext(c, resp)
 		}

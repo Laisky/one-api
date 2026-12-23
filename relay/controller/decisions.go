@@ -85,7 +85,7 @@ func RelayDecisionsHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return settleDecisionsTransportFailure(c, m, reserved, err)
 	}
 	capture := wrapUpstreamResponse(resp)
-	recordProvisionalCost(c, reserved)
+	recordRequestCost(c, reserved)
 
 	var usage *relaymodel.Usage
 	var respErr *relaymodel.ErrorWithStatusCode

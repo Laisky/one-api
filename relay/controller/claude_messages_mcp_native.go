@@ -28,7 +28,7 @@ import (
 // error when the tool catalog cannot be read.
 func planNativeClaudeMCPRoute(c *gin.Context, meta *metalib.Meta, request *ClaudeMessagesRequest, provider adaptor.Adaptor) (*claudeMCPRoutePlan, *relaymodel.ErrorWithStatusCode) {
 	probe := &relaymodel.GeneralOpenAIRequest{Model: request.Model, Tools: buildClaudeToolsForMCP(request)}
-	registry, names, err := expandMCPBuiltinsInChatRequest(c, meta, claudeChannelRecord(c), provider, probe)
+	registry, names, err := expandMCPBuiltinsInChatRequest(c, meta, attemptChannel(c), provider, probe)
 	if err != nil {
 		return nil, openai.ErrorWrapper(errors.Wrap(err, "expand MCP tools of a Claude request"), "mcp_tool_registry_failed", http.StatusBadRequest)
 	}

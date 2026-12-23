@@ -180,7 +180,7 @@ func claudeAdvisorServed(c *gin.Context, meta *metalib.Meta, plan *claudeMCPRout
 	if plan != nil && (plan.request != nil || plan.native != nil) {
 		return false
 	}
-	return channelAllowsAdvisor(c, claudeChannelRecord(c))
+	return channelAllowsAdvisor(c, attemptChannel(c))
 }
 
 // channelAllowsAdvisor reports whether the channel's tool settings leave an advisor

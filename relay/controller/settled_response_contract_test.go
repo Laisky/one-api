@@ -69,8 +69,7 @@ func settledResponseFacts(body *ast.BlockStmt) (billing token.Pos, usesRespErr, 
 			callee := types.ExprString(n.Fun)
 			shared := callee == "settleAttempt" || callee == "attempt.settle"
 			marks = marks || shared || callee == "markResponseSettlement"
-			schedules := shared || callee == "runPostBillingWithTimeout" || callee == "settleAccepted"
-			if schedules && !billing.IsValid() {
+			if (shared || callee == "runPostBillingWithTimeout") && !billing.IsValid() {
 				billing = n.Pos()
 			}
 		}

@@ -51,7 +51,7 @@ func TestClientCompatibilityMCPRoundCacheBilling(t *testing.T) {
 	usage, mergeErr = mergeUsage(usage, second)
 	require.NoError(t, mergeErr)
 	markBillingReconciled(c)
-	charged := postConsumeClaudeMessagesQuotaWithTraceID(detachForBilling(c), requestID, "", usage, m, request, 1, reservation, 0, 1, nil, 1, local, nil)
+	charged := postConsumeClaudeMessagesQuota(detachForBilling(c), usage, m, request, reservation, 0, attemptPrices{modelRatio: 1, groupRatio: 1, configs: local})
 	drainCriticalTasks(t)
 	// 34 input + 36*2 output + 44*3 reads + 54*4 five-minute writes + 60*5 one-hour writes + 5 tools.
 	require.EqualValues(t, 759, charged)

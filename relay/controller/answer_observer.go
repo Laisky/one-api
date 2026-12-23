@@ -15,7 +15,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	quotautil "github.com/Laisky/one-api/relay/quota"
 )
 
 // unpricedServedModelLoggedKey marks a request that logged a served model without a price.
@@ -134,17 +133,4 @@ func warnUnpricedServedModels(c *gin.Context, meta *metalib.Meta, served []strin
 	lg.Warn("the provider answered with a model that has no price on this channel; charging the requested model's price, set a price for it in the channel's model_configs",
 		zap.Strings("served_models", unpriced), zap.String("requested_model", meta.ActualModelName),
 		zap.Int("channel_id", meta.ChannelId), zap.Int("channel_type", meta.ChannelType))
-}
-
-// channelModelPrices returns the price sources of an attempt without any usage, to look
-// up models by name. Parameters: c holds the channel and meta identifies the attempt.
-func channelModelPrices(c *gin.Context, meta *metalib.Meta) quotautil.ComputeInput {
-	provider := resolvePricingAdaptor(meta)
-	input := quotautil.ComputeInput{ModelName: meta.ActualModelName, PricingAdaptor: provider, RequestTime: meta.StartTime,
-		ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta)}
-	if claudeChannelRecord(c) != nil {
-		input.ChannelModelRatio, input.ChannelCompletionRatio = getChannelRatios(c)
-		input.ChannelModelConfigs = getChannelModelConfigs(c)
-	}
-	return input
 }

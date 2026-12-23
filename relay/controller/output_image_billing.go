@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -45,17 +44,6 @@ func outputBillingContextFromRequest(c *gin.Context, meta *metalib.Meta) (output
 	}
 	input.ServiceTier = meta.ServiceTier // prices a receipt without a tier
 	return outputBillingContext{ComputeInput: input, Billed: billed, PromptTokens: meta.PromptTokens, Logger: lg}, true
-}
-
-// getChannelModelPricingFromContext returns the channel's own model ratios and price
-// configurations, both nil without a selected channel. Parameters: c holds the channel.
-func getChannelModelPricingFromContext(c *gin.Context) (map[string]float64, map[string]model.ModelConfigLocal) {
-	channel := claudeChannelRecord(c)
-	if channel == nil {
-		return nil, nil
-	}
-	ctx := gmw.Ctx(c)
-	return channel.GetModelRatioFromConfigsWithContext(ctx), channel.GetModelPriceConfigsWithContext(ctx)
 }
 
 // applyOutputImageCharges adds per-image quota usage for chat/response outputs that include images.

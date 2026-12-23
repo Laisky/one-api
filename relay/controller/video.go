@@ -114,7 +114,7 @@ func (j *videoJob) describe(c *gin.Context) {
 // price quotes the request, per call or per second. Parameter c holds the channel's
 // prices. Returns: a refusal of a request without a usable price, or nil.
 func (j *videoJob) price(c *gin.Context) *relaymodel.ErrorWithStatusCode {
-	_, configs := getChannelModelPricingFromContext(c)
+	configs := getChannelModelConfigs(c)
 	// pricing.ResolveTariff, the tariff oracle the display parity tests quote
 	// against, selects the unit with the same resolver.
 	tariff := pricing.ResolveVideoTariff(j.meta.ActualModelName, configs, resolvePricingAdaptor(j.meta), j.meta.StartTime)
@@ -200,9 +200,7 @@ func (j *videoJob) settle(c *gin.Context, held int64, accepted bool, uncertain s
 			}
 		}
 		if j.quote > 0 {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(m.UserId, c.GetString(ctxkey.RequestId), 0); err != nil {
-				lg.Warn("update user request cost failed", zap.Error(err))
-			}
+			recordRequestCost(c, 0)
 		}
 		return
 	}
@@ -224,7 +222,7 @@ func (j *videoJob) settle(c *gin.Context, held int64, accepted bool, uncertain s
 	goDetachedBillingWork(detached, "videoPostConsume", func(ctx context.Context) {
 		chargeAttempt(ctx, m, held, j.quote, entry)
 	})
-	finishRequestCost(detached, m.UserId, entry.RequestId, j.quote)
+	settleRequestCost(detached, m.UserId, entry.RequestId, j.quote)
 }
 
 // RelayVideoHelper serves OpenAI /v1/videos: it relays the client's body and charges an

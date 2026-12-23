@@ -10,25 +10,12 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 	quotautil "github.com/Laisky/one-api/relay/quota"
 )
-
-// channelTariff returns the settlement input of modelName without a usage: the prices of
-// the selected channel, the caller's group and what the attempt states about its
-// processing. Parameters: c holds the channel and the group, and meta is the attempt.
-func channelTariff(c *gin.Context, meta *metalib.Meta, modelName string) quotautil.ComputeInput {
-	input := channelModelPrices(c, meta)
-	input.ModelName = modelName
-	input.ModelRatio = pricing.ResolveModelRatioAt(modelName, input.ChannelModelConfigs, input.ChannelModelRatio, input.PricingAdaptor, meta.StartTime)
-	input.GroupRatio = c.GetFloat64(ctxkey.ChannelRatio)
-	input.ServiceTier, input.RequestAudio = meta.ServiceTier, meta.RequestAudio
-	return input
-}
 
 // quoteMCPRound prices the allowance of round at the price of modelName. Parameters: c and
 // meta select the channel's prices and accumulated is the usage of the earlier rounds.

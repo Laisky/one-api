@@ -75,7 +75,7 @@ func RelayImageHelper(c *gin.Context, _ int) *relaymodel.ErrorWithStatusCode {
 	}
 	defer billingAuditSafetyNet(c)
 	if held > 0 {
-		startRequestCost(c, held)
+		recordRequestCost(c, held)
 	}
 
 	resp, err := j.prices.PricingAdaptor.DoRequest(c, j.meta, j.wire.body)
@@ -320,7 +320,7 @@ func (j *imageJob) settle(resp *http.Response, held int64) {
 	}
 	model.UpdateUserUsedQuotaAndRequestCountWithContext(ctx, m.UserId, used)
 	model.UpdateChannelUsedQuotaWithContext(ctx, m.ChannelId, used)
-	finishRequestCost(ctx, m.UserId, entry.RequestId, used)
+	settleRequestCost(ctx, m.UserId, entry.RequestId, used)
 }
 
 // reconcileImageFailureBilling settles the reservation of an image request that failed.
@@ -358,9 +358,7 @@ func reconcileImageFailureBilling(c *gin.Context, tokenID int, held int64, reaso
 				zap.Error(err), zap.Int("provisional_log_id", logID))
 		}
 	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId), charged); err != nil {
-		lg.Warn("failed to reconcile image request cost on upstream error", zap.Error(err))
-	}
+	recordRequestCost(c, charged)
 }
 
 // logContent renders the text of the consume log: size, quality, counts, prices and token

@@ -50,7 +50,8 @@ func outputMediaRequest(t *testing.T, channel int, actual string, group float64,
 func settleOutputMedia(t *testing.T, c *gin.Context, meta *metalib.Meta, group float64, usage *relaymodel.Usage) int64 {
 	t.Helper()
 	applyOutputImageCharges(c, &usage, meta)
-	ratios, configs := getChannelModelPricingFromContext(c)
+	ratios, _ := getChannelRatios(c)
+	configs := getChannelModelConfigs(c)
 	channel, ok := c.MustGet(ctxkey.ChannelModel).(*dbmodel.Channel)
 	require.True(t, ok)
 	provider := resolvePricingAdaptor(meta)

@@ -225,7 +225,7 @@ func relayGeminiSpeech(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 			lg.Warn("close Gemini speech response", zap.Error(err))
 		}
 	}()
-	startRequestCost(c, job.quote)
+	recordRequestCost(c, job.quote)
 	if resp.StatusCode != http.StatusOK {
 		// Google bills no answer but a 200, server errors included, so the hold is
 		// refunded. https://ai.google.dev/gemini-api/docs/billing#am-i-charged-for-failed-requests
@@ -321,6 +321,6 @@ func (j *geminiSpeechJob) settle(c *gin.Context, receipt tts.Receipt, held int64
 	goDetachedBillingWork(detached, "geminiSpeechPostConsume", func(ctx context.Context) {
 		chargeAttempt(ctx, m, held, total, entry)
 	})
-	finishRequestCost(detached, m.UserId, entry.RequestId, total)
+	settleRequestCost(detached, m.UserId, entry.RequestId, total)
 	markBillingReconciled(c)
 }

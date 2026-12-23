@@ -11,8 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
-	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/common/deepseekcompat"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -22,22 +20,6 @@ import (
 )
 
 // getChannelRatios gets channel model and completion ratios from unified ModelConfigs
-func getChannelRatios(c *gin.Context) (map[string]float64, map[string]float64) {
-	channel := c.MustGet(ctxkey.ChannelModel).(*model.Channel)
-
-	// Only use unified ModelConfigs after migration
-	ctx := gmw.Ctx(c)
-	modelRatios := channel.GetModelRatioFromConfigsWithContext(ctx)
-	completionRatios := channel.GetCompletionRatioFromConfigsWithContext(ctx)
-
-	return modelRatios, completionRatios
-}
-
-func getChannelModelConfigs(c *gin.Context) map[string]model.ModelConfigLocal {
-	channel := c.MustGet(ctxkey.ChannelModel).(*model.Channel)
-	return channel.GetModelPriceConfigsWithContext(gmw.Ctx(c))
-}
-
 // errStateSelectorsMutuallyExclusive marks the dual-selector validation failure
 // (both conversation and previous_response_id supplied) so RelayResponseAPIHelper
 // can map it to the stable invalid_state_selector code (Section 6, E01). Its

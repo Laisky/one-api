@@ -100,7 +100,6 @@ func TestRunPostBillingWithTimeout_TimeoutFiresButWorkStillCompletes(t *testing.
 		startTime:       time.Now(),
 		estimatedQuota:  func() float64 { estimatedCalled.Store(true); return 42 },
 		guardTimeoutLog: func() bool { return true },
-		logMessage:      "CRITICAL BILLING TIMEOUT",
 	}, func(ctx context.Context) {
 		workStarted.Store(true)
 		<-release // outlive the timeout
@@ -272,7 +271,6 @@ func TestRunPostBillingWithTimeout_DrainWaitsForInnerGoroutineAfterTimeout(t *te
 		startTime:       time.Now(),
 		estimatedQuota:  func() float64 { estimatedCalled.Store(true); return 1 },
 		guardTimeoutLog: func() bool { return true },
-		logMessage:      "CRITICAL BILLING TIMEOUT",
 	}, func(ctx context.Context) {
 		<-release // still in flight when Drain is called
 		workCompleted.Store(true)

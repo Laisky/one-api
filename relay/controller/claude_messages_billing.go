@@ -14,7 +14,6 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
-	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
 	"github.com/Laisky/one-api/relay/billing"
@@ -143,35 +142,24 @@ func quoteClaudeMessages(c *gin.Context, request *ClaudeMessagesRequest, promptT
 	return saturatingQuotaAdd(quote, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream)), nil
 }
 
-// postConsumeClaudeMessagesQuotaWithTraceID calculates and records the final
-// Claude Messages charge with an explicit trace ID. Missing, zero, or estimated
-// usage retains the reservation and incremental charges; Jina usage uses exact
-// settlement pricing. It returns the total quota submitted for settlement.
-func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId string, traceId string, usage *relaymodel.Usage, meta *metalib.Meta, request *ClaudeMessagesRequest, ratio float64, preConsumedQuota int64, incrementalCharged int64, modelRatio float64, channelModelRatio map[string]float64, groupRatio float64, channelModelConfigs map[string]model.ModelConfigLocal, channelCompletionRatio map[string]float64) int64 {
+// postConsumeClaudeMessagesQuota calculates and records the final charge of a Claude
+// Messages request. Missing, zero, or estimated usage retains the reservation and the
+// charges of the rounds; Jina usage uses exact settlement pricing. Parameters: ctx comes
+// from detachForBilling, usage is the receipt, meta and request are the attempt,
+// preConsumedQuota is its reservation, incrementalCharged what the rounds held on top and
+// prices are those of the request's model. Returns: the total quota of the request.
+func postConsumeClaudeMessagesQuota(ctx context.Context, usage *relaymodel.Usage, meta *metalib.Meta, request *ClaudeMessagesRequest, preConsumedQuota, incrementalCharged int64, prices attemptPrices) int64 {
 	reservation := preConsumedQuota + incrementalCharged
-	unmeasured := settleUnmeasuredOutput(ctx, meta, request.Model, channelModelConfigs, usage, reservation)
+	unmeasured := settleUnmeasuredOutput(ctx, meta, request.Model, prices.configs, usage, reservation)
 	if usage = unmeasured.usage; usage == nil {
 		usage = &relaymodel.Usage{BillingEstimateReason: "missing_usage_retained_reservation"}
 	}
 
-	pricingAdaptor := resolvePricingAdaptor(meta)
-	computeResult := quotautil.Compute(quotautil.ComputeInput{
-		Usage:                  usage,
-		ModelName:              request.Model,
-		ModelRatio:             modelRatio,
-		ChannelModelRatio:      channelModelRatio,
-		GroupRatio:             groupRatio,
-		ChannelModelConfigs:    channelModelConfigs,
-		ChannelCompletionRatio: channelCompletionRatio,
-		PricingAdaptor:         pricingAdaptor,
-		RequestTime:            meta.StartTime,
-		ServiceTier:            meta.ServiceTier,
-		ResidencyMultiplier:    adaptor.ResidencyMultiplier(pricingAdaptor, meta),
-	})
+	computeResult := quotautil.Compute(prices.computeInput(meta, request.Model, usage))
 	retainUnpricedUsage(ctx, usage, computeResult)
 
 	quota := exactJinaUsageQuota(ctx, meta, usage, computeResult.TotalQuota, reservation,
-		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, groupRatio, nil)
+		computeResult.UsedModelRatio, computeResult.UsedCompletionRatio, prices.groupRatio, nil)
 	if !hasBillableUsage(usage) {
 		quota = reservation
 		usage.BillingEstimateReason = lostUsageReason
@@ -182,17 +170,9 @@ func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId st
 
 	metadata := reportedCostFloorMetadata(billingEstimateMetadata(model.AppendCacheWriteTokensMetadata(nil, usage.CacheWrite5mTokens, usage.CacheWrite1hTokens), usage.BillingEstimateReason), usage, computeResult)
 
-	// Use centralized detailed billing function with explicit trace ID
-	quotaDelta := quota - preConsumedQuota - incrementalCharged
-	// Resolve identifiers from the detached billing snapshot (or, for a synchronous
-	// caller, from the embedded gin context). NEVER read them off a live *gin.Context
-	// here: this runs inside a post-billing goroutine and gin recycles c.
+	quotaDelta := quota - reservation
 	billingID := billingIdentityFromContext(ctx)
-	provisionalLogId := billingID.provisionalLogID
 	metadata = unmeasured.label(toolEstimateMetadata(metadata, billingID.toolSummary))
-	if requestId == "" {
-		requestId = billingID.requestID
-	}
 	// Claude-semantics usage reports non-cached input as PromptTokens and cached
 	// tokens separately, so they are summed for the total prompt. OpenAI-style
 	// usage from converted upstreams already includes the cached prefix in
@@ -214,7 +194,7 @@ func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId st
 		PromptTokens:       logPromptTokens,
 		CompletionTokens:   computeResult.CompletionTokens,
 		ModelRatio:         computeResult.UsedModelRatio,
-		GroupRatio:         groupRatio,
+		GroupRatio:         prices.groupRatio,
 		OriginModelName:    meta.OriginModelName,
 		ModelName:          request.Model,
 		TokenUUID:          meta.TokenUUID,
@@ -228,16 +208,15 @@ func postConsumeClaudeMessagesQuotaWithTraceID(ctx context.Context, requestId st
 		CacheWrite5mTokens: usage.CacheWrite5mTokens,
 		CacheWrite1hTokens: usage.CacheWrite1hTokens,
 		Metadata:           metadata,
-		RequestId:          requestId,
-		TraceId:            traceId,
-		ProvisionalLogId:   provisionalLogId,
+		RequestId:          billingID.requestID,
+		TraceId:            billingID.traceID,
+		ProvisionalLogId:   billingID.provisionalLogID,
 		UserAPIFormat:      resolveMetaUserAPIFormat(meta),
 		UpstreamAPIFormat:  apitype.String(meta.APIType),
 		UpstreamEndpoint:   meta.UpstreamRequestURL,
 	})
 
-	// Log with context if available
-	gmw.GetLogger(ctx).Debug("Claude Messages quota with trace ID",
+	gmw.GetLogger(ctx).Debug("Claude Messages quota",
 		zap.Int64("pre_consumed", preConsumedQuota),
 		zap.Int64("actual", quota),
 		zap.Int64("difference", quotaDelta),

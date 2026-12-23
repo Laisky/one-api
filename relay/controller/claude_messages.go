@@ -17,7 +17,6 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -26,8 +25,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
-	"github.com/Laisky/one-api/relay/pricing"
-	quotautil "github.com/Laisky/one-api/relay/quota"
 	"github.com/Laisky/one-api/relay/relaymode"
 	"github.com/Laisky/one-api/relay/tooling"
 )
@@ -116,12 +113,10 @@ type claudeMessagesAttempt struct {
 	converted any // request in the format of provider
 	plan      *claudeMCPRoutePlan
 
-	tariff          quotautil.ComputeInput
-	ratio           float64 // the quota of one input token for the caller's group
-	completionRatio float64
-	promptTokens    int
-	hold            int64 // the opening reservation
-	roundHolds      int64 // what the rounds of a gateway tool loop reserved on top of it
+	prices       attemptPrices
+	promptTokens int
+	hold         int64 // the opening reservation
+	roundHolds   int64 // what the rounds of a gateway tool loop reserved on top of it
 }
 
 // newClaudeMessagesAttempt reads the client's request for the channel in c. A retry reuses
@@ -159,11 +154,8 @@ func newClaudeMessagesAttempt(c *gin.Context) (*claudeMessagesAttempt, *relaymod
 	// gets them folded into an adjacent turn, which keeps the cacheable system prefix.
 	mergeMidArraySystemMessages(request)
 
-	tariff := channelTariff(c, meta, request.Model)
 	return &claudeMessagesAttempt{
-		c: c, lg: gmw.GetLogger(c), meta: meta, request: request, tariff: tariff,
-		ratio:           tariff.ModelRatio * tariff.GroupRatio,
-		completionRatio: pricing.ResolveCompletionRatioAt(request.Model, tariff.ChannelModelConfigs, tariff.ChannelCompletionRatio, tariff.PricingAdaptor, meta.StartTime),
+		c: c, lg: gmw.GetLogger(c), meta: meta, request: request, prices: resolveAttemptPrices(c, meta, request.Model),
 	}, nil
 }
 
@@ -271,7 +263,7 @@ func (a *claudeMessagesAttempt) admitTools() *relaymodel.ErrorWithStatusCode {
 
 // reserve holds the quota of the request. Returns: a refusal, which holds nothing.
 func (a *claudeMessagesAttempt) reserve() *relaymodel.ErrorWithStatusCode {
-	hold, failure := preConsumeClaudeMessagesQuota(a.c, a.request, a.promptTokens, a.ratio, a.completionRatio, a.meta)
+	hold, failure := preConsumeClaudeMessagesQuota(a.c, a.request, a.promptTokens, a.prices.inputRatio(), a.prices.completionRatio, a.meta)
 	if failure != nil {
 		// The relay outcome logs the failure at the level of its status.
 		a.lg.Debug("preConsumeClaudeMessagesQuota failed",
@@ -418,15 +410,14 @@ func (a *claudeMessagesAttempt) send(body []byte) (claudeUpstreamAnswer, error) 
 // recordProvisionalCost records the estimate as the cost of the request until the
 // settlement, also for a trusted caller without a reservation.
 func (a *claudeMessagesAttempt) recordProvisionalCost() {
-	estimate := float64(a.promptTokens) * a.ratio
+	ratio := a.prices.inputRatio()
+	estimate := float64(a.promptTokens) * ratio
 	if a.request.MaxTokens > 0 {
-		estimate += float64(a.request.MaxTokens) * a.ratio * a.completionRatio
+		estimate += float64(a.request.MaxTokens) * ratio * a.prices.completionRatio
 	}
 	// The reservation also covers the requested processing and other models.
 	if cost := max(int64(estimate), a.hold); cost > 0 {
-		if err := model.UpdateUserRequestCostQuotaByRequestID(a.c.GetInt(ctxkey.Id), a.c.GetString(ctxkey.RequestId), cost); err != nil {
-			a.lg.Warn("record provisional user request cost failed", zap.Error(err))
-		}
+		recordRequestCost(a.c, cost)
 	}
 }
 
@@ -438,9 +429,7 @@ func (a *claudeMessagesAttempt) refused(resp *http.Response) (*relaymodel.Usage,
 	if paid == nil && !retainDeepSeekToolAttempt(c, a.hold, a.meta.TokenId, "upstream_http_error") {
 		recordUpstreamErrorAnswer(c, resp)
 		scheduleConservativeRefund(c, a.hold, a.meta.TokenId, "upstream_http_error")
-		if err := model.UpdateUserRequestCostQuotaByRequestID(c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId), 0); err != nil {
-			a.lg.Warn("update user request cost to zero failed", zap.Error(err))
-		}
+		clearProvisionalCost(c)
 	}
 	var native *anthropic.NativeErrorResponse
 	if c.GetBool(ctxkey.ClaudeDirectPassthrough) {
@@ -540,8 +529,7 @@ func (a *claudeMessagesAttempt) deliver(converted *http.Response, receipt *answe
 // respErr is the error of an attempt that did paid work, or nil. Returns: respErr, which
 // the caller still has to report.
 func (a *claudeMessagesAttempt) settle(usage *relaymodel.Usage, respErr *relaymodel.ErrorWithStatusCode) *relaymodel.ErrorWithStatusCode {
-	c, lg, meta, request, tariff := a.c, a.lg, a.meta, a.request, a.tariff
-	ratio, hold, roundHolds := a.ratio, a.hold, a.roundHolds // the settlement must not keep c
+	c, meta := a.c, a.meta
 	applyNativeGoogleUsageEvidence(c, usage)
 	if images := claudeImageReceipt(c); images != nil {
 		if usage != nil {
@@ -551,29 +539,11 @@ func (a *claudeMessagesAttempt) settle(usage *relaymodel.Usage, respErr *relaymo
 	}
 	applyClaudeServerToolCharges(c, &usage, meta, a.provider)
 
-	userID, requestID, traceID := c.GetInt(ctxkey.Id), c.GetString(ctxkey.RequestId), tracing.GetTraceID(c)
-	markBillingReconciled(c)
-	runPostBillingWithTimeout(detachForBilling(c), "postBilling", lg, postBillingTimeoutInfo{
-		userID:              meta.UserId,
-		channelID:           meta.ChannelId,
-		model:               request.Model,
-		requestID:           requestID,
-		startTime:           meta.StartTime,
-		estimatedQuota:      func() float64 { return float64(usage.PromptTokens+usage.CompletionTokens) * ratio },
-		guardTimeoutLog:     func() bool { return true },
-		logMessage:          "CRITICAL BILLING TIMEOUT",
-		includeElapsedField: true,
-	}, func(ctx context.Context) {
-		quota := postConsumeClaudeMessagesQuotaWithTraceID(ctx, requestID, traceID, usage, meta, request, ratio, hold, roundHolds,
-			tariff.ModelRatio, tariff.ChannelModelRatio, tariff.GroupRatio, tariff.ChannelModelConfigs, tariff.ChannelCompletionRatio)
-		// The final cost replaces the provisional one, also when it is zero.
-		if requestID != "" {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, quota); err != nil {
-				lg.Error("update user request cost failed", zap.Error(err))
-			}
-		}
+	// The charge runs after gin recycled the context, so it captures values only.
+	request, prices, hold, roundHolds := a.request, a.prices, a.hold, a.roundHolds
+	settleAttempt(c, meta, request.Model, usage, respErr, prices.tokenEstimate(usage), func(ctx context.Context) int64 {
+		return postConsumeClaudeMessagesQuota(ctx, usage, meta, request, hold, roundHolds, prices)
 	})
-	markResponseSettlement(c, usage, respErr)
 	return respErr
 }
 

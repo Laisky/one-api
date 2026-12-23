@@ -139,7 +139,7 @@ func (a *chatAttempt) exchange(body io.Reader) (usage *relaymodel.Usage, respErr
 	upstreamCapture, receipt := wrapUpstreamResponse(resp), observeAnswerReceipt(resp)
 	tooling.ObserveHostedTools(c, meta, resp)
 	a.answer = observeAnswer(meta, resp)
-	recordProvisionalCost(c, a.estimate())
+	recordRequestCost(c, a.estimate())
 
 	if isErrorHappened(meta, resp) {
 		// An error that carries a usage receipt is paid work: it is settled like any

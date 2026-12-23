@@ -184,7 +184,7 @@ func (l *mcpToolLoop) addHold(quota int64) {
 		return
 	}
 	l.added += quota
-	recordMCPRequestCost(l.c, l.base+l.added)
+	recordRequestCost(l.c, l.base+l.added)
 }
 
 // fund quotes and reserves round. The opening hold covers the tokens of the first one;

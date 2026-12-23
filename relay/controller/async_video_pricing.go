@@ -16,7 +16,7 @@ import (
 // decimal quota helpers. Explicit administrator per-call/video overrides win;
 // otherwise the adapter must supply a positive request-specific quote.
 func asyncVideoQuotedQuota(c *gin.Context, info *meta.Meta, request *relaymodel.VideoRequest, images int) (int64, string, error) {
-	_, overrides := getChannelModelPricingFromContext(c)
+	overrides := getChannelModelConfigs(c)
 	ad := resolvePricingAdaptor(info)
 	cfg, configured := pricing.ResolveModelConfig(info.ActualModelName, overrides, ad, info.StartTime)
 	group := billedGroupFor(c, info).Ratio

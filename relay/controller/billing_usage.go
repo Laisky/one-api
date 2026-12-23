@@ -5,7 +5,6 @@ import (
 	"context"
 	"maps"
 
-	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -106,18 +105,6 @@ func billingEstimateMetadata(metadata model.LogMetadata, reason string) model.Lo
 	out[model.LogMetadataKeyEstimatedCharge] = true
 	out["billing_estimate_reason"] = reason
 	return out
-}
-
-// recordZeroCostAfterFailure avoids publishing a zero bill for retained
-// work or a failed refund. Other providers retain their existing error semantics.
-func recordZeroCostAfterFailure(c *gin.Context, userID int, requestID string) error {
-	if c.GetBool(responseSettlementKey) {
-		return nil
-	}
-	if err := model.UpdateUserRequestCostQuotaByRequestID(userID, requestID, 0); err != nil {
-		return errors.Wrap(err, "record zero cost after confirmed failure")
-	}
-	return nil
 }
 
 // reportedCostFloorMetadata records that settlement charged the provider's

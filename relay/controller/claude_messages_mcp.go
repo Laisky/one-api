@@ -60,7 +60,7 @@ func detectClaudeMCPTools(c *gin.Context, meta *metalib.Meta, request *ClaudeMes
 	if request == nil {
 		return nil, nil, nil, nil
 	}
-	channelRecord := claudeChannelRecord(c)
+	channelRecord := attemptChannel(c)
 
 	probe := &relaymodel.GeneralOpenAIRequest{Model: request.Model, Tools: buildClaudeToolsForMCP(request)}
 	registry, mcpToolNames, regErr := expandMCPBuiltinsInChatRequest(c, meta, channelRecord, adaptorInstance, probe)

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,13 +10,10 @@ import (
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
-	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
-	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -59,11 +57,7 @@ func RelayVoiceCloneHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	refund := func(reason string) {
 		scheduleConservativeRefund(c, held, m.TokenId, reason)
-		if requestID := c.GetString(ctxkey.RequestId); requestID != "" {
-			if err := model.UpdateUserRequestCostQuotaByRequestID(m.UserId, requestID, 0); err != nil {
-				gmw.GetLogger(c).Warn("update user request cost to zero failed", zap.Error(err))
-			}
-		}
+		clearProvisionalCost(c)
 	}
 	if isErrorHappened(m, resp) {
 		recordUpstreamErrorAnswer(c, resp)
@@ -80,10 +74,9 @@ func RelayVoiceCloneHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	entry := newConsumeLog(detachForBilling(c), m, request.Model)
 	entry.Content = fmt.Sprintf("voice clone per-call billing, base unit %.2f, group rate %.2f", prices.ModelRatio, billed.Ratio)
-	settleAccepted(c, m, "postBillingVoiceClone", held, quote, entry)
-	// Report a failure observed after a billable receipt instead of a success;
-	// the settlement marker vetoes a paid cross-channel replay.
-	markResponseSettlement(c, usage, respErr)
+	settleAttempt(c, m, entry.ModelName, usage, respErr, float64(quote), func(ctx context.Context) int64 {
+		return chargeAttempt(ctx, m, held, quote, entry)
+	})
 	return respErr
 }
 

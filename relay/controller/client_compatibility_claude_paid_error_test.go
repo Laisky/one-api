@@ -189,7 +189,7 @@ func clientCompatibilityClaudePaidErrorLoop(t *testing.T, turns []string) client
 		for i := 0; i < 2; i++ {
 			billingAuditSafetyNet(c)
 			ResetPerAttemptBillingForRetry(c.Request.Context(), c)
-			require.NoError(t, recordZeroCostAfterFailure(c, fallbackUserID, requestID))
+			clearProvisionalCost(c)
 		}
 	}
 	drainCriticalTasks(t)

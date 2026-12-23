@@ -41,7 +41,7 @@ func injectDeferredMCPToolsForToolSearch(c *gin.Context, request *ClaudeMessages
 	if request == nil {
 		return nil, nil
 	}
-	catalog, err := loadMCPToolCatalog(c, claudeChannelRecord(c))
+	catalog, err := loadMCPToolCatalog(c, attemptChannel(c))
 	if err != nil || len(catalog.servers) == 0 {
 		return nil, err
 	}

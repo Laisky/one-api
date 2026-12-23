@@ -319,7 +319,7 @@ func RelayAudioHelper(c *gin.Context, relayMode int) *relaymodel.ErrorWithStatus
 			lg.Warn("close upstream audio response", zap.Error(err))
 		}
 	}()
-	startRequestCost(c, job.quote)
+	recordRequestCost(c, job.quote)
 
 	if resp.StatusCode != http.StatusOK {
 		failure = upstreamHTTPErrorReason
@@ -356,7 +356,7 @@ func (j *audioJob) deliver(c *gin.Context, resp *http.Response, responseErr erro
 			charge := settleAudioWork(ctx, j.plan, meter, responseErr != nil && j.speech == nil, held, entry)
 			entry.Content = j.billed.audit(fmt.Sprintf("audio input unit %s, model rate %.8g, group rate %.8g", charge.unit, j.plan.tokens.ModelRatio, j.billed.Group))
 			chargeAttempt(ctx, j.meta, held, charge.quota, entry)
-			finishRequestCost(ctx, j.meta.UserId, entry.RequestId, charge.quota)
+			settleRequestCost(ctx, j.meta.UserId, entry.RequestId, charge.quota)
 		})
 	}()
 

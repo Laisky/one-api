@@ -30,12 +30,6 @@ type postBillingTimeoutInfo struct {
 	// guardTimeoutLog suppresses the audit when it returns false: sites that may have no
 	// usage pass func() bool { return usage != nil }.
 	guardTimeoutLog func() bool
-
-	// logMessage is "CRITICAL BILLING TIMEOUT", with a suffix on the websocket path.
-	logMessage string
-
-	// includeElapsedField logs the elapsed time; the websocket path omits it.
-	includeElapsedField bool
 }
 
 // goDetachedBillingWork runs a refund or another billing write that has no timeout audit of
@@ -93,11 +87,8 @@ func runPostBillingWithTimeout(
 				estimatedQuota, elapsedTime := info.estimatedQuota(), time.Since(info.startTime)
 				// lg already carries the identity of the user, the token, the channel
 				// and the request.
-				fields := []zap.Field{zap.String("model", info.model), zap.Int64("estimated_quota", int64(estimatedQuota))}
-				if info.includeElapsedField {
-					fields = append(fields, zap.Duration("elapsed_time", elapsedTime))
-				}
-				lg.Error(info.logMessage, fields...)
+				lg.Error("CRITICAL BILLING TIMEOUT", zap.String("model", info.model),
+					zap.Int64("estimated_quota", int64(estimatedQuota)), zap.Duration("elapsed_time", elapsedTime))
 				metrics.Recorder().RecordBillingTimeout(info.userID, info.channelID, info.model, estimatedQuota, elapsedTime)
 			}
 			// Join work, so that graceful.Drain also waits for the short retries and the

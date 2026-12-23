@@ -88,7 +88,7 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	if googleErr != nil {
 		return openai.ErrorWrapper(googleErr, builtinToolAdmissionErrorCode(googleErr), http.StatusBadRequest)
 	}
-	allowance, apiErr := priceClaudeTools(c, meta, claudeChannelRecord(c), relay.GetAdaptor(meta.APIType), uses, unknown)
+	allowance, apiErr := priceClaudeTools(c, meta, attemptChannel(c), relay.GetAdaptor(meta.APIType), uses, unknown)
 	if apiErr != nil {
 		return apiErr
 	}
@@ -317,11 +317,11 @@ func admitConvertedClaudeBuiltins(c *gin.Context, meta *metalib.Meta, converted 
 	var err error
 	switch request := converted.(type) {
 	case *relaymodel.GeneralOpenAIRequest:
-		err = tooling.ValidateChatBuiltinTools(c, request, meta, claudeChannelRecord(c), provider)
+		err = tooling.ValidateChatBuiltinTools(c, request, meta, attemptChannel(c), provider)
 	case *openai.ResponseAPIRequest:
 		requested := tooling.CollectResponseBuiltins(request)
 		var quotes map[string]int64
-		quotes, err = tooling.BuiltinToolQuotes(gmw.Ctx(c), request.Model, meta, claudeChannelRecord(c), provider, requested)
+		quotes, err = tooling.BuiltinToolQuotes(gmw.Ctx(c), request.Model, meta, attemptChannel(c), provider, requested)
 		if err == nil {
 			tooling.RecordConservativeDeepSeekTools(c, meta, quotes, nil)
 		}
@@ -349,7 +349,7 @@ func applyClaudeServerToolCharges(c *gin.Context, usage **relaymodel.Usage, meta
 	if raw, ok := c.Get(ctxkey.ToolInvocationSummary); ok {
 		existing, _ = raw.(*model.ToolUsageSummary)
 	}
-	channel := claudeChannelRecord(c)
+	channel := attemptChannel(c)
 	dropTokenBilledAdvisorCalls(c, channel)
 	tooling.ApplyBuiltinToolCharges(c, usage, meta, channel, provider)
 	raw, ok := c.Get(ctxkey.ToolInvocationSummary)
@@ -361,22 +361,12 @@ func applyClaudeServerToolCharges(c *gin.Context, usage **relaymodel.Usage, meta
 	}
 }
 
-// claudeChannelRecord returns the selected channel record, or nil when absent.
-func claudeChannelRecord(c *gin.Context) *model.Channel {
-	if value, ok := c.Get(ctxkey.ChannelModel); ok {
-		if channel, ok := value.(*model.Channel); ok {
-			return channel
-		}
-	}
-	return nil
-}
-
 // admitMCPConvertedChatBuiltins checks the final Chat request selected by the
 // MCP planner. This cannot be skipped for native Claude passthrough: the MCP
 // branch executes an internal Chat round even when the initial conversion
 // had marked the Claude request as native.
 func admitMCPConvertedChatBuiltins(c *gin.Context, meta *metalib.Meta, request *relaymodel.GeneralOpenAIRequest, provider adaptor.Adaptor) *relaymodel.ErrorWithStatusCode {
-	if err := tooling.ValidateChatBuiltinTools(c, request, meta, claudeChannelRecord(c), provider); err != nil {
+	if err := tooling.ValidateChatBuiltinTools(c, request, meta, attemptChannel(c), provider); err != nil {
 		return openai.ErrorWrapper(errors.Wrap(err, "MCP Chat request"), builtinToolAdmissionErrorCode(err), http.StatusBadRequest)
 	}
 	return nil
