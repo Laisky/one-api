@@ -16,6 +16,7 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing"
+	"github.com/Laisky/one-api/relay/mcp"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -248,8 +249,14 @@ func (l *mcpToolLoop) runCalls(calls []mcpToolCall) ([]relaymodel.Message, error
 			return nil, errors.Wrap(err, "parse tool arguments")
 		}
 		selected, result, err := callMCPToolWithFallback(l.c, l.registry, key, arguments, id)
+		var uncertain *mcp.ToolExecutionUncertainError
+		if err == nil || errors.As(err, &uncertain) {
+			// A tool that ran, or may have run, is paid for whatever becomes of its result.
+			recordMCPToolUsage(l.summary, selected, name)
+		} else {
+			l.registry.limits.release(key)
+		}
 		if err != nil {
-			l.registry.limits.release(key) // the call did not run and is not charged
 			var mismatch *mcpToolSchemaMismatchError
 			// A tool that only a tool search declares has no schema to replace.
 			if !l.explainsFailures || (len(l.registry.toolNameByIndex) > 0 && errors.As(err, &mismatch)) {
@@ -268,7 +275,6 @@ func (l *mcpToolLoop) runCalls(calls []mcpToolCall) ([]relaymodel.Message, error
 			message.Content = `{"error": "failed to project tool result"}`
 		}
 		results = append(results, message)
-		recordMCPToolUsage(l.summary, selected, name)
 		lg.Debug("mcp tool call completed", zap.String("tool", name),
 			zap.Int("server_id", selected.ServerID), zap.String("server_label", selected.ServerLabel))
 	}

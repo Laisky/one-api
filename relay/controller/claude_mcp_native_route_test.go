@@ -25,7 +25,7 @@ type claudeMCPTool struct {
 	server, name, schema string
 	priority             int64
 	price                model.ToolPricingLocal
-	fail                 bool
+	failure              int // HTTP status of every call, 0 when calls succeed
 }
 
 // claudeMCPCalls records the tool calls that reached the fixtures, in order.
@@ -78,8 +78,8 @@ func registerClaudeMCPTools(t *testing.T, tools ...claudeMCPTool) *claudeMCPCall
 				result = map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": tool.server, "version": "1"}}
 			case rpc.Method == "tools/call":
 				calls.add(fmt.Sprintf("%s.%s(%s)", tool.server, rpc.Params.Name, rpc.Params.Arguments))
-				if tool.fail {
-					http.Error(w, "local tool refused", http.StatusBadRequest)
+				if tool.failure != 0 {
+					http.Error(w, "local tool failed", tool.failure)
 					return
 				}
 				result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "result of " + tool.name}}}
@@ -266,7 +266,7 @@ func TestMCPCallsBeforeAFailedCallAreCharged(t *testing.T) {
 		format := claudeWireFormats[index]
 		t.Run(format.name, func(t *testing.T) {
 			calls := registerClaudeMCPTools(t, claudeMCPTool{server: "wire-ok", name: "works", price: model.ToolPricingLocal{QuotaPerCall: 700}},
-				claudeMCPTool{server: "wire-bad", name: "breaks", price: model.ToolPricingLocal{QuotaPerCall: 900}, fail: true})
+				claudeMCPTool{server: "wire-bad", name: "breaks", price: model.ToolPricingLocal{QuotaPerCall: 900}, failure: http.StatusBadRequest})
 			result := runClaudeWire(t, claudeWireCase{platform: claudeWireFirstParty, format: format, model: "claude-opus-5-6", members: tools,
 				replies: []string{turn, claudeMCPTurn(`[{"type":"text","text":"done"}]`, "end_turn")}, prepare: admitClaudeMCPAliases("wire-ok.works", "wire-bad.breaks")})
 			require.NotEmpty(t, calls.list())
@@ -277,12 +277,43 @@ func TestMCPCallsBeforeAFailedCallAreCharged(t *testing.T) {
 	}
 }
 
+// TestMCPCallWithoutReliableAnswerIsNotRepeated proves that a tool which may have run is
+// charged once and never runs again on the next server, while a refused call is free and
+// goes to that server.
+func TestMCPCallWithoutReliableAnswerIsNotRepeated(t *testing.T) {
+	const first, second = `wire-first.lookup({"q":"a"})`, `wire-second.lookup({"q":"a"})`
+	for status, want := range map[int]struct {
+		calls []string
+		fee   int64
+	}{
+		http.StatusInternalServerError: {[]string{first}, 700},
+		http.StatusRequestTimeout:      {[]string{first}, 700},
+		http.StatusTooManyRequests:     {[]string{first, second}, 900},
+	} {
+		for index, tools := range []string{`,"tools":[{"type":"lookup","name":"lookup"}]`, `,"tools":[{"type":"lookup"}]`, `,"tools":[{"type":"lookup"}]`} {
+			format := claudeWireFormats[index]
+			t.Run(fmt.Sprintf("%d/%s", status, format.name), func(t *testing.T) {
+				calls := registerClaudeMCPTools(t,
+					claudeMCPTool{server: "wire-first", name: "lookup", priority: 10, price: model.ToolPricingLocal{QuotaPerCall: 700}, failure: status},
+					claudeMCPTool{server: "wire-second", name: "lookup", price: model.ToolPricingLocal{QuotaPerCall: 900}})
+				result := runClaudeWire(t, claudeWireCase{platform: claudeWireFirstParty, format: format, model: "claude-opus-5-6", members: tools,
+					replies: []string{claudeMCPTurn(`[{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"q":"a"}}]`, "tool_use"),
+						claudeMCPTurn(`[{"type":"text","text":"done"}]`, "end_turn")}, prepare: admitClaudeMCPAliases("lookup")})
+				require.Equal(t, want.calls, calls.list())
+				charge := int64(len(result.rounds))*claudeWireOpus55Quota + want.fee
+				require.InDelta(t, charge, result.charged, 2, "%v", result.apiErr)
+				require.GreaterOrEqual(t, result.charged, charge)
+			})
+		}
+	}
+}
+
 // TestClaudeMessagesMCPSchemaFallbackOffersTheNextServer proves that arguments the
 // first server cannot run make Claude see the schema of the next one, and that both
 // paid rounds and only the finished call are charged.
 func TestClaudeMessagesMCPSchemaFallbackOffersTheNextServer(t *testing.T) {
 	calls := registerClaudeMCPTools(t,
-		claudeMCPTool{server: "wire-first", name: "lookup", priority: 10, price: model.ToolPricingLocal{QuotaPerCall: 700}, fail: true},
+		claudeMCPTool{server: "wire-first", name: "lookup", priority: 10, price: model.ToolPricingLocal{QuotaPerCall: 700}, failure: http.StatusBadRequest},
 		claudeMCPTool{server: "wire-second", name: "lookup", price: model.ToolPricingLocal{QuotaPerCall: 900},
 			schema: `{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`})
 	result := runClaudeWire(t, claudeWireCase{platform: claudeWireFirstParty, format: claudeWireFormats[0], model: "claude-opus-5-6",
@@ -494,7 +525,7 @@ func TestClaudeMessagesMCPHonoursMaxUses(t *testing.T) {
 func TestConvertedMCPToolKeepsItsCacheControl(t *testing.T) {
 	for _, format := range claudeWireFormats[1:] {
 		t.Run(format.name, func(t *testing.T) {
-			registerClaudeMCPTools(t, claudeMCPTool{server: "wire-first", name: "lookup", priority: 10, fail: true},
+			registerClaudeMCPTools(t, claudeMCPTool{server: "wire-first", name: "lookup", priority: 10, failure: http.StatusBadRequest},
 				claudeMCPTool{server: "wire-second", name: "lookup", schema: `{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`})
 			result := runClaudeWire(t, claudeWireCase{platform: claudeWireFirstParty, format: format, model: "claude-opus-5-6",
 				members: `,"tools":[{"type":"lookup","cache_control":{"type":"ephemeral","ttl":"1h"}}]`,

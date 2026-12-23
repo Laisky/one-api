@@ -54,10 +54,11 @@ func (r *mcpToolRegistry) rebuildRequestTools(request *relaymodel.GeneralOpenAIR
 }
 
 // callMCPToolWithFallback runs a tool on its selected server, and on the next ones while
-// the call fails and its arguments satisfy their schemas. Parameters: key is the registry
-// key of the tool, args are the arguments of the call and callID its trimmed ID. Returns:
-// the server that answered with its result, or an error, which is a
-// *mcpToolSchemaMismatchError when the next server needs other arguments.
+// the servers refuse the call and its arguments satisfy their schemas. Parameters: key is
+// the registry key of the tool, args are the arguments of the call and callID its trimmed
+// ID. Returns: the server that answered with its result, or an error, which is a
+// *mcpToolSchemaMismatchError when the next server needs other arguments and a
+// *mcp.ToolExecutionUncertainError when the returned server may have run the tool.
 func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, key string, args map[string]any, callID string) (mcp.ToolCandidate, *mcp.CallToolResult, error) {
 	lg := gmw.GetLogger(c)
 	candidates, selected := registry.candidatesByName[key], registry.selectedIndex[key]
@@ -90,6 +91,10 @@ func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, key stri
 			return candidate, result, nil
 		}
 		lastErr = err
+		var uncertain *mcp.ToolExecutionUncertainError
+		if errors.As(err, &uncertain) {
+			return candidate, nil, errors.Wrap(err, "mcp tool call has no reliable answer")
+		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			break
 		}
@@ -100,11 +105,13 @@ func callMCPToolWithFallback(c *gin.Context, registry *mcpToolRegistry, key stri
 // invokeMCPTool calls a tool with args on the server of candidate and records the call in
 // the trace of the request. It returns the result or a transport error.
 func invokeMCPTool(c *gin.Context, candidate mcp.ToolCandidate, args map[string]any) (*mcp.CallToolResult, error) {
+	lg := gmw.GetLogger(c)
 	server, err := model.GetMCPServerByID(candidate.ServerID)
 	if err != nil {
+		// The reason stays in the log: the returned text reaches the client.
+		lg.Warn("load mcp server failed", zap.Int("server_id", candidate.ServerID), zap.Error(err))
 		return nil, errors.New("mcp server not loaded")
 	}
-	lg := gmw.GetLogger(c)
 	client := mcp.NewStreamableHTTPClientWithLogger(server, nil, time.Duration(config.MCPToolCallTimeoutSec)*time.Second, lg)
 	lg.Debug("invoking mcp tool",
 		zap.String("tool", candidate.Tool.Name),

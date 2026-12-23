@@ -12,6 +12,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/common/errkind"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
@@ -19,26 +20,13 @@ import (
 // not answer in time.
 const statusOriginTimeout = 524
 
-// refusedStatuses are the client errors with which a provider refuses a request
-// before it works on it. Missing on purpose, because paid work can precede them: 408
-// and 499 (the processing was cut off), 409 (the same work may already run), 424 (the
-// model itself failed) and every status without a documented meaning.
-var refusedStatuses = []int{
-	http.StatusBadRequest, http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden,
-	http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotAcceptable, http.StatusGone,
-	http.StatusLengthRequired, http.StatusRequestEntityTooLarge, http.StatusRequestURITooLong,
-	http.StatusUnsupportedMediaType, http.StatusMisdirectedRequest, http.StatusUnprocessableEntity,
-	http.StatusUpgradeRequired, http.StatusTooManyRequests, http.StatusRequestHeaderFieldsTooLarge,
-	http.StatusUnavailableForLegalReasons,
-}
-
 // ProviderRefusedBeforeWork reports whether an HTTP client error proves that the
 // provider did no billable work. It is the only such rule for refunds and for replays
 // of paid work. Parameters: status is the provider's status and providerErr its
 // decoded error, or nil when the body is not known. It returns false when the work
 // may have happened, for example for a generated answer that could not be parsed.
 func ProviderRefusedBeforeWork(status int, providerErr *relaymodel.Error) bool {
-	return slices.Contains(refusedStatuses, status) && !rejectsGeneratedOutput(providerErr)
+	return errkind.StatusRefusesWork(status) && !rejectsGeneratedOutput(providerErr)
 }
 
 // ProviderRejectedVideoCreation reports whether bizErr proves the provider

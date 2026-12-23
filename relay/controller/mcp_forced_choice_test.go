@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -34,7 +35,7 @@ func TestMCPForcedChoiceIsReleasedOnceSatisfied(t *testing.T) {
 		{"other_tool_first", "chat", named, []string{"search", "lookup", ""}, both, []string{named, named, `"auto"`}},
 		{"unforced", "chat", `"auto"`, []string{"lookup", ""}, both, []string{`"auto"`, `"auto"`}},
 		{"next_schema", "chat", named, []string{"lookup", "lookup", ""}, []claudeMCPTool{
-			{server: "wire-kb-first", name: "lookup", priority: 2, fail: true},
+			{server: "wire-kb-first", name: "lookup", priority: 2, failure: http.StatusBadRequest},
 			{server: "wire-kb-next", name: "lookup", priority: 1, schema: `{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`}, both[1]}, []string{named, named, `"auto"`}},
 		{"named", "messages", `{"type":"tool","name":"lookup"}`, []string{"lookup", ""}, both, []string{named, `"auto"`}},
 		{"any", "messages", `{"type":"any"}`, []string{"lookup", ""}, both, []string{`"required"`, `"auto"`}},

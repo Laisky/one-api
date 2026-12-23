@@ -170,7 +170,7 @@ func (c *StreamableHTTPClient) CallToolLatestWithOptions(ctx context.Context, to
 		if isSafeToolLegacyFallback(err) && !hasCallToolRequestOptions(options) {
 			return c.CallTool(ctx, name, argumentMap)
 		}
-		return nil, &ToolExecutionUncertainError{Err: errors.Wrapf(err, "mcp modern tools/call %s", name)}
+		return nil, attemptedCallError(errors.Wrapf(err, "mcp modern tools/call %s", name))
 	}
 	if err := validateMCPToolInputCapabilities(&result, options.Meta); err != nil {
 		return nil, &ToolExecutionUncertainError{Err: err}
