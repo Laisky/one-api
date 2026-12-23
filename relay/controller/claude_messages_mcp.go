@@ -14,6 +14,7 @@ import (
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	"github.com/Laisky/one-api/relay/adaptor/common/toolnamesafe"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -139,12 +140,21 @@ type claudeMCPRoutePlan struct {
 	request  *relaymodel.GeneralOpenAIRequest
 }
 
-// runChat executes the converted Messages plan using the opening hold. Only
-// intermediate rounds use Chat mode. Restore the downstream flags before
-// rendering or settling any result, including a failure with accepted usage.
+// runNative answers request in rounds of the Messages format. Every round is buffered, and
+// the caller sends the final message as the client asked. Its results are those of
+// executeClaudeToolSearchMCPLoop.
+func (plan *claudeMCPRoutePlan) runNative(c *gin.Context, meta *metalib.Meta, request *ClaudeMessagesRequest, provider adaptor.Adaptor, hold int64) (*anthropic.Response, *relaymodel.Usage, *model.ToolUsageSummary, int64, *relaymodel.ErrorWithStatusCode) {
+	buffered, stream := false, meta.IsStream
+	defer func() { meta.IsStream = stream }()
+	request.Stream, meta.IsStream = &buffered, false
+	return executeClaudeToolSearchMCPLoop(c, meta, request, plan.native, provider, hold)
+}
+
+// runChat answers the request in Chat rounds, buffered like those of runNative. The mode of
+// the Messages route is back in place when it returns. Its results are those of
+// executeChatMCPToolLoop.
 func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold int64) (*openai.TextResponse, *relaymodel.Usage, *model.ToolUsageSummary, int64, *relaymodel.ErrorWithStatusCode) {
 	plan.request.ToolChoice = normalizeChatToolChoiceForMCP(plan.request.ToolChoice, plan.names)
-	// Every round is buffered; the caller renders the answer as the client asked.
 	plan.request.Stream, plan.request.StreamOptions = false, nil
 	mode, stream := meta.Mode, meta.IsStream
 	native, conversion := c.GetBool(ctxkey.ClaudeMessagesNative), c.GetBool(ctxkey.ClaudeMessagesConversion)
@@ -152,7 +162,6 @@ func (plan *claudeMCPRoutePlan) runChat(c *gin.Context, meta *metalib.Meta, hold
 		meta.Mode, meta.IsStream = mode, stream
 		c.Set(ctxkey.ClaudeMessagesNative, native)
 		c.Set(ctxkey.ClaudeMessagesConversion, conversion)
-		metalib.Set2Context(c, meta)
 	}()
 	meta.Mode, meta.IsStream = relaymode.ChatCompletions, false
 	c.Set(ctxkey.ClaudeMessagesNative, false)

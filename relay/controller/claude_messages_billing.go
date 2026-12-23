@@ -82,88 +82,65 @@ func preConsumeClaudeMessagesQuota(c *gin.Context, request *ClaudeMessagesReques
 // meta selects the channel's prices. Returns: the quote, or a client error when the
 // request cannot be priced.
 func quoteClaudeMessages(c *gin.Context, request *ClaudeMessagesRequest, promptTokens int, ratio, completionRatio float64, meta *metalib.Meta) (int64, *relaymodel.ErrorWithStatusCode) {
-	baseQuota, err := checkedClaudeQuotaEstimate(promptTokens, request.MaxTokens, ratio, completionRatio)
-	if err != nil {
+	refuse := func(err error) (int64, *relaymodel.ErrorWithStatusCode) {
 		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
 	}
-	var channelModelRatio, channelCompletionRatio map[string]float64
-	var channelModelConfigs map[string]model.ModelConfigLocal
-	// The scalar helper contract also supports callers without channel metadata.
-	if stored, exists := c.Get(ctxkey.ChannelModel); exists {
-		if channel, ok := stored.(*model.Channel); ok && channel != nil {
-			channelModelRatio, channelCompletionRatio = getChannelRatios(c)
-			channelModelConfigs = getChannelModelConfigs(c)
-		}
+	quote, err := checkedClaudeQuotaEstimate(promptTokens, request.MaxTokens, ratio, completionRatio)
+	if err != nil {
+		return refuse(err)
 	}
-	provider := resolvePricingAdaptor(meta)
-	modelRatio := pricing.ResolveModelRatioAt(request.Model, channelModelConfigs, channelModelRatio, provider, meta.StartTime)
-	cfg, _ := pricing.ResolveModelConfigRatioOnly(request.Model, channelModelConfigs, provider, meta.StartTime)
 	requested, err := claudeRequestedInference(c, meta, request.Model)
 	if err != nil {
-		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
+		return refuse(err)
 	}
-	// Every quote below prices the same tariff: the requested processing, the
-	// admitted service tier and the channel's residency surcharge included.
-	input := quotautil.ComputeInput{
-		Usage:     &relaymodel.Usage{PromptTokens: promptTokens, Speed: requested.Speed, InferenceGeo: requested.InferenceGeo},
-		ModelName: request.Model, ModelRatio: modelRatio, ChannelModelRatio: channelModelRatio,
-		GroupRatio: c.GetFloat64(ctxkey.ChannelRatio), ChannelModelConfigs: channelModelConfigs,
-		ChannelCompletionRatio: channelCompletionRatio, PricingAdaptor: provider, RequestTime: meta.StartTime,
-		ServiceTier: meta.ServiceTier, ResidencyMultiplier: adaptor.ResidencyMultiplier(provider, meta),
-	}
+	input := channelTariff(c, meta, request.Model)
+	input.Usage = &relaymodel.Usage{PromptTokens: promptTokens, Speed: requested.Speed, InferenceGeo: requested.InferenceGeo}
+	measured := measuredGooglePrompt(c, meta, promptTokens)
+	cfg, _ := pricing.ResolveModelConfigRatioOnly(request.Model, input.ChannelModelConfigs, input.PricingAdaptor, meta.StartTime)
 	contract := promptCacheContractFor(meta, request.Model)
-	quoted := false
-	if contract.completeAdmission(cfg) {
-		payload, payloadErr := claudeAdmissionPayload(c, request)
-		if payloadErr != nil {
-			return 0, openai.ErrorWrapper(payloadErr, "invalid_claude_quota_quote", http.StatusBadRequest)
+	complete := contract.completeAdmission(cfg)
+	if complete {
+		payload, err := claudeAdmissionPayload(c, request)
+		if err != nil {
+			return refuse(err)
 		}
-		if isNativeGoogleChannel(meta) {
-			if raw, exists := c.Get(nativeGoogleMediaUsageKey); exists {
-				if measured, valid := raw.(*relaymodel.Usage); valid && measured != nil {
-					input.Usage = measured
-				}
-			}
+		cache, err := decideTierAdmissionCacheWrites(meta, request.Model, payload)
+		if refusal, ok := unbillableRequestControlError(err); ok {
+			return 0, refusal
 		}
-		cache, cacheErr := decideTierAdmissionCacheWrites(meta, request.Model, payload)
-		if cacheErr != nil {
-			if apiErr, ok := unbillableRequestControlError(cacheErr); ok {
-				return 0, apiErr
-			}
-			return 0, openai.ErrorWrapper(cacheErr, "invalid_claude_quota_quote", http.StatusBadRequest)
+		if err != nil {
+			return refuse(err)
 		}
-		tierQuote, applies, quoteErr := quotautil.EstimateTierAdmission(input, request.MaxTokens, 0, contract.quoteOptions(cache, 0))
-		if applies {
-			if quoteErr != nil {
-				return 0, openai.ErrorWrapper(quoteErr, "invalid_claude_quota_quote", http.StatusBadRequest)
+		if measured != nil {
+			input.Usage = measured
+		}
+		tierQuote, applies, err := quotautil.EstimateTierAdmission(input, request.MaxTokens, 0, contract.quoteOptions(cache, 0))
+		if complete = applies; applies {
+			if err != nil {
+				return refuse(err)
 			}
-			baseQuota, quoted = tierQuote, true
+			quote = tierQuote
 		}
 	}
 	writes, err := claudeRequestedCacheWrites(c, request)
 	if err != nil {
-		return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
+		return refuse(err)
 	}
-	if !quoted {
+	if !complete {
 		if writes.any() {
-			baseQuota, err = checkedFlatQuotaEstimate(promptTokens, request.MaxTokens, ratio, writes.flatPromptRate(input, ratio), completionRatio)
-			if err != nil {
-				return 0, openai.ErrorWrapper(err, "invalid_claude_quota_quote", http.StatusBadRequest)
+			if quote, err = checkedFlatQuotaEstimate(promptTokens, request.MaxTokens, ratio, writes.flatPromptRate(input, ratio), completionRatio); err != nil {
+				return refuse(err)
 			}
 		}
-		baseQuota = scaleProcessingQuote(baseQuota, quotautil.ProcessingAdmissionFactor(input))
+		quote = scaleProcessingQuote(quote, quotautil.ProcessingAdmissionFactor(input))
 	}
-	if isNativeGoogleChannel(meta) && len(cfg.Tiers) == 0 {
-		if raw, exists := c.Get(nativeGoogleMediaUsageKey); exists {
-			if usage, ok := raw.(*relaymodel.Usage); ok {
-				media := input
-				media.Usage = usage
-				baseQuota = saturatingQuotaAdd(baseQuota, quotautil.AdmissionAudioQuota(media, request.MaxTokens))
-			}
-		}
+	if measured != nil && len(cfg.Tiers) == 0 {
+		media := input
+		media.Usage = measured
+		quote = saturatingQuotaAdd(quote, quotautil.AdmissionAudioQuota(media, request.MaxTokens))
 	}
 	stream := request.Stream != nil && *request.Stream
-	return saturatingQuotaAdd(baseQuota, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream)), nil
+	return saturatingQuotaAdd(quote, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream)), nil
 }
 
 // postConsumeClaudeMessagesQuotaWithTraceID calculates and records the final

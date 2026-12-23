@@ -51,7 +51,7 @@ func TestSettledResponseErrorContract(t *testing.T) {
 		}
 	}
 	// The guard must keep covering the helpers that settle errored responses.
-	for _, helper := range []string{"RelayTextHelper", "RelayResponseAPIHelper", "RelayClaudeMessagesHelper", "RelayRerankHelper", "RelayOCRHelper", "RelayVoiceCloneHelper"} {
+	for _, helper := range []string{"RelayTextHelper", "RelayResponseAPIHelper", "settle" /* of claudeMessagesAttempt */, "RelayRerankHelper", "RelayOCRHelper", "RelayVoiceCloneHelper"} {
 		require.True(t, checked[helper], "contract guard no longer recognizes %s", helper)
 	}
 }

@@ -131,16 +131,15 @@ func releaseClaudeToolChoice(choice any, called []string) any {
 	return released
 }
 
-// claudeReplayWithoutThinking returns the refused round without the thinking of earlier
-// turns when Claude did not accept its signature, as the direct Messages route does.
-// Parameters: resp is the refusal, whose body stays readable, request carries the
-// caller's thinking policy and sent is the refused body. Returns: nil when the refusal
-// stands, which includes a body without any thinking left.
+// claudeReplayWithoutThinking returns a refused request without the thinking of earlier
+// turns when Claude did not accept its signature. Parameters: resp is the refusal, whose
+// body stays readable, request carries the caller's thinking policy and sent is the refused
+// body. Returns: nil when the refusal stands, which includes a body without any thinking.
 func claudeReplayWithoutThinking(c *gin.Context, resp *http.Response, request *ClaudeMessagesRequest, sent []byte) []byte {
 	lg := gmw.GetLogger(c)
 	refusal, err := readAndRestoreResponseBody(resp)
 	if err != nil {
-		lg.Debug("failed to inspect Claude MCP round refusal", zap.Error(err), zap.Int("status_code", resp.StatusCode))
+		lg.Debug("failed to inspect the refusal of a Claude request", zap.Error(err), zap.Int("status_code", resp.StatusCode))
 		return nil
 	}
 	if !shouldRetryClaudeThinkingReplay(resp.StatusCode, refusal, request) {
@@ -148,13 +147,14 @@ func claudeReplayWithoutThinking(c *gin.Context, resp *http.Response, request *C
 	}
 	replay, stats, err := stripClaudeThinkingFromAssistantHistory(sent)
 	if err != nil {
-		lg.Debug("failed to build Claude MCP round without earlier thinking", zap.Error(err))
+		lg.Debug("failed to remove earlier thinking from a Claude request", zap.Error(err))
 		return nil
 	}
 	if stats.RemovedThinkingBlocks == 0 {
 		return nil
 	}
-	lg.Debug("repeating Claude MCP round without earlier thinking", zap.Int("removed_thinking_blocks", stats.RemovedThinkingBlocks))
+	lg.Debug("repeating a Claude request without earlier thinking",
+		zap.Int("removed_thinking_blocks", stats.RemovedThinkingBlocks), zap.Int("removed_assistant_messages", stats.RemovedAssistantMessages))
 	return replay
 }
 
