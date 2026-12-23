@@ -1,7 +1,7 @@
 package controller
 
 import (
-	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
@@ -35,28 +35,22 @@ func planChatClaudeTools(c *gin.Context, meta *metalib.Meta, channel *model.Chan
 	if !responseFallbackLowersToClaude(meta) {
 		return nil
 	}
-	typed := false
-	declared := make([]json.RawMessage, len(request.Tools))
+	var declared claudeDeclarations
 	for i, tool := range request.Tools {
-		declared[i] = json.RawMessage(`{}`) // keeps the position for messages
 		if definition := anthropic.TypedToolDefinition(tool); definition != nil {
-			declared[i], typed = definition, true
+			declared.tools = append(declared.tools, claudeDeclaredTool{where: fmt.Sprintf("tools[%d]", i), definition: definition})
 		}
 	}
-	if !typed {
+	if len(declared.tools) == 0 {
 		return nil
 	}
-	raw, err := json.Marshal(map[string]any{"tools": declared})
-	if err != nil {
-		return openai.ErrorWrapper(errors.Wrap(err, "encode Claude tools"), "invalid_request_error", http.StatusBadRequest)
-	}
-	uses, unknown, err := collectClaudeServerCapabilities(raw)
+	uses, unknown, err := collectClaudeServerCapabilities(declared)
 	if err != nil {
 		return openai.ErrorWrapper(err, "invalid_request_error", http.StatusBadRequest)
 	}
 	// As on /v1/messages, only the Claude API runs an advisor, and no gateway tool loop.
 	advisor := meta.ChannelType == channeltype.Anthropic && !gatewayTools && channelAllowsAdvisor(c, channel)
-	if unknown, err = admitClaudeAdvisorTools(raw, uses, unknown, advisor); err != nil {
+	if unknown, err = admitClaudeAdvisorTools(declared.tools, uses, unknown, advisor); err != nil {
 		return openai.ErrorWrapper(err, "invalid_request_error", http.StatusBadRequest)
 	}
 	for _, tool := range request.Tools {

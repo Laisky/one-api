@@ -32,13 +32,6 @@ import (
 // receipt settles the actual invocation count and refunds the rest.
 const claudeServerToolDefaultReservedUses = int64(10)
 
-// claudeCapabilityRootFields are the root fields of a Claude Messages body that
-// can opt into provider-executed capabilities besides its tool definitions.
-var claudeCapabilityRootFields = []string{"mcp_servers", "container"}
-
-// claudeToolPolicyFields are the tool-object fields admission classifies.
-var claudeToolPolicyFields = []string{"type", "max_uses"}
-
 // resetClaudeToolAttemptState clears tool counters a previous attempt may have
 // left on a reused gin context, so only this attempt's receipts are billed.
 // Parameters: c is the request context. Returns: nothing.
@@ -50,30 +43,32 @@ func resetClaudeToolAttemptState(c *gin.Context) {
 	c.Set(ctxkey.DeepSeekConservativeToolAllowance, nil)
 }
 
-// admitClaudeMessagesTools applies the shared built-in tool policy to the raw
-// Claude Messages body before any reservation or upstream dispatch. The raw body
-// is inspected because native passthrough forwards it verbatim. Server tools,
-// the MCP connector (mcp_servers / mcp_toolset) and code-execution containers
-// must be whitelisted and priced for the selected channel; ordinary custom and
-// client-executed tools pass unchanged; unknown typed tools fail closed unless
-// the channel explicitly prices that exact type. On success it records the
-// conservative paid-tool allowance for the reservation. Parameters: c is the
-// request context, meta the mapped metadata, and plan the resolved MCP route. Returns: a 400 error
-// when a capability is not admitted.
+// admitClaudeMessagesTools applies the shared built-in tool policy to the raw Claude
+// Messages body, which native passthrough forwards verbatim, before any reservation or
+// upstream dispatch. Server tools, the MCP connector and code-execution containers must be
+// whitelisted and priced for the selected channel; custom and client-executed tools pass
+// unchanged; an unknown typed tool is refused unless the channel prices that exact type.
+// The paid-tool allowance for the reservation is recorded in c. Parameters: plan is the
+// resolved MCP route. Returns: a 400 error when a capability is not admitted.
 func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMCPRoutePlan) *relaymodel.ErrorWithStatusCode {
 	resetClaudeToolAttemptState(c)
 	raw, err := common.GetRequestBody(c)
 	if err != nil {
 		return openai.ErrorWrapper(errors.Wrap(err, "read Claude request for tool admission"), "invalid_claude_messages_request", http.StatusBadRequest)
 	}
-	if err := refuseConvertedInlineTools(c, raw, plan); err != nil {
-		return openai.ErrorWrapper(err, "invalid_claude_messages_request", http.StatusBadRequest)
+	var uses map[string]int64
+	var unknown []string
+	declared, err := readClaudeDeclarations(raw)
+	if err == nil {
+		err = refuseConvertedInlineTools(c, declared.tools, plan)
 	}
-	uses, unknown, err := collectClaudeServerCapabilities(raw)
+	if err == nil {
+		uses, unknown, err = collectClaudeServerCapabilities(declared)
+	}
+	if err == nil {
+		unknown, err = admitClaudeAdvisorTools(declared.tools, uses, unknown, claudeAdvisorServed(c, meta, plan))
+	}
 	if err != nil {
-		return openai.ErrorWrapper(err, "invalid_claude_messages_request", http.StatusBadRequest)
-	}
-	if unknown, err = admitClaudeAdvisorTools(raw, uses, unknown, claudeAdvisorServed(c, meta, plan)); err != nil {
 		return openai.ErrorWrapper(err, "invalid_claude_messages_request", http.StatusBadRequest)
 	}
 	if len(uses) == 0 {
@@ -154,48 +149,36 @@ func claudeDiscoverySupported(c *gin.Context, plan *claudeMCPRoutePlan) bool {
 	return true
 }
 
-// collectClaudeServerCapabilities classifies every capability requested by a
-// raw Claude Messages body, including tools that its messages define.
-// Parameters: raw is the request JSON. Returns: the reservation use bound per
-// canonical capability, the unknown tool types, or a validation error for
-// malformed tool declarations.
-func collectClaudeServerCapabilities(raw []byte) (map[string]int64, []string, error) {
-	fields, err := scanExactJSONFields(raw, claudeCapabilityRootFields)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "Claude request")
-	}
+// collectClaudeServerCapabilities classifies every capability that a Messages request
+// declares. Returns: the reservation bound of uses per canonical capability, the unknown
+// tool types among them, or a validation error for a malformed tool declaration.
+func collectClaudeServerCapabilities(declared claudeDeclarations) (map[string]int64, []string, error) {
 	uses := make(map[string]int64)
 	var unknown []string
-	tools, err := claudeDeclaredTools(raw)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, declared := range tools {
-		tool, err := scanExactJSONFields(declared.definition, claudeToolPolicyFields)
+	for _, declaration := range declared.tools {
+		tool, err := scanExactJSONFields(declaration.definition, []string{"type", "max_uses"})
 		if err != nil {
-			return nil, nil, errors.Wrap(err, declared.where)
+			return nil, nil, errors.Wrap(err, declaration.where)
 		}
 		toolType := ""
-		if value, ok := tool["type"]; ok && hasJSONValue(value) {
-			if err := json.Unmarshal(value, &toolType); err != nil {
-				return nil, nil, errors.Wrapf(err, "%s.type must be a string", declared.where)
+		if hasJSONValue(tool["type"]) {
+			if err := json.Unmarshal(tool["type"], &toolType); err != nil {
+				return nil, nil, errors.Wrapf(err, "%s.type must be a string", declaration.where)
 			}
 		}
 		kind, canonical := tooling.ClassifyClaudeTool(toolType)
-		switch kind {
-		case tooling.ClaudeToolCustom, tooling.ClaudeToolClient:
+		if kind == tooling.ClaudeToolCustom || kind == tooling.ClaudeToolClient {
 			continue
-		case tooling.ClaudeToolUnknown:
+		}
+		if kind == tooling.ClaudeToolUnknown {
 			unknown = append(unknown, canonical)
-		case tooling.ClaudeToolServer:
-			// Server tools reserve their declared uses below.
 		}
 		uses[canonical] = saturatingQuotaAdd(uses[canonical], claudeToolUseBound(tool["max_uses"]))
 	}
-	if hasJSONValue(fields["mcp_servers"]) && !bytes.Equal(bytes.TrimSpace(fields["mcp_servers"]), []byte("[]")) {
+	if hasJSONValue(declared.mcpServers) && !bytes.Equal(bytes.TrimSpace(declared.mcpServers), []byte("[]")) {
 		uses[tooling.BuiltinMCPConnector] = max(uses[tooling.BuiltinMCPConnector], claudeServerToolDefaultReservedUses)
 	}
-	if hasJSONValue(fields["container"]) {
+	if hasJSONValue(declared.container) {
 		uses[tooling.BuiltinCodeExecution] = max(uses[tooling.BuiltinCodeExecution], claudeServerToolDefaultReservedUses)
 	}
 	return uses, unknown, nil

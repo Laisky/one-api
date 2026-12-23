@@ -29,7 +29,7 @@ func TestScanExactJSONFields(t *testing.T) {
 	} {
 		_, err := scanExactJSONFields([]byte(body), fields)
 		require.Error(t, err, body)
-		_, _, err = collectClaudeServerCapabilities([]byte(body))
+		_, err = readClaudeDeclarations([]byte(body))
 		require.Error(t, err, "admission must refuse %s", body)
 	}
 }

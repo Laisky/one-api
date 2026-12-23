@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
@@ -28,60 +29,76 @@ type claudeDeclaredTool struct {
 	definition json.RawMessage
 }
 
-// claudeDeclaredTools lists the tool definitions of a Messages request. Parameters: raw
-// is the request body. Returns: the entries of tools and then the definitions within the
-// messages, of which an exact repetition adds nothing, or a validation error.
-func claudeDeclaredTools(raw []byte) ([]claudeDeclaredTool, error) {
-	fields, err := scanExactJSONFields(raw, []string{"tools", "messages"})
+// claudeDeclarations is what the tool policy reads from the body of a Messages request.
+type claudeDeclarations struct {
+	tools []claudeDeclaredTool
+	// mcpServers and container give the model provider-run tools without a definition.
+	mcpServers, container json.RawMessage
+}
+
+// readClaudeDeclarations reads the capabilities that a raw Messages request declares, or
+// returns a validation error. Its tools are the entries of tools and then the definitions
+// within the messages, of which an exact repetition adds nothing.
+func readClaudeDeclarations(raw []byte) (claudeDeclarations, error) {
+	fields, err := scanExactJSONFields(raw, []string{"mcp_servers", "container", "tools", "messages"})
 	if err != nil {
-		return nil, errors.Wrap(err, "Claude request")
+		return claudeDeclarations{}, errors.Wrap(err, "Claude request")
 	}
-	var tools []claudeDeclaredTool
+	declared := claudeDeclarations{mcpServers: fields["mcp_servers"], container: fields["container"]}
 	if hasJSONValue(fields["tools"]) {
 		var entries []json.RawMessage
 		if err := json.Unmarshal(fields["tools"], &entries); err != nil {
-			return nil, errors.Wrap(err, "tools must be an array of objects")
+			return claudeDeclarations{}, errors.Wrap(err, "tools must be an array of objects")
 		}
 		for index, entry := range entries {
-			tools = append(tools, claudeDeclaredTool{where: fmt.Sprintf("tools[%d]", index), definition: entry})
+			declared.tools = append(declared.tools, claudeDeclaredTool{where: fmt.Sprintf("tools[%d]", index), definition: entry})
 		}
 	}
-	// Most requests define nothing here, and their messages can be large. A JSON escape
-	// may spell the member in another way.
-	messages := fields["messages"]
-	if !bytes.Contains(messages, []byte("definition")) && !bytes.Contains(messages, []byte(`\u`)) {
-		return tools, nil
+	if mayDefineClaudeTool(fields["messages"]) {
+		err = declared.addInlineTools(fields["messages"])
 	}
+	return declared, err
+}
+
+// mayDefineClaudeTool reports whether raw can hold a definition outside the tools array.
+// Most requests hold none, and their messages can be large. A JSON escape may spell the
+// member in another way.
+func mayDefineClaudeTool(raw []byte) bool {
+	return bytes.Contains(raw, []byte("definition")) || bytes.Contains(raw, []byte(`\u`))
+}
+
+// addInlineTools adds the definitions within the raw messages array, or returns a
+// validation error for an ambiguous one.
+func (d *claudeDeclarations) addInlineTools(messages json.RawMessage) error {
 	for index, message := range claudeJSONArray(messages) {
 		members, err := scanClaudeObject(message, "content")
 		if err != nil {
-			return nil, errors.Wrapf(err, "messages[%d]", index)
+			return errors.Wrapf(err, "messages[%d]", index)
 		}
 		for position, block := range claudeJSONArray(members["content"]) {
 			where := fmt.Sprintf("messages[%d].content[%d]", index, position)
 			members, err := scanClaudeObject(block, "tool", "tool_changes")
 			if err != nil {
-				return nil, errors.Wrap(err, where)
+				return errors.Wrap(err, where)
 			}
-			additions := []json.RawMessage{block}
-			additions = append(additions, claudeJSONArray(members["tool_changes"])...)
-			for _, addition := range additions {
+			for _, addition := range append([]json.RawMessage{block}, claudeJSONArray(members["tool_changes"])...) {
 				definition, err := claudeInlineDefinition(addition)
 				if err != nil {
-					return nil, errors.Wrap(err, where)
+					return errors.Wrap(err, where)
 				}
-				if definition != nil && !repeatsClaudeTool(tools, definition) {
-					tools = append(tools, claudeDeclaredTool{where: where, inline: true, definition: definition})
+				repeats := func(tool claudeDeclaredTool) bool { return bytes.Equal(tool.definition, definition) }
+				if definition != nil && !slices.ContainsFunc(d.tools, repeats) {
+					d.tools = append(d.tools, claudeDeclaredTool{where: where, inline: true, definition: definition})
 				}
 			}
 		}
 	}
-	return tools, nil
+	return nil
 }
 
-// claudeInlineDefinition reads the definition of a tool_addition. Parameters: addition is
-// a content block or an entry of tool_changes. Returns: the tools entry it carries by
-// value, nil without one, or an error for an ambiguous object.
+// claudeInlineDefinition returns the tools entry that addition, a content block or an
+// entry of tool_changes, carries by value: nil without one, or an error for an ambiguous
+// object.
 func claudeInlineDefinition(addition json.RawMessage) (json.RawMessage, error) {
 	members, err := scanClaudeObject(addition, "tool")
 	if err != nil {
@@ -93,21 +110,8 @@ func claudeInlineDefinition(addition json.RawMessage) (json.RawMessage, error) {
 	return members["definition"], nil
 }
 
-// repeatsClaudeTool reports whether a definition was given before. Sending one again
-// changes nothing, so it needs no second reservation. Parameters: tools are the earlier
-// definitions and definition the next one. Returns: true for the same bytes.
-func repeatsClaudeTool(tools []claudeDeclaredTool, definition json.RawMessage) bool {
-	for _, tool := range tools {
-		if bytes.Equal(tool.definition, definition) {
-			return true
-		}
-	}
-	return false
-}
-
-// scanClaudeObject reads members of a JSON object like scanExactJSONFields. Parameters:
-// raw is any JSON value and fields the exact member names. Returns: the members, none
-// for a value that is not an object, or an error for an ambiguous spelling.
+// scanClaudeObject is scanExactJSONFields for any JSON value: one that is not an object
+// has no members.
 func scanClaudeObject(raw json.RawMessage, fields ...string) (map[string]json.RawMessage, error) {
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, nil
@@ -124,18 +128,12 @@ func claudeJSONArray(raw json.RawMessage) []json.RawMessage {
 	return entries
 }
 
-// refuseConvertedInlineTools refuses definitions within the messages where the gateway
+// refuseConvertedInlineTools refuses a definition within the messages where the gateway
 // rebuilds them for another format, which has no such block: the model would never see
-// the tool. Parameters: c is the request context, raw the request body and plan the
-// resolved MCP route. Returns: a validation error, or nil when the upstream gets the
-// messages as the caller sent them.
-func refuseConvertedInlineTools(c *gin.Context, raw []byte, plan *claudeMCPRoutePlan) error {
+// the tool. plan is the resolved MCP route.
+func refuseConvertedInlineTools(c *gin.Context, tools []claudeDeclaredTool, plan *claudeMCPRoutePlan) error {
 	if plan.request == nil && (plan.native != nil || c.GetBool(ctxkey.ClaudeDirectPassthrough)) {
 		return nil
-	}
-	tools, err := claudeDeclaredTools(raw)
-	if err != nil {
-		return err
 	}
 	for _, tool := range tools {
 		if tool.inline {
@@ -145,15 +143,18 @@ func refuseConvertedInlineTools(c *gin.Context, raw []byte, plan *claudeMCPRoute
 	return nil
 }
 
-// inlineClaudeAdvisors returns the models that advisor tools defined within the messages
-// may consult. Parameters: raw is the admitted request body. Returns: their limits.
+// inlineClaudeAdvisors returns the models, with their limits, that advisor tools defined
+// within the messages of an admitted raw request may consult.
 func inlineClaudeAdvisors(raw []byte) ([]anthropic.RequestedAttempt, error) {
-	tools, err := claudeDeclaredTools(raw)
+	if !mayDefineClaudeTool(raw) {
+		return nil, nil
+	}
+	declared, err := readClaudeDeclarations(raw)
 	if err != nil {
 		return nil, err
 	}
 	var advisors []anthropic.RequestedAttempt
-	for _, tool := range tools {
+	for _, tool := range declared.tools {
 		if attempt, ok := anthropic.AdvisorAttempt(tool.definition); ok && tool.inline {
 			advisors = append(advisors, attempt)
 		}

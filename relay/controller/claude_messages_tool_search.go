@@ -3,7 +3,6 @@ package controller
 import (
 	"strings"
 
-	"github.com/Laisky/errors/v2"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -35,125 +34,76 @@ func isToolSearchType(typeName string) bool {
 		strings.HasPrefix(typeName, anthropic.ToolTypeToolSearchBM25Prefix)
 }
 
-// injectDeferredMCPToolsForToolSearch loads MCP tools from the catalog and injects them
-// as deferred Claude tools into the request. Returns a registry for later MCP execution.
+// injectDeferredMCPToolsForToolSearch adds the tools of the gateway's MCP servers to request
+// as deferred tools, which the tool search of Claude can find. Returns: the registry that
+// runs them, or nil when there is none.
 func injectDeferredMCPToolsForToolSearch(c *gin.Context, request *ClaudeMessagesRequest) (*mcpToolRegistry, error) {
 	if request == nil {
 		return nil, nil
 	}
+	catalog, err := loadMCPToolCatalog(c, claudeChannelRecord(c))
+	if err != nil || len(catalog.servers) == 0 {
+		return nil, err
+	}
 	lg := gmw.GetLogger(c)
-
-	user, err := getRelayUserFromContext(c)
-	if err != nil {
-		return nil, errors.Wrap(err, "get relay user from context")
-	}
-
-	channelRecord := claudeChannelRecord(c)
-	channelBlacklist, err := loadChannelMCPBlacklist(channelRecord)
-	if err != nil {
-		return nil, errors.Wrap(err, "load channel mcp blacklist")
-	}
-
-	catalog, err := loadMCPToolCatalog()
-	if err != nil {
-		return nil, errors.Wrap(err, "load mcp tool catalog")
-	}
-	if len(catalog.servers) == 0 {
-		return nil, nil
-	}
-
 	registry := &mcpToolRegistry{
 		candidatesByName: make(map[string][]mcp.ToolCandidate),
 		selectedIndex:    make(map[string]int),
 	}
-
-	// Collect existing tool names to avoid duplicates
-	existingTools := make(map[string]struct{})
+	declared := make(map[string]struct{})
 	for _, tool := range request.Tools {
-		name := strings.ToLower(strings.TrimSpace(tool.Name))
-		if name != "" {
-			existingTools[name] = struct{}{}
+		if name := strings.ToLower(strings.TrimSpace(tool.Name)); name != "" {
+			declared[name] = struct{}{}
 		}
 	}
 
 	deferLoading := true
-	injectedCount := 0
-
+	injected := 0
 	for _, server := range catalog.servers {
-		if server == nil {
+		if server == nil || len(catalog.toolsByServer[server.Id]) == 0 {
 			continue
 		}
-		tools := catalog.toolsByServer[server.Id]
-		if len(tools) == 0 {
-			continue
-		}
-		resolved, err := mcp.ResolveTools(server, tools, channelBlacklist, user.MCPToolBlacklist, nil)
+		resolved, err := mcp.ResolveTools(server, catalog.toolsByServer[server.Id], catalog.channelBlacklist, catalog.userBlacklist, nil)
 		if err != nil {
-			lg.Warn("failed to resolve MCP tools for tool search injection",
-				append(server.Ref().Zap(), zap.Error(err))...,
-			)
+			lg.Warn("failed to resolve MCP tools for tool search injection", append(server.Ref().Zap(), zap.Error(err))...)
 			continue
 		}
 		for _, entry := range resolved {
 			if !entry.Policy.Allowed || entry.Tool == nil {
 				continue
 			}
-			toolName := entry.Tool.Name
-			nameKey := strings.ToLower(strings.TrimSpace(toolName))
-			if _, exists := existingTools[nameKey]; exists {
+			key := strings.ToLower(strings.TrimSpace(entry.Tool.Name))
+			if _, exists := declared[key]; exists {
 				continue
 			}
-
-			// Parse input schema
-			var inputSchema any
-			if entry.Tool.InputSchema != "" {
-				var schema map[string]any
-				if err := mcp.DecodeJSON([]byte(entry.Tool.InputSchema), &schema); err == nil {
-					inputSchema = schema
-				}
+			declared[key] = struct{}{}
+			var schema map[string]any
+			if mcp.DecodeJSON([]byte(entry.Tool.InputSchema), &schema) != nil {
+				schema = map[string]any{"type": "object"}
 			}
-			if inputSchema == nil {
-				inputSchema = map[string]any{"type": "object"}
-			}
-
-			// Inject as deferred Claude tool
 			request.Tools = append(request.Tools, relaymodel.ClaudeTool{
-				Name:                   toolName,
+				Name:                   entry.Tool.Name,
 				Description:            entry.Tool.Description,
-				InputSchema:            inputSchema,
+				InputSchema:            schema,
 				DeferLoading:           &deferLoading,
 				TrustedDeferredLoading: true,
 			})
-			existingTools[nameKey] = struct{}{}
 
-			// Build candidates for later execution
-			candidates, err := mcp.BuildToolCandidates(
-				catalog.servers, catalog.toolsByServer,
-				channelBlacklist, user.MCPToolBlacklist,
-				[]string{toolName}, toolName, "",
-			)
+			candidates, err := catalog.candidates(catalog.servers, entry.Tool.Name)
 			if err != nil {
-				lg.Warn("failed to build MCP tool candidates",
-					zap.String("tool", toolName),
-					zap.Error(err),
-				)
+				lg.Warn("failed to build MCP tool candidates", zap.String("tool", entry.Tool.Name), zap.Error(err))
 				continue
 			}
 			if len(candidates) > 0 {
-				registry.candidatesByName[nameKey] = candidates
-				registry.selectedIndex[nameKey] = 0
+				registry.candidatesByName[key] = candidates
+				registry.selectedIndex[key] = 0
 			}
-			injectedCount++
+			injected++
 		}
 	}
-
-	if injectedCount == 0 {
+	if injected == 0 {
 		return nil, nil
 	}
-
-	lg.Debug("injected deferred MCP tools for tool search",
-		zap.Int("count", injectedCount),
-		zap.Int("total_tools", len(request.Tools)),
-	)
+	lg.Debug("injected deferred MCP tools for tool search", zap.Int("count", injected), zap.Int("total_tools", len(request.Tools)))
 	return registry, nil
 }

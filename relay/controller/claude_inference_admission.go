@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"math"
@@ -87,19 +88,16 @@ func claudeRequestedInference(c *gin.Context, meta *metalib.Meta, modelName stri
 // claudeSecondaryInferenceQuota returns the allowance for work a request may have
 // done on other models: every fallback attempt after a declined one, and advisor
 // calls with the requested model's prompt that each of them sends again.
-// Parameters: input carries the effective prices, requested the controls, writes
-// the cache writes the request permits on the models that answer it, promptTokens and maxTokens the bounds of one attempt on the requested model, and
-// stream whether an attempt's partial output is sent to the next model. Returns:
-// the quota, or 0 when the request names no other model.
+// Parameters: input carries the effective prices, requested the controls, writes the
+// cache writes permitted on the models that answer, promptTokens and maxTokens the bounds
+// of one attempt on the requested model, and stream whether an attempt's partial output is
+// sent to the next model. Returns: the quota, or 0 when the request names no other model.
 func claudeSecondaryInferenceQuota(input quotautil.ComputeInput, requested anthropic.RequestedInference, writes cacheWrites, promptTokens, maxTokens int, stream bool) int64 {
 	promptTokens, maxTokens = max(promptTokens, 0), max(maxTokens, 0)
 	receipts := make([]relaymodel.UsageReceipt, 0, len(requested.Fallbacks)+2*len(requested.Advisors))
 	written := maxTokens
 	for _, attempt := range requested.Fallbacks {
-		output := attempt.MaxTokens
-		if output == 0 {
-			output = maxTokens
-		}
+		output := cmp.Or(attempt.MaxTokens, maxTokens)
 		prompt := promptTokens
 		if stream {
 			prompt = saturatingTokens(promptTokens, written, 1)
@@ -139,21 +137,15 @@ func saturatingTokens(base, tokens, count int) int {
 	return base + tokens*count
 }
 
-// admitClaudeAdvisorTools admits advisor tools, which are billed by the tokens of
-// the model they consult instead of per invocation. Parameters: raw is the request
-// body, uses and unknown the classification of collectClaudeServerCapabilities, and
-// served whether the route runs an advisor tool and the channel allows it; uses is
-// modified in place. Returns: the unknown types that still need the per-invocation
-// policy, and an error for an ambiguous declaration or one without a model. An advisor
-// tool that is not served stays subject to the shared policy, which refuses it unless
-// the channel prices it per call.
-func admitClaudeAdvisorTools(raw []byte, uses map[string]int64, unknown []string, served bool) ([]string, error) {
+// admitClaudeAdvisorTools admits advisor tools, which are billed by the tokens of the model
+// they consult instead of per invocation. Parameters: tools are the declarations, uses and
+// unknown their classification, and served whether the route runs an advisor tool and the
+// channel allows it; uses is modified in place. Returns: the unknown types that still need
+// the per-invocation policy, which refuses an advisor that is not served unless the channel
+// prices it per call, or an error for an ambiguous declaration or one without a model.
+func admitClaudeAdvisorTools(tools []claudeDeclaredTool, uses map[string]int64, unknown []string, served bool) ([]string, error) {
 	if _, declared := uses[anthropic.ToolTypeAdvisor]; !declared || !served {
 		return unknown, nil
-	}
-	tools, err := claudeDeclaredTools(raw)
-	if err != nil {
-		return nil, err
 	}
 	for _, tool := range tools {
 		var declaration struct {
@@ -214,13 +206,12 @@ func channelAllowsAdvisor(c *gin.Context, channel *model.Channel) bool {
 
 // dropTokenBilledAdvisorCalls removes advisor calls from the invocation counts of
 // the attempt. Their tokens are charged from the receipt, and the shared policy
-// would report a call without an invocation price as uncharged work. A channel
-// that prices the tool by name keeps them. Parameters: c holds the counts and
-// channel may be nil. It returns nothing.
+// would report a call without an invocation price as uncharged work. A channel, which
+// may be nil, that prices the tool by name keeps them.
 func dropTokenBilledAdvisorCalls(c *gin.Context, channel *model.Channel) {
-	counts, ok := c.Get(ctxkey.ToolInvocationCounts)
-	recorded, valid := counts.(map[string]int)
-	if !ok || !valid || recorded[claudeAdvisorToolName] == 0 {
+	counts, _ := c.Get(ctxkey.ToolInvocationCounts)
+	recorded, _ := counts.(map[string]int)
+	if recorded[claudeAdvisorToolName] == 0 {
 		return
 	}
 	if channel != nil {
