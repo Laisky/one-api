@@ -179,7 +179,7 @@ func deferGoogleToolRefusal(c *gin.Context, chat *model.GeneralOpenAIRequest) {
 	raw, _ := c.Get(ctxkey.Meta)
 	target, _ := raw.(*meta.Meta)
 	vertex := target != nil && target.APIType == apitype.VertexAI
-	if _, err := DeclaredGoogleTools(chat, nativeEffectiveModel(c, chat.Model), vertex); err == nil {
+	if _, err := DeclaredGoogleTools(chat, EffectiveModel(c, chat.Model), vertex); err == nil {
 		return
 	}
 	chat.Tools = slices.DeleteFunc(slices.Clone(chat.Tools), func(tool model.Tool) bool {

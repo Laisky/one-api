@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"maps"
@@ -79,10 +80,10 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		if err != nil {
 			return nil, errors.Wrap(err, "convert native Gemini request")
 		}
-		if err := developerHistory.configureToolHistory(geminiRequest, request, nativeEffectiveModel(c, request.Model)); err != nil {
+		if err := developerHistory.configureToolHistory(geminiRequest, request, EffectiveModel(c, request.Model)); err != nil {
 			return nil, errors.Wrap(err, "configure Gemini function history")
 		}
-		if err := ConfigureGoogleTools(geminiRequest, request, nativeEffectiveModel(c, request.Model), false); err != nil {
+		if err := ConfigureGoogleTools(geminiRequest, request, EffectiveModel(c, request.Model), false); err != nil {
 			return nil, errors.Wrap(err, "configure Google tools")
 		}
 		return geminiRequest, nil
@@ -117,43 +118,37 @@ func (a *Adaptor) DoRequest(c *gin.Context, meta *meta.Meta, requestBody io.Read
 // request (OpenAI-compatible or Claude Messages) and returns the measured
 // usage or a relay error.
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, meta *meta.Meta) (usage *model.Usage, err *model.ErrorWithStatusCode) {
-	// Handle Claude Messages response conversion
-	if isClaudeConversion, exists := c.Get(ctxkey.ClaudeMessagesConversion); exists && isClaudeConversion.(bool) {
-		claudeResp, convertErr := a.convertToClaudeResponse(c, resp, meta)
-		if convertErr != nil {
-			return nil, convertErr
+	return Respond(c, resp, meta, "gemini_stream_missing_usage_receipt")
+}
+
+// Respond renders an answer of the Developer API or of Vertex AI for the client. Parameters:
+// c is the request context, resp the provider's response, meta the request metadata and
+// estimateReason marks the estimate for a stream without a receipt, "" keeping the mark of
+// the estimate itself. Returns: the usage or a relay error; neither for Claude Messages,
+// whose converted response the controller finds in the context with its usage.
+func Respond(c *gin.Context, resp *http.Response, meta *meta.Meta, estimateReason string) (*model.Usage, *model.ErrorWithStatusCode) {
+	if c.GetBool(ctxkey.ClaudeMessagesConversion) {
+		converted, failure := (&Adaptor{}).convertToClaudeResponse(c, resp, meta)
+		if failure != nil {
+			return nil, failure
 		}
-
-		// Replace the original response with the converted Claude response
-		// We need to update the response in the context so the controller can use it
-		c.Set(ctxkey.ConvertedResponse, claudeResp)
-
-		// For Claude Messages conversion, we don't return usage separately
-		// The usage is included in the Claude response body, so return nil usage
+		c.Set(ctxkey.ConvertedResponse, converted)
 		return nil, nil
 	}
-
 	if meta.IsStream {
-		var responseText string
-		var streamUsage *model.Usage
-		err, responseText, streamUsage = StreamHandler(c, resp)
-		// Prefer Gemini's authoritative usageMetadata (cached prompt + reasoning tokens) over
-		// the text-based estimate; only fall back when no usageMetadata was present in the stream.
-		if streamUsage != nil {
-			usage = streamUsage
-		} else {
-			usage = openai.ResponseText2Usage(responseText, meta.ActualModelName, meta.PromptTokens)
-			usage.BillingEstimateReason = "gemini_stream_missing_usage_receipt"
+		failure, text, usage := StreamHandler(c, resp)
+		if usage == nil {
+			usage = openai.ResponseText2Usage(text, meta.ActualModelName, meta.PromptTokens)
+			usage.BillingEstimateReason = cmp.Or(estimateReason, usage.BillingEstimateReason)
 		}
-	} else {
-		switch meta.Mode {
-		case relaymode.Embeddings:
-			err, usage = EmbeddingHandler(c, resp, meta.PromptTokens)
-		default:
-			err, usage = Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
-		}
+		return usage, failure
 	}
-	return
+	if meta.Mode == relaymode.Embeddings {
+		failure, usage := EmbeddingHandler(c, resp, meta.PromptTokens)
+		return usage, failure
+	}
+	failure, usage := Handler(c, resp, meta.PromptTokens, meta.ActualModelName)
+	return usage, failure
 }
 
 // GetModelList returns the Gemini model IDs that have bundled pricing.

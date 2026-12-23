@@ -22,7 +22,7 @@ func ValidateNativeToolSupport(c *gin.Context, request *model.GeneralOpenAIReque
 	if request == nil {
 		return errors.New("gemini request is nil")
 	}
-	modelName := nativeEffectiveModel(c, request.Model)
+	modelName := EffectiveModel(c, request.Model)
 	if _, err := nativeImageThinkingLevel(modelName, request.ReasoningEffort); err != nil {
 		return errors.Wrap(err, "validation failed")
 	}
@@ -158,8 +158,8 @@ func configureNanoBananaThinking(out *ChatRequest, request model.GeneralOpenAIRe
 	return nil
 }
 
-// nativeEffectiveModel resolves the mapped upstream model without modifying the request.
-func nativeEffectiveModel(c *gin.Context, modelName string) string {
+// EffectiveModel resolves the mapped upstream model without modifying the request.
+func EffectiveModel(c *gin.Context, modelName string) string {
 	if c != nil {
 		if raw, ok := c.Get(ctxkey.Meta); ok {
 			if m, ok := raw.(*meta.Meta); ok && m.ActualModelName != "" {
@@ -174,7 +174,7 @@ func nativeEffectiveModel(c *gin.Context, modelName string) string {
 // conversion errors for all native Gemini and Vertex requests. The source
 // request is copied by value; its public model alias is never overwritten.
 func ConvertNativeRequestChecked(c *gin.Context, request model.GeneralOpenAIRequest) (*ChatRequest, error) {
-	request.Model = nativeEffectiveModel(c, request.Model)
+	request.Model = EffectiveModel(c, request.Model)
 	converted, err := convertRequest(requestContext(c), request)
 	if err != nil {
 		return nil, errors.Wrap(err, "convert native Gemini request")

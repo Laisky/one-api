@@ -122,14 +122,7 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, request *model.ClaudeRequ
 		if err != nil {
 			return nil, err
 		}
-		native, err := adaptor.ConvertRequest(c, relaymode.ChatCompletions, converted)
-		if err == nil {
-			err = configureVertexGoogleRequest(meta.ActualModelName, converted, native)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return native, nil
+		return a.ConvertRequest(c, relaymode.ChatCompletions, converted)
 	}
 
 	// Convert the Claude Messages request to Chat Completions for the managed
