@@ -121,6 +121,10 @@ describe('Markdown HTML parser compatibility', () => {
     expect(container.querySelector('strong')?.textContent).toBe('raw HTML');
     expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.test');
     expect(container.querySelector('a')?.hasAttribute('onclick')).toBe(false);
+    // This case depends on rehype-sanitize rather than React's own event
+    // attribute handling. The passive script element must not reach the DOM.
+    const scriptCase = render(<MarkdownRenderer content={'Safe <script>synthetic-probe</script> text'} />);
+    expect(scriptCase.container.querySelector('script')).toBeNull();
     expect(container.querySelector('tbody tr')?.textContent).toBe('12');
     expect(container.querySelector('.katex')).not.toBeNull();
   });

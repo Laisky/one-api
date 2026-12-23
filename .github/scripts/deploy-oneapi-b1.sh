@@ -68,6 +68,7 @@ preflight_failed() {
 candidate=$("${compose[@]}" config --format json oneapi 2>/dev/null |
   jq -er --arg https "$https_url" --arg http "$http_url" --arg host "$edge" --arg ip "$ip" \
     --arg ca "$ca" --arg target "$ca_target" --arg image "$ONEAPI_IMAGE" '
+    .name as $project | (.networks // {}) as $networks |
     .services.oneapi | select(.image == $image) |
     select(.environment | keys | all(
       (startswith("OTEL_EXPORTER_OTLP_") | not)
@@ -85,6 +86,10 @@ candidate=$("${compose[@]}" config --format json oneapi 2>/dev/null |
           .environment.OTEL_EXPORTER_OTLP_INSECURE == "true" and
           (.environment | has("OTEL_EXPORTER_OTLP_CERTIFICATE") | not) and
           ([.extra_hosts[]? | select(startswith("observability-edge="))] | length == 0) and
+          ((.network_mode // "") == "") and
+          ([(.networks // {"default":null} | keys[]) as $key |
+            ($networks[$key].name // ($project + "_" + $key))] |
+            index("vps_default") != null) and
           (any(.volumes[]?; .target == $target) | not)
      then "http"
      else empty end) as $transport |
@@ -102,14 +107,19 @@ if [[ "$transport" == https ]]; then
   probe+=(--cacert "$ca" --resolve "$edge:$port:$ip" "$https_url/v1/metrics")
 elif [[ "$transport" == http ]]; then
   [[ "$mode" != managed-legacy ]] || preflight_failed
-  # Resolve the exact running Compose edge's private-network alias.
-  private_ip=$(docker inspect observability-qualification-edge-1 2>/dev/null |
-    jq -er '.[0] | select(.State.Running and
+  # Require a unique running alias owner on the candidate private network.
+  running_ids=$(docker ps --filter network=vps_default --quiet 2>/dev/null) || preflight_failed
+  [[ -n "$running_ids" ]] || preflight_failed
+  mapfile -t network_containers <<< "$running_ids"
+  private_ip=$(docker inspect "${network_containers[@]}" 2>/dev/null |
+    jq -er '[.[] | select(.State.Running and
+      (.NetworkSettings.Networks.vps_default.Aliases // [] | index("observability-edge")))] |
+      select(length == 1) | .[0] |
+      select(.Name == "/observability-qualification-edge-1" and
       .Config.Labels["com.docker.compose.project"] == "observability-qualification" and
       .Config.Labels["com.docker.compose.service"] == "edge") |
-      .NetworkSettings.Networks.vps_default |
-      select(.Aliases | index("observability-edge")) |
-      .IPAddress | select(test("^172[.]19[.][0-9]{1,3}[.][0-9]{1,3}$"))' 2>/dev/null) || preflight_failed
+      .NetworkSettings.Networks.vps_default.IPAddress |
+      select(test("^172[.]19[.][0-9]{1,3}[.][0-9]{1,3}$"))' 2>/dev/null) || preflight_failed
   probe+=(--resolve "$http_host:$http_port:$private_ip" "$http_url/v1/metrics")
 else
   preflight_failed

@@ -240,7 +240,7 @@ if (theme === 'modern') {
     const run = options => {
       delete globalThis.advisoryExecuted;
       try {
-        template('ok', options)({});
+        template('ok', options)();
       } catch {
         // Refusing the option is as good as ignoring it.
       }

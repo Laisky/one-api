@@ -393,7 +393,7 @@ class WorkflowTests(unittest.TestCase):
             revision = "b" * 40
             (root / "observability").mkdir()
             (root / "observability/one-api.image.yml").write_text("services: {oneapi: {image: ${ONEAPI_IMAGE}}}\n")
-            model = {"services": {"oneapi": {
+            model = {"name": "vps", "services": {"oneapi": {
                 "image": image,
                 "environment": {
                     "OTEL_EXPORTER_OTLP_ENDPOINT": "https://b1.snake-carp.ts.net:14319",
@@ -449,10 +449,14 @@ class WorkflowTests(unittest.TestCase):
                 "    arch = 'arm64' if fail == 'wrong_arch' else 'amd64'\n"
                 "    print(json.dumps([{'Architecture': arch, 'Os': 'linux', 'Id': 'sha256:'+'d'*64, 'RepoDigests': [digest], 'Config': {'Labels': {'org.opencontainers.image.revision': revision}}}]))\n"
                 "    sys.exit(0)\n"
+                "if args[:1] == ['ps']:\n"
+                "    assert args == ['ps', '--filter', 'network=vps_default', '--quiet']\n"
+                "    print('edge-id\\nother-id')\n"
                 "if args and args[0] == 'inspect':\n"
-                "    assert args == ['inspect', 'observability-qualification-edge-1']\n"
+                "    assert args == ['inspect', 'edge-id', 'other-id']\n"
                 "    alias = ['incorrect'] if fail == 'private_http_alias' else ['observability-edge']\n"
-                "    print(json.dumps([{'State': {'Running': True}, 'Config': {'Labels': {'com.docker.compose.project': 'observability-qualification', 'com.docker.compose.service': 'edge'}}, 'NetworkSettings': {'Networks': {'vps_default': {'Aliases': alias, 'IPAddress': '172.19.0.12'}}}}]))\n"
+                "    other = ['observability-edge'] if fail == 'private_http_duplicate_alias' else ['unrelated']\n"
+                "    print(json.dumps([{'Name': '/observability-qualification-edge-1', 'State': {'Running': True}, 'Config': {'Labels': {'com.docker.compose.project': 'observability-qualification', 'com.docker.compose.service': 'edge'}}, 'NetworkSettings': {'Networks': {'vps_default': {'Aliases': alias, 'IPAddress': '172.19.0.12'}}}}, {'Name': '/unrelated', 'State': {'Running': True}, 'NetworkSettings': {'Networks': {'vps_default': {'Aliases': other, 'IPAddress': '172.19.0.13'}}}}]))\n"
                 "if 'config' in args:\n"
                 "    assert os.environ.get('EDGE_TOKEN') == ('fixture-token' if fail in ('private_http_vault', 'managed_private') else None)\n"
                 "    if fail == 'config': sys.exit(9)\n"
@@ -477,11 +481,15 @@ class WorkflowTests(unittest.TestCase):
                        "-f", "observability/one-api.override.yml", "-f", "observability/one-api.image.yml"]
             for failure, status, expected_names in (
                 ("", 0, ["op", "docker", "curl", "curl", "docker", "docker", "docker"]),
-                ("private_http", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
-                ("private_http_vault", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
+                ("private_http", 0, ["op", "docker", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
+                ("private_http_vault", 0, ["op", "docker", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
                 ("private_http_vault_missing", 1, ["op"]),
-                ("private_http_alias", 1, ["op", "docker", "docker"]),
+                ("private_http_alias", 1, ["op", "docker", "docker", "docker"]),
+                ("private_http_duplicate_alias", 1, ["op", "docker", "docker", "docker"]),
                 ("private_http_hosts", 1, ["op", "docker"]),
+                ("private_http_network", 1, ["op", "docker"]),
+                ("private_http_network_mode", 1, ["op", "docker"]),
+                ("private_http_network_named", 0, ["op", "docker", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
                 ("private_http_ca", 1, ["op", "docker"]),
                 ("private_http_public", 1, ["op", "docker"]),
                 ("private_http_secure", 1, ["op", "docker"]),
@@ -519,6 +527,14 @@ class WorkflowTests(unittest.TestCase):
                             del env["OTEL_EXPORTER_OTLP_CERTIFICATE"]
                             candidate["services"]["oneapi"]["volumes"] = []
                         candidate["services"]["oneapi"]["extra_hosts"] = ["observability-edge=192.0.2.1"] if failure == "private_http_hosts" else []
+                        if failure == "private_http_network":
+                            candidate["services"]["oneapi"]["networks"] = {"other": None}
+                            candidate["networks"] = {"other": {"name": "unrelated"}}
+                        if failure == "private_http_network_mode":
+                            candidate["services"]["oneapi"]["network_mode"] = "host"
+                        if failure == "private_http_network_named":
+                            candidate["services"]["oneapi"]["networks"] = {"egress": None}
+                            candidate["networks"] = {"egress": {"name": "vps_default"}}
                         if failure == "private_http_public":
                             env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://192.0.2.1:14329"
                         if failure == "private_http_secure":
@@ -538,8 +554,8 @@ class WorkflowTests(unittest.TestCase):
                     self.assertEqual([c[0] for c in actual], expected_names)
                     if len(actual) >= 2:
                         self.assertEqual(actual[1], current_compose + ["config", "--format", "json", "oneapi"])
-                    if failure in ("private_http", "private_http_vault") and len(actual) >= 5:
-                        for probe in actual[3:5]:
+                    if failure in ("private_http", "private_http_vault") and len(actual) >= 6:
+                        for probe in actual[4:6]:
                             self.assertIn("http://observability-edge:4319/v1/metrics", probe)
                             self.assertNotIn("--cacert", probe)
                             self.assertIn("observability-edge:4319:172.19.0.12", probe)
@@ -575,7 +591,7 @@ class WorkflowTests(unittest.TestCase):
                 ("managed_legacy", model, False, 0,
                  ["vps-compose", "docker", "curl", "curl", "docker", "docker", "vps-compose", "docker"]),
                 ("managed_private", private, True, 0,
-                 ["vps-compose", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
+                 ["vps-compose", "docker", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
                 ("managed_no_canonical", private, False, 1, ["vps-compose", "docker"]),
                 ("managed_vault_missing", private, True, 24, ["vps-compose"]),
             ):
