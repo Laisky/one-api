@@ -26,6 +26,14 @@ set +x
 set -eu -o pipefail
 
 mode=$1
+# The native amd64 build produces an immutable manifest/index digest.
+# Never deploy a mutable tag from another concurrently finishing build.
+if [[ ! "${ONEAPI_IMAGE:-}" =~ ^ppcelery/one-api@sha256:[0-9a-f]{64}$ ||
+      ! "${ONEAPI_RELEASE_REVISION:-}" =~ ^[0-9a-f]{40}$ ||
+      ! -r observability/one-api.image.yml ]]; then
+  echo 'one-api deployment blocked: missing immutable release identity' >&2
+  exit 1
+fi
 case "$mode" in
   resolved) compose=(docker compose --compatibility -p vps -f b1-docker-compose.yml) ;;
   managed-legacy) compose=(./scripts/vps-compose b1 --compatibility) ;;
@@ -39,7 +47,7 @@ else
   compose+=(--env-file /opt/configs/observability/.env)
 fi
 if [[ "$mode" == direct ]]; then compose+=(-f b1-docker-compose.yml); fi
-compose+=(-f observability/one-api.override.yml)
+compose+=(-f observability/one-api.override.yml -f observability/one-api.image.yml)
 edge=b1.snake-carp.ts.net
 port=14319
 ip=100.122.41.16
@@ -59,8 +67,8 @@ preflight_failed() {
 # Compose can print secrets in its rendered model; keep it in the pipe only.
 candidate=$("${compose[@]}" config --format json oneapi 2>/dev/null |
   jq -er --arg https "$https_url" --arg http "$http_url" --arg host "$edge" --arg ip "$ip" \
-    --arg ca "$ca" --arg target "$ca_target" '
-    .services.oneapi |
+    --arg ca "$ca" --arg target "$ca_target" --arg image "$ONEAPI_IMAGE" '
+    .services.oneapi | select(.image == $image) |
     select(.environment | keys | all(
       (startswith("OTEL_EXPORTER_OTLP_") | not)
       or IN("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_INSECURE",
@@ -113,8 +121,21 @@ status=$(printf 'Authorization: Bearer %s\n' "$token" |
 [[ "$status" == 415 ]] || preflight_failed
 
 echo 'OTLP authentication preflight passed'
-docker pull ppcelery/one-api:latest
+docker pull "$ONEAPI_IMAGE"
+# Check the locally resolved manifest/index, actual platform and OCI source
+# revision. The inspected immutable reference is the same one Compose uses.
+if ! docker image inspect "$ONEAPI_IMAGE" 2>/dev/null |
+  jq -e --arg image "$ONEAPI_IMAGE" --arg revision "$ONEAPI_RELEASE_REVISION" '
+    length == 1 and (.[0] |
+      .Architecture == "amd64" and .Os == "linux" and
+      (.Id | test("^sha256:[0-9a-f]{64}$")) and
+      (.RepoDigests | index($image) != null) and
+      .Config.Labels["org.opencontainers.image.revision"] == $revision)
+  ' >/dev/null 2>&1; then
+  echo 'one-api deployment blocked: pulled image identity mismatch' >&2
+  exit 1
+fi
 # Keep the validated token even if the dotenv changes between config and up.
-EDGE_TOKEN="$token" "${compose[@]}" up -d --no-deps --force-recreate --timeout 420 oneapi
+EDGE_TOKEN="$token" "${compose[@]}" up -d --no-deps --force-recreate --timeout 420 --pull never oneapi
 OTLP
 DEPLOY

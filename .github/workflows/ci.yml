@@ -42,6 +42,8 @@ jobs:
     if: needs.check_skip.outputs.should_skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    outputs:
+      image_digest: ${{ steps.build.outputs.digest }}
     concurrency:
       group: build_latest-${{ github.ref }}
       cancel-in-progress: true
@@ -97,7 +99,11 @@ jobs:
           persist-credentials: false
       - name: Pull and recreate oneapi with Docker Compose
         uses: appleboy/ssh-action@v1.2.5
+        env:
+          ONEAPI_IMAGE: ppcelery/one-api@${{ needs.build_latest.outputs.image_digest }}
+          ONEAPI_RELEASE_REVISION: ${{ github.sha }}
         with:
+          envs: ONEAPI_IMAGE,ONEAPI_RELEASE_REVISION
           host: ${{ secrets.TARGET_HOST }}
           username: ${{ secrets.TARGET_HOST_USERNAME }}
           key: ${{ secrets.TARGET_HOST_SSH_KEY }}

@@ -367,6 +367,13 @@ class WorkflowTests(unittest.TestCase):
         for key in ("key", "fingerprint", "host", "username", "port"):
             self.assertIn(key, caller["with"])
         self.assertEqual(caller["with"]["script_path"], ".github/scripts/deploy-oneapi-b1.sh")
+        self.assertEqual(self.delivery["jobs"]["build_latest"]["outputs"]["image_digest"],
+                         "${{ steps.build.outputs.digest }}")
+        self.assertEqual(caller["env"], {
+            "ONEAPI_IMAGE": "ppcelery/one-api@${{ needs.build_latest.outputs.image_digest }}",
+            "ONEAPI_RELEASE_REVISION": "${{ github.sha }}",
+        })
+        self.assertEqual(caller["with"]["envs"], "ONEAPI_IMAGE,ONEAPI_RELEASE_REVISION")
         script = (ROOT / caller["with"]["script_path"]).read_text()
         for forbidden in ("python", "deploy_oneapi", "--remove-orphans", "down", "prune"):
             self.assertNotIn(forbidden, script)
@@ -382,7 +389,12 @@ class WorkflowTests(unittest.TestCase):
             script = script.replace("/home/laisky/.zshrc", str(bootstrap))
             script = script.replace("/home/laisky/repo/VPS", directory)
             calls = root / "calls.jsonl"
+            image = "ppcelery/one-api@sha256:" + "a" * 64
+            revision = "b" * 40
+            (root / "observability").mkdir()
+            (root / "observability/one-api.image.yml").write_text("services: {oneapi: {image: ${ONEAPI_IMAGE}}}\n")
             model = {"services": {"oneapi": {
+                "image": image,
                 "environment": {
                     "OTEL_EXPORTER_OTLP_ENDPOINT": "https://b1.snake-carp.ts.net:14319",
                     "OTEL_EXPORTER_OTLP_INSECURE": "false",
@@ -429,7 +441,15 @@ class WorkflowTests(unittest.TestCase):
                 "        assert sys.stdin.read() == 'Authorization: Bearer fixture-token\\n'\n"
                 "        print({'drift': 401, 'redirect': 307, 'busy': 503}.get(fail, 415))\n"
                 "    else: print(415 if fail == 'open' else 401)\n"
-                "if 'inspect' in args:\n"
+                "if args[:2] == ['image', 'inspect']:\n"
+                "    image = os.environ['ONEAPI_IMAGE']\n"
+                "    assert args == ['image', 'inspect', image]\n"
+                "    digest = 'ppcelery/one-api@sha256:'+'e'*64 if fail == 'wrong_digest' else image\n"
+                "    revision = 'c'*40 if fail == 'wrong_revision' else os.environ['ONEAPI_RELEASE_REVISION']\n"
+                "    arch = 'arm64' if fail == 'wrong_arch' else 'amd64'\n"
+                "    print(json.dumps([{'Architecture': arch, 'Os': 'linux', 'Id': 'sha256:'+'d'*64, 'RepoDigests': [digest], 'Config': {'Labels': {'org.opencontainers.image.revision': revision}}}]))\n"
+                "    sys.exit(0)\n"
+                "if args and args[0] == 'inspect':\n"
                 "    assert args == ['inspect', 'observability-qualification-edge-1']\n"
                 "    alias = ['incorrect'] if fail == 'private_http_alias' else ['observability-edge']\n"
                 "    print(json.dumps([{'State': {'Running': True}, 'Config': {'Labels': {'com.docker.compose.project': 'observability-qualification', 'com.docker.compose.service': 'edge'}}, 'NetworkSettings': {'Networks': {'vps_default': {'Aliases': alias, 'IPAddress': '172.19.0.12'}}}}]))\n"
@@ -450,14 +470,15 @@ class WorkflowTests(unittest.TestCase):
             base_env = {
                 **os.environ, "PATH": directory + ":" + os.environ["PATH"],
                 "CALLS": str(calls), "ZDOTDIR": directory, "EDGE_TOKEN": "ambient-token",
+                "ONEAPI_IMAGE": image, "ONEAPI_RELEASE_REVISION": revision,
             }
             compose = ["docker", "compose", "--compatibility",
                        "--env-file", "/opt/configs/observability/.env", "-f", "b1-docker-compose.yml",
-                       "-f", "observability/one-api.override.yml"]
+                       "-f", "observability/one-api.override.yml", "-f", "observability/one-api.image.yml"]
             for failure, status, expected_names in (
-                ("", 0, ["op", "docker", "curl", "curl", "docker", "docker"]),
-                ("private_http", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker"]),
-                ("private_http_vault", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker"]),
+                ("", 0, ["op", "docker", "curl", "curl", "docker", "docker", "docker"]),
+                ("private_http", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
+                ("private_http_vault", 0, ["op", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
                 ("private_http_vault_missing", 1, ["op"]),
                 ("private_http_alias", 1, ["op", "docker", "docker"]),
                 ("private_http_hosts", 1, ["op", "docker"]),
@@ -474,7 +495,11 @@ class WorkflowTests(unittest.TestCase):
                 ("redirect", 1, ["op", "docker", "curl", "curl"]),
                 ("busy", 1, ["op", "docker", "curl", "curl"]),
                 ("pull", 23, ["op", "docker", "curl", "curl", "docker"]),
-                ("up", 25, ["op", "docker", "curl", "curl", "docker", "docker"]),
+                ("wrong_revision", 1, ["op", "docker", "curl", "curl", "docker", "docker"]),
+                ("wrong_digest", 1, ["op", "docker", "curl", "curl", "docker", "docker"]),
+                ("wrong_arch", 1, ["op", "docker", "curl", "curl", "docker", "docker"]),
+                ("wrong_model_image", 1, ["op", "docker"]),
+                ("up", 25, ["op", "docker", "curl", "curl", "docker", "docker", "docker"]),
             ):
                 with self.subTest(failure=failure):
                     calls.write_text("")
@@ -498,6 +523,8 @@ class WorkflowTests(unittest.TestCase):
                             env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://192.0.2.1:14329"
                         if failure == "private_http_secure":
                             env["OTEL_EXPORTER_OTLP_INSECURE"] = "false"
+                    if failure == "wrong_model_image":
+                        candidate["services"]["oneapi"]["image"] = "ppcelery/one-api:latest"
                     if failure == "endpoint":
                         env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "https://localhost:14319"
                     if failure == "signal_override":
@@ -518,10 +545,13 @@ class WorkflowTests(unittest.TestCase):
                             self.assertIn("observability-edge:4319:172.19.0.12", probe)
                             self.assertIn("--noproxy", probe)
                             self.assertNotIn("--location", probe)
-                    if len(actual) in (6, 7):
-                        self.assertEqual(actual[-2], ["docker", "pull", "ppcelery/one-api:latest"])
+                    if status == 0 or failure == "up":
+                        self.assertEqual(actual[-3], ["docker", "pull", image])
+                        self.assertEqual(actual[-2], ["docker", "image", "inspect", image])
                         self.assertEqual(actual[-1], current_compose +
-                                         ["up", "-d", "--no-deps", "--force-recreate", "--timeout", "420", "oneapi"])
+                                         ["up", "-d", "--no-deps", "--force-recreate", "--timeout", "420", "--pull", "never", "oneapi"])
+                    if failure in ("wrong_revision", "wrong_digest", "wrong_arch"):
+                        self.assertEqual(actual[-1], ["docker", "image", "inspect", image])
                     self.assertNotIn("fixture-token", result.stdout + result.stderr + calls.read_text())
             # Real Compose evaluates the entire host before selecting oneapi;
             # current VPS needs resolved PostgreSQL fields even for its config.
@@ -543,9 +573,9 @@ class WorkflowTests(unittest.TestCase):
             private["services"]["oneapi"]["volumes"] = []
             for failure, candidate, canonical, status, names in (
                 ("managed_legacy", model, False, 0,
-                 ["vps-compose", "docker", "curl", "curl", "docker", "vps-compose", "docker"]),
+                 ["vps-compose", "docker", "curl", "curl", "docker", "docker", "vps-compose", "docker"]),
                 ("managed_private", private, True, 0,
-                 ["vps-compose", "docker", "docker", "curl", "curl", "docker", "docker"]),
+                 ["vps-compose", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
                 ("managed_no_canonical", private, False, 1, ["vps-compose", "docker"]),
                 ("managed_vault_missing", private, True, 24, ["vps-compose"]),
             ):
@@ -567,7 +597,7 @@ class WorkflowTests(unittest.TestCase):
                     if canonical:
                         self.assertEqual(actual[0][:3], ["vps-compose", "b1", "exec-with-env"])
                     if status == 0:
-                        self.assertEqual(actual[-1][-7:], ["up", "-d", "--no-deps", "--force-recreate", "--timeout", "420", "oneapi"])
+                        self.assertEqual(actual[-1][-9:], ["up", "-d", "--no-deps", "--force-recreate", "--timeout", "420", "--pull", "never", "oneapi"])
                     self.assertNotIn("fixture-token", result.stdout + result.stderr + calls.read_text())
             launcher.unlink()
             calls.write_text("")
