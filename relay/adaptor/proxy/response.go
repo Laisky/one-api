@@ -21,15 +21,6 @@ func proxyUsageMetadata(m *meta.Meta) (int, string) {
 	return m.PromptTokens, m.ActualModelName
 }
 
-// proxyUsageFromResponse shares the streaming observer's receipt semantics with
-// callers that already have a captured response, including legacy regression tests.
-func proxyUsageFromResponse(body []byte, m *meta.Meta) *model.Usage {
-	promptTokens, modelName := proxyUsageMetadata(m)
-	return model.ParseResponseUsage(body, promptTokens, func(text string) int {
-		return openai.CountTokenText(text, modelName)
-	})
-}
-
 // forwardProxyResponse observes bytes before writing them and always returns
 // partial usage on interruption. The existing settlement path retains reserved
 // quota for BillingEstimateReason; a client disconnect must not refund work.

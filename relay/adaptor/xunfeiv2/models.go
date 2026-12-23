@@ -18,10 +18,6 @@ var xunfeiv2TextInputs = []string{"text"}
 // xunfeiv2TextOutputs is the text-only output modality used by Spark v2.
 var xunfeiv2TextOutputs = []string{"text"}
 
-// xunfeiv2BasicFeatures captures the feature set of tiers without FunctionCall
-// (lite / generalv3 / pro-128k per the HTTP API doc).
-var xunfeiv2BasicFeatures = []string{}
-
 // xunfeiv2ChatFeatures advertises tool / JSON mode capabilities for Spark
 // generalv3.5 / max-32k / 4.0Ultra tiers (HTTP doc lists FunctionCall on Max
 // and 4.0 Ultra).

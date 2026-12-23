@@ -80,39 +80,6 @@ type TaskResponse struct {
 	Usage Usage `json:"usage"`
 }
 
-type Header struct {
-	Action       string `json:"action,omitempty"`
-	Streaming    string `json:"streaming,omitempty"`
-	TaskID       string `json:"task_id,omitempty"`
-	Event        string `json:"event,omitempty"`
-	ErrorCode    string `json:"error_code,omitempty"`
-	ErrorMessage string `json:"error_message,omitempty"`
-	Attributes   any    `json:"attributes,omitempty"`
-}
-
-type Payload struct {
-	Model      string `json:"model,omitempty"`
-	Task       string `json:"task,omitempty"`
-	TaskGroup  string `json:"task_group,omitempty"`
-	Function   string `json:"function,omitempty"`
-	Parameters struct {
-		SampleRate int     `json:"sample_rate,omitempty"`
-		Rate       float64 `json:"rate,omitempty"`
-		Format     string  `json:"format,omitempty"`
-	} `json:"parameters"`
-	Input struct {
-		Text string `json:"text,omitempty"`
-	} `json:"input"`
-	Usage struct {
-		Characters int `json:"characters,omitempty"`
-	} `json:"usage"`
-}
-
-type WSSMessage struct {
-	Header  Header  `json:"header"`
-	Payload Payload `json:"payload"`
-}
-
 type EmbeddingRequest struct {
 	Model string `json:"model"`
 	Input struct {

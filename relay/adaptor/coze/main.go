@@ -11,7 +11,6 @@ import (
 	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/common/tracing"
 	"github.com/Laisky/one-api/relay/adaptor/common/nativeapi"
-	"github.com/Laisky/one-api/relay/adaptor/coze/constant/messagetype"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/model"
 )
@@ -45,7 +44,7 @@ func StreamResponseCoze2OpenAI(cozeResponse *StreamResponse) *openai.ChatComplet
 	choice := openai.ChatCompletionsStreamResponseChoice{FinishReason: new("")}
 	choice.Delta.Role = "assistant"
 	if cozeResponse.Message != nil {
-		if cozeResponse.Message.Type != messagetype.Answer {
+		if cozeResponse.Message.Type != answerMessage {
 			return nil
 		}
 		choice.Delta.Content = cozeResponse.Message.Content
@@ -63,7 +62,7 @@ func StreamResponseCoze2OpenAI(cozeResponse *StreamResponse) *openai.ChatComplet
 func ResponseCoze2OpenAI(c *gin.Context, cozeResponse *Response) *openai.TextResponse {
 	var responseText string
 	for _, message := range cozeResponse.Messages {
-		if message.Type == messagetype.Answer {
+		if message.Type == answerMessage {
 			responseText = message.Content
 			break
 		}
