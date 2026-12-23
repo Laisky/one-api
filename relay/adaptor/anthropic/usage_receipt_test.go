@@ -93,3 +93,15 @@ func TestReceiptDeclaresAnthropicSemantics(t *testing.T) {
 	require.False(t, usage.PromptIncludesCacheBuckets(profile))
 	require.Equal(t, 900, usage.PromptTokensWithCache(profile))
 }
+
+// TestReceiptKeepsRootCacheWritesAboveIterations verifies that iterations which state fewer
+// cache writes than the root counter of the same snapshot do not lower the charge.
+func TestReceiptKeepsRootCacheWritesAboveIterations(t *testing.T) {
+	t.Parallel()
+	receipt := &httpUsageReceipt{}
+	require.NoError(t, receipt.apply(json.RawMessage(`{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":300,
+		"iterations":[{"type":"message","input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_1h_input_tokens":100}}]}`)))
+	usage := receipt.snapshot()
+	require.Equal(t, 300, usage.CacheWrite5mTokens)
+	require.Zero(t, usage.CacheWrite1hTokens)
+}

@@ -81,6 +81,8 @@ func TestNormalizeClaude56Controls(t *testing.T) {
 		{name: "thinking_not_object", body: `{"thinking":"adaptive"}`, wantErr: "thinking must be an object"},
 		{name: "every_effort", body: `{"output_config":{"effort":"max"}}`},
 		{name: "unknown_effort", body: `{"output_config":{"effort":"ultra"}}`, wantErr: "unsupported Claude 5.6 effort"},
+		{name: "null_output_config", body: `{"output_config":null}`},
+		{name: "null_effort", body: `{"output_config":{"effort":null}}`, wantErr: "output_config.effort must be a string"},
 		{name: "tool_choice_auto", body: `{"tool_choice":{"type":"auto"}}`},
 		{name: "tool_choice_none_string", body: `{"tool_choice":"none"}`},
 		{name: "tool_choice_any", body: `{"tool_choice":{"type":"any"}}`, wantErr: "forced tool_choice"},
