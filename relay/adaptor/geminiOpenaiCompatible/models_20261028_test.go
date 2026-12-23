@@ -73,7 +73,7 @@ func TestGeminiOctober28NanoBanana21Routing(t *testing.T) {
 	require.Nil(t, GetModelModalities("gemini-3.1-flash-image"), "numeric Gemini 2.5+ omits this field for backward compatibility")
 	require.Nil(t, GetModelModalities("gemini-4-argon"))
 
-	require.NotContains(t, geminiWebSearchModels, GeminiNanoBanana21Model)
+	require.NotContains(t, ModelRatios[GeminiNanoBanana21Model].SupportedFeatures, "web_search")
 	require.Empty(t, GeminiToolingDefaultsForModel(GeminiNanoBanana21Model).Pricing)
 	require.InDelta(t, 0.035, GeminiToolingDefaultsForModel("gemini-2.5-flash").Pricing["web_search"].UsdPerCall, 1e-12)
 }

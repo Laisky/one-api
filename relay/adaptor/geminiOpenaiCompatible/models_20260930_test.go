@@ -29,7 +29,6 @@ func TestGeminiSeptember30TTSCatalog(t *testing.T) {
 			require.Empty(t, config.SupportedReasoningEfforts)
 			require.Empty(t, config.DefaultReasoningEffort)
 			require.Zero(t, config.MaxReasoningTokens)
-			require.NotContains(t, geminiWebSearchModels, model)
 			require.Nil(t, config.Image)
 			require.Nil(t, config.Video)
 			require.Nil(t, config.Embedding)

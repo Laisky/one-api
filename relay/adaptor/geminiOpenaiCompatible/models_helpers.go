@@ -22,8 +22,6 @@ func geminiImageConfig(pricePerImage float64) *adaptor.ImagePricingConfig {
 	}
 }
 
-// gemini3ProImageConfig encodes the multi-tier pricing Google published for Gemini 3 Pro Image Preview.
-// 1K/2K renders cost $0.134 per image, while 4K outputs are billed at $0.24 per image.
 const (
 	gemini3ProImageBasePrice = 0.134
 	gemini3ProImage4KPrice   = 0.24
@@ -56,6 +54,8 @@ func geminiEmbedding2PreviewConfig() *adaptor.EmbeddingPricingConfig {
 	}
 }
 
+// gemini3ProImageConfig encodes the multi-tier pricing Google published for Gemini 3 Pro Image Preview.
+// 1K/2K renders cost $0.134 per image, while 4K outputs are billed at $0.24 per image.
 func gemini3ProImageConfig() *adaptor.ImagePricingConfig {
 	return &adaptor.ImagePricingConfig{
 		PricePerImageUsd: gemini3ProImageBasePrice,
@@ -87,122 +87,57 @@ func gemini31FlashImageConfig() *adaptor.ImagePricingConfig {
 	}
 }
 
+// Prices that several entries share. Sources: https://ai.google.dev/gemini-api/docs/pricing.
+// Audio.PromptRatio is relative to the text input price of the entry, and Audio.CompletionRatio
+// to its audio input price.
 var (
-	gemini25ProPricing = adaptor.ModelConfig{
-		Ratio:            1.25 * ratio.MilliTokensUsd,
-		CompletionRatio:  10.0 / 1.25,
-		CachedInputRatio: 0.125 * ratio.MilliTokensUsd,
-		Tiers: []adaptor.ModelRatioTier{
-			{
-				Ratio:               2.5 * ratio.MilliTokensUsd,
-				CompletionRatio:     15.0 / 2.5,
-				CachedInputRatio:    0.25 * ratio.MilliTokensUsd,
-				InputTokenThreshold: 200001,
-			},
+	// gemini25ProTiers charges $2.50 in / $15.00 out / $0.25 cached beyond 200,000 input tokens.
+	gemini25ProTiers = []adaptor.ModelRatioTier{
+		{
+			Ratio:               2.5 * ratio.MilliTokensUsd,
+			CompletionRatio:     15.0 / 2.5,
+			CachedInputRatio:    0.25 * ratio.MilliTokensUsd,
+			InputTokenThreshold: 200001,
 		},
 	}
-	gemini25FlashPricing = adaptor.ModelConfig{
-		Ratio:            0.30 * ratio.MilliTokensUsd,
-		CompletionRatio:  2.50 / 0.30,
-		CachedInputRatio: 0.03 * ratio.MilliTokensUsd,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     1.00 / 0.30,
-			CompletionRatio: 0.30,
-		},
+	gemini25FlashAudio = &adaptor.AudioPricingConfig{
+		PromptRatio:     1.00 / 0.30,
+		CompletionRatio: 0.30,
 	}
-	gemini25FlashLitePricing = adaptor.ModelConfig{
-		Ratio:            0.10 * ratio.MilliTokensUsd,
-		CompletionRatio:  0.40 / 0.10,
-		CachedInputRatio: 0.01 * ratio.MilliTokensUsd,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     0.30 / 0.10,
-			CompletionRatio: 0.10 / 0.30,
-		},
+	gemini25FlashLiteAudio = &adaptor.AudioPricingConfig{
+		PromptRatio:     0.30 / 0.10,
+		CompletionRatio: 0.10 / 0.30,
 	}
-	gemini3FlashPricing = adaptor.ModelConfig{
-		Ratio:            0.50 * ratio.MilliTokensUsd,
-		CompletionRatio:  3.00 / 0.50,
-		CachedInputRatio: 0.05 * ratio.MilliTokensUsd,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     1.00 / 0.50,
-			CompletionRatio: 3.00 / 1.00,
-		},
+	gemini3FlashAudio = &adaptor.AudioPricingConfig{
+		PromptRatio:     1.00 / 0.50,
+		CompletionRatio: 3.00 / 1.00,
 	}
-	// gemini35FlashPricing reflects the Gemini 3.5 Flash GA pricing announced 2026-05-19.
-	// Source: https://ai.google.dev/gemini-api/docs/pricing — $1.50 input / $9.00 output,
-	// cached $0.15. Google publishes a single unified input rate across text/image/audio/video.
-	gemini35FlashPricing = adaptor.ModelConfig{
-		Ratio:            1.50 * ratio.MilliTokensUsd,
-		CompletionRatio:  9.00 / 1.50,
-		CachedInputRatio: 0.15 * ratio.MilliTokensUsd,
+	// gemini31FlashLivePreviewAudio: text $0.75 in, audio $3.00 in / $12.00 out.
+	gemini31FlashLivePreviewAudio = &adaptor.AudioPricingConfig{
+		PromptRatio:     3.00 / 0.75,
+		CompletionRatio: 12.00 / 3.00,
 	}
-	// gemini36FlashPricing reflects Google Cloud Agent Platform standard pricing:
-	// $1.50 input / $7.50 output / $0.15 cached, with unified text/image/video/audio input.
-	gemini36FlashPricing = adaptor.ModelConfig{
-		Ratio:            1.50 * ratio.MilliTokensUsd,
-		CompletionRatio:  7.50 / 1.50,
-		CachedInputRatio: 0.15 * ratio.MilliTokensUsd,
+	// gemini31FlashLiteAudio applies to both the preview snapshot and the GA tier: text $0.25
+	// in, audio $0.50 in.
+	gemini31FlashLiteAudio = &adaptor.AudioPricingConfig{
+		PromptRatio:     0.50 / 0.25,
+		CompletionRatio: 0.25 / 0.50,
 	}
-	// gemini35FlashLitePricing reflects Google Cloud Agent Platform standard pricing:
-	// $0.30 input / $2.50 output / $0.03 cached, with unified text/image/video/audio input.
-	gemini35FlashLitePricing = adaptor.ModelConfig{
-		Ratio:            0.30 * ratio.MilliTokensUsd,
-		CompletionRatio:  2.50 / 0.30,
-		CachedInputRatio: 0.03 * ratio.MilliTokensUsd,
+	// gemini25FlashNativeAudio covers all native-audio preview snapshots: text $0.50 in, audio
+	// $3.00 in / $12.00 out.
+	gemini25FlashNativeAudio = &adaptor.AudioPricingConfig{
+		PromptRatio:     3.0 / 0.50,
+		CompletionRatio: 12.0 / 3.0,
 	}
-	// gemini31FlashLivePreviewPricing: text $0.75 in / $4.50 out, audio $3.00
-	// in / $12.00 out. Audio.CompletionRatio is relative to the audio input
-	// price (output audio = text input x PromptRatio x CompletionRatio).
-	gemini31FlashLivePreviewPricing = adaptor.ModelConfig{
-		Ratio:           0.75 * ratio.MilliTokensUsd,
-		CompletionRatio: 4.50 / 0.75,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     3.00 / 0.75,
-			CompletionRatio: 12.00 / 3.00,
-		},
+	// geminiRoboticsER15Audio is documented as a Flash-tier billing surface in Google's pricing table.
+	geminiRoboticsER15Audio = &adaptor.AudioPricingConfig{
+		PromptRatio:     1.00 / 0.30,
+		CompletionRatio: 0.30,
 	}
-	// gemini31FlashLitePricing applies to both the preview snapshot and the GA tier.
-	// Source: https://ai.google.dev/gemini-api/docs/pricing — $0.25 input / $1.50 output,
-	// cached $0.025, audio input $0.50.
-	gemini31FlashLitePricing = adaptor.ModelConfig{
-		Ratio:            0.25 * ratio.MilliTokensUsd,
-		CompletionRatio:  1.50 / 0.25,
-		CachedInputRatio: 0.025 * ratio.MilliTokensUsd,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     0.50 / 0.25,
-			CompletionRatio: 0.25 / 0.50,
-		},
-	}
-	// gemini25FlashNativeAudioPricing covers all native-audio preview snapshots.
-	// Source: https://ai.google.dev/gemini-api/docs/pricing — text input $0.50, text output $2.00,
-	// audio in/out $3.00 / $12.00; Audio.CompletionRatio is relative to the
-	// audio input price.
-	gemini25FlashNativeAudioPricing = adaptor.ModelConfig{
-		Ratio:           0.50 * ratio.MilliTokensUsd,
-		CompletionRatio: 2.0 / 0.50,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     3.0 / 0.50,
-			CompletionRatio: 12.0 / 3.0,
-		},
-	}
-	// geminiRoboticsER15Pricing is documented as a Flash-tier billing surface in Google's pricing table.
-	geminiRoboticsER15Pricing = adaptor.ModelConfig{
-		Ratio:           0.30 * ratio.MilliTokensUsd,
-		CompletionRatio: 2.5 / 0.30,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     1.00 / 0.30,
-			CompletionRatio: 0.30,
-		},
-	}
-	// geminiRoboticsER16Pricing reflects Google's new preview tier ($1.00 input text/image/video,
-	// $2.00 audio input, $5.00 output) per https://ai.google.dev/gemini-api/docs/pricing.
-	geminiRoboticsER16Pricing = adaptor.ModelConfig{
-		Ratio:           1.00 * ratio.MilliTokensUsd,
-		CompletionRatio: 5.00 / 1.00,
-		Audio: &adaptor.AudioPricingConfig{
-			PromptRatio:     2.00 / 1.00,
-			CompletionRatio: 5.00 / 2.00,
-		},
+	// geminiRoboticsER16Audio: $1.00 text in, $2.00 audio in, $5.00 out.
+	geminiRoboticsER16Audio = &adaptor.AudioPricingConfig{
+		PromptRatio:     2.00 / 1.00,
+		CompletionRatio: 5.00 / 2.00,
 	}
 )
 
@@ -216,50 +151,6 @@ const (
 	gemini3xWebSearchUsdPerCall = 14.0 / 1000.0
 )
 
-// geminiWebSearchModels enumerates Gemini models with grounded web search pricing in Google documentation.
-// Sources:
-//   - https://ai.google.dev/gemini-api/docs/pricing
-//   - https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing
-var geminiWebSearchModels = map[string]struct{}{
-	"gemini-3.1-pro-preview":                  {},
-	"gemini-3.1-pro-preview-customtools":      {},
-	"gemini-3.1-flash-image-preview":          {},
-	"gemini-3.1-flash-lite":                   {},
-	"gemini-3.1-flash-lite-preview":           {},
-	"gemini-3-pro-preview":                    {},
-	"gemini-3-flash-preview":                  {},
-	"gemini-3.5-flash":                        {},
-	"gemini-3.6-flash":                        {},
-	"gemini-3.5-flash-lite":                   {},
-	"gemini-2.5-pro":                          {},
-	"gemini-2.5-pro-preview":                  {},
-	"gemini-2.5-computer-use-preview":         {},
-	"gemini-2.5-computer-use-preview-10-2025": {},
-	"gemini-2.5-flash":                        {},
-	"gemini-2.5-flash-preview":                {},
-	"gemini-2.5-flash-lite":                   {},
-	"gemini-2.5-flash-lite-preview":           {},
-	"gemini-2.0-flash":                        {},
-	"gemini-2.0-flash-image":                  {},
-	"gemini-2.0-flash-lite":                   {},
-	"gemini-robotics-er-1.5-preview":          {},
-	"gemini-robotics-er-1.6-preview":          {},
-
-	"gemini-3.8-flash":                       {},
-	"gemini-3.7-flash":                       {},
-	"gemini-robotics-er-2-preview":           {},
-	"gemini-robotics-er-2-streaming-preview": {},
-	"gemini-3.8-live":                        {},
-	"gemini-3.8-live-extended-thinking":      {},
-	"gemini-live-1":                          {},
-	"gemini-4-live":                          {},
-	"gemini-4-argon":                         {},
-	"gemini-4-carbon":                        {},
-	"gemini-4-hydrogen":                      {},
-	"gemini-4-neon":                          {},
-	GeminiHeliumModel:                        {},
-}
-
 var (
 	geminiToolingDefaults   = buildGeminiToolingDefaults(geminiWebSearchUsdPerCall, geminiMapsUsdPerCall)
 	gemini3xToolingDefaults = buildGeminiToolingDefaults(gemini3xWebSearchUsdPerCall, gemini3xMapsUsdPerCall)
@@ -269,9 +160,6 @@ var (
 // documentation. Parameters: webSearchUsdPerCall and mapsUsdPerCall are the prices of one
 // use. Returns: the tooling defaults.
 func buildGeminiToolingDefaults(webSearchUsdPerCall, mapsUsdPerCall float64) adaptor.ChannelToolConfig {
-	if len(geminiWebSearchModels) == 0 {
-		return adaptor.ChannelToolConfig{}
-	}
 	return adaptor.ChannelToolConfig{
 		Pricing: map[string]adaptor.ToolPricingConfig{
 			"web_search":            {UsdPerCall: webSearchUsdPerCall},

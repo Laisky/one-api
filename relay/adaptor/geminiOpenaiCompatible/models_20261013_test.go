@@ -35,7 +35,6 @@ func TestGeminiOctober13ArgonCatalog(t *testing.T) {
 	require.Contains(t, cfg.Description, "32,768-token non-streaming")
 	require.Contains(t, cfg.Description, "65,536-token streaming")
 	require.Contains(t, cfg.Description, "implicit only")
-	require.Contains(t, geminiWebSearchModels, modelName)
 	require.Nil(t, GetModelModalities(modelName))
 	require.InDelta(t, 0.014, GeminiToolingDefaultsForModel(modelName).Pricing["web_search"].UsdPerCall, 1e-12)
 }

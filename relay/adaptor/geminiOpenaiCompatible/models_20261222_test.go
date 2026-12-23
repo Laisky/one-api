@@ -1,6 +1,7 @@
 package geminiOpenaiCompatible
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,10 +38,8 @@ func TestLiveModelsOfDecember2026(t *testing.T) {
 		require.Equal(t, want.context, config.ContextLength, name)
 		require.Equal(t, want.output, config.MaxOutputTokens, name)
 		require.Equal(t, want.efforts, config.SupportedReasoningEfforts, name)
-		_, search := geminiWebSearchModels[name]
-		require.Equal(t, want.search, search, name)
+		require.Equal(t, want.search, slices.Contains(config.SupportedFeatures, "web_search"), name)
 		if want.search {
-			require.Contains(t, config.SupportedFeatures, "web_search", name)
 			require.False(t, GeminiGroundsPerPrompt(name), "each search query is charged")
 			require.InDelta(t, 0.014, GeminiToolingDefaultsForModel(name).Pricing["web_search"].UsdPerCall, 1e-9)
 		}

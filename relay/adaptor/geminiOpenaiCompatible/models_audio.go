@@ -10,7 +10,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"gemini-3.1-flash-live-preview": {
 		Ratio:                       0.75 * ratio.MilliTokensUsd,
 		CompletionRatio:             4.50 / 0.75,
-		Audio:                       gemini31FlashLivePreviewPricing.Audio,
+		Audio:                       gemini31FlashLivePreviewAudio,
 		ContextLength:               32_768,
 		MaxOutputTokens:             8192,
 		InputModalities:             append([]string(nil), geminiInputLive...),
@@ -52,7 +52,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"gemini-2.5-flash-native-audio": {
 		Ratio:                       0.50 * ratio.MilliTokensUsd,
 		CompletionRatio:             2.0 / 0.50,
-		Audio:                       gemini25FlashNativeAudioPricing.Audio,
+		Audio:                       gemini25FlashNativeAudio,
 		ContextLength:               128_000,
 		MaxOutputTokens:             8192,
 		InputModalities:             append([]string(nil), geminiInputLive...),
@@ -67,7 +67,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"gemini-2.5-flash-native-audio-preview-09-2025": {
 		Ratio:                       0.50 * ratio.MilliTokensUsd,
 		CompletionRatio:             2.0 / 0.50,
-		Audio:                       gemini25FlashNativeAudioPricing.Audio,
+		Audio:                       gemini25FlashNativeAudio,
 		ContextLength:               128_000,
 		MaxOutputTokens:             8192,
 		InputModalities:             append([]string(nil), geminiInputLive...),
@@ -82,7 +82,7 @@ var audioModelRatios = map[string]adaptor.ModelConfig{
 	"gemini-2.5-flash-native-audio-preview-12-2025": {
 		Ratio:                       0.50 * ratio.MilliTokensUsd,
 		CompletionRatio:             2.0 / 0.50,
-		Audio:                       gemini25FlashNativeAudioPricing.Audio,
+		Audio:                       gemini25FlashNativeAudio,
 		ContextLength:               128_000,
 		MaxOutputTokens:             8192,
 		InputModalities:             append([]string(nil), geminiInputLive...),

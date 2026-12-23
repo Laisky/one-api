@@ -35,7 +35,7 @@ func TestGeminiSeptember2026FlashCatalog(t *testing.T) {
 			require.EqualValues(t, 1_048_576, config.ContextLength)
 			require.EqualValues(t, 65_536, config.MaxOutputTokens)
 			require.Equal(t, tt.reasoningEfforts, config.SupportedReasoningEfforts)
-			require.Contains(t, geminiWebSearchModels, tt.model)
+			require.Contains(t, config.SupportedFeatures, "web_search")
 			require.Contains(t, ModelList, tt.model)
 
 			require.Len(t, config.TimeWindows, 1)
@@ -105,7 +105,6 @@ func TestGeminiSeptember2026SpecializedCatalog(t *testing.T) {
 			require.EqualValues(t, 65_536, config.MaxOutputTokens)
 			require.ElementsMatch(t, tt.expectedFeatures, config.SupportedFeatures)
 			require.Contains(t, config.SupportedFeatures, "web_search")
-			require.Contains(t, geminiWebSearchModels, tt.model)
 		})
 	}
 }
