@@ -134,9 +134,6 @@ func Relay(c *gin.Context) {
 	relayMode := relaymode.GetByPath(c.Request.URL.Path)
 	channelId := c.GetInt(ctxkey.ChannelId)
 	shouldDebugLog := relayMode == relaymode.ChatCompletions || relayMode == relaymode.ResponseAPI || relayMode == relaymode.ClaudeMessages
-	if shouldDebugLog {
-		rcontroller.EnsureDebugResponseWriter(c)
-	}
 
 	// Start timing for Prometheus metrics
 	startTime := time.Now()

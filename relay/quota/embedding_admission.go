@@ -3,6 +3,7 @@ package quota
 import (
 	"math"
 
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -99,7 +100,7 @@ func EstimateEmbeddingAdmission(input ComputeInput, bufferTokens int64) int64 {
 	ratios := ResolveEmbeddingTokenRatios(block, result.UsedModelRatio)
 	bufferRatio := max(input.ModelRatio, ratios.Highest(media.Modalities()))
 	buffer := int64(float64(bufferTokens) * bufferRatio * input.GroupRatio)
-	return saturatingAdd(saturatingAdd(result.TotalQuota, embeddingUnitTopUp(input.Usage.PromptTokensDetails, media, block, ratios, input.GroupRatio)), buffer)
+	return helper.SaturatingAdd(helper.SaturatingAdd(result.TotalQuota, embeddingUnitTopUp(input.Usage.PromptTokensDetails, media, block, ratios, input.GroupRatio)), buffer)
 }
 
 // embeddingUnitTopUp returns the extra quota needed where block prices a
@@ -142,13 +143,4 @@ func embeddingUnitTopUp(details *relaymodel.UsagePromptTokensDetails, media *rel
 		return math.MaxInt64 / 2
 	}
 	return int64(math.Ceil(topUp))
-}
-
-// saturatingAdd adds two nonnegative quota amounts. Parameters: a and b are
-// the amounts. It returns a+b, clamped to math.MaxInt64 instead of wrapping.
-func saturatingAdd(a, b int64) int64 {
-	if b > 0 && a > math.MaxInt64-b {
-		return math.MaxInt64
-	}
-	return a + b
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -334,7 +335,7 @@ func (p toolPolicy) priceCalls(modelName string, counts map[string]int64, groupR
 			continue
 		}
 		detail[name] = quotaCeil(float64(SaturatingToolAllowance(price, counts[name])) * groupRatio)
-		total = saturatingAdd(total, detail[name])
+		total = helper.SaturatingAdd(total, detail[name])
 	}
 	if len(unpriced) > 0 {
 		return total, detail, errors.Wrapf(ErrBuiltinToolBillingUnsupported,
@@ -370,13 +371,4 @@ func quotaCeil(value float64) int64 {
 		return int64(whole)
 	}
 	return int64(math.Ceil(value))
-}
-
-// saturatingAdd adds two non-negative quotas. It returns the sum, or
-// math.MaxInt64 when that overflows.
-func saturatingAdd(a, b int64) int64 {
-	if b > math.MaxInt64-a {
-		return math.MaxInt64
-	}
-	return a + b
 }

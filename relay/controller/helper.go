@@ -15,6 +15,7 @@ import (
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	relayadaptor "github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
@@ -264,7 +265,7 @@ func estimatePreConsumedQuotaWithCachePolicy(request *relaymodel.GeneralOpenAIRe
 		return 0, promptCacheAdmission{}, errors.New("flat cache admission quote exceeds quota range")
 	}
 	quote = scaleProcessingQuote(quote, processingFactor)
-	return saturatingQuotaAdd(quote, quotautil.AdmissionAudioQuota(input, chatOutputLimit(request))), promptCacheAdmission{}, nil
+	return helper.SaturatingAdd(quote, quotautil.AdmissionAudioQuota(input, chatOutputLimit(request))), promptCacheAdmission{}, nil
 }
 
 // choiceOutputLimit returns the output tokens that a Chat request permits for one
@@ -349,10 +350,10 @@ func preConsumeQuota(c *gin.Context, request *relaymodel.GeneralOpenAIRequest, p
 	}
 	// Server tools the Responses fallback forwards (Claude web search)
 	// reserve their bounded paid allowance alongside the token quote.
-	tools := saturatingQuotaAdd(tooling.ConservativeDeepSeekToolQuota(c), c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota))
-	tools = saturatingQuotaAdd(tools, chatClaudeAdvisorQuota(c, request, prices.computeInput(meta, request.Model, promptUsage)))
+	tools := helper.SaturatingAdd(tooling.ConservativeDeepSeekToolQuota(c), c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota))
+	tools = helper.SaturatingAdd(tools, chatClaudeAdvisorQuota(c, request, prices.computeInput(meta, request.Model, promptUsage)))
 	if quote >= 0 {
-		quote = saturatingQuotaAdd(quote, tools)
+		quote = helper.SaturatingAdd(quote, tools)
 	}
 	if meta.Mode == relaymode.ChatCompletions || meta.Mode == relaymode.Completions {
 		admission := &outputAdmission{payload: request, capped: choiceOutputLimit(request) > 0}

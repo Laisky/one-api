@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -23,7 +24,7 @@ func computeUsageReceipts(input ComputeInput) (ComputeResult, bool) {
 			continue
 		}
 		part, billedModel := computeUsageReceipt(input, receipt)
-		total.TotalQuota = saturatingAdd(total.TotalQuota, part.TotalQuota)
+		total.TotalQuota = helper.SaturatingAdd(total.TotalQuota, part.TotalQuota)
 		total.PromptTokens += part.PromptTokens
 		total.CompletionTokens += part.CompletionTokens
 		total.CachedPromptTokens += part.CachedPromptTokens
@@ -52,7 +53,7 @@ func computeUsageReceipts(input ComputeInput) (ComputeResult, bool) {
 	}
 	// Receipts can state the cached tokens apart from a prompt that includes them.
 	total.PromptTokens = max(total.PromptTokens, input.Usage.PromptTokens)
-	total.TotalQuota = saturatingAdd(total.TotalQuota, input.Usage.ToolsCost)
+	total.TotalQuota = helper.SaturatingAdd(total.TotalQuota, input.Usage.ToolsCost)
 	if floor, ok := reportedCostFloorQuota(input); ok && floor > total.TotalQuota {
 		total.TotalQuota, total.ReportedCostFloor = floor, true
 	}

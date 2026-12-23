@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -98,7 +99,7 @@ func admitChatGoogleTools(c *gin.Context, request *relaymodel.GeneralOpenAIReque
 		return nil, err
 	}
 	if len(names) > 0 {
-		c.Set(ctxkey.ResponseFallbackToolAllowanceQuota, saturatingAdd(c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota), reserved))
+		c.Set(ctxkey.ResponseFallbackToolAllowanceQuota, helper.SaturatingAdd(c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota), reserved))
 	}
 	// These are all capabilities with a Google equivalent. One that tool_choice switches off
 	// is not sent and needs no price.

@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/one-api/common/helper"
 )
 
 // Refusals of a tool that Google would run during a Live session.
@@ -72,7 +73,7 @@ func (u HostedUses) combine(other HostedUses, op func(a, b int64) int64) HostedU
 
 // Add returns the saturating sum of u and other. Parameters: other is a second
 // nonnegative count. Returns: the sum.
-func (u HostedUses) Add(other HostedUses) HostedUses { return u.combine(other, saturatingAdd) }
+func (u HostedUses) Add(other HostedUses) HostedUses { return u.combine(other, helper.SaturatingAdd) }
 
 // Max returns the larger count of every tool. Parameters: other is a second count.
 // Returns: the maximum of each tool.

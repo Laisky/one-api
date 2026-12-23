@@ -12,6 +12,7 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
@@ -343,6 +344,6 @@ func dearestRequote(requotes []func(output int) int64, tools int64) func(output 
 			}
 			dearest = max(dearest, quote)
 		}
-		return saturatingQuotaAdd(dearest, tools)
+		return helper.SaturatingAdd(dearest, tools)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/one-api/common/helper"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
@@ -244,7 +245,7 @@ func (s *responseWSTurns) flatAllowance(ctx context.Context, frame []byte, contr
 	}
 	if limit == nil {
 		allowance.uncapped = func(output int) int64 {
-			return saturatingQuotaAdd(allowance.quota, s.price(relaymodel.UsageReceipt{CompletionTokens: output, ServiceTier: tier}).TotalQuota)
+			return helper.SaturatingAdd(allowance.quota, s.price(relaymodel.UsageReceipt{CompletionTokens: output, ServiceTier: tier}).TotalQuota)
 		}
 	}
 	return allowance, nil
@@ -329,7 +330,7 @@ func (s *responseWSTurns) settle(outcome openai.ResponseAPIWSTurnOutcome) {
 		return
 	}
 	s.measured++
-	s.charged = saturatingQuotaAdd(s.charged, charge)
+	s.charged = helper.SaturatingAdd(s.charged, charge)
 	if receipt := outcome.Receipt; !s.tiered && outcome.ResponseID != "" && len(s.contexts) < maxTrackedWSContexts {
 		s.contexts[outcome.ResponseID] = receipt.PromptTokens + receipt.CachedTokens + receipt.CacheWrite5mTokens +
 			receipt.CacheWrite1hTokens + receipt.CacheWrite12hTokens + receipt.CompletionTokens
@@ -356,10 +357,10 @@ func (s *responseWSTurns) finish(usage *relaymodel.Usage) {
 	if usage == nil || s.receiptOnly || s.prepared == 0 {
 		return
 	}
-	floor := saturatingQuotaAdd(s.charged, usage.ToolsCost)
+	floor := helper.SaturatingAdd(s.charged, usage.ToolsCost)
 	running := s.running()
 	for turn, allowance := range s.open {
-		floor = saturatingQuotaAdd(floor, s.unmeasuredTurn(allowance, turn == running))
+		floor = helper.SaturatingAdd(floor, s.unmeasuredTurn(allowance, turn == running))
 	}
 	if !s.tiered || (s.charged == 0 && len(s.open) == 0) {
 		floor = max(floor, s.handshake)

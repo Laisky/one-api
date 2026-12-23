@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/common/builtinname"
@@ -179,18 +180,18 @@ func ApplyBuiltinToolCharges(c *gin.Context, usage **relaymodel.Usage, meta *met
 		if cost := SaturatingToolAllowance(price.quota, int64(count)); cost != 0 {
 			logger.Debug("applied builtin tool cost", zap.String("tool", name), zap.Int("count", count), zap.Int64("quota_cost", cost))
 			summary.CostByTool[name] = cost
-			summary.TotalCost = saturatingAdd(summary.TotalCost, cost)
+			summary.TotalCost = helper.SaturatingAdd(summary.TotalCost, cost)
 		}
 	}
 	if !receipt.Empty() {
-		summary.TotalCost = saturatingAdd(summary.TotalCost, chargeHostedReceipt(gmw.Ctx(c), source, modelName, receipt, summary))
+		summary.TotalCost = helper.SaturatingAdd(summary.TotalCost, chargeHostedReceipt(gmw.Ctx(c), source, modelName, receipt, summary))
 	}
 	if usage != nil && (priced || !receipt.Empty()) {
 		if *usage == nil {
 			*usage = &relaymodel.Usage{}
 		}
 		charged := *usage
-		charged.ToolsCost = saturatingAdd(charged.ToolsCost, summary.TotalCost)
+		charged.ToolsCost = helper.SaturatingAdd(charged.ToolsCost, summary.TotalCost)
 		// A conservative tool count does not make measured token usage uncertain.
 		// Mark the whole request estimated only when token usage is also missing;
 		// otherwise the token over-reservation must be refunded while the tool floor

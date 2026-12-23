@@ -84,7 +84,6 @@ func RelayOCRHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 
 	// From here the provider accepted the work: the receipt is settled exactly
 	// once, including when it is missing or the client can no longer be reached.
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 	receipt, respErr := ocr.DoOCRResponse(c, resp, m)
 	logAnswer()
 	settlement := plan.settle(receipt)

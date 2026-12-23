@@ -14,6 +14,7 @@ import (
 
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
@@ -69,7 +70,7 @@ func preConsumeResponseAPIQuota(c *gin.Context, responseAPIRequest *openai.Respo
 		}
 		return 0, openai.ErrorWrapper(quoteErr, "invalid_response_tier_quote", http.StatusBadRequest)
 	}
-	if baseQuota = saturatingQuotaAdd(baseQuota, tooling.ConservativeDeepSeekToolQuota(c)); tiered {
+	if baseQuota = helper.SaturatingAdd(baseQuota, tooling.ConservativeDeepSeekToolQuota(c)); tiered {
 		return reservePaidRequestQuota(c, meta, baseQuota, "response_api_preconsume")
 	}
 	ctx := gmw.Ctx(c)

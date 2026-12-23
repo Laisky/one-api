@@ -8,6 +8,7 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/common/helper"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/model"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -94,6 +95,6 @@ func ApplyHostedToolReceipt(ctx context.Context, source HostedToolPolicy, modelN
 	}
 	summary := &model.ToolUsageSummary{Counts: make(map[string]int), CostByTool: make(map[string]int64)}
 	summary.TotalCost = chargeHostedReceipt(ctx, source, modelName, receipt, summary)
-	usage.ToolsCost = saturatingAdd(usage.ToolsCost, summary.TotalCost)
+	usage.ToolsCost = helper.SaturatingAdd(usage.ToolsCost, summary.TotalCost)
 	return summary
 }

@@ -167,7 +167,6 @@ func receiveClaudeSDKRound(c *gin.Context, meta *metalib.Meta, provider adaptor.
 	client := c.Writer
 	capture := newResponseCaptureWriter(client)
 	c.Writer = capture
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 	usage, failure := provider.DoResponse(c, nil, meta)
 	c.Writer = client
 	if failure != nil {

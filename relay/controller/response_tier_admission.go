@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/one-api/common/helper"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 
@@ -77,7 +78,7 @@ func quoteResponseTierAdmission(c *gin.Context, meta *metalib.Meta, request *ope
 			if quoteErr != nil {
 				return -1
 			}
-			return saturatingQuotaAdd(tokens, tools)
+			return helper.SaturatingAdd(tokens, tools)
 		}})
 	}
 	meta.PromptTokens = promptTokens

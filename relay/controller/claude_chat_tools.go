@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
@@ -65,7 +66,7 @@ func planChatClaudeTools(c *gin.Context, meta *metalib.Meta, channel *model.Chan
 	if apiErr != nil {
 		return apiErr
 	}
-	c.Set(ctxkey.ResponseFallbackToolAllowanceQuota, saturatingQuotaAdd(c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota), allowance))
+	c.Set(ctxkey.ResponseFallbackToolAllowanceQuota, helper.SaturatingAdd(c.GetInt64(ctxkey.ResponseFallbackToolAllowanceQuota), allowance))
 	c.Set(ctxkey.ClaudeToolSearchEnabled, uses[tooling.BuiltinToolSearch] > 0)
 	anthropic.SetTypedToolsAdmitted(c, true)
 	return nil

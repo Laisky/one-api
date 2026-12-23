@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/apitype"
@@ -136,10 +137,10 @@ func quoteClaudeMessages(c *gin.Context, request *ClaudeMessagesRequest, promptT
 	if measured != nil && len(cfg.Tiers) == 0 {
 		media := input
 		media.Usage = measured
-		quote = saturatingQuotaAdd(quote, quotautil.AdmissionAudioQuota(media, request.MaxTokens))
+		quote = helper.SaturatingAdd(quote, quotautil.AdmissionAudioQuota(media, request.MaxTokens))
 	}
 	stream := request.Stream != nil && *request.Stream
-	return saturatingQuotaAdd(quote, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream)), nil
+	return helper.SaturatingAdd(quote, claudeSecondaryInferenceQuota(input, requested, writes, promptTokens, request.MaxTokens, stream)), nil
 }
 
 // postConsumeClaudeMessagesQuota calculates and records the final charge of a Claude

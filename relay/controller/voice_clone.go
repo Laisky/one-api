@@ -65,7 +65,6 @@ func RelayVoiceCloneHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		return RelayErrorHandlerWithContext(c, resp)
 	}
 
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 	usage, respErr := provider.DoVoiceCloneResponse(c, resp, m)
 	logAnswer()
 	if respErr != nil && usage == nil {

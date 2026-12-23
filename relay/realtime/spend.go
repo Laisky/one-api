@@ -1,9 +1,8 @@
 package realtime
 
 import (
-	"math"
-
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/one-api/common/helper"
 )
 
 // ErrBudgetExhausted reports that a session's prepaid reservation cannot fund
@@ -32,44 +31,35 @@ type Estimate struct {
 // nonnegative estimate. Returns: the combined estimate; values never wrap.
 func (e Estimate) Add(other Estimate) Estimate {
 	return Estimate{
-		Text: saturatingAdd(e.Text, other.Text), Audio: saturatingAdd(e.Audio, other.Audio),
-		Image: saturatingAdd(e.Image, other.Image), Video: saturatingAdd(e.Video, other.Video),
-		OutputText:  saturatingAdd(e.OutputText, other.OutputText),
-		OutputAudio: saturatingAdd(e.OutputAudio, other.OutputAudio),
-		OutputVideo: saturatingAdd(e.OutputVideo, other.OutputVideo),
+		Text: helper.SaturatingAdd(e.Text, other.Text), Audio: helper.SaturatingAdd(e.Audio, other.Audio),
+		Image: helper.SaturatingAdd(e.Image, other.Image), Video: helper.SaturatingAdd(e.Video, other.Video),
+		OutputText:  helper.SaturatingAdd(e.OutputText, other.OutputText),
+		OutputAudio: helper.SaturatingAdd(e.OutputAudio, other.OutputAudio),
+		OutputVideo: helper.SaturatingAdd(e.OutputVideo, other.OutputVideo),
 		Tools:       e.Tools.Add(other.Tools),
-		Context:     saturatingAdd(e.Context, other.Context), Output: saturatingAdd(e.Output, other.Output),
+		Context:     helper.SaturatingAdd(e.Context, other.Context), Output: helper.SaturatingAdd(e.Output, other.Output),
 	}
 }
 
 // InputTokens returns every input token of e, including context. Parameters:
 // none. Returns: the saturating total.
 func (e Estimate) InputTokens() int64 {
-	return saturatingAdd(saturatingAdd(saturatingAdd(e.Text, e.Audio), saturatingAdd(e.Image, e.Video)), e.Context)
+	return helper.SaturatingAdd(helper.SaturatingAdd(helper.SaturatingAdd(e.Text, e.Audio), helper.SaturatingAdd(e.Image, e.Video)), e.Context)
 }
 
 // OutputTokens returns every output token of e, including allowances.
 // Parameters: none. Returns: the saturating total.
 func (e Estimate) OutputTokens() int64 {
-	return saturatingAdd(saturatingAdd(saturatingAdd(e.OutputText, e.OutputAudio), e.OutputVideo), e.Output)
+	return helper.SaturatingAdd(helper.SaturatingAdd(helper.SaturatingAdd(e.OutputText, e.OutputAudio), e.OutputVideo), e.Output)
 }
 
 // TotalTokens returns every input and output token of e. Parameters: none.
 // Returns: the saturating total.
-func (e Estimate) TotalTokens() int64 { return saturatingAdd(e.InputTokens(), e.OutputTokens()) }
+func (e Estimate) TotalTokens() int64 { return helper.SaturatingAdd(e.InputTokens(), e.OutputTokens()) }
 
 // IsZero reports whether e describes no work. Parameters: none. Returns: true
 // when every bucket is zero.
 func (e Estimate) IsZero() bool { return e == Estimate{} }
-
-// saturatingAdd adds two nonnegative counts without integer wraparound.
-// Parameters: a and b are counts. Returns: their sum, or MaxInt64 on overflow.
-func saturatingAdd(a, b int64) int64 {
-	if a > math.MaxInt64-b {
-		return math.MaxInt64
-	}
-	return a + b
-}
 
 // SpendGate funds provider work before a transport forwards it and keeps the
 // session's prepaid reservation ahead of observed and estimated spend. All

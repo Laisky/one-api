@@ -235,7 +235,6 @@ func sendChatRound(c *gin.Context, meta *metalib.Meta, provider adaptor.Adaptor,
 	client := c.Writer
 	capture := newResponseCaptureWriter(client)
 	c.Writer = capture
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 	tooling.ObserveHostedTools(c, meta, resp)
 	answer := observeAnswer(meta, resp)
 	usage, failure := provider.DoResponse(c, resp, meta)

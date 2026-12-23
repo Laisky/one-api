@@ -3,6 +3,7 @@ package helper
 import (
 	"fmt"
 	"html/template"
+	"math"
 
 	"net"
 	"net/http"
@@ -238,4 +239,13 @@ func Float64PtrMin(p *float64, minValue float64) *float64 {
 		return &minValue
 	}
 	return p
+}
+
+// SaturatingAdd adds two nonnegative quantities, such as quotas or token counts. It returns
+// their sum, or math.MaxInt64 when that overflows.
+func SaturatingAdd(a, b int64) int64 {
+	if b > 0 && a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }

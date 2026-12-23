@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -189,7 +190,7 @@ func admitChatTools(c *gin.Context, request *relaymodel.GeneralOpenAIRequest, me
 		if price := policy.prices[use.price].quota; price == 0 {
 			use.report = chatToolInUsage // a free tool needs no estimate
 		} else {
-			reserved = saturatingAdd(reserved, SaturatingToolAllowance(price, min(use.limit, chatToolDefaultCalls)))
+			reserved = helper.SaturatingAdd(reserved, SaturatingToolAllowance(price, min(use.limit, chatToolDefaultCalls)))
 		}
 		plan.uses = append(plan.uses, use)
 	}

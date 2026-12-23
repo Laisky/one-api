@@ -3,7 +3,6 @@ package controller
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
@@ -92,7 +92,7 @@ func admitClaudeMessagesTools(c *gin.Context, meta *metalib.Meta, plan *claudeMC
 	if apiErr != nil {
 		return apiErr
 	}
-	c.Set(ctxkey.ClaudeToolAllowanceQuota, saturatingQuotaAdd(allowance, google))
+	c.Set(ctxkey.ClaudeToolAllowanceQuota, helper.SaturatingAdd(allowance, google))
 	return nil
 }
 
@@ -173,7 +173,7 @@ func collectClaudeServerCapabilities(declared claudeDeclarations) (map[string]in
 		if kind == tooling.ClaudeToolUnknown {
 			unknown = append(unknown, canonical)
 		}
-		uses[canonical] = saturatingQuotaAdd(uses[canonical], claudeToolUseBound(tool["max_uses"]))
+		uses[canonical] = helper.SaturatingAdd(uses[canonical], claudeToolUseBound(tool["max_uses"]))
 	}
 	if hasJSONValue(declared.mcpServers) && !bytes.Equal(bytes.TrimSpace(declared.mcpServers), []byte("[]")) {
 		uses[tooling.BuiltinMCPConnector] = max(uses[tooling.BuiltinMCPConnector], claudeServerToolDefaultReservedUses)
@@ -271,14 +271,6 @@ func hasJSONValue(raw json.RawMessage) bool {
 	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }
 
-// saturatingQuotaAdd adds two non-negative quota amounts without overflowing.
-func saturatingQuotaAdd(a, b int64) int64 {
-	if b > 0 && a > math.MaxInt64-b {
-		return math.MaxInt64
-	}
-	return a + b
-}
-
 // claudeOtherToolAllowance reserves all independently priced Claude-native
 // capabilities. When the actual upstream is DeepSeek, Search/Fetch are already
 // accounted for by the shared conservative tool allowance; excluding ONLY
@@ -291,7 +283,7 @@ func claudeOtherToolAllowance(meta *metalib.Meta, quotes map[string]int64, uses 
 		if deepSeek && (name == tooling.BuiltinWebSearch || name == tooling.BuiltinWebFetch) && quotes[name] > 0 {
 			continue
 		}
-		allowance = saturatingQuotaAdd(allowance, tooling.SaturatingToolAllowance(quotes[name], count))
+		allowance = helper.SaturatingAdd(allowance, tooling.SaturatingToolAllowance(quotes[name], count))
 	}
 	return allowance
 }
@@ -300,8 +292,8 @@ func claudeOtherToolAllowance(meta *metalib.Meta, quotes map[string]int64, uses 
 // reservations with the token quote. Raw DeepSeek Search/Fetch declarations
 // are excluded from the Claude part above to prevent overlapping charges.
 func withClaudeToolAllowance(c *gin.Context, quote int64) int64 {
-	toolQuota := saturatingQuotaAdd(c.GetInt64(ctxkey.ClaudeToolAllowanceQuota), tooling.ConservativeDeepSeekToolQuota(c))
-	return saturatingQuotaAdd(quote, toolQuota)
+	toolQuota := helper.SaturatingAdd(c.GetInt64(ctxkey.ClaudeToolAllowanceQuota), tooling.ConservativeDeepSeekToolQuota(c))
+	return helper.SaturatingAdd(quote, toolQuota)
 }
 
 // admitConvertedClaudeBuiltins re-applies the shared Chat or Responses

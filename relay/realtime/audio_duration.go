@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/one-api/common/helper"
 )
 
 const (
@@ -103,9 +104,9 @@ func (m *TranslationMeter) AddInput(bytes int64, fund func([]Record) error) erro
 	if last := len(m.updates) - 1; last >= 0 {
 		target = &m.updates[last].bytes
 	}
-	*total = saturatingAdd(*total, bytes)
+	*total = helper.SaturatingAdd(*total, bytes)
 	if target != nil {
-		*target = saturatingAdd(*target, bytes)
+		*target = helper.SaturatingAdd(*target, bytes)
 	} else {
 		m.transcribeLocked(m.transcriber, bytes)
 	}
@@ -213,7 +214,7 @@ func (m *TranslationMeter) Reject(id string) {
 // holds m.mu.
 func (m *TranslationMeter) transcribeLocked(model string, bytes int64) {
 	if model != "" && bytes > 0 {
-		m.transcribed[model] = saturatingAdd(m.transcribed[model], bytes)
+		m.transcribed[model] = helper.SaturatingAdd(m.transcribed[model], bytes)
 	}
 }
 
@@ -243,7 +244,7 @@ func (m *TranslationMeter) recordsLocked() []Record {
 			transcriber = update.model
 		}
 		if transcriber != "" && update.bytes > 0 {
-			totals[transcriber] = saturatingAdd(totals[transcriber], update.bytes)
+			totals[transcriber] = helper.SaturatingAdd(totals[transcriber], update.bytes)
 		}
 	}
 	for _, model := range slices.Sorted(maps.Keys(totals)) {

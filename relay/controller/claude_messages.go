@@ -387,7 +387,7 @@ func (a *claudeMessagesAttempt) providerBody() ([]byte, *relaymodel.ErrorWithSta
 type claudeUpstreamAnswer struct {
 	resp    *http.Response
 	receipt *answerReceipt
-	capture *loggingReadCloser
+	capture *countedBody
 	models  *answerObserver
 }
 
@@ -451,7 +451,6 @@ func (a *claudeMessagesAttempt) relay(answer claudeUpstreamAnswer) (*relaymodel.
 	case answer.resp != nil && c.GetBool(ctxkey.ClaudeDirectPassthrough):
 		usage, failure = a.forward(answer.resp)
 	default:
-		c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 		usage, failure = a.provider.DoResponse(c, answer.resp, meta)
 	}
 	usage = openai_compatible.CompleteDeliveredUsage(c, usage)

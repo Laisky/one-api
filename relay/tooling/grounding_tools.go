@@ -6,6 +6,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/realtime"
 )
@@ -87,7 +88,7 @@ func (g *GroundingTools) Quota(uses realtime.HostedUses) int64 {
 	var total int64
 	for name, count := range uses.Counts() {
 		price, _ := g.price(name)
-		total = saturatingAdd(total, SaturatingToolAllowance(price, count))
+		total = helper.SaturatingAdd(total, SaturatingToolAllowance(price, count))
 	}
 	return total
 }
@@ -110,7 +111,7 @@ func (g *GroundingTools) Summarize(counted, estimated realtime.HostedUses) *mode
 			price, _ := g.price(name)
 			entry := addUsageEntry(summary, name, part.source, counts[name], SaturatingToolAllowance(price, counts[name]))
 			addUnits(&summary.CostByTool, name, entry.Cost)
-			summary.TotalCost = saturatingAdd(summary.TotalCost, entry.Cost)
+			summary.TotalCost = helper.SaturatingAdd(summary.TotalCost, entry.Cost)
 		}
 	}
 	if len(summary.Counts) == 0 {

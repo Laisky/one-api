@@ -9,8 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-
-	"github.com/Laisky/one-api/common/ctxkey"
 )
 
 func TestEmbeddingHandlerUsageFromResponse(t *testing.T) {
@@ -19,7 +17,6 @@ func TestEmbeddingHandlerUsageFromResponse(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", nil)
-	c.Set(ctxkey.SkipAdaptorResponseBodyLog, true)
 
 	body := `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]}],"model":"text-embedding-3-small","usage":{"prompt_tokens":10,"total_tokens":10}}`
 	resp := &http.Response{

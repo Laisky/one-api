@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/one-api/common/helper"
 )
 
 // Labels of charges that are upper bounds rather than reported amounts.
@@ -47,7 +48,7 @@ func addUnits(units *map[string]int64, name string, n int64) {
 	if *units == nil {
 		*units = make(map[string]int64)
 	}
-	(*units)[name] = saturatingAdd((*units)[name], n)
+	(*units)[name] = helper.SaturatingAdd((*units)[name], n)
 }
 
 // addCall counts n calls of a tool. Parameters: name is the canonical name.
@@ -106,7 +107,7 @@ func (p toolPolicy) priceReceipt(ctx context.Context, source HostedToolPolicy, m
 		if cost := quotaCeil(images); cost > 0 {
 			receipt.addImageUnits(units)
 			addUnits(&detail, BuiltinImageGeneration, cost)
-			total = saturatingAdd(total, cost)
+			total = helper.SaturatingAdd(total, cost)
 		}
 	}
 	return units, detail, total, errors.WithStack(err)

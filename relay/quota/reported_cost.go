@@ -3,6 +3,7 @@ package quota
 import (
 	"math"
 
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 )
@@ -26,5 +27,5 @@ func reportedCostFloorQuota(input ComputeInput) (int64, bool) {
 	if math.IsNaN(floor) || math.IsInf(floor, 0) || floor >= float64(math.MaxInt64/2) {
 		return 0, false
 	}
-	return saturatingAdd(int64(floor), max(input.Usage.UnreportedCostQuota, 0)), true
+	return helper.SaturatingAdd(int64(floor), max(input.Usage.UnreportedCostQuota, 0)), true
 }

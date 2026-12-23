@@ -3,6 +3,7 @@ package controller
 import (
 	"github.com/Laisky/zap"
 
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
@@ -66,7 +67,7 @@ func (ctx outputBillingContext) chargeUnpricedImages(usage *relaymodel.Usage, im
 			usage.BillingEstimateReason = outputImageTokensUnreportedReason
 		}
 		ctx.completeOutputUsage(usage)
-		usage.ToolsCost = saturatingQuotaAdd(usage.ToolsCost, quota)
+		usage.ToolsCost = helper.SaturatingAdd(usage.ToolsCost, quota)
 		labelOutputEstimate(usage, outputImageTokensUnreportedReason)
 	}
 }

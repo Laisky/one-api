@@ -14,6 +14,7 @@ import (
 
 	"github.com/Laisky/one-api/common/config"
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -140,7 +141,7 @@ func maybeHandleResponseAPIWebSocket(c *gin.Context, meta *metalib.Meta) (bool, 
 	)
 	// Both proxy goroutines have drained; the holds of all frames settle with the
 	// handshake's.
-	preConsumedQuota = saturatingQuotaAdd(preConsumedQuota, frameFunded.Load())
+	preConsumedQuota = helper.SaturatingAdd(preConsumedQuota, frameFunded.Load())
 	markPreConsumed(c, preConsumedQuota)
 	if bizErrResult != nil {
 		scheduleConservativeRefund(c, preConsumedQuota, meta.TokenId, "ws_proxy_failed")

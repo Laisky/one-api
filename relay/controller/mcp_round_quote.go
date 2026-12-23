@@ -9,6 +9,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/common/helper"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -50,7 +51,7 @@ func quoteMCPRound(c *gin.Context, meta *metalib.Meta, modelName string, round m
 	if measured != nil {
 		input.Usage = measured
 	}
-	quote = saturatingQuotaAdd(quote, quotautil.AdmissionAudioQuota(input, saturatingOutputLimit(round.maxOutput, round.count)))
+	quote = helper.SaturatingAdd(quote, quotautil.AdmissionAudioQuota(input, saturatingOutputLimit(round.maxOutput, round.count)))
 	return quote, quote, false, nil
 }
 
@@ -96,7 +97,7 @@ func quoteMCPTierRound(input quotautil.ComputeInput, round mcpRound, options quo
 	if len(accumulated.SettlementReceipts) > 0 {
 		// The finished rounds have their own prices, tool costs included.
 		input.Usage = accumulated
-		return quote, saturatingQuotaAdd(quotautil.Compute(input).TotalQuota, quote), nil
+		return quote, helper.SaturatingAdd(quotautil.Compute(input).TotalQuota, quote), nil
 	}
 	// The tier selector adds the cache buckets to the prompt, so their sum must fit too.
 	prompt := accumulated.PromptTokens + round.promptTokens
