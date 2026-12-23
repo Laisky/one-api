@@ -2,6 +2,7 @@ package tooling
 
 import (
 	"context"
+	"maps"
 
 	"github.com/Laisky/errors/v2"
 )
@@ -41,24 +42,25 @@ func (r HostedToolReceipt) Empty() bool {
 	return len(r.Calls) == 0 && len(r.Sessions) == 0 && len(r.Images) == 0
 }
 
+// addUnits adds n units of name to units, which it creates when needed.
+func addUnits(units *map[string]int64, name string, n int64) {
+	if *units == nil {
+		*units = make(map[string]int64)
+	}
+	(*units)[name] = saturatingAdd((*units)[name], n)
+}
+
 // addCall counts n calls of a tool. Parameters: name is the canonical name.
 func (r *HostedToolReceipt) addCall(name string, n int64) {
-	if n <= 0 {
-		return
+	if n > 0 {
+		addUnits(&r.Calls, name, n)
 	}
-	if r.Calls == nil {
-		r.Calls = make(map[string]int64)
-	}
-	r.Calls[name] = saturatingAdd(r.Calls[name], n)
 }
 
 // addSession counts container sessions. Parameters: name is the
 // ContainerToolName, n the sessions, and reason labels the upper bound.
 func (r *HostedToolReceipt) addSession(name string, n int64, reason string) {
-	if r.Sessions == nil {
-		r.Sessions = make(map[string]int64)
-	}
-	r.Sessions[name] = saturatingAdd(r.Sessions[name], n)
+	addUnits(&r.Sessions, name, n)
 	r.estimate(name, reason)
 }
 
@@ -79,7 +81,7 @@ func (r *HostedToolReceipt) Merge(other HostedToolReceipt) {
 		r.addCall(name, n)
 	}
 	for name, n := range other.Sessions {
-		r.addSession(name, n, other.Estimates[name])
+		addUnits(&r.Sessions, name, n)
 	}
 	r.Images = append(r.Images, other.Images...)
 	r.SearchesReported = r.SearchesReported || other.SearchesReported
@@ -88,36 +90,33 @@ func (r *HostedToolReceipt) Merge(other HostedToolReceipt) {
 	}
 }
 
-// PriceHostedToolReceipt prices observed hosted tool work. It extends
-// PriceHostedToolCalls with container sizes and image tokens. Parameters: ctx
-// carries request correlation, source identifies the channel and provider,
-// modelName is the provider's model, receipt is the work, and groupRatio
-// multiplies the price. Returns: the quota, its split by price name, and an error
-// naming every executed tool without a price; the quota always covers the others.
-func PriceHostedToolReceipt(ctx context.Context, source HostedToolPolicy, modelName string, receipt HostedToolReceipt, groupRatio float64) (int64, map[string]int64, error) {
-	if receipt.Empty() {
-		return 0, map[string]int64{}, nil
+// priceReceipt prices observed hosted tool work: priceCalls extended by container
+// sizes and image tokens. Parameters: ctx carries request correlation, source is the
+// policy p was resolved from, modelName is the provider's model, and receipt is the
+// work. Returns: the units and the quota of each price name, the whole quota, and an
+// error naming every executed tool without a price; the quota always covers the others.
+func (p toolPolicy) priceReceipt(ctx context.Context, source HostedToolPolicy, modelName string, receipt HostedToolReceipt) (units, detail map[string]int64, total int64, err error) {
+	units = p.receiptUnits(receipt)
+	total, detail, err = p.priceCalls(modelName, units, 1)
+	if p.imageTokens {
+		var images float64
+		for _, use := range receipt.Images {
+			images += source.imageQuota(ctx, use)
+		}
+		if cost := quotaCeil(images); cost > 0 {
+			receipt.addImageUnits(units)
+			addUnits(&detail, BuiltinImageGeneration, cost)
+			total = saturatingAdd(total, cost)
+		}
 	}
-	return source.resolve(ctx, modelName).priceReceipt(ctx, source, modelName, receipt, groupRatio)
+	return units, detail, total, errors.WithStack(err)
 }
 
-// priceReceipt implements PriceHostedToolReceipt on a resolved policy. Parameters
-// and returns are those of PriceHostedToolReceipt.
-func (p toolPolicy) priceReceipt(ctx context.Context, source HostedToolPolicy, modelName string, receipt HostedToolReceipt, groupRatio float64) (int64, map[string]int64, error) {
-	units := p.receiptUnits(receipt)
-	total, detail, err := p.priceCalls(modelName, units, groupRatio)
-	if !p.imageTokens || groupRatio < 0 {
-		return total, detail, errors.WithStack(err)
+// addImageUnits adds the number of generated images to units.
+func (r HostedToolReceipt) addImageUnits(units map[string]int64) {
+	for _, use := range r.Images {
+		addUnits(&units, BuiltinImageGeneration, max(use.Images, 1))
 	}
-	var images float64
-	for _, use := range receipt.Images {
-		images += source.imageQuota(ctx, use)
-	}
-	if cost := quotaCeil(images * groupRatio); cost > 0 {
-		detail[BuiltinImageGeneration] = saturatingAdd(detail[BuiltinImageGeneration], cost)
-		total = saturatingAdd(total, cost)
-	}
-	return total, detail, errors.WithStack(err)
 }
 
 // receiptUnits converts a receipt to the units this policy prices per call.
@@ -126,20 +125,15 @@ func (p toolPolicy) priceReceipt(ctx context.Context, source HostedToolPolicy, m
 func (p toolPolicy) receiptUnits(receipt HostedToolReceipt) map[string]int64 {
 	units := make(map[string]int64, len(receipt.Calls)+len(receipt.Sessions))
 	for name, n := range receipt.Calls {
-		if p.containerSessions && (name == BuiltinCodeInterpreter || name == BuiltinShell) {
-			continue
-		}
-		units[name] = n
-	}
-	if p.containerSessions {
-		for name, n := range receipt.Sessions {
+		if !p.containerSessions || !runsInContainer(name) {
 			units[name] = n
 		}
 	}
+	if p.containerSessions {
+		maps.Copy(units, receipt.Sessions)
+	}
 	if !p.imageTokens {
-		for _, use := range receipt.Images {
-			units[BuiltinImageGeneration] = saturatingAdd(units[BuiltinImageGeneration], max(use.Images, 1))
-		}
+		receipt.addImageUnits(units)
 	}
 	return units
 }

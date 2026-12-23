@@ -1,6 +1,7 @@
 package tooling
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"strings"
@@ -39,18 +40,13 @@ type chatToolCollector struct {
 
 // chatMessageTool is a tool use listed in a message.
 type chatMessageTool struct {
-	Index     *int            `json:"index"`
-	Name      string          `json:"name"`
-	Type      string          `json:"type"`
-	Browser   json.RawMessage `json:"browser_results"`
-	Code      json.RawMessage `json:"code_results"`
-	Function  *chatToolTarget `json:"function"`
-	Arguments json.RawMessage `json:"arguments"`
-}
-
-// chatToolTarget is the function a tool call names.
-type chatToolTarget struct {
-	Name string `json:"name"`
+	Index    *int            `json:"index"`
+	Name     string          `json:"name"`
+	Type     string          `json:"type"`
+	Code     json.RawMessage `json:"code_results"`
+	Function *struct {
+		Name string `json:"name"`
+	} `json:"function"`
 }
 
 // chatToolMessage is the part of a Chat message, or of a delta, that lists tool uses.
@@ -122,17 +118,12 @@ func (c *chatToolCollector) list(choice int, tool chatMessageTool) {
 	}
 	key := [2]int{choice, position}
 	known := c.message[key]
-	if tool.Name == "" {
-		tool.Name = known.Name
-	}
+	tool.Name = cmp.Or(tool.Name, known.Name)
 	if tool.Function == nil || tool.Function.Name == "" {
 		tool.Function = known.Function
 	}
 	if len(tool.Code) == 0 {
 		tool.Code = known.Code
-	}
-	if len(tool.Browser) == 0 {
-		tool.Browser = known.Browser
 	}
 	c.message[key] = tool
 }
@@ -200,7 +191,8 @@ func (c *chatToolCollector) Receipt() (HostedToolReceipt, bool) {
 		counted, reported := c.counts[use.tool]
 		switch {
 		case use.report == chatToolInCost && c.cost:
-		case use.report != chatToolInMessage && (reported || (use.report == chatToolInUsage && c.usage && !c.needsCount(use))):
+		case use.report != chatToolInMessage && (reported || use.report == chatToolInUsage && c.usage && use.spelling != "enable_search"):
+			// Alibaba, whose switch is enable_search, adds the counter only on request.
 			receipt.addCall(use.price, counted)
 		case use.report == chatToolInMessage && c.ended:
 		default:
@@ -217,12 +209,6 @@ func (c *chatToolCollector) Receipt() (HostedToolReceipt, bool) {
 	return receipt, true
 }
 
-// needsCount reports whether a usage object without a counter leaves the uses open:
-// Alibaba adds the counter only on request. Parameters: use is the tool.
-func (c *chatToolCollector) needsCount(use chatToolUse) bool {
-	return use.spelling == "enable_search"
-}
-
 // seconds returns the time since the request started, rounded up: the built-in tools of
 // one answer run one after the other, so none of them ran longer together.
 func (c *chatToolCollector) seconds() int64 {
@@ -235,6 +221,8 @@ func (c *chatToolCollector) addListed(receipt *HostedToolReceipt) {
 	for _, use := range c.plan.uses {
 		uses[use.tool] = use
 	}
+	browser, hasBrowser := uses["browser_search"]
+	code, hasCode := uses[BuiltinCodeInterpreter]
 	ranCode := false
 	for _, tool := range c.message {
 		if tool.Function != nil {
@@ -244,24 +232,20 @@ func (c *chatToolCollector) addListed(receipt *HostedToolReceipt) {
 			continue
 		}
 		label := strings.ToLower(tool.Name + " " + tool.Type)
-		browser, hasBrowser := uses["browser_search"]
-		code, hasCode := uses[BuiltinCodeInterpreter]
 		isCode := strings.Contains(label, "python") || strings.Contains(label, "code") || (len(tool.Code) > 0 && string(tool.Code) != "null")
 		switch {
 		case hasCode && (isCode || !hasBrowser):
-			if code.price != groqCodeSecond {
-				receipt.addCall(code.price, 1)
-			} else {
+			if code.price == groqCodeSecond {
 				ranCode = true
+			} else {
+				receipt.addCall(code.price, 1)
 			}
 		case !hasBrowser:
-		case browser.operator:
-			receipt.addCall(browser.price, 1)
-		case strings.Contains(label, "open"):
+		case !browser.operator && strings.Contains(label, "open"):
 			receipt.addCall(groqOpenPage, 1)
 		default:
 			receipt.addCall(browser.price, 1)
-			if !strings.Contains(label, "search") {
+			if !browser.operator && !strings.Contains(label, "search") {
 				receipt.estimate(browser.price, EstimateToolKind)
 			}
 		}

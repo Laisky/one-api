@@ -46,7 +46,7 @@ type hostedDeclaration struct {
 
 // key returns the price name of one unit of the declared tool.
 func (d hostedDeclaration) key() string {
-	if d.Tool == BuiltinCodeInterpreter || d.Tool == BuiltinShell {
+	if runsInContainer(d.Tool) {
 		return ContainerToolName(d.Tool, d.Gigabytes)
 	}
 	return d.Tool

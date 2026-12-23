@@ -2,6 +2,7 @@ package tooling
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"math"
 	"slices"
@@ -262,7 +263,7 @@ func (c *HostedToolCollector) begin(object hostedResponse) *openResponse {
 	// Item events that arrived first belong to the response that names itself now,
 	// and a state without an ID continues the latest response.
 	if last := c.last(); last != nil && (last.object.ID == "" || object.ID == "") {
-		object.ID = firstNonEmpty(object.ID, last.object.ID)
+		object.ID = cmp.Or(object.ID, last.object.ID)
 		if len(object.Tools) == 0 {
 			object.Tools = last.object.Tools
 		}
@@ -296,7 +297,7 @@ func (c *HostedToolCollector) current() *openResponse {
 // addItem records the latest state of one output item. Parameters: target is the
 // response that receives a new item and item the reported state.
 func (c *HostedToolCollector) addItem(target *openResponse, item hostedItem) {
-	if !item.hosted() {
+	if item.tool() == "" {
 		return
 	}
 	if item.ID != "" {
@@ -332,7 +333,7 @@ func (c *HostedToolCollector) finish(object hostedResponse) {
 	unnamed := func(item hostedItem) bool { return item.ID == "" }
 	var final []hostedItem
 	for _, item := range object.Output {
-		if unnamed(item) && item.hosted() {
+		if unnamed(item) && item.tool() != "" {
 			final = append(final, item)
 			continue
 		}
@@ -369,14 +370,20 @@ func (c *HostedToolCollector) declarationsOf(object hostedResponse) hostedDeclar
 	return c.declared
 }
 
-// hosted reports whether the item type stands for provider-hosted tool work.
-func (i hostedItem) hosted() bool {
+// tool returns the canonical name of the provider-hosted tool an item is a call of, empty
+// for other items. xAI lists its search of X as the call of a custom tool such as
+// x_keyword_search. The caller may have a tool with such a name, so the declarations
+// decide.
+func (i hostedItem) tool() string {
 	switch i.Type {
 	case "web_search_call", "file_search_call", "code_interpreter_call", "shell_call", "image_generation_call":
-		return true
-	default:
-		return i.searchesX()
+		return strings.TrimSuffix(i.Type, "_call")
+	case "custom_tool_call":
+		if strings.HasPrefix(i.Name, "x_") {
+			return BuiltinXSearch
+		}
 	}
+	return ""
 }
 
 // responseReceipt derives the billable work of one response. Parameters:
@@ -388,33 +395,34 @@ func responseReceipt(response hostedResponse, items []hostedItem, declared hoste
 	var images []hostedItem
 	containers := make(map[string]hostedContainer)
 	for _, item := range items {
-		switch item.Type {
-		case "web_search_call":
+		tool, container := item.tool(), item.ContainerID
+		switch tool {
+		case BuiltinWebSearch:
 			// Only searches are charged; opening or searching within a page is not.
 			if item.Action == nil || item.Action.Type == "" || strings.EqualFold(item.Action.Type, "search") {
 				searches++
 			}
-		case "file_search_call":
-			receipt.addCall(BuiltinFileSearch, 1)
-		case "code_interpreter_call":
-			receipt.addCall(BuiltinCodeInterpreter, 1)
-			addContainer(containers, BuiltinCodeInterpreter, item.ContainerID, declared)
-		case "shell_call":
+			continue
+		case BuiltinImageGeneration:
+			images = append(images, item)
+			continue
+		case BuiltinXSearch:
+			if declared.declares(BuiltinXSearch) {
+				postSearches++
+			}
+			continue
+		case BuiltinShell:
 			if shellRunsAtCaller(item, declared) {
 				continue
 			}
-			receipt.addCall(BuiltinShell, 1)
-			id := ""
+			container = ""
 			if item.Environment != nil {
-				id = item.Environment.ContainerID
+				container = item.Environment.ContainerID
 			}
-			addContainer(containers, BuiltinShell, id, declared)
-		case "image_generation_call":
-			images = append(images, item)
-		default:
-			if item.searchesX() && declared.declares(BuiltinXSearch) {
-				postSearches++
-			}
+		}
+		receipt.addCall(tool, 1)
+		if runsInContainer(tool) {
+			addContainer(containers, tool, container, declared)
 		}
 	}
 	if response.Usage != nil && response.Usage.ServerTools != nil {
@@ -459,10 +467,7 @@ type hostedContainer struct {
 // keyed by container ID, or by tool when the item names none; tool used it, id is
 // its ID, and declared supplies its size.
 func addContainer(containers map[string]hostedContainer, tool, id string, declared hostedDeclarations) {
-	key := id
-	if key == "" {
-		key = "tool:" + tool
-	}
+	key := cmp.Or(id, "tool:"+tool)
 	if _, seen := containers[key]; seen {
 		return
 	}
@@ -472,8 +477,7 @@ func addContainer(containers map[string]hostedContainer, tool, id string, declar
 			continue
 		}
 		if declaration.Gigabytes == 0 {
-			// The declaration names an existing container of unknown size.
-			size = 0
+			size = 0 // an existing container of unknown size
 			break
 		}
 		size = max(size, declaration.Gigabytes)
@@ -523,18 +527,8 @@ func (r *HostedToolReceipt) addImages(response hostedResponse, calls []hostedIte
 			// The provider reports zero usage for a call that made no image.
 			continue
 		}
-		use := HostedImageUse{Model: tool.Model, Images: 1, Size: firstNonEmpty(call.Size, tool.Size), Quality: firstNonEmpty(call.Quality, tool.Quality)}
+		use := HostedImageUse{Model: tool.Model, Images: 1, Size: cmp.Or(call.Size, tool.Size), Quality: cmp.Or(call.Quality, tool.Quality)}
 		r.Images = append(r.Images, use)
 		r.estimate(BuiltinImageGeneration, EstimateImageTokens)
 	}
-}
-
-// firstNonEmpty returns the first non-empty value, or empty.
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }

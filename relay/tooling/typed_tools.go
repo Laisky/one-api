@@ -1,6 +1,7 @@
 package tooling
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -20,15 +21,19 @@ import (
 // them when that format has the same tool; Require turns a silent loss into a
 // refusal.
 type TypedTools struct {
-	// callerTypes holds the declared spelling of each kind of typed tool.
-	callerTypes map[string]string
-	// declared counts all declarations of a kind, with or without a definition.
-	declared map[string]int
-	order    []string
+	tools []typedTool
 	// customCalls reports earlier calls of custom tools in the conversation.
 	customCalls bool
 	// searchOptions reports a search asked for by web_search_options.
 	searchOptions bool
+}
+
+// typedTool is one kind of tool that a request declares by type.
+type typedTool struct {
+	// kind is the name of typedToolKind and spelling the caller's first one.
+	kind, spelling string
+	// declared counts all declarations of the kind, with or without a definition.
+	declared int
 }
 
 // searchOptionsField is the Chat Completions field that asks for a web search without
@@ -83,10 +88,7 @@ func typedToolKind(toolType string) string {
 	if _, canonical := ClassifyResponseTool(toolType); canonical != "" {
 		return canonical
 	}
-	if normalized := strings.ToLower(strings.TrimSpace(toolType)); normalized != "" {
-		return normalized
-	}
-	return "function"
+	return cmp.Or(normalizeName(toolType), "function")
 }
 
 // datedToolType matches the types that Anthropic versions with a date.
@@ -98,7 +100,7 @@ var datedToolType = regexp.MustCompile(`^[a-z][a-z0-9_]*_\d{8}$`)
 // functions.
 func definedByType(tool relaymodel.Tool) bool {
 	var fields map[string]json.RawMessage
-	return datedToolType.MatchString(strings.ToLower(strings.TrimSpace(tool.Type))) &&
+	return datedToolType.MatchString(normalizeName(tool.Type)) &&
 		json.Unmarshal(tool.Raw, &fields) == nil && fields["function"] == nil
 }
 
@@ -118,33 +120,26 @@ func CollectTypedTools(tools []relaymodel.Tool, messages ...relaymodel.Message) 
 			continue
 		}
 		kind := typedToolKind(tool.Type)
-		if _, ok := typed.callerTypes[kind]; ok {
-			continue
+		if !slices.ContainsFunc(typed.tools, func(known typedTool) bool { return known.kind == kind }) {
+			typed.tools = append(typed.tools, typedTool{kind: kind, spelling: cmp.Or(strings.TrimSpace(tool.CallerType()), kind)})
 		}
-		if typed.callerTypes == nil {
-			typed.callerTypes, typed.declared = map[string]string{}, map[string]int{}
-		}
-		spelling := strings.TrimSpace(tool.CallerType())
-		if spelling == "" {
-			spelling = kind
-		}
-		typed.callerTypes[kind] = spelling
-		typed.order = append(typed.order, kind)
 	}
-	if len(typed.order) == 0 {
+	if len(typed.tools) == 0 {
 		return typed
 	}
+	declared := map[string]int{}
 	for _, tool := range tools {
-		if kind := typedToolKind(tool.Type); typed.callerTypes[kind] != "" {
-			typed.declared[kind]++
-		}
+		declared[typedToolKind(tool.Type)]++
+	}
+	for i := range typed.tools {
+		typed.tools[i].declared = declared[typed.tools[i].kind]
 	}
 	return typed
 }
 
 // Empty reports whether the request has no typed tool and no custom call.
 func (t TypedTools) Empty() bool {
-	return len(t.order) == 0 && !t.customCalls && !t.searchOptions
+	return len(t.tools) == 0 && !t.customCalls && !t.searchOptions
 }
 
 // Require checks that a converted request still has every typed tool and the
@@ -165,14 +160,14 @@ func (t TypedTools) Require(body []byte) error {
 	if t.searchOptions && sent[BuiltinWebSearch] == 0 && !keepsSearchOptions(body) && !keepsGoogleTool(body, BuiltinWebSearch) {
 		return errors.WithStack(adaptor.UnsupportedTool(searchOptionsField))
 	}
-	for _, kind := range t.order {
-		if sent[kind] >= t.declared[kind] || keepsGoogleTool(body, kind) {
+	for _, tool := range t.tools {
+		if sent[tool.kind] >= tool.declared || keepsGoogleTool(body, tool.kind) {
 			continue
 		}
-		if kind == "function" {
+		if tool.kind == "function" {
 			return adaptor.UnbillableRequestControl(errors.New(`a tool of type "function" without a function definition is not supported; set its function.name and function.parameters`))
 		}
-		return errors.WithStack(adaptor.UnsupportedTool(t.callerTypes[kind]))
+		return errors.WithStack(adaptor.UnsupportedTool(tool.spelling))
 	}
 	return nil
 }
@@ -193,6 +188,15 @@ func keepsSearchOptions(body []byte) bool {
 // keepsCustomCalls reports whether a converted request holds custom tool calls, as
 // Chat messages or as Responses input items. Parameters: body is the request.
 func keepsCustomCalls(body []byte) bool {
+	type inputItem struct {
+		Type string `json:"type"`
+	}
+	type call struct {
+		Custom json.RawMessage `json:"custom"`
+	}
+	type message struct {
+		ToolCalls []call `json:"tool_calls"`
+	}
 	var root struct {
 		Input    json.RawMessage `json:"input"`
 		Messages json.RawMessage `json:"messages"`
@@ -200,31 +204,14 @@ func keepsCustomCalls(body []byte) bool {
 	if json.Unmarshal(body, &root) != nil {
 		return false
 	}
-	var items []struct {
-		Type string `json:"type"`
+	var items []inputItem
+	if json.Unmarshal(root.Input, &items) == nil && slices.Contains(items, inputItem{Type: "custom_tool_call"}) {
+		return true
 	}
-	if json.Unmarshal(root.Input, &items) == nil {
-		for _, item := range items {
-			if item.Type == "custom_tool_call" {
-				return true
-			}
-		}
-	}
-	var messages []struct {
-		ToolCalls []struct {
-			Custom json.RawMessage `json:"custom"`
-		} `json:"tool_calls"`
-	}
-	if json.Unmarshal(root.Messages, &messages) == nil {
-		for _, message := range messages {
-			for _, call := range message.ToolCalls {
-				if len(call.Custom) > 0 {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	var messages []message
+	return json.Unmarshal(root.Messages, &messages) == nil && slices.ContainsFunc(messages, func(m message) bool {
+		return slices.ContainsFunc(m.ToolCalls, func(c call) bool { return len(c.Custom) > 0 })
+	})
 }
 
 // countToolKinds counts the entries of a provider request's tools array, which is a

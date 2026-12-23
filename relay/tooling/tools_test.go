@@ -455,7 +455,7 @@ func TestValidateResponseBuiltinTools_Disallowed(t *testing.T) {
 		},
 	}))
 
-	err := ValidateResponseBuiltinTools(req, meta, channel, nil)
+	err := ValidateResponseBuiltinToolsWithExclusions(req, meta, channel, nil, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "web_search")
 }
@@ -478,7 +478,7 @@ func TestValidateResponseBuiltinTools_Allowed(t *testing.T) {
 		},
 	}))
 
-	require.NoError(t, ValidateResponseBuiltinTools(req, meta, channel, nil))
+	require.NoError(t, ValidateResponseBuiltinToolsWithExclusions(req, meta, channel, nil, nil))
 }
 
 func TestValidateResponseBuiltinTools_Excluded(t *testing.T) {
@@ -503,19 +503,20 @@ func TestValidateResponseBuiltinTools_Excluded(t *testing.T) {
 	require.NoError(t, ValidateResponseBuiltinToolsWithExclusions(req, meta, channel, nil, excluded))
 }
 
-func TestValidateRequestedBuiltins_DefaultsRespectAzure(t *testing.T) {
+func TestBuiltinToolQuotes_DefaultsRespectAzure(t *testing.T) {
 	t.Parallel()
 	meta := &metalib.Meta{ChannelType: channeltype.Azure, ActualModelName: "azure-gpt-5-nano"}
 	channel := &model.Channel{Type: channeltype.Azure}
-	err := ValidateRequestedBuiltins("azure-gpt-5-nano", meta, channel, &openai.Adaptor{}, map[string]struct{}{"web_search": {}})
+	_, err := BuiltinToolQuotes(t.Context(), "azure-gpt-5-nano", meta, channel, &openai.Adaptor{}, map[string]struct{}{"web_search": {}})
 	require.Error(t, err, "expected azure channel to reject web_search when no tooling config is defined")
 }
 
-func TestValidateRequestedBuiltins_OpenAIUsesProviderDefaults(t *testing.T) {
+func TestBuiltinToolQuotes_OpenAIUsesProviderDefaults(t *testing.T) {
 	t.Parallel()
 	meta := &metalib.Meta{ChannelType: channeltype.OpenAI, ActualModelName: "gpt-4o"}
 	channel := &model.Channel{Type: channeltype.OpenAI}
-	require.NoError(t, ValidateRequestedBuiltins("gpt-4o", meta, channel, &openai.Adaptor{}, map[string]struct{}{"web_search": {}}))
+	_, err := BuiltinToolQuotes(t.Context(), "gpt-4o", meta, channel, &openai.Adaptor{}, map[string]struct{}{"web_search": {}})
+	require.NoError(t, err)
 }
 
 // TestDeepSeekReviewBuiltinPolicy verifies current DeepSeek defaults reject
@@ -530,8 +531,8 @@ func TestDeepSeekReviewBuiltinPolicy(t *testing.T) {
 			channel := &model.Channel{Type: channeltype.DeepSeek}
 			provider := &deepseekadaptor.Adaptor{}
 			require.NotContains(t, provider.DefaultToolingConfig().Pricing, "web_search")
-			require.ErrorContains(t, ValidateRequestedBuiltins(name, metadata, channel, provider,
-				map[string]struct{}{"web_search": {}}), "not allowed")
+			_, err := BuiltinToolQuotes(t.Context(), name, metadata, channel, provider, map[string]struct{}{"web_search": {}})
+			require.ErrorContains(t, err, "not allowed")
 
 			request := &openai.ResponseAPIRequest{
 				Model: name,
@@ -545,14 +546,14 @@ func TestDeepSeekReviewBuiltinPolicy(t *testing.T) {
 			require.Len(t, request.Tools, 1)
 			require.Equal(t, "function", request.Tools[0].Type)
 			require.Equal(t, "web_search", request.Tools[0].Name)
-			require.NoError(t, ValidateResponseBuiltinTools(request, metadata, channel, provider))
+			require.NoError(t, ValidateResponseBuiltinToolsWithExclusions(request, metadata, channel, provider, nil))
 
 			// A forced unsupported tool must fail validation rather than silently
 			// disappearing and changing the caller's requested behavior.
 			request.Tools = []openai.ResponseAPITool{{Type: "web_search"}}
 			request.ToolChoice = map[string]any{"type": "web_search"}
 			require.Empty(t, PruneDisallowedResponseBuiltins(request, metadata, channel, provider))
-			require.ErrorContains(t, ValidateResponseBuiltinTools(request, metadata, channel, provider), "not allowed")
+			require.ErrorContains(t, ValidateResponseBuiltinToolsWithExclusions(request, metadata, channel, provider, nil), "not allowed")
 		})
 	}
 }

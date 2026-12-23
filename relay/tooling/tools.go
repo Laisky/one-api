@@ -19,7 +19,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor/gemini"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing/ratio"
-	"github.com/Laisky/one-api/relay/channeltype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -94,20 +93,11 @@ func PruneDisallowedResponseBuiltins(request *openai.ResponseAPIRequest, meta *m
 	}
 
 	modelName := resolveModelName(meta, request.Model)
-	effectiveProvider := provider
-	if channel != nil {
-		switch channel.Type {
-		case channeltype.Azure:
-			effectiveProvider = nil
-		}
-	} else if meta != nil {
-		switch meta.ChannelType {
-		case channeltype.Azure:
-			effectiveProvider = nil
-		}
+	channelType := 0
+	if meta != nil {
+		channelType = meta.ChannelType
 	}
-
-	policy := buildToolPolicy(channel, effectiveProvider, modelName)
+	policy := buildToolPolicy(context.Background(), channel, effectiveToolProvider(channelType, channel, provider), modelName)
 	filtered := make([]openai.ResponseAPITool, 0, len(request.Tools))
 	removedSet := make(map[string]struct{})
 
@@ -171,90 +161,51 @@ func ApplyBuiltinToolCharges(c *gin.Context, usage **relaymodel.Usage, meta *met
 	} else if plan := googleToolPlanFor(c, meta); plan != nil {
 		source = plan.source
 	}
-	policy := buildToolPolicyWithContext(gmw.Ctx(c), channel, provider, modelName)
+	policy := buildToolPolicy(gmw.Ctx(c), channel, provider, modelName)
 	policy.surcharged(source.surcharge(modelName))
-
-	ensureUsage := func() *relaymodel.Usage {
-		if usage == nil {
-			return nil
+	logger := gmw.GetLogger(c)
+	summary := &model.ToolUsageSummary{Counts: make(map[string]int), CostByTool: make(map[string]int64)}
+	priced := false
+	for name, count := range counts {
+		summary.Counts[name] = count
+		// The provider has charged for a priced tool even when the whitelist
+		// excludes it, so only a tool without a price is left uncharged.
+		price, ok := policy.price(name)
+		if !ok {
+			logger.Warn("executed builtin tool has no price and was not charged", zap.String("tool", name), zap.String("model", modelName))
+			continue
 		}
+		priced = true
+		if cost := SaturatingToolAllowance(price.quota, int64(count)); cost != 0 {
+			logger.Debug("applied builtin tool cost", zap.String("tool", name), zap.Int("count", count), zap.Int64("quota_cost", cost))
+			summary.CostByTool[name] = cost
+			summary.TotalCost = saturatingAdd(summary.TotalCost, cost)
+		}
+	}
+	if !receipt.Empty() {
+		summary.TotalCost = saturatingAdd(summary.TotalCost, chargeHostedReceipt(gmw.Ctx(c), source, modelName, receipt, summary))
+	}
+	if usage != nil && (priced || !receipt.Empty()) {
 		if *usage == nil {
 			*usage = &relaymodel.Usage{}
 		}
-		return *usage
-	}
-
-	summary := &model.ToolUsageSummary{
-		Counts:     make(map[string]int),
-		CostByTool: make(map[string]int64),
-	}
-
-	var totalCost int64
-	logger := gmw.GetLogger(c)
-
-	for rawName, count := range counts {
-		if count <= 0 {
-			continue
+		charged := *usage
+		charged.ToolsCost = saturatingAdd(charged.ToolsCost, summary.TotalCost)
+		// A conservative tool count does not make measured token usage uncertain.
+		// Mark the whole request estimated only when token usage is also missing;
+		// otherwise the token over-reservation must be refunded while the tool floor
+		// remains charged.
+		if priced && conservativeEstimated && charged.BillingEstimateReason == "" &&
+			charged.PromptTokens == 0 && charged.CompletionTokens == 0 && charged.TotalTokens == 0 {
+			charged.BillingEstimateReason = "deepseek_conservative_tool_attempt_floor"
 		}
-		canonical := strings.ToLower(rawName)
-		summary.Counts[canonical] = count
-
-		// The provider has charged for a priced tool even when the whitelist
-		// excludes it, so only a tool without a price is left uncharged.
-		if !policy.hasPricing(canonical) {
-			logger.Warn("executed builtin tool has no price and was not charged", zap.String("tool", canonical), zap.String("model", modelName))
-			continue
-		}
-
-		perCall := policy.pricing[canonical]
-		cost := SaturatingToolAllowance(perCall, int64(count))
-		if usagePtr := ensureUsage(); usagePtr != nil {
-			if cost > math.MaxInt64-usagePtr.ToolsCost {
-				usagePtr.ToolsCost = math.MaxInt64
-			} else {
-				usagePtr.ToolsCost += cost
-			}
-			// A conservative tool count does not make measured token usage
-			// uncertain. Mark the whole request estimated only when token
-			// usage is also missing; otherwise the token over-reservation
-			// must be refunded while the tool floor remains charged.
-			if conservativeEstimated && usagePtr.BillingEstimateReason == "" &&
-				usagePtr.PromptTokens == 0 && usagePtr.CompletionTokens == 0 && usagePtr.TotalTokens == 0 {
-				usagePtr.BillingEstimateReason = "deepseek_conservative_tool_attempt_floor"
-			}
-			// Maintain TotalTokens when upstream omits it to align with previous behaviour.
-			if usagePtr.TotalTokens == 0 && (usagePtr.PromptTokens != 0 || usagePtr.CompletionTokens != 0) {
-				usagePtr.TotalTokens = usagePtr.PromptTokens + usagePtr.CompletionTokens
-			}
-		}
-		if cost != 0 {
-			logger.Debug("applied builtin tool cost", zap.String("tool", canonical), zap.Int("count", count), zap.Int64("quota_cost", cost))
-			summary.CostByTool[canonical] = cost
-			if cost > math.MaxInt64-totalCost {
-				totalCost = math.MaxInt64
-			} else {
-				totalCost += cost
-			}
+		if charged.TotalTokens == 0 {
+			charged.TotalTokens = charged.PromptTokens + charged.CompletionTokens
 		}
 	}
-
-	if !receipt.Empty() {
-		cost := chargeHostedReceipt(gmw.Ctx(c), source, modelName, receipt, summary)
-		if usagePtr := ensureUsage(); usagePtr != nil {
-			usagePtr.ToolsCost = saturatingAdd(usagePtr.ToolsCost, cost)
-			if usagePtr.TotalTokens == 0 {
-				usagePtr.TotalTokens = usagePtr.PromptTokens + usagePtr.CompletionTokens
-			}
-		}
-		totalCost = saturatingAdd(totalCost, cost)
+	if len(summary.Counts) > 0 || summary.TotalCost != 0 {
+		c.Set(ctxkey.ToolInvocationSummary, summary)
 	}
-
-	summary.TotalCost = totalCost
-	if len(summary.Counts) == 0 && totalCost == 0 {
-		return
-	}
-
-	c.Set(ctxkey.ToolInvocationSummary, summary)
 }
 
 // collectInvocationCounts normalizes tool invocation counters stored on the gin context.
@@ -285,40 +236,28 @@ func canonicalBuiltinInvocationName(toolName string) string {
 	return builtinname.Canonical(toolName)
 }
 
-// mergeToolCounts merges arbitrary typed maps containing tool invocation counters into the accumulator map.
+// mergeToolCounts adds the invocation counters in src, a map from tool names to any
+// numeric type, to dst under their canonical names.
 func mergeToolCounts(dst map[string]int, src any) {
 	switch typed := src.(type) {
 	case map[string]int:
-		for name, count := range typed {
-			canonical := canonicalBuiltinInvocationName(name)
-			if canonical == "" {
-				continue
-			}
-			dst[canonical] += count
-		}
+		addToolCounts(dst, typed)
 	case map[string]int64:
-		for name, count := range typed {
-			canonical := canonicalBuiltinInvocationName(name)
-			if canonical == "" {
-				continue
-			}
-			dst[canonical] += int(count)
-		}
+		addToolCounts(dst, typed)
 	case map[string]float64:
-		for name, count := range typed {
-			canonical := canonicalBuiltinInvocationName(name)
-			if canonical == "" {
-				continue
-			}
-			dst[canonical] += int(count)
-		}
+		addToolCounts(dst, typed)
 	case map[string]any:
 		for name, value := range typed {
-			canonical := canonicalBuiltinInvocationName(name)
-			if canonical == "" {
-				continue
-			}
-			dst[canonical] += toInt(value)
+			addToolCounts(dst, map[string]int{name: toInt(value)})
+		}
+	}
+}
+
+// addToolCounts adds the counters of src to dst under their canonical names.
+func addToolCounts[N int | int64 | float64](dst map[string]int, src map[string]N) {
+	for name, count := range src {
+		if canonical := canonicalBuiltinInvocationName(name); canonical != "" {
+			dst[canonical] += int(count)
 		}
 	}
 }
@@ -344,17 +283,14 @@ func toInt(value any) int {
 // CollectChatBuiltins extracts built-in tool identifiers from a chat completion request.
 func CollectChatBuiltins(request *relaymodel.GeneralOpenAIRequest) map[string]struct{} {
 	builtins := make(map[string]struct{})
-
 	for _, tool := range request.Tools {
 		if name := NormalizeBuiltinType(tool.Type); name != "" {
 			builtins[name] = struct{}{}
 		}
 	}
-
 	if request.WebSearchOptions != nil {
-		builtins["web_search"] = struct{}{}
+		builtins[BuiltinWebSearch] = struct{}{}
 	}
-
 	return builtins
 }
 
@@ -381,89 +317,39 @@ func NormalizeBuiltinType(toolType string) string {
 	return builtinname.Normalize(toolType)
 }
 
-// ValidateResponseBuiltinTools verifies built-in tool usage on Response API requests prior to fallback conversions.
-func ValidateResponseBuiltinTools(request *openai.ResponseAPIRequest, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor) error {
-	return ValidateResponseBuiltinToolsWithExclusions(request, meta, channel, provider, nil)
-}
-
-// ValidateResponseBuiltinToolsWithExclusions verifies Response API built-ins while skipping excluded tool names.
+// ValidateResponseBuiltinToolsWithExclusions verifies the built-in tools of a Response API
+// request before it is converted. Parameters: request, meta, channel and provider identify
+// the attempt, and excluded names tools that have another admission. Returns: nil, or an
+// error naming a tool the channel does not allow.
 func ValidateResponseBuiltinToolsWithExclusions(request *openai.ResponseAPIRequest, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor, excluded map[string]struct{}) error {
 	if request == nil {
 		return nil
 	}
 	requested := CollectResponseBuiltins(request)
-	if len(requested) == 0 {
-		return nil
-	}
-	if len(excluded) > 0 {
-		for name := range excluded {
-			canonical := strings.ToLower(strings.TrimSpace(name))
-			if canonical == "" {
-				continue
-			}
-			delete(requested, canonical)
-		}
+	for name := range excluded {
+		delete(requested, normalizeName(name))
 	}
 	if servesGoogleTools(meta) {
 		// The tools that Google runs are admitted with the Chat form of the request.
 		maps.DeleteFunc(requested, func(name string, _ struct{}) bool { return gemini.GoogleToolName(name) != "" })
 	}
-	if len(requested) == 0 {
-		return nil
-	}
-	modelName := resolveModelName(meta, request.Model)
-	return ValidateRequestedBuiltins(modelName, meta, channel, provider, requested)
-}
-
-// ValidateRequestedBuiltins verifies the requested built-in tools against channel/provider policy.
-func ValidateRequestedBuiltins(modelName string, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor, requested map[string]struct{}) error {
-	return validateRequestedBuiltinsWithContext(context.Background(), modelName, meta, channel, provider, requested)
-}
-
-// validateRequestedBuiltinsWithContext validates built-in tools using the
-// request logger carried by ctx. Parameters: ctx carries correlation, modelName
-// and meta identify the effective model, channel/provider supply policy, and
-// requested contains canonical tool names. Returns: a policy error or nil.
-func validateRequestedBuiltinsWithContext(ctx context.Context, modelName string, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor, requested map[string]struct{}) error {
-	if len(requested) == 0 {
-		return nil
-	}
-
-	_, err := BuiltinToolQuotes(ctx, modelName, meta, channel, provider, requested)
+	_, err := BuiltinToolQuotes(context.Background(), request.Model, meta, channel, provider, requested)
 	return err
 }
 
-// IsBuiltinToolAllowed reports whether a single built-in tool is allowed by policy.
-func IsBuiltinToolAllowed(modelName string, meta *metalib.Meta, channel *model.Channel, provider adaptor.Adaptor, toolName string) bool {
-	canonical := strings.ToLower(strings.TrimSpace(toolName))
-	if canonical == "" {
-		return false
-	}
-
-	effectiveModel := resolveModelName(meta, modelName)
-	effectiveProvider := provider
-	if channel != nil {
-		switch channel.Type {
-		case channeltype.Azure:
-			effectiveProvider = nil
-		}
-	} else if meta != nil {
-		switch meta.ChannelType {
-		case channeltype.Azure:
-			effectiveProvider = nil
-		}
-	}
-	policy := buildToolPolicyWithContext(context.Background(), channel, effectiveProvider, effectiveModel)
-	return policy.isAllowed(canonical)
+// toolPrice is the quota of one use of a tool.
+type toolPrice struct {
+	quota int64
+	// operator means that the channel sets the price, not the provider's price list.
+	operator bool
 }
 
-// toolPolicy models the effective allowlist and pricing for built-in tools.
+// toolPolicy models the effective allowlist and pricing for built-in tools. Its names
+// are in the form of normalizeName.
 type toolPolicy struct {
-	whitelistDefined bool
-	allowed          map[string]struct{}
-	pricing          map[string]int64
-	channelPricing   map[string]struct{}
-	providerPricing  map[string]struct{}
+	// allowed is the whitelist, nil when neither the channel nor the provider has one.
+	allowed map[string]struct{}
+	prices  map[string]toolPrice
 	// containerSessions means code_interpreter and shell are priced per
 	// container session instead of per call. HostedToolPolicy.resolve sets it.
 	containerSessions bool
@@ -472,176 +358,115 @@ type toolPolicy struct {
 	imageTokens bool
 }
 
-func (p toolPolicy) hasPricing(tool string) bool {
-	canonical := strings.ToLower(strings.TrimSpace(tool))
-	if canonical == "" {
-		return false
-	}
-	if _, ok := p.channelPricing[canonical]; ok {
-		return true
-	}
-	if _, ok := p.providerPricing[canonical]; ok {
-		return true
-	}
-	return false
+// price returns the price of a tool in any spelling and whether it has one.
+func (p toolPolicy) price(tool string) (toolPrice, bool) {
+	price, ok := p.prices[normalizeName(tool)]
+	return price, ok
 }
 
-func (p toolPolicy) hasChannelPricing(tool string) bool {
-	_, ok := p.channelPricing[strings.ToLower(strings.TrimSpace(tool))]
+// hasPrice reports whether a tool has a price.
+func (p toolPolicy) hasPrice(tool string) bool {
+	_, ok := p.price(tool)
 	return ok
 }
 
-func (p toolPolicy) hasProviderPricing(tool string) bool {
-	_, ok := p.providerPricing[strings.ToLower(strings.TrimSpace(tool))]
-	return ok
+// hasOperatorPrice reports whether the channel sets the price of a tool.
+func (p toolPolicy) hasOperatorPrice(tool string) bool {
+	price, _ := p.price(tool)
+	return price.operator
+}
+
+// listed reports whether the whitelist names a canonical tool or there is none.
+func (p toolPolicy) listed(canonical string) bool {
+	_, ok := p.allowed[canonical]
+	return ok || p.allowed == nil
 }
 
 // isAllowed reports whether the tool is permitted under the effective policy.
 func (p toolPolicy) isAllowed(tool string) bool {
-	canonical := strings.ToLower(strings.TrimSpace(tool))
-	if canonical == "" {
-		return false
-	}
-	if !p.hasPricing(canonical) {
-		return false
-	}
-	if p.whitelistDefined {
-		_, ok := p.allowed[canonical]
-		return ok
-	}
-	if _, ok := p.allowed[canonical]; ok {
-		return true
-	}
-	return true
+	return p.hasPrice(tool) && p.listed(normalizeName(tool))
 }
 
-// buildToolPolicy merges channel overrides with provider defaults to construct the effective policy.
-func buildToolPolicy(channel *model.Channel, provider adaptor.Adaptor, modelName string) toolPolicy {
-	return buildToolPolicyWithContext(context.Background(), channel, provider, modelName)
+// surcharged multiplies every price of p by a regional factor, rounding up.
+// Parameters: factor is at least 1 for a surcharge.
+func (p toolPolicy) surcharged(factor float64) {
+	if factor == 1 {
+		return
+	}
+	for name, price := range p.prices {
+		price.quota = quotaCeil(float64(price.quota) * factor)
+		p.prices[name] = price
+	}
 }
 
-// buildToolPolicyWithContext merges channel overrides with provider defaults and
-// keeps request correlation in the channel configuration logger. Parameters: ctx
-// carries correlation, channel/provider provide policy sources, and modelName is
-// the effective model. Returns: the effective tool policy.
-func buildToolPolicyWithContext(ctx context.Context, channel *model.Channel, provider adaptor.Adaptor, modelName string) toolPolicy {
-	policy := toolPolicy{
-		allowed:         make(map[string]struct{}),
-		pricing:         make(map[string]int64),
-		channelPricing:  make(map[string]struct{}),
-		providerPricing: make(map[string]struct{}),
+// buildToolPolicy merges channel overrides with provider defaults. Parameters: ctx
+// carries request correlation, channel and provider, which may be nil, provide the
+// whitelists and prices, and modelName is the effective model. Returns: the effective
+// tool policy.
+func buildToolPolicy(ctx context.Context, channel *model.Channel, provider adaptor.Adaptor, modelName string) toolPolicy {
+	policy := toolPolicy{prices: make(map[string]toolPrice)}
+	var defaults adaptor.ChannelToolConfig
+	// Prefer per-model defaults when the adaptor has them: Gemini bills grounded web
+	// search at $14/1K for 3.x and at $35/1K for 2.5 and earlier.
+	if perModel, ok := provider.(adaptor.ToolingDefaultsForModelProvider); ok {
+		defaults = perModel.DefaultToolingConfigForModel(modelName)
+	} else if common, ok := provider.(adaptor.ToolingDefaultsProvider); ok {
+		defaults = common.DefaultToolingConfig()
 	}
-
-	setWhitelist := func(list []string) {
-		if len(list) == 0 {
-			return
-		}
-		policy.whitelistDefined = true
-		policy.allowed = make(map[string]struct{}, len(list))
-		for _, name := range list {
-			canonical := strings.ToLower(strings.TrimSpace(name))
-			if canonical == "" {
-				continue
-			}
-			policy.allowed[canonical] = struct{}{}
-		}
-	}
-
-	applyProviderPricing := func(pricing map[string]adaptor.ToolPricingConfig) {
-		for name, cfg := range pricing {
-			canonical := strings.ToLower(strings.TrimSpace(name))
-			if canonical == "" {
-				continue
-			}
-			policy.pricing[canonical] = quotaPerCallFromProvider(cfg)
-			policy.providerPricing[canonical] = struct{}{}
-		}
-	}
-
-	applyChannelPricing := func(pricing map[string]model.ToolPricingLocal) {
-		for name, cfg := range pricing {
-			canonical := strings.ToLower(strings.TrimSpace(name))
-			if canonical == "" {
-				continue
-			}
-			policy.pricing[canonical] = quotaPerCallFromLocal(cfg)
-			policy.channelPricing[canonical] = struct{}{}
-		}
-	}
-
-	var providerTooling *adaptor.ChannelToolConfig
-	if provider != nil {
-		// Prefer per-model tooling defaults when the adaptor exposes them (e.g. Gemini
-		// bills grounded web search at $14/1K for 3.x vs $35/1K for 2.5 and earlier);
-		// fall back to the channel-wide defaults otherwise.
-		if perModel, ok := provider.(adaptor.ToolingDefaultsForModelProvider); ok {
-			cfg := perModel.DefaultToolingConfigForModel(modelName)
-			providerTooling = &cfg
-		} else if defaults, ok := provider.(adaptor.ToolingDefaultsProvider); ok {
-			cfg := defaults.DefaultToolingConfig()
-			providerTooling = &cfg
-		}
-	}
-
-	if providerTooling != nil {
-		if len(providerTooling.Whitelist) > 0 {
-			setWhitelist(providerTooling.Whitelist)
-		}
-		applyProviderPricing(providerTooling.Pricing)
+	policy.setWhitelist(defaults.Whitelist)
+	for name, price := range defaults.Pricing {
+		policy.setPrice(name, price, false)
 	}
 	// Documented zero-cost capabilities are admitted at a zero tariff on every
 	// provider; channel pricing below may still override, and a channel whitelist
 	// may still exclude them.
 	for _, name := range zeroCostBuiltins {
-		if _, ok := policy.pricing[name]; !ok {
-			policy.pricing[name] = 0
-			policy.providerPricing[name] = struct{}{}
+		if !policy.hasPrice(name) {
+			policy.prices[name] = toolPrice{}
 		}
 	}
-
-	var channelTooling *model.ChannelToolingConfig
-	if channel != nil {
-		channelTooling = channel.GetToolingConfigWithContext(ctx)
+	if channel == nil {
+		return policy
 	}
-
-	if channelTooling != nil {
-		if len(channelTooling.Whitelist) > 0 {
-			setWhitelist(channelTooling.Whitelist)
+	if tooling := channel.GetToolingConfigWithContext(ctx); tooling != nil {
+		policy.setWhitelist(tooling.Whitelist)
+		for name, price := range tooling.Pricing {
+			policy.setPrice(name, adaptor.ToolPricingConfig(price), true)
 		}
-		applyChannelPricing(channelTooling.Pricing)
 	}
-
 	return policy
 }
 
-// quotaPerCallFromLocal converts channel-local pricing definition to quota units.
-func quotaPerCallFromLocal(pricing model.ToolPricingLocal) int64 {
-	if pricing.QuotaPerCall > 0 {
-		return pricing.QuotaPerCall
+// setWhitelist replaces the whitelist. Parameters: list may be empty, which keeps the
+// present one.
+func (p *toolPolicy) setWhitelist(list []string) {
+	if len(list) == 0 {
+		return
 	}
-	if pricing.UsdPerCall > 0 {
-		quota := pricing.UsdPerCall * float64(ratio.QuotaPerUsd)
-		if math.IsInf(quota, 0) || quota >= float64(math.MaxInt64) {
-			return math.MaxInt64
+	p.allowed = make(map[string]struct{}, len(list))
+	for _, name := range list {
+		if canonical := normalizeName(name); canonical != "" {
+			p.allowed[canonical] = struct{}{}
 		}
-		return int64(math.Ceil(quota))
 	}
-	return pricing.QuotaPerCall
 }
 
-// quotaPerCallFromProvider converts provider default pricing to quota units.
-func quotaPerCallFromProvider(pricing adaptor.ToolPricingConfig) int64 {
-	if pricing.QuotaPerCall > 0 {
-		return pricing.QuotaPerCall
+// setPrice sets the price of a tool. Parameters: name is its spelling, pricing its price
+// for one use, in quota or USD, and operator tells whether the channel sets it.
+func (p *toolPolicy) setPrice(name string, pricing adaptor.ToolPricingConfig, operator bool) {
+	canonical := normalizeName(name)
+	if canonical == "" {
+		return
 	}
-	if pricing.UsdPerCall > 0 {
-		quota := pricing.UsdPerCall * float64(ratio.QuotaPerUsd)
-		if math.IsInf(quota, 0) || quota >= float64(math.MaxInt64) {
-			return math.MaxInt64
+	quota := pricing.QuotaPerCall
+	if quota <= 0 && pricing.UsdPerCall > 0 {
+		if usd := pricing.UsdPerCall * float64(ratio.QuotaPerUsd); usd >= float64(math.MaxInt64) {
+			quota = math.MaxInt64
+		} else {
+			quota = int64(math.Ceil(usd))
 		}
-		return int64(math.Ceil(quota))
 	}
-	return pricing.QuotaPerCall
+	p.prices[canonical] = toolPrice{quota: quota, operator: operator}
 }
 
 // resolveModelName returns the most appropriate model identifier for policy resolution.

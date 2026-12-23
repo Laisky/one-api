@@ -1,6 +1,7 @@
 package tooling
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -52,14 +53,12 @@ type HostedImageUse struct {
 
 // imageQuota prices image generation by image-model tokens. Parameters: ctx
 // carries request correlation and use is the work. Returns: unrounded quota
-// before the group ratio, with the image model's regional surcharge. Without a token receipt it is an upper bound: the
-// output tokens of each image at the reported size and quality, or at the most
-// expensive ones when those are unknown, including streamed partial images.
+// before the group ratio, with the image model's regional surcharge. Without a token
+// receipt it is an upper bound: the output tokens of each image at the reported size and
+// quality, or at the most expensive ones when those are unknown, including streamed
+// partial images.
 func (p HostedToolPolicy) imageQuota(ctx context.Context, use HostedImageUse) float64 {
-	name := use.Model
-	if name == "" {
-		name = defaultImageToolModel
-	}
+	name := cmp.Or(use.Model, defaultImageToolModel)
 	prices := p.imagePrices(ctx, name)
 	if use.Tokens == nil {
 		output, ok := openai.EstimateGPTImageOutputTokens(name, use.Size, use.Quality)
@@ -104,24 +103,7 @@ func (p HostedToolPolicy) imagePrices(ctx context.Context, name string) pricing.
 			if at.IsZero() {
 				at = time.Now().UTC()
 			}
-			cfg := pricing.ResolveStrictGPTImageTokenTariff(name, configs, ratios, p.Provider, at)
-			effective := pricing.ResolveEffectivePricingForUsageFromConfig(0, 0, cfg)
-			imageRatio := 8.0 / 5.0
-			if cfg.Image != nil && cfg.Image.PromptRatio != 0 {
-				imageRatio = cfg.Image.PromptRatio
-			}
-			cached := effective.CachedInputRatio
-			if cached == 0 {
-				cached = effective.InputRatio
-			}
-			cached = max(cached, 0)
-			return pricing.GPTImageTokenBucketPricing{
-				InputTextUSD:        effective.InputRatio / ratio.MilliTokensUsd,
-				CachedInputTextUSD:  cached / ratio.MilliTokensUsd,
-				InputImageUSD:       effective.InputRatio * imageRatio / ratio.MilliTokensUsd,
-				CachedInputImageUSD: cached * imageRatio / ratio.MilliTokensUsd,
-				OutputImageUSD:      effective.OutputRatio / ratio.MilliTokensUsd,
-			}
+			return pricing.StrictGPTImageBucketPrices(0, 0, pricing.ResolveStrictGPTImageTokenTariff(name, configs, ratios, p.Provider, at))
 		}
 	}
 	if prices, ok := pricing.GPTImageTokenBucketPrices(name); ok {

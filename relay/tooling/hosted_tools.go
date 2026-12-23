@@ -2,6 +2,7 @@ package tooling
 
 import (
 	"context"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -18,7 +19,7 @@ import (
 )
 
 // Canonical names of the provider-hosted Responses tools that carry a charge
-// besides model tokens; BuiltinWebSearch is the fifth.
+// besides model tokens; BuiltinWebSearch and BuiltinXSearch are the others.
 const (
 	// BuiltinFileSearch is charged per call.
 	BuiltinFileSearch = "file_search"
@@ -43,6 +44,15 @@ const (
 	maxContainerGB = 64
 )
 
+// unmeteredTools lists the Responses tools that run at the caller or cost only
+// model tokens. True marks a tool the provider itself runs: OpenAI documents that it
+// costs only tokens, but another provider may charge for it.
+var unmeteredTools = map[string]bool{
+	"function": false, "custom": false, "namespace": false, "computer": false, "computer_use": false,
+	"computer_use_preview": false, "apply_patch": false, "local_shell": false, "tool_search": false,
+	"mcp": true, "clock": true, "programmatic_tool_calling": true, "video_read": true,
+}
+
 // datedWebSearchTool matches the dated Responses web search spellings, such as
 // web_search_2025_08_26 and web_search_preview_2025_03_11.
 var datedWebSearchTool = regexp.MustCompile(`^(web_search|web_search_preview)_\d{4}_\d{2}_\d{2}$`)
@@ -64,15 +74,18 @@ const (
 	ResponseToolHosted
 )
 
+// normalizeName returns the form in which tool names are compared.
+func normalizeName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
 // ClassifyResponseTool maps a Responses tool type to its kind. Parameters:
 // toolType is the type as the caller spelled it. Returns: the kind and, for a
 // hosted tool, the canonical name of its whitelist entry and price.
 func ClassifyResponseTool(toolType string) (ResponseToolKind, string) {
-	normalized := strings.ToLower(strings.TrimSpace(toolType))
-	switch normalized {
-	case "function", "custom", "namespace", "computer", "computer_use", "computer_use_preview",
-		"apply_patch", "local_shell", "mcp", "tool_search", "clock", "programmatic_tool_calling", "video_read":
+	normalized := normalizeName(toolType)
+	if _, ok := unmeteredTools[normalized]; ok {
 		return ResponseToolUnmetered, ""
+	}
+	switch normalized {
 	case BuiltinFileSearch, BuiltinCodeInterpreter, BuiltinShell, BuiltinImageGeneration, BuiltinXSearch:
 		return ResponseToolHosted, normalized
 	}
@@ -85,9 +98,14 @@ func ClassifyResponseTool(toolType string) (ResponseToolKind, string) {
 // isWebSearchPreviewType reports whether toolType is a spelling of the preview
 // web search tool, whose tariff differs from web_search.
 func isWebSearchPreviewType(toolType string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(toolType))
-	match := datedWebSearchTool.FindStringSubmatch(normalized)
-	return normalized == BuiltinWebSearchPreview || (len(match) == 2 && match[1] == BuiltinWebSearchPreview)
+	normalized := normalizeName(toolType)
+	return normalized == BuiltinWebSearchPreview ||
+		strings.HasPrefix(normalized, BuiltinWebSearchPreview) && datedWebSearchTool.MatchString(normalized)
+}
+
+// runsInContainer reports whether a hosted tool runs in the provider's containers.
+func runsInContainer(tool string) bool {
+	return tool == BuiltinCodeInterpreter || tool == BuiltinShell
 }
 
 // ContainerToolName returns the price key of one container session. Parameters:
@@ -124,24 +142,12 @@ type HostedToolPolicy struct {
 	Residency func(modelName string) float64
 }
 
-// surcharge returns the regional factor of modelName's prices. Parameters:
-// modelName is the model that does the work.
+// surcharge returns the regional factor of modelName's prices.
 func (p HostedToolPolicy) surcharge(modelName string) float64 {
 	if p.Residency == nil {
 		return 1
 	}
 	return p.Residency(modelName)
-}
-
-// surcharged multiplies every price of p by a regional factor, rounding up.
-// Parameters: factor is at least 1 for a surcharge.
-func (p toolPolicy) surcharged(factor float64) {
-	if factor == 1 {
-		return
-	}
-	for name, price := range p.pricing {
-		p.pricing[name] = quotaCeil(float64(price) * factor)
-	}
 }
 
 // hostedToolPolicyFor adapts the relay's request values. Parameters: meta may be
@@ -155,48 +161,33 @@ func hostedToolPolicyFor(meta *metalib.Meta, channel *model.Channel, provider ad
 	return policy
 }
 
-// resolve builds the effective whitelist and price table. Parameters: ctx
-// carries request correlation and modelName is the provider's model. Returns:
-// the policy including the prices derived by addHostedDefaults.
+// resolve builds the effective whitelist and price table, including the prices the
+// provider publishes in another unit. Parameters: ctx carries request correlation
+// and modelName is the provider's model. Returns: the policy.
 func (p HostedToolPolicy) resolve(ctx context.Context, modelName string) toolPolicy {
-	provider := effectiveToolProvider(&metalib.Meta{ChannelType: p.ChannelType}, p.Channel, p.Provider)
-	policy := buildToolPolicyWithContext(ctx, p.Channel, provider, modelName)
+	provider := effectiveToolProvider(p.ChannelType, p.Channel, p.Provider)
+	policy := buildToolPolicy(ctx, p.Channel, provider, modelName)
 	policy.surcharged(p.surcharge(modelName))
-	policy.addHostedDefaults(ctx, p, provider != nil)
+	// Only the OpenAI tariff distinguishes preview searches by model kind; it is
+	// also the one that sells containers by session and images by token.
+	policy.containerSessions = hasOpenAIToolTariff(p.Provider)
+	if !policy.containerSessions {
+		return policy
+	}
+	if code, ok := policy.price(BuiltinCodeInterpreter); ok && !policy.hasPrice(BuiltinShell) {
+		policy.prices[BuiltinShell] = code // the hosted shell runs in the same containers
+	}
+	// Images are charged by tokens; the per-image price admits the tool and covers
+	// calls whose tokens are unknown.
+	if provider != nil && !policy.hasPrice(BuiltinImageGeneration) {
+		policy.imageTokens = true
+		policy.prices[BuiltinImageGeneration] = toolPrice{quota: quotaCeil(p.imageQuota(ctx, HostedImageUse{Images: 1}))}
+	}
 	return policy
 }
 
-// addHostedDefaults adds the prices the provider publishes in another unit.
-// Hosted shell runs in code interpreter containers, so it takes that price when
-// it has none. Image generation is charged by image-model tokens; the per-image
-// entry added here admits the tool and prices calls whose tokens are unknown.
-// Parameters: ctx carries request correlation, source is the policy being
-// resolved, and useProviderDefaults is false for channels governed only by
-// explicit configuration. Returns: nothing.
-func (p *toolPolicy) addHostedDefaults(ctx context.Context, source HostedToolPolicy, useProviderDefaults bool) {
-	// Only the OpenAI tariff distinguishes preview searches by model kind; it is
-	// also the one that sells containers by session and images by token.
-	p.containerSessions = hasOpenAIToolTariff(source.Provider)
-	if !p.containerSessions {
-		return
-	}
-	if !p.hasPricing(BuiltinShell) && p.hasPricing(BuiltinCodeInterpreter) {
-		p.pricing[BuiltinShell] = p.pricing[BuiltinCodeInterpreter]
-		if p.hasChannelPricing(BuiltinCodeInterpreter) {
-			p.channelPricing[BuiltinShell] = struct{}{}
-		} else {
-			p.providerPricing[BuiltinShell] = struct{}{}
-		}
-	}
-	if useProviderDefaults && !p.hasPricing(BuiltinImageGeneration) {
-		p.imageTokens = true
-		p.pricing[BuiltinImageGeneration] = quotaCeil(source.imageQuota(ctx, HostedImageUse{Images: 1}))
-		p.providerPricing[BuiltinImageGeneration] = struct{}{}
-	}
-}
-
 // hasOpenAIToolTariff reports whether provider's default tool prices are
-// OpenAI's. Parameters: provider may be nil. Returns: true when they are.
+// OpenAI's. Parameters: provider may be nil.
 func hasOpenAIToolTariff(provider adaptor.Adaptor) bool {
 	defaults, ok := provider.(adaptor.ToolingDefaultsProvider)
 	if !ok {
@@ -209,7 +200,7 @@ func hasOpenAIToolTariff(provider adaptor.Adaptor) bool {
 // isReasoningModel reports whether the catalog documents modelName as a
 // reasoning model. Unknown models are not, which selects the higher tariff.
 func isReasoningModel(modelName string) bool {
-	cfg, ok := openai.ModelRatios[strings.ToLower(strings.TrimSpace(modelName))]
+	cfg, ok := openai.ModelRatios[normalizeName(modelName)]
 	return ok && (len(cfg.SupportedReasoningEfforts) > 0 || cfg.DefaultReasoningEffort != "" ||
 		slices.ContainsFunc(cfg.SupportedFeatures, func(feature string) bool { return strings.EqualFold(feature, "reasoning") }))
 }
@@ -224,38 +215,28 @@ func (p toolPolicy) hostedPrice(name, modelName string) (int64, bool) {
 		if isReasoningModel(modelName) {
 			variant = webSearchPreviewReasoning
 		}
-		if p.hasChannelPricing(variant) || (p.hasProviderPricing(variant) && !p.hasChannelPricing(BuiltinWebSearch)) {
-			return p.pricing[variant], true
+		if price, ok := p.price(variant); ok && (price.operator || !p.hasOperatorPrice(BuiltinWebSearch)) {
+			return price.quota, true
 		}
 		name = BuiltinWebSearch
 	}
-	if name == xSearchProfile && p.hasPricing(BuiltinXSearch) &&
-		(!p.hasPricing(name) || (p.hasChannelPricing(BuiltinXSearch) && !p.hasChannelPricing(name))) {
-		return SaturatingToolAllowance(p.pricing[BuiltinXSearch], 2), true // the provider's own proportion
+	price, ok := p.price(name)
+	if posts, sold := p.price(BuiltinXSearch); name == xSearchProfile && sold && (!ok || posts.operator && !price.operator) {
+		return SaturatingToolAllowance(posts.quota, 2), true // the provider's own proportion
 	}
-	if p.hasPricing(name) {
-		return p.pricing[name], true
+	if ok {
+		return price.quota, true
 	}
-	if match := containerSizeName.FindStringSubmatch(name); match != nil && p.hasPricing(match[1]) {
-		gigabytes, err := strconv.ParseInt(match[2], 10, 64)
-		if err != nil || gigabytes < 1 {
-			gigabytes = maxContainerGB
+	if match := containerSizeName.FindStringSubmatch(name); match != nil {
+		if price, ok = p.price(match[1]); ok {
+			gigabytes, err := strconv.ParseInt(match[2], 10, 64)
+			if err != nil || gigabytes < 1 {
+				gigabytes = maxContainerGB
+			}
+			return SaturatingToolAllowance(price.quota, gigabytes), true
 		}
-		return SaturatingToolAllowance(p.pricing[match[1]], gigabytes), true
 	}
 	return 0, false
-}
-
-// runsAtProvider reports whether the provider itself executes a tool that OpenAI
-// documents as costing only model tokens. Another provider may charge for it.
-// Parameters: toolType is a type ClassifyResponseTool reports as unmetered.
-func runsAtProvider(toolType string) bool {
-	switch strings.ToLower(strings.TrimSpace(toolType)) {
-	case "mcp", "clock", "programmatic_tool_calling", "video_read":
-		return true
-	default:
-		return false
-	}
 }
 
 // AdmitHostedTools decides whether a Responses request may declare tools on a
@@ -271,14 +252,11 @@ func AdmitHostedTools(ctx context.Context, source HostedToolPolicy, modelName st
 	var policy *toolPolicy
 	for _, toolType := range toolTypes {
 		kind, canonical := ClassifyResponseTool(toolType)
-		switch kind {
-		case ResponseToolUnmetered:
-			if runsAtProvider(toolType) && !hasOpenAIToolTariff(source.Provider) {
-				return UnsupportedToolError(toolType)
-			}
-			continue
-		case ResponseToolUnknown:
+		if kind == ResponseToolUnknown || unmeteredTools[normalizeName(toolType)] && !hasOpenAIToolTariff(source.Provider) {
 			return UnsupportedToolError(toolType)
+		}
+		if kind == ResponseToolUnmetered {
+			continue
 		}
 		if policy == nil {
 			resolved := source.resolve(ctx, modelName)
@@ -303,10 +281,22 @@ func UnsupportedToolError(toolType string) error {
 // client-facing error naming the tool.
 func (p toolPolicy) admit(canonical, modelName string) error {
 	if !p.isAllowed(canonical) {
-		return errors.Errorf("tool %s is not allowed on this channel (model=%s); update the tooling whitelist or pricing", canonical, modelName)
+		return notAllowedError(canonical, modelName)
 	}
-	if p.pricing[canonical] < 0 {
-		return errors.Errorf("tool %s has an invalid negative quota price (model=%s)", canonical, modelName)
+	return p.checkPrice(canonical, canonical, modelName)
+}
+
+// notAllowedError refuses a tool that the channel's whitelist or price list leaves
+// out. Parameters: tool and modelName are reported to the client.
+func notAllowedError(tool, modelName string) error {
+	return errors.Errorf("tool %s is not allowed on this channel (model=%s); update the tooling whitelist or pricing", tool, modelName)
+}
+
+// checkPrice refuses a negative price. Parameters: name is the price name, tool and
+// modelName are reported to the client. Returns: nil or a client-facing error.
+func (p toolPolicy) checkPrice(name, tool, modelName string) error {
+	if p.prices[name].quota < 0 {
+		return errors.Errorf("tool %s has an invalid negative quota price (model=%s)", tool, modelName)
 	}
 	return nil
 }
@@ -332,19 +322,13 @@ func PriceHostedToolCalls(ctx context.Context, source HostedToolPolicy, modelNam
 // priceCalls implements PriceHostedToolCalls on a resolved policy. Parameters
 // and returns are those of PriceHostedToolCalls.
 func (p toolPolicy) priceCalls(modelName string, counts map[string]int64, groupRatio float64) (int64, map[string]int64, error) {
+	detail := make(map[string]int64, len(counts))
 	if groupRatio < 0 || math.IsNaN(groupRatio) || math.IsInf(groupRatio, 0) {
-		return 0, map[string]int64{}, errors.Errorf("invalid group ratio %v for hosted tools", groupRatio)
+		return 0, detail, errors.Errorf("invalid group ratio %v for hosted tools", groupRatio)
 	}
-	names := make([]string, 0, len(counts))
-	for name := range counts {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-
 	var total int64
 	var unpriced []string
-	detail := make(map[string]int64, len(counts))
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(counts)) {
 		if counts[name] <= 0 {
 			continue
 		}
@@ -353,9 +337,8 @@ func (p toolPolicy) priceCalls(modelName string, counts map[string]int64, groupR
 			unpriced = append(unpriced, name)
 			continue
 		}
-		cost := quotaCeil(float64(SaturatingToolAllowance(price, counts[name])) * groupRatio)
-		detail[name] = cost
-		total = saturatingAdd(total, cost)
+		detail[name] = quotaCeil(float64(SaturatingToolAllowance(price, counts[name])) * groupRatio)
+		total = saturatingAdd(total, detail[name])
 	}
 	if len(unpriced) > 0 {
 		return total, detail, errors.Wrapf(ErrBuiltinToolBillingUnsupported,

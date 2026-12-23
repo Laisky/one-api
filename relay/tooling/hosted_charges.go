@@ -54,32 +54,33 @@ func reconcileHostedReceipt(c *gin.Context, meta *metalib.Meta, counts map[strin
 // executed tool without a price is logged, because the provider has charged for it.
 func chargeHostedReceipt(ctx context.Context, source HostedToolPolicy, modelName string, receipt HostedToolReceipt, summary *model.ToolUsageSummary) int64 {
 	policy := source.resolve(ctx, modelName)
-	cost, detail, err := policy.priceReceipt(ctx, source, modelName, receipt, 1)
+	units, detail, cost, err := policy.priceReceipt(ctx, source, modelName, receipt)
 	lg := gmw.GetLogger(ctx)
 	if err != nil {
 		lg.Error("executed hosted tools have no price and were not charged", zap.Error(err), zap.String("model", modelName))
 	}
-	units := policy.receiptUnits(receipt)
-	if policy.imageTokens && detail[BuiltinImageGeneration] > 0 {
-		for _, use := range receipt.Images {
-			units[BuiltinImageGeneration] = saturatingAdd(units[BuiltinImageGeneration], max(use.Images, 1))
-		}
-	}
 	for _, name := range slices.Sorted(maps.Keys(units)) {
-		count := int(min(units[name], maxLoggedToolCalls))
-		if name == groqCodeSecond && count > 0 {
-			count = 1 // the unit is a second of one run
+		count := units[name]
+		if name == groqCodeSecond {
+			count = min(count, 1) // the unit is a second of one run
 		}
-		summary.Counts[name] += count
-		if detail[name] > 0 {
-			summary.CostByTool[name] = saturatingAdd(summary.CostByTool[name], detail[name])
+		entry := addUsageEntry(summary, name, estimateSource(policy.estimateOf(receipt, name)), count, detail[name])
+		if entry.Cost > 0 {
+			addUnits(&summary.CostByTool, name, entry.Cost)
 		}
-		source := estimateSource(policy.estimateOf(receipt, name))
-		summary.Entries = append(summary.Entries, model.ToolUsageEntry{Tool: name, Source: source, Count: count, Cost: detail[name]})
-		lg.Debug("applied hosted tool cost", zap.String("tool", name), zap.Int("count", count),
-			zap.Int64("quota_cost", detail[name]), zap.String("source", source))
+		lg.Debug("applied hosted tool cost", zap.String("tool", name), zap.Int("count", entry.Count),
+			zap.Int64("quota_cost", entry.Cost), zap.String("source", entry.Source))
 	}
 	return cost
+}
+
+// addUsageEntry records the calls behind one charge in a tool usage summary. Parameters:
+// tool, source, count and cost are the values of the entry. Returns: the entry.
+func addUsageEntry(summary *model.ToolUsageSummary, tool, source string, count, cost int64) model.ToolUsageEntry {
+	entry := model.ToolUsageEntry{Tool: tool, Source: source, Count: int(min(count, maxLoggedToolCalls)), Cost: cost}
+	summary.Counts[tool] += entry.Count
+	summary.Entries = append(summary.Entries, entry)
+	return entry
 }
 
 // ApplyHostedToolReceipt adds the charge of a receipt collected outside an HTTP

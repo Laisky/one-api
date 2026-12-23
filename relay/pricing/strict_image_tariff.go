@@ -5,6 +5,7 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
+	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 )
 
 // UsesStrictGPTImageTokenBilling reports whether name is a verified GPT Image
@@ -66,4 +67,27 @@ func resolveStrictGPTImageTokenTariff(name string, configs map[string]model.Mode
 		base.Image.PromptRatio = resolved.Image.PromptRatio
 	}
 	return base
+}
+
+// StrictGPTImageBucketPrices converts a strict GPT Image tariff into the prices of the
+// five token buckets. Parameters: inputTokens and outputTokens select the tier and cfg is
+// the tariff of ResolveStrictGPTImageTokenTariff. Returns: USD per million tokens.
+func StrictGPTImageBucketPrices(inputTokens, outputTokens int, cfg adaptor.ModelConfig) GPTImageTokenBucketPricing {
+	effective := ResolveEffectivePricingForUsageFromConfig(inputTokens, outputTokens, cfg)
+	imageRatio := 8.0 / 5.0
+	if cfg.Image != nil && cfg.Image.PromptRatio != 0 {
+		imageRatio = cfg.Image.PromptRatio
+	}
+	cached := effective.CachedInputRatio
+	if cached == 0 {
+		cached = effective.InputRatio
+	}
+	cached = max(cached, 0) // a negative price is free
+	return GPTImageTokenBucketPricing{
+		InputTextUSD:        effective.InputRatio / billingratio.MilliTokensUsd,
+		CachedInputTextUSD:  cached / billingratio.MilliTokensUsd,
+		InputImageUSD:       effective.InputRatio * imageRatio / billingratio.MilliTokensUsd,
+		CachedInputImageUSD: cached * imageRatio / billingratio.MilliTokensUsd,
+		OutputImageUSD:      effective.OutputRatio / billingratio.MilliTokensUsd,
+	}
 }

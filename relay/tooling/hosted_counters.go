@@ -1,7 +1,5 @@
 package tooling
 
-import "strings"
-
 const (
 	// BuiltinXSearch is xAI's search of X, charged for each post it returns.
 	BuiltinXSearch = "x_search"
@@ -57,11 +55,4 @@ func (r *HostedToolReceipt) addUncountedPosts(calls int64) {
 		r.addCall(BuiltinXSearch, SaturatingToolAllowance(xSearchDefaultPosts, calls))
 		r.estimate(BuiltinXSearch, EstimateUsesNotReported)
 	}
-}
-
-// searchesX reports whether the item can be a call of BuiltinXSearch, which xAI lists
-// as the call of a custom tool such as x_keyword_search. The caller may have a tool
-// with such a name, so the declarations decide.
-func (i hostedItem) searchesX() bool {
-	return i.Type == "custom_tool_call" && strings.HasPrefix(i.Name, "x_")
 }

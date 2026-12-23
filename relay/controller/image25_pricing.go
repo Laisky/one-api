@@ -5,7 +5,6 @@ import (
 
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
-	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -29,22 +28,5 @@ func strictGPTImageConfiguredPrices(usage *relaymodel.Usage, cfg adaptor.ModelCo
 	if usage != nil {
 		completion = usage.CompletionTokens
 	}
-	effective := pricing.ResolveEffectivePricingForUsageFromConfig(strictGPTImageInputTokens(usage), completion, cfg)
-	imageRatio := 8.0 / 5.0
-	if cfg.Image != nil && cfg.Image.PromptRatio != 0 {
-		imageRatio = cfg.Image.PromptRatio
-	}
-	cached := effective.CachedInputRatio
-	if cached == 0 {
-		cached = effective.InputRatio
-	} else if cached < 0 {
-		cached = 0
-	}
-	return gptImageTokenBucketPricing{
-		InputTextUSD:        effective.InputRatio / billingratio.MilliTokensUsd,
-		CachedInputTextUSD:  cached / billingratio.MilliTokensUsd,
-		InputImageUSD:       effective.InputRatio * imageRatio / billingratio.MilliTokensUsd,
-		CachedInputImageUSD: cached * imageRatio / billingratio.MilliTokensUsd,
-		OutputImageUSD:      effective.OutputRatio / billingratio.MilliTokensUsd,
-	}
+	return pricing.StrictGPTImageBucketPrices(strictGPTImageInputTokens(usage), completion, cfg)
 }

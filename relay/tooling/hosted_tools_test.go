@@ -135,54 +135,55 @@ func TestPriceHostedToolCalls(t *testing.T) {
 	}
 }
 
-// TestPriceHostedToolReceipt checks token-priced images and per-call container
+// TestApplyHostedToolReceipt checks token-priced images and per-call container
 // tariffs, which counts alone cannot express.
-func TestPriceHostedToolReceipt(t *testing.T) {
+func TestApplyHostedToolReceipt(t *testing.T) {
 	t.Parallel()
 	native := HostedToolPolicy{ChannelType: channeltype.OpenAI, Provider: &openai.Adaptor{}}
-	price := func(policy HostedToolPolicy, receipt HostedToolReceipt, group float64) (int64, map[string]int64) {
+	price := func(policy HostedToolPolicy, receipt HostedToolReceipt) (int64, map[string]int64) {
 		t.Helper()
-		quota, detail, err := PriceHostedToolReceipt(t.Context(), policy, "gpt-6-sol", receipt, group)
-		require.NoError(t, err)
-		return quota, detail
+		usage := &relaymodel.Usage{}
+		summary := ApplyHostedToolReceipt(t.Context(), policy, "gpt-6-sol", receipt, usage)
+		require.Equal(t, summary.TotalCost, usage.ToolsCost)
+		return usage.ToolsCost, summary.CostByTool
 	}
-	images := func(use HostedImageUse) HostedToolReceipt { return HostedToolReceipt{Images: []HostedImageUse{use}} }
+	images := func(uses ...HostedImageUse) HostedToolReceipt { return HostedToolReceipt{Images: uses} }
 
 	exact := images(HostedImageUse{Images: 1, Tokens: &HostedImageTokens{Input: 1000, InputText: 400, InputImage: 600, Cached: 300, CachedText: 100, CachedImage: 200, Output: 5000}})
 	// 300*5 + 100*1.25 + 400*8 + 200*2 + 5000*30 = 155,225 micro-USD.
-	quota, detail := price(native, exact, 1)
+	quota, detail := price(native, exact)
 	require.EqualValues(t, 77_613, quota)
 	require.Equal(t, map[string]int64{"image_generation": 77_613}, detail)
-	quota, _ = price(native, exact, 2)
-	require.EqualValues(t, 155_225, quota)
+	quota, _ = price(native, images(exact.Images[0], exact.Images[0]))
+	require.EqualValues(t, 155_225, quota, "several images are rounded once")
 
-	quota, _ = price(native, images(HostedImageUse{Images: 1, Tokens: &HostedImageTokens{Input: 1000, Output: 10}}), 1)
+	quota, _ = price(native, images(HostedImageUse{Images: 1, Tokens: &HostedImageTokens{Input: 1000, Output: 10}}))
 	require.EqualValues(t, 4_150, quota, "unclassified input is charged as image input")
-	quota, _ = price(native, images(HostedImageUse{Images: 1, Tokens: &HostedImageTokens{Input: 1000, InputText: 500, InputImage: 500, Cached: 600}}), 1)
+	quota, _ = price(native, images(HostedImageUse{Images: 1, Tokens: &HostedImageTokens{Input: 1000, InputText: 500, InputImage: 500, Cached: 600}}))
 	require.EqualValues(t, 2_013, quota, "unsplit cache reads are credited to text first: 500*1.25+400*8+100*2 micro-USD")
-	quota, _ = price(native, images(HostedImageUse{Model: "gpt-image-1", Images: 1, Tokens: &HostedImageTokens{Output: 1000}}), 1)
+	quota, _ = price(native, images(HostedImageUse{Model: "gpt-image-1", Images: 1, Tokens: &HostedImageTokens{Output: 1000}}))
 	require.EqualValues(t, 20_000, quota)
-	quota, _ = price(native, images(HostedImageUse{Model: "gpt-image-9", Images: 1, Tokens: &HostedImageTokens{Output: 1000}}), 1)
+	quota, _ = price(native, images(HostedImageUse{Model: "gpt-image-9", Images: 1, Tokens: &HostedImageTokens{Output: 1000}}))
 	require.EqualValues(t, 20_000, quota, "an unpublished image model is charged at the highest published rates")
-	low, _ := price(native, images(HostedImageUse{Images: 2, Size: "1024x1024", Quality: "low"}), 1)
-	worst, _ := price(native, images(HostedImageUse{Images: 2}), 1)
+	low, _ := price(native, images(HostedImageUse{Images: 2, Size: "1024x1024", Quality: "low"}))
+	worst, _ := price(native, images(HostedImageUse{Images: 2}))
 	require.Positive(t, low)
 	require.Less(t, low, worst)
 
 	flat := HostedToolPolicy{Provider: &openai.Adaptor{}, Channel: hostedChannel(t, channeltype.OpenAI, &model.ChannelToolingConfig{
 		Pricing: map[string]model.ToolPricingLocal{"image_generation": {QuotaPerCall: 100}}})}
-	quota, _ = price(flat, exact, 1)
+	quota, _ = price(flat, exact)
 	require.EqualValues(t, 100, quota, "an operator's per-image price replaces the token price")
 
 	override := &model.Channel{Type: channeltype.OpenAI}
 	require.NoError(t, override.SetModelPriceConfigs(map[string]model.ModelConfigLocal{"gpt-image-2.6-sunburst": {Ratio: 5, CompletionRatio: 6}}))
-	quota, _ = price(HostedToolPolicy{Provider: &openai.Adaptor{}, Channel: override}, images(HostedImageUse{Images: 1, Tokens: &HostedImageTokens{Output: 1000}}), 1)
+	quota, _ = price(HostedToolPolicy{Provider: &openai.Adaptor{}, Channel: override}, images(HostedImageUse{Images: 1, Tokens: &HostedImageTokens{Output: 1000}}))
 	require.EqualValues(t, 30_000, quota, "the operator's image-model price applies to the tool")
 
 	containers := HostedToolReceipt{Calls: map[string]int64{"code_interpreter": 4}, Sessions: map[string]int64{"code_interpreter_4g": 1}}
-	_, detail = price(native, containers, 1)
+	_, detail = price(native, containers)
 	require.Equal(t, map[string]int64{"code_interpreter_4g": 60_000}, detail)
-	_, detail = price(HostedToolPolicy{Provider: &xai.Adaptor{}}, containers, 1)
+	_, detail = price(HostedToolPolicy{Provider: &xai.Adaptor{}}, containers)
 	require.Equal(t, map[string]int64{"code_interpreter": 10_000}, detail, "a provider without a container tariff charges each call")
 }
 
