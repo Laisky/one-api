@@ -43,18 +43,16 @@ type liveAvatar struct {
 // liveSetupAvatar reads the avatar of a validated setup. Parameters: setup is the frame.
 // Returns: a disabled avatar for a session that only speaks or writes.
 func liveSetupAvatar(setup []byte) liveAvatar {
-	var frame struct {
-		Setup struct {
-			Avatar *struct {
-				Video json.Number `json:"videoBitrateBps"`
-			} `json:"avatarConfig"`
-		} `json:"setup"`
-	}
-	if json.Unmarshal(setup, &frame) != nil || frame.Setup.Avatar == nil {
+	settings, ok := readLiveSetup[struct {
+		Avatar *struct {
+			Video json.Number `json:"videoBitrateBps"`
+		} `json:"avatarConfig"`
+	}](setup)
+	if !ok || settings.Avatar == nil {
 		return liveAvatar{}
 	}
 	avatar := liveAvatar{enabled: true, bytesPerSecond: liveVideoBytesPerSecond}
-	if bits, err := frame.Setup.Avatar.Video.Int64(); err == nil && bits >= 8 {
+	if bits, err := settings.Avatar.Video.Int64(); err == nil && bits >= 8 {
 		avatar.bytesPerSecond = bits / 8
 	}
 	return avatar

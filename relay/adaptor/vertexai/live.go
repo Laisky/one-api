@@ -92,18 +92,9 @@ func vertexLiveLocation(m *meta.Meta) string {
 }
 
 // validLiveResourceSegment validates syntax, not upstream permission or regional
-// availability. Parameters: value is one resource segment. Returns: whether it
-// is nonempty and cannot escape its path position.
+// availability. Parameters: value is one segment of a Vertex resource name.
 func validLiveResourceSegment(value string) bool {
-	if len(value) == 0 || len(value) > 128 || value == "." || value == ".." {
-		return false
-	}
-	for _, c := range value {
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strings.ContainsRune("-_.:", c)) {
-			return false
-		}
-	}
-	return true
+	return gemini.ValidLivePathSegment(value, 128, "-_.:")
 }
 
 // LiveHandler authenticates using the selected Vertex channel's existing OAuth

@@ -1,7 +1,7 @@
 package gemini
 
 import (
-	"encoding/json"
+	"slices"
 	"sync"
 
 	"github.com/Laisky/errors/v2"
@@ -114,7 +114,7 @@ func newLiveSpend(gate realtime.SpendGate, setup []byte, lg glog.Logger) (*liveS
 	}
 	starts := liveSetupTurnStarts(setup)
 	return &liveSpend{lg: lg, gate: gate, allowance: liveTurnOutputAllowance(setup), carried: estimate.InputTokens(),
-		manual: !liveDetectsSpeech(setup), watching: starts.images, history: starts.history, avatar: avatar,
+		manual: !starts.speech, watching: starts.images, history: starts.history, avatar: avatar,
 		trail: liveTrail{reasons: liveReasonsAhead(setup)}}, nil
 }
 
@@ -124,17 +124,12 @@ func newLiveSpend(gate realtime.SpendGate, setup []byte, lg glog.Logger) (*liveS
 // frame cannot be read, so an unknown modality is priced as the costlier audio. An
 // avatar speaks, so VIDEO is audio too.
 func liveSetupAnswersInAudio(setup []byte) bool {
-	var frame struct {
-		Setup struct {
-			Generation struct {
-				Modalities []string `json:"responseModalities"`
-			} `json:"generationConfig"`
-		} `json:"setup"`
-	}
-	if json.Unmarshal(setup, &frame) != nil || len(frame.Setup.Generation.Modalities) != 1 {
-		return true
-	}
-	return frame.Setup.Generation.Modalities[0] != "TEXT"
+	settings, ok := readLiveSetup[struct {
+		Generation struct {
+			Modalities []string `json:"responseModalities"`
+		} `json:"generationConfig"`
+	}](setup)
+	return !ok || !slices.Equal(settings.Generation.Modalities, []string{"TEXT"})
 }
 
 // refuse records why a client operation was not forwarded. Parameters: err is
@@ -174,13 +169,9 @@ func (s *liveSpend) exposureLocked(pending realtime.Estimate, pendingWork bool) 
 func (s *liveSpend) admit(input realtime.Estimate) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.exhausted {
-		return errors.WithStack(realtime.ErrBudgetExhausted)
-	}
 	pending := s.pending.Add(input)
-	if err := s.gate.Ensure(s.exposureLocked(pending, true)); err != nil {
-		s.exhausted = true
-		return errors.Wrap(err, "fund Live client operation")
+	if err := s.fundLocked(s.exposureLocked(pending, true), "fund Live client operation"); err != nil {
+		return err
 	}
 	s.pending, s.pendingWork = pending, true
 	return nil
@@ -210,18 +201,29 @@ func (s *liveSpend) record(output realtime.Estimate, modelWork bool, receipts []
 		// prompt and output both re-enter the context of the next turn.
 		// Validated receipts guarantee Input+Output does not overflow.
 		s.carried = receipt.Tokens.Input + receipt.Tokens.Output - receipt.Tokens.OutputVideo
-		s.inflight, s.inflightContext = false, 0
-		s.inflightInput, s.inflightOutput = realtime.Estimate{}, realtime.Estimate{}
+		s.closeTurnLocked()
 		s.trail.receipted = true
 	}
+	return s.fundLocked(s.exposureLocked(s.pending, s.pendingWork), "fund Live provider work")
+}
+
+// fundLocked extends the reservation to cover work. The first refusal is final. Parameters:
+// exposure is all work without a receipt and purpose names it in the error. Returns: nil when
+// funded, or an error wrapping realtime.ErrBudgetExhausted; the caller holds s.mu.
+func (s *liveSpend) fundLocked(exposure realtime.Estimate, purpose string) error {
 	if s.exhausted {
 		return errors.WithStack(realtime.ErrBudgetExhausted)
 	}
-	if err := s.gate.Ensure(s.exposureLocked(s.pending, s.pendingWork)); err != nil {
-		s.exhausted = true
-		return errors.Wrap(err, "fund Live provider work")
-	}
-	return nil
+	err := s.gate.Ensure(exposure)
+	s.exhausted = err != nil
+	return errors.Wrap(err, purpose)
+}
+
+// closeTurnLocked forgets the in-flight turn, which was charged or moved to unreceipted. It
+// takes no parameters; the caller holds s.mu.
+func (s *liveSpend) closeTurnLocked() {
+	s.inflight, s.inflightContext = false, 0
+	s.inflightInput, s.inflightOutput = realtime.Estimate{}, realtime.Estimate{}
 }
 
 // rolloverUnreceiptedTurn keeps the evidence of a turn the provider ended
@@ -238,8 +240,7 @@ func (s *liveSpend) rolloverUnreceiptedTurn() {
 	turn := s.inflightEvidenceLocked()
 	s.unreceipted = s.unreceipted.Add(turn)
 	s.carried = liveContextTokens(turn)
-	s.inflight, s.inflightContext = false, 0
-	s.inflightInput, s.inflightOutput = realtime.Estimate{}, realtime.Estimate{}
+	s.closeTurnLocked()
 }
 
 // inflightEvidenceLocked returns the work the in-flight turn demonstrably
@@ -260,7 +261,7 @@ func (s *liveSpend) finish() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.speech != nil {
-		s.finishSpeech()
+		s.settleLocked(s.speech.open(false), s.speech.open(true))
 		return
 	}
 	evidence := s.pending.Add(s.unreceipted).Add(realtime.Estimate{Tools: s.lostTools})
@@ -273,8 +274,15 @@ func (s *liveSpend) finish() {
 	case s.trail.only || s.cause == liveTurnPossible && !s.inflight:
 		evidence = evidence.Add(s.trailingTurnLocked())
 	}
+	s.settleLocked(evidence, evidence)
+}
+
+// settleLocked ends the reservation. Parameters: trailing is the work without a receipt of a
+// session that left only audio open, and evidence that of any other. Returns: none; the
+// caller holds s.mu.
+func (s *liveSpend) settleLocked(trailing, evidence realtime.Estimate) {
 	if gate, ok := s.gate.(realtime.TrailingAudioGate); ok && s.trail.only {
-		gate.FinishTrailingAudio(evidence)
+		gate.FinishTrailingAudio(trailing)
 		return
 	}
 	s.gate.Finish(evidence)

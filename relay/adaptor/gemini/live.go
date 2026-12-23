@@ -32,8 +32,7 @@ type livePumpOptions struct {
 	// shuts down; nil never stops the session.
 	link     providerlink.Timings
 	stopping <-chan struct{}
-	// session holds what both directions need besides the budget; nil allows neither
-	// provider-run tools nor resumption handles.
+	// session holds what both directions need besides the budget.
 	session *liveSession
 }
 
@@ -77,12 +76,18 @@ func LiveHandler(c *gin.Context, m *meta.Meta) (*model.ErrorWithStatusCode, *mod
 		return openai.ErrorWrapper(err, "gemini_live_configuration", http.StatusBadRequest), nil
 	}
 	if m.APIKey == "" {
-		return openai.ErrorWrapper(errors.Wrap(ErrLiveProtocol, "missing channel API key"), "gemini_live_configuration", http.StatusBadRequest), nil
+		return liveConfigurationError("missing channel API key", http.StatusBadRequest), nil
 	}
 	return LiveHandlerWithTransport(c, m, LiveTransport{
 		Endpoint: endpoint, Headers: http.Header{"X-Goog-Api-Key": []string{m.APIKey}},
 		ModelResource: "models/" + m.ActualModelName,
 	})
+}
+
+// liveConfigurationError reports a session that the gateway cannot start. Parameters: problem
+// names the cause without any configured value and status is the answer. Returns: the error.
+func liveConfigurationError(problem string, status int) *model.ErrorWithStatusCode {
+	return openai.ErrorWrapper(errors.Wrap(ErrLiveProtocol, problem), "gemini_live_configuration", status)
 }
 
 // LiveHandlerWithTransport shares protocol validation and receipt accounting
@@ -92,7 +97,7 @@ func LiveHandler(c *gin.Context, m *meta.Meta) (*model.ErrorWithStatusCode, *mod
 func LiveHandlerWithTransport(c *gin.Context, m *meta.Meta, transport LiveTransport) (*model.ErrorWithStatusCode, *model.Usage) {
 	lg := gmw.GetLogger(c)
 	if m == nil || transport.Endpoint == "" || transport.ModelResource == "" {
-		return openai.ErrorWrapper(errors.Wrap(ErrLiveProtocol, "missing Live transport configuration"), "gemini_live_configuration", http.StatusBadRequest), nil
+		return liveConfigurationError("missing Live transport configuration", http.StatusBadRequest), nil
 	}
 	if !websocket.IsWebSocketUpgrade(c.Request) {
 		return openai.ErrorWrapper(errors.Wrap(ErrLiveProtocol, "WebSocket upgrade required"), "gemini_live_upgrade", http.StatusBadRequest), nil
@@ -100,35 +105,21 @@ func LiveHandlerWithTransport(c *gin.Context, m *meta.Meta, transport LiveTransp
 	// Fail closed: without a prepaid budget no billable frame may be forwarded.
 	gate := liveSpendGateFrom(c)
 	if gate == nil {
-		return openai.ErrorWrapper(errors.Wrap(ErrLiveProtocol, "missing Live session budget"), "gemini_live_configuration", http.StatusInternalServerError), nil
+		return liveConfigurationError("missing Live session budget", http.StatusInternalServerError), nil
 	}
-	// The endpoint is administrator-owned (ResolveLiveEndpoint already refused
-	// userinfo, query and fragment); the shared dial-site policy re-checks the
-	// final string before any credential is sent to it.
 	endpoint, err := openai.ValidateProviderWebSocketURL(transport.Endpoint)
 	if err != nil {
-		// The policy error is handled here by reporting the same fixed,
-		// URL-free configuration error as ResolveLiveEndpoint.
-		return openai.ErrorWrapper(errors.Wrap(ErrLiveProtocol, "invalid Gemini Live endpoint"), "gemini_live_configuration", http.StatusBadRequest), nil
+		return liveConfigurationError("invalid Gemini Live endpoint", http.StatusBadRequest), nil
 	}
 	// Never copy caller headers, authentication subprotocols, or query values.
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: http.ProxyFromEnvironment}
-	upstream, response, err := dialer.DialContext(c.Request.Context(), endpoint, transport.Headers.Clone())
+	upstream, response, err := openai.ProviderWebSocketDialer.DialContext(c.Request.Context(), endpoint, transport.Headers.Clone())
 	if err != nil {
-		// Releases the handshake response (a close failure is DEBUG-logged, never
-		// ignored) and reports the provider's 400..599 status, or 502 otherwise.
-		status, providerStatus := openai.WebSocketHandshakeFailureStatus(lg, response)
-		// Preserve the upstream status, including actual IAM/availability denials,
-		// without leaking credential-bearing URLs or untrusted response bodies.
-		connectErr := errors.Wrapf(ErrLiveProtocol, "Google Live upstream handshake failed (HTTP %d)", status)
-		if providerStatus {
-			// The provider answered the handshake with this status: attribute it
-			// to the channel so 429/5xx drive the adaptive ability cooldown.
-			return openai.UpstreamErrorWrapper(connectErr, "gemini_live_connect", status), nil
-		}
-		// No provider status (dial/transport failure or a non-error answer):
-		// the 502 is one-api's own.
-		return openai.ErrorWrapper(connectErr, "gemini_live_connect", status), nil
+		// The status is the provider's or the gateway's own 502. The dial error itself can
+		// name a URL or an answer that callers must not see.
+		status, fromProvider := openai.WebSocketHandshakeFailureStatus(lg, response)
+		failure := openai.ErrorWrapper(errors.Wrapf(ErrLiveProtocol, "Google Live upstream handshake failed (HTTP %d)", status), "gemini_live_connect", status)
+		failure.FromUpstream = fromProvider
+		return failure, nil
 	}
 	defer upstream.Close()
 	m.UpstreamRequestURL = endpoint
@@ -198,11 +189,7 @@ func acceptLiveClient(c *gin.Context) (*websocket.Conn, []byte, bool, error) {
 	}
 	client.SetReadLimit(liveMessageLimit)
 	_ = client.SetReadDeadline(time.Now().Add(10 * time.Second))
-	kind, data, err := client.ReadMessage()
-	if err == nil && kind != websocket.TextMessage && kind != websocket.BinaryMessage {
-		liveClose(client, websocket.ClosePolicyViolation, "gemini_live_setup_required")
-		err = errors.WithStack(ErrLiveProtocol)
-	}
+	_, data, err := client.ReadMessage()
 	if err != nil {
 		_ = client.Close()
 		return nil, nil, false, errors.Wrap(err, "read the Live setup")

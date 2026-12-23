@@ -101,6 +101,16 @@ func encodeLiveSetup(setup map[string]json.RawMessage) ([]byte, error) {
 	return result, errors.Wrap(err, "encode Live setup")
 }
 
+// readLiveSetup decodes some settings of a validated setup frame. Parameters: setup is the
+// frame. Returns: the settings, and false when one of them cannot be read.
+func readLiveSetup[T any](setup []byte) (T, bool) {
+	var frame struct {
+		Setup T `json:"setup"`
+	}
+	err := json.Unmarshal(setup, &frame)
+	return frame.Setup, err == nil
+}
+
 // pinLiveModel replaces the model of a setup with the channel's resource. Parameters:
 // setup holds the fields and rules the channel's model. Returns: a refusal when the
 // caller named another model.

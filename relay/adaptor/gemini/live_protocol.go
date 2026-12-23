@@ -28,15 +28,22 @@ func IsLiveChannel(channel int) bool {
 // stage or upstream entitlement. Parameters: name is the mapped ID. Returns: an
 // error only for an empty, oversized, or path-escaping ID. The catalog is not an allowlist.
 func ValidateLiveModelName(name string) error {
-	if len(name) == 0 || len(name) > 200 || name == "." || name == ".." {
+	if !ValidLivePathSegment(name, 200, "-_.@") {
 		return errors.Wrap(ErrLiveProtocol, "invalid Live model ID")
 	}
-	for _, c := range name {
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strings.ContainsRune("-_.@", c)) {
-			return errors.Wrap(ErrLiveProtocol, "invalid Live model ID")
-		}
-	}
 	return nil
+}
+
+// ValidLivePathSegment reports whether a configured value can stand in a provider URL
+// without leaving its position in the path. Parameters: value is the value, limit its
+// longest length and marks the characters that it can have besides ASCII letters and digits.
+func ValidLivePathSegment(value string, limit int, marks string) bool {
+	if value == "" || len(value) > limit || value == "." || value == ".." {
+		return false
+	}
+	return !strings.ContainsFunc(value, func(c rune) bool {
+		return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strings.ContainsRune(marks, c))
+	})
 }
 
 // LiveRequestURL constructs the Developer API endpoint. Parameters: m contains

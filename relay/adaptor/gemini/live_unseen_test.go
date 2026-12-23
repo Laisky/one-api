@@ -134,9 +134,9 @@ func TestLiveSpendSpeechDuringATurn(t *testing.T) {
 // TestLiveDetectsSpeech checks who ends the user's turns.
 func TestLiveDetectsSpeech(t *testing.T) {
 	t.Parallel()
-	require.True(t, liveDetectsSpeech([]byte(`{"setup":{}}`)))
-	require.True(t, liveDetectsSpeech([]byte(`{`)))
-	require.False(t, liveDetectsSpeech([]byte(`{"setup":{"realtimeInputConfig":{"automaticActivityDetection":{"disabled":true}}}}`)))
+	require.True(t, liveSetupTurnStarts([]byte(`{"setup":{}}`)).speech)
+	require.True(t, liveSetupTurnStarts([]byte(`{`)).speech)
+	require.False(t, liveSetupTurnStarts([]byte(`{"setup":{"realtimeInputConfig":{"automaticActivityDetection":{"disabled":true}}}}`)).speech)
 }
 
 // TestLiveLifetimeEndIsProved checks a session that reaches its time limit while the
@@ -170,7 +170,7 @@ func TestLiveLifetimeEndIsProved(t *testing.T) {
 		}
 	}()
 	usage := runLivePump(proxyClient, proxyUpstream, livePumpOptions{writeTimeout: time.Second, drainTimeout: 200 * time.Millisecond,
-		lifetime: 200 * time.Millisecond}, spend, nil)
+		lifetime: 200 * time.Millisecond, session: &liveSession{gate: gate, plan: realtime.NewGeminiToolPlan(false)}}, spend, nil)
 	require.True(t, usage.Realtime.HasUsageGap(), "the audio itself has no receipt")
 	require.False(t, spend.unseen)
 	_, _, err := client.ReadMessage()

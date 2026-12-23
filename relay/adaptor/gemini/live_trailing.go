@@ -37,20 +37,18 @@ type liveTrail struct {
 // for Extended Thinking, for thinking settings other than the minimal level and for a frame
 // that cannot be read.
 func liveReasonsAhead(setup []byte) bool {
-	var frame struct {
-		Setup struct {
-			Model      string `json:"model"`
-			Generation struct {
-				Thinking *struct {
-					Level string `json:"thinkingLevel"`
-				} `json:"thinkingConfig"`
-			} `json:"generationConfig"`
-		} `json:"setup"`
-	}
-	if json.Unmarshal(setup, &frame) != nil || strings.Contains(frame.Setup.Model, "extended-thinking") {
+	settings, ok := readLiveSetup[struct {
+		Model      string `json:"model"`
+		Generation struct {
+			Thinking *struct {
+				Level string `json:"thinkingLevel"`
+			} `json:"thinkingConfig"`
+		} `json:"generationConfig"`
+	}](setup)
+	if !ok || strings.Contains(settings.Model, "extended-thinking") {
 		return true
 	}
-	thinking := frame.Setup.Generation.Thinking
+	thinking := settings.Generation.Thinking
 	return thinking != nil && !strings.EqualFold(thinking.Level, "MINIMAL")
 }
 

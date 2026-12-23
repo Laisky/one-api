@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Laisky/errors/v2"
-
 	"github.com/Laisky/one-api/relay/realtime"
 )
 
@@ -38,14 +36,12 @@ func (s *liveSpend) transcribe(setup []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.speech = &liveSpeech{}
-	var frame struct {
-		Setup map[string]json.RawMessage `json:"setup"`
-	}
-	if json.Unmarshal(setup, &frame) != nil {
+	settings, ok := readLiveSetup[map[string]json.RawMessage](setup)
+	if !ok {
 		s.speech.setup = s.carried
 		return
 	}
-	for name, value := range frame.Setup {
+	for name, value := range settings {
 		// The settings that every session has are no instructions: receipts of sessions with
 		// nothing else count audio only.
 		if name != "model" && name != "generationConfig" && name != "sessionResumption" && string(value) != "{}" {
@@ -59,9 +55,6 @@ func (s *liveSpend) transcribe(setup []byte) {
 func (s *liveSpend) admitSpeech(data []byte, input realtime.Estimate) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.exhausted {
-		return errors.WithStack(realtime.ErrBudgetExhausted)
-	}
 	next := *s.speech
 	if tokens, ok := liveAudioTokens(data); ok {
 		next.sent += tokens
@@ -69,9 +62,8 @@ func (s *liveSpend) admitSpeech(data []byte, input realtime.Estimate) error {
 		next.sent += float64(input.Audio)
 	}
 	next.text += input.InputTokens() - input.Audio
-	if err := s.gate.Ensure(next.open(true)); err != nil {
-		s.exhausted = true
-		return errors.Wrap(err, "fund Live audio")
+	if err := s.fundLocked(next.open(true), "fund Live audio"); err != nil {
+		return err
 	}
 	*s.speech = next
 	return nil
@@ -89,14 +81,7 @@ func (s *liveSpend) recordSpeech(written int64, receipts []realtime.Record) erro
 		s.speech.counted += receipt.Tokens.Audio
 		s.speech.written, s.speech.text, s.speech.heard = 0, 0, false
 	}
-	if s.exhausted {
-		return errors.WithStack(realtime.ErrBudgetExhausted)
-	}
-	if err := s.gate.Ensure(s.speech.open(true)); err != nil {
-		s.exhausted = true
-		return errors.Wrap(err, "fund Live transcription")
-	}
-	return nil
+	return s.fundLocked(s.speech.open(true), "fund Live transcription")
 }
 
 // untranscribed decides how a session that only transcribes is settled when its receipts have
@@ -109,16 +94,6 @@ func (s *liveSpend) untranscribed(end liveSessionEnd) bool {
 	s.speech.heard = s.speech.heard || !end.orderly && !end.proved
 	s.trail.only = !s.speech.open(false).IsZero()
 	return s.trail.only
-}
-
-// finishSpeech is finish for a session that only transcribes. The caller holds s.mu.
-// Parameters: none. Returns: none.
-func (s *liveSpend) finishSpeech() {
-	if gate, ok := s.gate.(realtime.TrailingAudioGate); ok && s.trail.only {
-		gate.FinishTrailingAudio(s.speech.open(false))
-		return
-	}
-	s.gate.Finish(s.speech.open(true))
 }
 
 // open bounds the work that no receipt counts. Parameters: worst assumes speech in all of the

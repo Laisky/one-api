@@ -156,11 +156,8 @@ func admitLiveTools(gate realtime.SpendGate, plan *realtime.GeminiToolPlan, tool
 // consumed by the turn that requested it: the default differs by model
 // (Gemini 3.8 Live defaults to NON_BLOCKING, the API reference to BLOCKING).
 func liveBlockingFunctions(setup []byte) map[string]bool {
-	var root, frame map[string]json.RawMessage
-	if json.Unmarshal(setup, &root) != nil || json.Unmarshal(root["setup"], &frame) != nil {
-		return map[string]bool{}
-	}
-	return liveBlockingTools(frame["tools"])
+	settings, _ := readLiveSetup[map[string]json.RawMessage](setup)
+	return liveBlockingTools(settings["tools"])
 }
 
 // liveBlockingTools is liveBlockingFunctions for a list of tools. Parameters: raw is the

@@ -42,31 +42,24 @@ type liveTurnStarts struct {
 // setup frame. Returns: speech unless automatic activity detection is switched off,
 // because it is on by default.
 func liveSetupTurnStarts(setup []byte) liveTurnStarts {
-	var frame struct {
-		Setup struct {
-			Proactivity struct {
-				Video bool `json:"proactiveVideo"`
-			} `json:"proactivity"`
-			History struct {
-				Initial bool `json:"initialHistoryInClientContent"`
-			} `json:"historyConfig"`
-			Input struct {
-				Detection struct {
-					Disabled bool `json:"disabled"`
-				} `json:"automaticActivityDetection"`
-			} `json:"realtimeInputConfig"`
-		} `json:"setup"`
-	}
-	if json.Unmarshal(setup, &frame) != nil {
+	settings, ok := readLiveSetup[struct {
+		Proactivity struct {
+			Video bool `json:"proactiveVideo"`
+		} `json:"proactivity"`
+		History struct {
+			Initial bool `json:"initialHistoryInClientContent"`
+		} `json:"historyConfig"`
+		Input struct {
+			Detection struct {
+				Disabled bool `json:"disabled"`
+			} `json:"automaticActivityDetection"`
+		} `json:"realtimeInputConfig"`
+	}](setup)
+	if !ok {
 		return liveTurnStarts{speech: true, images: true}
 	}
-	return liveTurnStarts{speech: !frame.Setup.Input.Detection.Disabled, images: frame.Setup.Proactivity.Video, history: frame.Setup.History.Initial}
+	return liveTurnStarts{speech: !settings.Input.Detection.Disabled, images: settings.Proactivity.Video, history: settings.History.Initial}
 }
-
-// liveDetectsSpeech reports whether the provider ends the user's turns itself.
-// Parameters: setup is the validated setup frame. Returns: false only when automatic
-// activity detection is switched off.
-func liveDetectsSpeech(setup []byte) bool { return liveSetupTurnStarts(setup).speech }
 
 // asked records whether a client operation can make the provider start a turn. It is
 // called before the operation is written. Parameters: data is a validated client frame.

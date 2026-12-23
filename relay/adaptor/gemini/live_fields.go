@@ -127,13 +127,13 @@ var (
 		"googleMaps", "codeExecution", "urlContext", "retrieval").
 		refusing(liveUnmeteredTool, "computerUse", "fileSearch", "mcpServers", "exaAiSearch", "parallelAiSearch")
 
-	liveClientMessage = (&liveMessage{fields: map[string]*liveMessage{}}).
+	liveClientMessage = liveOpen().
 				with("clientContent", liveOpen("turns", "turnComplete")).
 				with("realtimeInput", liveOpen("audio", "video", "text", "mediaChunks", "audioStreamEnd", "activityStart",
 			"activityEnd", "mediaResolution")).
-		with("toolResponse", (&liveMessage{fields: map[string]*liveMessage{}}).
+		with("toolResponse", liveOpen().
 			with("functionResponses", liveOpen("id", "name", "response", "parts", "willContinue", "scheduling").list())).
-		with("contextUpdate", (&liveMessage{fields: map[string]*liveMessage{}}).
+		with("contextUpdate", liveOpen().
 			with("systemInstruction", liveContentMessage).
 			with("tools", liveOpen("tools"))).
 		refusing("can be sent only once, as the first frame", "setup")
