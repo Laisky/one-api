@@ -148,18 +148,12 @@ func selectResponseWebSocketChannelWithoutModel(c *gin.Context, userGroup string
 	return candidates[0], nil
 }
 
-// channelSupportsEndpoint checks if a channel supports the given relay mode (endpoint).
-// It first checks the channel's custom supported_endpoints configuration,
-// then falls back to the default endpoints for the channel type.
-func channelSupportsEndpoint(channel *model.Channel, relayMode int) bool {
-	return channelSupportsEndpointWithContext(nil, channel, relayMode)
-}
-
-// channelSupportsEndpointWithContext checks an endpoint using request-aware
-// channel configuration logging. Parameters: c carries the request logger and
-// the requested model, channel is the candidate, and relayMode identifies the
-// endpoint. Returns: true when the channel supports the endpoint. First
-// selection uses ctxkey.RequestModel, which no adaptor has rewritten yet.
+// channelSupportsEndpointWithContext checks an endpoint against the channel's
+// supported_endpoints, or the defaults of its type. Parameters: c carries the
+// request logger and the requested model and may be nil, channel is the
+// candidate, and relayMode identifies the endpoint. Returns: true when the
+// channel supports the endpoint. First selection uses ctxkey.RequestModel,
+// which no adaptor has rewritten yet.
 func channelSupportsEndpointWithContext(c *gin.Context, channel *model.Channel, relayMode int) bool {
 	requestModel := ""
 	if c != nil {

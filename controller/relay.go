@@ -84,11 +84,7 @@ func relayHelper(c *gin.Context, relayMode int) *model.ErrorWithStatusCode {
 	case relaymode.ImagesGenerations,
 		relaymode.ImagesEdits:
 		err = rcontroller.RelayImageHelper(c, relayMode)
-	case relaymode.AudioSpeech:
-		fallthrough
-	case relaymode.AudioTranslation:
-		fallthrough
-	case relaymode.AudioTranscription:
+	case relaymode.AudioSpeech, relaymode.AudioTranslation, relaymode.AudioTranscription:
 		err = rcontroller.RelayAudioHelper(c, relayMode)
 	case relaymode.Proxy:
 		err = rcontroller.RelayProxyHelper(c, relayMode)
@@ -137,7 +133,6 @@ func Relay(c *gin.Context) {
 	lg := gmw.GetLogger(c)
 	relayMode := relaymode.GetByPath(c.Request.URL.Path)
 	channelId := c.GetInt(ctxkey.ChannelId)
-	userId := c.GetInt(ctxkey.Id)
 	shouldDebugLog := relayMode == relaymode.ChatCompletions || relayMode == relaymode.ResponseAPI || relayMode == relaymode.ClaudeMessages
 	if shouldDebugLog {
 		rcontroller.EnsureDebugResponseWriter(c)
@@ -197,28 +192,26 @@ func Relay(c *gin.Context) {
 		}
 		return
 	}
-	lastFailedChannelId := channelId
-	channelName := c.GetString(ctxkey.ChannelName)
-	tokenId := c.GetInt(ctxkey.TokenId)
-	actualModel := relayMeta.ActualModelName
-	requestURL := c.Request.URL.String()
-	// Ensure channel error processing is completed during graceful drain
-	goProcessChannelRelayError(ctx, bizErr, processChannelRelayErrorParams{
+	// failed describes the last failed attempt for the logs and the channel's health.
+	failed := processChannelRelayErrorParams{
 		StartedAt:     attemptStarted,
 		CompletedAt:   attemptCompleted,
 		ReadOnly:      isReadOnlyRelayRequest(c),
 		Revision:      attemptRevision,
 		Attempt:       observation.attempts,
 		RequestID:     requestId,
-		UserId:        userId,
-		TokenId:       tokenId,
+		UserId:        c.GetInt(ctxkey.Id),
+		TokenId:       c.GetInt(ctxkey.TokenId),
 		ChannelId:     channelId,
-		ChannelName:   channelName,
+		ChannelName:   c.GetString(ctxkey.ChannelName),
 		Group:         group,
 		OriginalModel: originalModel,
-		ActualModel:   actualModel,
-		RequestURL:    requestURL,
-	})
+		ActualModel:   relayMeta.ActualModelName,
+		RequestURL:    c.Request.URL.String(),
+		Err:           *bizErr,
+	}
+	// Ensure channel error processing is completed during graceful drain
+	goProcessChannelRelayError(ctx, bizErr, failed)
 
 	// Record failed relay request metrics
 	PrometheusMonitor.RecordRelayRequest(c, relayMeta, startTime, false, 0, 0, 0)
@@ -249,19 +242,6 @@ func Relay(c *gin.Context) {
 			} else if len(errorMessagePreview) > 240 {
 				errorMessagePreview = errorMessagePreview[:240] + "..."
 			}
-			relayLogParams := processChannelRelayErrorParams{
-				Attempt:       observation.attempts,
-				RequestID:     requestId,
-				RequestURL:    requestURL,
-				UserId:        userId,
-				TokenId:       tokenId,
-				ChannelId:     channelId,
-				ChannelName:   channelName,
-				Group:         group,
-				OriginalModel: originalModel,
-				ActualModel:   actualModel,
-				Err:           *bizErr,
-			}
 			isUserSideRetrySkip := isClientContextCancel(bizErr.StatusCode, bizErr.RawError) ||
 				errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
 				isUserOriginatedRelayError(bizErr)
@@ -274,7 +254,7 @@ func Relay(c *gin.Context) {
 			// one-api's own errors/v2 stack to a WARN line that reports a routing
 			// decision, not a fault.
 			lg.Warn("relay retry skipped after failure",
-				appendRelayFailureFields(relayLogParams,
+				appendRelayFailureFields(failed,
 					stacklessErrorField(err),
 					zap.Bool("user_originated", isUserSideRetrySkip),
 					zap.String("retry_skip_reason", err.Error()),
@@ -298,8 +278,7 @@ func Relay(c *gin.Context) {
 	}
 
 	// Track failed channels to avoid retrying them, especially for 429 errors
-	failedChannels := make(map[int]bool)
-	failedChannels[lastFailedChannelId] = true
+	failedChannels := map[int]bool{channelId: true}
 
 	// For 413 errors, increase retry attempts to exhaust all available channels
 	// to avoid returning 413 to users when other channels might be available
@@ -313,7 +292,6 @@ func Relay(c *gin.Context) {
 
 	// Debug logging to track channel exclusions (only when debug is enabled)
 	if config.DebugEnabled {
-		// lastFailedChannelId is the request's own channel here, already bound onto lg.
 		if retryTimes > 0 {
 			lg.Info("Debug: Starting retry logic - Initial failed channel",
 				zap.Int("error_code", bizErr.StatusCode),
@@ -328,8 +306,8 @@ func Relay(c *gin.Context) {
 	// The selection policy starts from the initial failure: an upstream 413 seeks
 	// channels with a larger max_tokens, everything else (including 429 and a
 	// local one-api 413) walks the untried channels strictly by descending
-	// priority. See selectRetryChannel for why the 429 case must NOT ask the
-	// selector to skip a tier.
+	// priority. See selectCapacityRetryChannel for why the 429 case must NOT
+	// ask the selector to skip a tier.
 	selectionPolicy := retrySelectionPolicyFor(bizErr.StatusCode)
 	// capacityFloor is the largest declared max_tokens of a channel whose upstream
 	// answered 413 for this request. Only an upstream 413 is capacity evidence: a
@@ -364,20 +342,7 @@ func Relay(c *gin.Context) {
 
 		channel, err = selectCapacityRetryChannel(gmw.Ctx(c), group, originalModel, failedChannels, selectionPolicy, capacityFloor)
 		if err != nil {
-			relayLogParams := processChannelRelayErrorParams{
-				Attempt:       observation.attempts,
-				RequestID:     requestId,
-				RequestURL:    requestURL,
-				UserId:        userId,
-				TokenId:       tokenId,
-				ChannelId:     channelId,
-				ChannelName:   channelName,
-				Group:         group,
-				OriginalModel: originalModel,
-				ActualModel:   actualModel,
-				Err:           *bizErr,
-			}
-			selectionFields := appendRelayFailureFields(relayLogParams,
+			selectionFields := appendRelayFailureFields(failed,
 				dbmodel.ChannelRefsField("excluded_channels", getChannelIds(failedChannels)),
 				zap.Int("retry_attempt", retryTimes-i+1),
 				zap.Int("remaining_attempts", i-1),
@@ -455,9 +420,8 @@ func Relay(c *gin.Context) {
 		// Record failed retry
 		PrometheusMonitor.RecordRelayRequest(c, retryMeta, retryStartTime, false, 0, 0, 0)
 
-		channelId = c.GetInt(ctxkey.ChannelId)
-		failedChannels[channelId] = true // Track this failed channel
-		lastFailedChannelId = channelId
+		failed.ChannelId = c.GetInt(ctxkey.ChannelId)
+		failedChannels[failed.ChannelId] = true
 		if isCapacityRejection(bizErr) {
 			// Capacity evidence restricts the rest of the walk, whatever the
 			// initial failure was.
@@ -470,28 +434,13 @@ func Relay(c *gin.Context) {
 			lg.Info("Debug: Added channel to failed channels list",
 				dbmodel.ChannelRefsField("total_failed_channels", getChannelIds(failedChannels)))
 		}
-		channelName = c.GetString(ctxkey.ChannelName)
-		// group and originalModel stay the routing snapshot taken before the first
+		// Group and OriginalModel stay the routing snapshot taken before the first
 		// attempt; an adaptor may have rewritten ctxkey.RequestModel meanwhile.
-		// Get updated actual model from retry meta
-		retryActualModel := retryMeta.ActualModelName
-		actualModel = retryActualModel
-		goProcessChannelRelayError(ctx, bizErr, processChannelRelayErrorParams{
-			StartedAt:     attemptStarted,
-			CompletedAt:   attemptCompleted,
-			ReadOnly:      isReadOnlyRelayRequest(c),
-			Revision:      attemptRevision,
-			Attempt:       observation.attempts,
-			RequestID:     requestId,
-			UserId:        userId,
-			TokenId:       tokenId,
-			ChannelId:     channelId,
-			ChannelName:   channelName,
-			Group:         group,
-			OriginalModel: originalModel,
-			ActualModel:   retryActualModel,
-			RequestURL:    requestURL,
-		})
+		failed.StartedAt, failed.CompletedAt = attemptStarted, attemptCompleted
+		failed.Revision, failed.Attempt = attemptRevision, observation.attempts
+		failed.ChannelName, failed.ActualModel = c.GetString(ctxkey.ChannelName), retryMeta.ActualModelName
+		failed.Err = *bizErr
+		goProcessChannelRelayError(ctx, bizErr, failed)
 		if isLocalDispatchRefusal(bizErr.RawError) {
 			// Exclusions make this finite. Local incompatibility or a missing
 			// channel tariff consumes neither a provider call nor its retry slot,
@@ -593,26 +542,6 @@ func retrySelectionPolicyFor(statusCode int) retrySelectionPolicy {
 		return retrySelectLargerMaxTokens
 	}
 	return retrySelectStrictPriority
-}
-
-// selectRetryChannel picks the channel for the next retry attempt from the
-// channels serving (group, originalModel) that are not in failedChannels.
-//
-// The selector is always asked for the HIGHEST priority tier among the
-// remaining candidates (ignoreFirstPriority=false). Both routing paths recompute
-// the tier boundary AFTER exclusions, so the "highest remaining tier" is precisely
-// the next tier the operator wants tried. Asking to skip that tier (ignoreFirstPriority=true,
-// as the 429 path used to) double-skips: with A(10) rate limited and excluded, the highest
-// remaining tier is B(5), which was then skipped in favour of C(0), producing A → C → B.
-//
-// It applies no capacity requirement; the retry loop passes its upstream-413
-// evidence through selectCapacityRetryChannel, which this delegates to.
-//
-// Returns the selected channel, or a wrapped error whose text still carries the
-// selector's "no channels available" / "after exclusions" message so
-// isExpectedChannelSelectionExhaustedError can classify exhaustion.
-func selectRetryChannel(ctx context.Context, group string, originalModel string, failedChannels map[int]bool, policy retrySelectionPolicy) (*dbmodel.Channel, error) {
-	return selectCapacityRetryChannel(ctx, group, originalModel, failedChannels, policy, dbmodel.NoCapacityFloor)
 }
 
 // RelayNotImplemented writes the unsupported-endpoint response to the request context.

@@ -345,10 +345,10 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 		}
 
 		// OpenAI should support chat completions by default
-		require.True(t, channelSupportsEndpoint(channel, 1), "OpenAI should support chat completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "OpenAI should support chat completions")
 
 		// OpenAI should support embeddings by default
-		require.True(t, channelSupportsEndpoint(channel, 3), "OpenAI should support embeddings")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 3), "OpenAI should support embeddings")
 	})
 
 	t.Run("default_endpoints_cohere", func(t *testing.T) {
@@ -360,10 +360,10 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 		}
 
 		// Cohere should support chat completions
-		require.True(t, channelSupportsEndpoint(channel, 1), "Cohere should support chat completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "Cohere should support chat completions")
 
 		// Cohere should support rerank
-		require.True(t, channelSupportsEndpoint(channel, 14), "Cohere should support rerank")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 14), "Cohere should support rerank")
 	})
 
 	t.Run("custom_endpoints", func(t *testing.T) {
@@ -376,11 +376,11 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 		}
 
 		// Should support configured endpoints
-		require.True(t, channelSupportsEndpoint(channel, 1), "should support chat completions")
-		require.True(t, channelSupportsEndpoint(channel, 3), "should support embeddings")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "should support chat completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 3), "should support embeddings")
 
 		// Should NOT support endpoints not in custom list
-		require.False(t, channelSupportsEndpoint(channel, 14), "should not support rerank")
+		require.False(t, channelSupportsEndpointWithContext(nil, channel, 14), "should not support rerank")
 	})
 
 	t.Run("unknown_relay_mode", func(t *testing.T) {
@@ -392,7 +392,7 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 		}
 
 		// Unknown relay mode should be allowed (backward compatibility)
-		require.True(t, channelSupportsEndpoint(channel, 0), "unknown relay mode should be allowed")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 0), "unknown relay mode should be allowed")
 	})
 
 	t.Run("default_endpoints_zhipu_supports_ocr", func(t *testing.T) {
@@ -404,10 +404,10 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 		}
 
 		// Zhipu should support OCR by default
-		require.True(t, channelSupportsEndpoint(channel, int(channeltype.EndpointOCR)), "Zhipu should support OCR by default")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, int(channeltype.EndpointOCR)), "Zhipu should support OCR by default")
 
 		// Zhipu should also support chat completions
-		require.True(t, channelSupportsEndpoint(channel, 1), "Zhipu should support chat completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "Zhipu should support chat completions")
 	})
 
 	t.Run("openai_does_not_support_ocr_by_default", func(t *testing.T) {
@@ -418,7 +418,7 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 			Config: "",
 		}
 
-		require.False(t, channelSupportsEndpoint(channel, int(channeltype.EndpointOCR)), "OpenAI should NOT support OCR by default")
+		require.False(t, channelSupportsEndpointWithContext(nil, channel, int(channeltype.EndpointOCR)), "OpenAI should NOT support OCR by default")
 	})
 
 	t.Run("custom_endpoints_with_ocr", func(t *testing.T) {
@@ -429,9 +429,9 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 			Config: `{"supported_endpoints": ["chat_completions", "ocr"]}`,
 		}
 
-		require.True(t, channelSupportsEndpoint(channel, int(channeltype.EndpointOCR)), "custom config with ocr should support OCR")
-		require.True(t, channelSupportsEndpoint(channel, 1), "custom config should support chat_completions")
-		require.False(t, channelSupportsEndpoint(channel, 3), "custom config should NOT support embeddings")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, int(channeltype.EndpointOCR)), "custom config with ocr should support OCR")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "custom config should support chat_completions")
+		require.False(t, channelSupportsEndpointWithContext(nil, channel, 3), "custom config should NOT support embeddings")
 	})
 
 	t.Run("custom_endpoints_without_ocr", func(t *testing.T) {
@@ -442,7 +442,7 @@ func TestChannelSupportsEndpoint(t *testing.T) {
 			Config: `{"supported_endpoints": ["chat_completions", "embeddings"]}`,
 		}
 
-		require.False(t, channelSupportsEndpoint(channel, int(channeltype.EndpointOCR)), "Zhipu with custom config excluding OCR should NOT support OCR")
+		require.False(t, channelSupportsEndpointWithContext(nil, channel, int(channeltype.EndpointOCR)), "Zhipu with custom config excluding OCR should NOT support OCR")
 	})
 }
 
@@ -460,9 +460,9 @@ func TestEndpointValidationBackwardCompatibility(t *testing.T) {
 		}
 
 		// OpenAI default endpoints should be available
-		require.True(t, channelSupportsEndpoint(channel, 1), "chat_completions")
-		require.True(t, channelSupportsEndpoint(channel, 3), "embeddings")
-		require.True(t, channelSupportsEndpoint(channel, 15), "response_api")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "chat_completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 3), "embeddings")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 15), "response_api")
 	})
 
 	t.Run("config_without_endpoints_uses_defaults", func(t *testing.T) {
@@ -475,8 +475,8 @@ func TestEndpointValidationBackwardCompatibility(t *testing.T) {
 		}
 
 		// Azure default endpoints should be available
-		require.True(t, channelSupportsEndpoint(channel, 1), "chat_completions")
-		require.True(t, channelSupportsEndpoint(channel, 3), "embeddings")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "chat_completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 3), "embeddings")
 	})
 
 	t.Run("empty_endpoints_array_uses_defaults", func(t *testing.T) {
@@ -489,10 +489,10 @@ func TestEndpointValidationBackwardCompatibility(t *testing.T) {
 		}
 
 		// Anthropic default endpoints should be available
-		require.True(t, channelSupportsEndpoint(channel, 1), "chat_completions")
-		require.True(t, channelSupportsEndpoint(channel, 18), "claude_messages") // ClaudeMessages = 18
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "chat_completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 18), "claude_messages") // ClaudeMessages = 18
 		// Anthropic doesn't support embeddings by default
-		require.False(t, channelSupportsEndpoint(channel, 3), "embeddings")
+		require.False(t, channelSupportsEndpointWithContext(nil, channel, 3), "embeddings")
 	})
 }
 
@@ -508,9 +508,9 @@ func TestEndpointValidationCustomConfig(t *testing.T) {
 			Config: `{"supported_endpoints": ["chat_completions"]}`,
 		}
 
-		require.True(t, channelSupportsEndpoint(channel, 1), "chat_completions")
-		require.False(t, channelSupportsEndpoint(channel, 3), "embeddings")
-		require.False(t, channelSupportsEndpoint(channel, 15), "response_api")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "chat_completions")
+		require.False(t, channelSupportsEndpointWithContext(nil, channel, 3), "embeddings")
+		require.False(t, channelSupportsEndpointWithContext(nil, channel, 15), "response_api")
 	})
 
 	t.Run("expand_beyond_defaults", func(t *testing.T) {
@@ -522,9 +522,9 @@ func TestEndpointValidationCustomConfig(t *testing.T) {
 			Config: `{"supported_endpoints": ["chat_completions", "claude_messages", "embeddings"]}`,
 		}
 
-		require.True(t, channelSupportsEndpoint(channel, 1), "chat_completions")
-		require.True(t, channelSupportsEndpoint(channel, 18), "claude_messages") // ClaudeMessages = 18
-		require.True(t, channelSupportsEndpoint(channel, 3), "embeddings added")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "chat_completions")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 18), "claude_messages") // ClaudeMessages = 18
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 3), "embeddings added")
 	})
 
 	t.Run("case_insensitive_endpoint_names", func(t *testing.T) {
@@ -536,8 +536,8 @@ func TestEndpointValidationCustomConfig(t *testing.T) {
 			Config: `{"supported_endpoints": ["CHAT_COMPLETIONS", "Embeddings"]}`,
 		}
 
-		require.True(t, channelSupportsEndpoint(channel, 1), "CHAT_COMPLETIONS")
-		require.True(t, channelSupportsEndpoint(channel, 3), "Embeddings")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 1), "CHAT_COMPLETIONS")
+		require.True(t, channelSupportsEndpointWithContext(nil, channel, 3), "Embeddings")
 	})
 }
 
