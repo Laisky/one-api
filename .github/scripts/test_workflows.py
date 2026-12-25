@@ -391,8 +391,9 @@ class WorkflowTests(unittest.TestCase):
             calls = root / "calls.jsonl"
             image = "ppcelery/one-api@sha256:" + "a" * 64
             revision = "b" * 40
-            (root / "observability").mkdir()
-            (root / "observability/one-api.image.yml").write_text("services: {oneapi: {image: ${ONEAPI_IMAGE}}}\n")
+            (root / "compose/overlays/b1").mkdir(parents=True)
+            (root / "configs/b1/one-api").mkdir(parents=True)
+            (root / "compose/overlays/b1/one-api-image.yml").write_text("services: {oneapi: {image: ${ONEAPI_IMAGE}}}\n")
             model = {"name": "vps", "services": {"oneapi": {
                 "image": image,
                 "environment": {
@@ -418,7 +419,8 @@ class WorkflowTests(unittest.TestCase):
                 "    assert os.environ.get('INJECTOR_BOOTSTRAPPED') == 'yes'\n"
                 "    if fail == 'op': sys.exit(24)\n"
                 "    assert 'EDGE_TOKEN' not in os.environ\n"
-                "    if '--env-file=observability/b1-edge.env' in args and fail != 'private_http_vault_missing': os.environ['EDGE_TOKEN'] = 'fixture-token'\n"
+                "    assert '--env-file=configs/b1/one-api/credentials.env' in args\n"
+                "    if '--env-file=configs/b1/one-api/edge.env' in args and fail != 'private_http_vault_missing': os.environ['EDGE_TOKEN'] = 'fixture-token'\n"
                 "    command = args[args.index('--') + 1:]\n"
                 "    os.execvp(command[0], command)\n"
                 "if name == 'vps-compose':\n"
@@ -431,8 +433,8 @@ class WorkflowTests(unittest.TestCase):
                 "        if fail == 'managed_vault_missing': sys.exit(24)\n"
                 "        os.environ['EDGE_TOKEN'] = 'fixture-token' if count == 1 else 'unvalidated-changed-token'\n"
                 "        os.execvp(args[2], args[2:])\n"
-                "    os.execvp('docker', ['docker', 'compose', '-p', 'vps', '-f', 'b1-docker-compose.yml', *args[1:]])\n"
-                "if name == 'docker' and 'config' in args and pathlib.Path('compose-env/b1.txt').exists():\n"
+                "    os.execvp('docker', ['docker', 'compose', '--project-directory', '.', '-p', 'vps', '-f', 'compose/b1.yml', *args[1:]])\n"
+                "if name == 'docker' and 'config' in args and pathlib.Path('configs/b1/env-files.txt').exists():\n"
                 "    assert os.getenv('VPS_RESOLVED_POSTGRES_USER') == 'synthetic-postgres'\n"
                 "if name == 'curl':\n"
                 "    assert 'fixture-token' not in ' '.join(args)\n"
@@ -457,6 +459,10 @@ class WorkflowTests(unittest.TestCase):
                 "    alias = ['incorrect'] if fail == 'private_http_alias' else ['observability-edge']\n"
                 "    other = ['observability-edge'] if fail == 'private_http_duplicate_alias' else ['unrelated']\n"
                 "    print(json.dumps([{'Name': '/observability-qualification-edge-1', 'State': {'Running': True}, 'Config': {'Labels': {'com.docker.compose.project': 'observability-qualification', 'com.docker.compose.service': 'edge'}}, 'NetworkSettings': {'Networks': {'vps_default': {'Aliases': alias, 'IPAddress': '172.19.0.12'}}}}, {'Name': '/unrelated', 'State': {'Running': True}, 'NetworkSettings': {'Networks': {'vps_default': {'Aliases': other, 'IPAddress': '172.19.0.13'}}}}]))\n"
+                "if name == 'docker' and ('config' in args or 'up' in args):\n"
+                "    assert args[args.index('--project-directory') + 1] == '.'\n"
+                "    assert args[args.index('-p') + 1] == 'vps'\n"
+                "    assert [args[i+1] for i,a in enumerate(args) if a == '-f'] == ['compose/b1.yml', 'compose/overlays/b1/one-api.yml', 'compose/overlays/b1/one-api-image.yml']\n"
                 "if 'config' in args:\n"
                 "    assert os.environ.get('EDGE_TOKEN') == ('fixture-token' if fail in ('private_http_vault', 'managed_private') else None)\n"
                 "    if fail == 'config': sys.exit(9)\n"
@@ -476,9 +482,9 @@ class WorkflowTests(unittest.TestCase):
                 "CALLS": str(calls), "ZDOTDIR": directory, "EDGE_TOKEN": "ambient-token",
                 "ONEAPI_IMAGE": image, "ONEAPI_RELEASE_REVISION": revision,
             }
-            compose = ["docker", "compose", "--compatibility",
-                       "--env-file", "/opt/configs/observability/.env", "-f", "b1-docker-compose.yml",
-                       "-f", "observability/one-api.override.yml", "-f", "observability/one-api.image.yml"]
+            compose = ["docker", "compose", "--compatibility", "--project-directory", ".", "-p", "vps",
+                       "--env-file", "/opt/configs/observability/.env", "-f", "compose/b1.yml",
+                       "-f", "compose/overlays/b1/one-api.yml", "-f", "compose/overlays/b1/one-api-image.yml"]
             for failure, status, expected_names in (
                 ("", 0, ["op", "docker", "curl", "curl", "docker", "docker", "docker"]),
                 ("private_http", 0, ["op", "docker", "docker", "docker", "curl", "curl", "docker", "docker", "docker"]),
@@ -511,7 +517,7 @@ class WorkflowTests(unittest.TestCase):
             ):
                 with self.subTest(failure=failure):
                     calls.write_text("")
-                    vault_file = root / "observability/b1-edge.env"
+                    vault_file = root / "configs/b1/one-api/edge.env"
                     if failure.startswith("private_http_vault"):
                         vault_file.parent.mkdir(exist_ok=True)
                         vault_file.write_text("EDGE_TOKEN=op://configs/test/field")
@@ -573,8 +579,8 @@ class WorkflowTests(unittest.TestCase):
             # current VPS needs resolved PostgreSQL fields even for its config.
             # Exercise both old manifest-aware HTTPS and new one-shot private
             # HTTP, including a hypothetical token rotation on a second resolve.
-            (root / "compose-env").mkdir()
-            (root / "compose-env/b1.txt").write_text("one-api/b1.env\n")
+            (root / "configs/b1").mkdir(exist_ok=True)
+            (root / "configs/b1/env-files.txt").write_text("configs/b1/one-api/credentials.env\n")
             (root / "scripts").mkdir()
             launcher = root / "scripts/vps-compose"
             launcher.write_text(shim)
@@ -597,7 +603,7 @@ class WorkflowTests(unittest.TestCase):
             ):
                 with self.subTest(managed=failure):
                     calls.write_text("")
-                    vault_file = root / "observability/b1-edge.env"
+                    vault_file = root / "configs/b1/one-api/edge.env"
                     if canonical:
                         vault_file.parent.mkdir(exist_ok=True)
                         vault_file.write_text("EDGE_TOKEN=op://configs/test/field")

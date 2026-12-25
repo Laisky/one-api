@@ -85,7 +85,7 @@ The amd64 build publishes `latest` and a short-SHA tag with source-revision labe
 and BuildKit provenance. Deployment uses the exact immutable digest emitted by
 that build and the workflow source revision; it checks the locally pulled image
 identity, Linux amd64 platform and OCI revision before recreation. The existing
-VPS `observability/one-api.image.yml` must be present on b1, with its image
+VPS `compose/overlays/b1/one-api-image.yml` must be present on b1, with its image
 specified by `${ONEAPI_IMAGE:?Set the verified immutable one-api image reference}`.
 A missing overlay, failed pull, identity mismatch or failed authentication
 preflight stops the rollout before replacing the container.
@@ -94,8 +94,8 @@ The caller preserves project `vps`, compatibility mode, business credentials and
 the required host manifest. Manifest-aware legacy HTTPS uses the existing
 `scripts/vps-compose b1` launcher; the canonical private HTTP configuration
 uses its additive `exec-with-env` mode to resolve credentials once for both
-preflight and recreation. It merges the canonical VPS `b1-docker-compose.yml`,
-`observability/one-api.override.yml` and the immutable image override.
+preflight and recreation. It keeps the VPS repository as the Compose project directory (relative bind paths remain unchanged) and merges the canonical VPS `compose/b1.yml`,
+`compose/overlays/b1/one-api.yml` and the immutable image override.
 Unchanged legacy TLS uses the existing certificate and interpolation env file;
 private HTTP requires the candidate service to join the verified private Docker
 network with a unique running edge alias owner. Both require token

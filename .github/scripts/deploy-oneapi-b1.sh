@@ -6,18 +6,18 @@ cd /home/laisky/repo/VPS
 # Compose interpolates the whole project before selecting oneapi. Use the
 # existing host manifest when present, not only One API's own secret file.
 # New canonical-token deployments resolve once for both preflight and recreate.
-if [[ -f compose-env/b1.txt ]]; then
+if [[ -f configs/b1/env-files.txt ]]; then
   [[ -x ./scripts/vps-compose ]] || { echo 'Missing guarded VPS launcher' >&2; exit 1; }
-  if [[ -f observability/b1-edge.env ]]; then
+  if [[ -f configs/b1/one-api/edge.env ]]; then
     runner=(env -u EDGE_TOKEN ./scripts/vps-compose b1 exec-with-env /bin/bash -s -- resolved)
   else
     # Existing manifest-aware checkout supports old HTTPS without a new mode.
     runner=(env -u EDGE_TOKEN /bin/bash -s -- managed-legacy)
   fi
 else
-  refs=(--env-file=one-api/b1.env)
-  if [[ -f observability/b1-edge.env ]]; then
-    refs+=(--env-file=observability/b1-edge.env)
+  refs=(--env-file=configs/b1/one-api/credentials.env)
+  if [[ -f configs/b1/one-api/edge.env ]]; then
+    refs+=(--env-file=configs/b1/one-api/edge.env)
   fi
   runner=(env -u EDGE_TOKEN op run "${refs[@]}" -- /bin/bash -s -- direct)
 fi
@@ -30,24 +30,24 @@ mode=$1
 # Never deploy a mutable tag from another concurrently finishing build.
 if [[ ! "${ONEAPI_IMAGE:-}" =~ ^ppcelery/one-api@sha256:[0-9a-f]{64}$ ||
       ! "${ONEAPI_RELEASE_REVISION:-}" =~ ^[0-9a-f]{40}$ ||
-      ! -r observability/one-api.image.yml ]]; then
+      ! -r compose/overlays/b1/one-api-image.yml ]]; then
   echo 'one-api deployment blocked: missing immutable release identity' >&2
   exit 1
 fi
 case "$mode" in
-  resolved) compose=(docker compose --compatibility -p vps -f b1-docker-compose.yml) ;;
+  resolved) compose=(docker compose --compatibility --project-directory . -p vps -f compose/b1.yml) ;;
   managed-legacy) compose=(./scripts/vps-compose b1 --compatibility) ;;
-  direct) compose=(docker compose --compatibility) ;;
+  direct) compose=(docker compose --compatibility --project-directory . -p vps) ;;
   *) exit 1 ;;
 esac
-if [[ -f observability/b1-edge.env ]]; then
+if [[ -f configs/b1/one-api/edge.env ]]; then
   [[ -n "${EDGE_TOKEN:-}" ]] || { echo 'Missing resolved edge token' >&2; exit 1; }
 else
   unset EDGE_TOKEN
   compose+=(--env-file /opt/configs/observability/.env)
 fi
-if [[ "$mode" == direct ]]; then compose+=(-f b1-docker-compose.yml); fi
-compose+=(-f observability/one-api.override.yml -f observability/one-api.image.yml)
+if [[ "$mode" == direct ]]; then compose+=(-f compose/b1.yml); fi
+compose+=(-f compose/overlays/b1/one-api.yml -f compose/overlays/b1/one-api-image.yml)
 edge=b1.snake-carp.ts.net
 port=14319
 ip=100.122.41.16
