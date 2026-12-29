@@ -190,7 +190,21 @@ func ValidateUserTokenForTask(ctx context.Context, key string) (*Token, error) {
 }
 
 // validateUserToken shares credential checks, with optional quota admission.
-func validateUserToken(ctx context.Context, key string, requireQuota bool) (token *Token, err error) {
+// ValidateUserTokenForIdentity verifies a credential for a non-billing identity
+// assertion using the authoritative database, never a cached credential. It
+// intentionally ignores exhausted monetary quota but not expiration or disable.
+func ValidateUserTokenForIdentity(ctx context.Context, key string) (*Token, error) {
+	return validateUserTokenWithLookup(ctx, key, false, func(ctx context.Context, key string) (*Token, error) {
+		return getTokenByKeyContext(ctx, key)
+	})
+}
+
+func validateUserToken(ctx context.Context, key string, requireQuota bool) (*Token, error) {
+	return validateUserTokenWithLookup(ctx, key, requireQuota, CacheGetTokenByKey)
+}
+
+func validateUserTokenWithLookup(ctx context.Context, key string, requireQuota bool,
+	lookup func(context.Context, string) (*Token, error)) (token *Token, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -198,7 +212,7 @@ func validateUserToken(ctx context.Context, key string, requireQuota bool) (toke
 		// No credential was presented at all: the caller's fault, never the server's.
 		return nil, errkind.UnauthorizedErr(errors.New("No token provided"))
 	}
-	token, err = CacheGetTokenByKey(ctx, key)
+	token, err = lookup(ctx, key)
 	if err != nil {
 		// Mask the key: it must never appear verbatim in logs/errors, but keep
 		// the "token not found for key:" prefix that shouldLogAsWarning matches.

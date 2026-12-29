@@ -187,6 +187,7 @@ func SetApiRouter(router *gin.Engine) {
 			tokenRoute.DELETE("/:id", controller.DeleteToken)
 			apiRouter.POST("/token/consume", middleware.TokenAuth(), controller.ConsumeToken)
 			apiRouter.GET("/token/balance", middleware.TokenAuth(), controller.GetTokenBalance)
+			apiRouter.GET("/token/identity", middleware.TokenIdentityAuth(), controller.GetTokenIdentity)
 			apiRouter.GET("/token/transactions", middleware.TokenAuth(), controller.GetTokenTransactions)
 			apiRouter.GET("/token/logs", middleware.TokenAuth(), controller.GetTokenLogs)
 		}

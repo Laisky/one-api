@@ -158,6 +158,17 @@ func RootAuth() func(c *gin.Context) {
 //
 // Use this for API endpoints that will be accessed programmatically with API tokens.
 func TokenAuth() func(c *gin.Context) {
+	return tokenAuth(false)
+}
+
+// TokenIdentityAuth is solely for the read-only SSO identity assertion. It
+// refuses subnet-bound credentials and routing suffixes: a browser exchange
+// cannot preserve their original network or channel authorization boundary.
+func TokenIdentityAuth() func(c *gin.Context) {
+	return tokenAuth(true)
+}
+
+func tokenAuth(identityOnly bool) func(c *gin.Context) {
 	return func(c *gin.Context) {
 		ctx := gmw.Ctx(c)
 		lg := gmw.GetLogger(c)
@@ -166,6 +177,17 @@ func TokenAuth() func(c *gin.Context) {
 		parsed := parseTokenKey(c)
 		parts := parsed.Parts
 		key := parts[0]
+		if identityOnly {
+			c.Header("Cache-Control", "no-store")
+			c.Header("Pragma", "no-cache")
+			if c.Request.Method != http.MethodGet || c.Request.URL.RawQuery != "" ||
+				len(c.Request.Header.Values("Authorization")) != 1 ||
+				c.GetHeader("X-Api-Key") != "" || c.GetHeader("Api-Key") != "" || c.GetHeader("Sec-WebSocket-Protocol") != "" ||
+				!strings.HasPrefix(c.GetHeader("Authorization"), "Bearer ") || len(parts) != 1 || key == "" {
+				AbortWithError(c, http.StatusUnauthorized, errkind.UnauthorizedErr(errors.New("invalid identity credential")))
+				return
+			}
+		}
 
 		// Diagnostic logging for client authentication issues (DEBUG only).
 		// It never logs the raw credential — only which header supplied it,
@@ -187,7 +209,9 @@ func TokenAuth() func(c *gin.Context) {
 		taskRead := c.Request.Method == http.MethodGet && strings.HasPrefix(c.Request.URL.Path, "/v1/async/videos/")
 		taskReplay := c.Request.Method == http.MethodPost && c.GetHeader("Idempotency-Key") != "" &&
 			(c.Request.URL.Path == "/v1/async/videos" || c.Request.URL.Path == "/v1/videos/generations")
-		if taskRead || taskReplay {
+		if identityOnly {
+			validator = model.ValidateUserTokenForIdentity
+		} else if taskRead || taskReplay {
 			validator = model.ValidateUserTokenForTask
 		}
 		token, err := validator(ctx, key)
@@ -214,6 +238,10 @@ func TokenAuth() func(c *gin.Context) {
 
 		// Check IP subnet restrictions (if configured for this token)
 		if token.Subnet != nil && *token.Subnet != "" {
+			if identityOnly {
+				AbortWithTokenError(c, http.StatusForbidden, errkind.ForbiddenErr(errors.New("network-bound credentials cannot be exchanged for browser sessions")), tokenInfo)
+				return
+			}
 			if !network.IsIpInSubnets(ctx, c.ClientIP(), *token.Subnet) {
 				// The caller presented a valid key from a disallowed network.
 				AbortWithTokenError(c, http.StatusForbidden, errkind.ForbiddenErr(errors.Errorf("This API key can only be used in the specified subnet: %s, current IP: %s", *token.Subnet, c.ClientIP())), tokenInfo)

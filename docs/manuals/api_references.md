@@ -3092,6 +3092,27 @@ curl -X POST "$BASE_URL/api/token/consume" \
 
 **Errors:** Validation and lifecycle failures return `{"success": false, "message": "<reason>"}` (HTTP 200). Examples: `add_reason cannot be empty`; `add_used_quota must be greater than 0 for pre phase`; `transaction_id is required for post phase`; `transaction_id is required for cancel phase`; `final_used_quota or add_used_quota must be provided for post phase`; `transaction <id> is already confirmed`; `transaction <id> cannot be canceled because it is <state>`; `unsupported phase: <value>`. The key must be enabled, unexpired, and have quota, otherwise: `API Key is not enabled`, `The token has expired and cannot be used...`, or `The available quota of the token has been used up...`.
 
+### GET /api/token/identity
+
+A read-only, zero-cost identity assertion for an explicitly intended SSO
+integration. Requires the caller's normal API key in exactly one
+`Authorization: Bearer <key>` header. Returns only the current canonical
+OneAPI owner UUID and stable token UUID:
+
+```json
+{"success":true,"message":"","data":{"user_uuid":"<owner-uuid>","token_uuid":"<key-uuid>"}}
+```
+
+No raw key, username, email, internal integer ID, token name, quota balance or
+billing record is returned. All responses are non-cacheable. This path reads the
+authoritative credential and account, not stale Redis acceptance. Unlike paid
+endpoints (including the existing token-balance validation), zero/exhausted
+monetary quota is permitted only for this non-billing assertion. Disabled,
+expired, deleted, unknown, or banned credentials fail; network-bound credentials
+and channel routing suffixes are ineligible for browser-session exchange.
+No alternate headers or query-carried credentials are accepted. Existing
+TokenAuth and all other API and MCP admission/charging behavior remain unchanged.
+
 ### GET /api/token/balance
 
 Returns the calling key's current quota figures. Handler: `controller.GetTokenBalance`.

@@ -32,6 +32,10 @@ func fillCacheBestEffort(ctx context.Context, key, value string, ttl time.Durati
 // returns the token, or a wrapped error when the database is unavailable or
 // the lookup fails.
 func getTokenByKey(key string) (*Token, error) {
+	return getTokenByKeyContext(context.Background(), key)
+}
+
+func getTokenByKeyContext(ctx context.Context, key string) (*Token, error) {
 	if DB == nil {
 		return nil, errors.New("database not initialized")
 	}
@@ -40,7 +44,7 @@ func getTokenByKey(key string) (*Token, error) {
 		keyCol = `"key"`
 	}
 	var token Token
-	if err := DB.Where(keyCol+" = ?", key).First(&token).Error; err != nil {
+	if err := DB.WithContext(ctx).Where(keyCol+" = ?", key).First(&token).Error; err != nil {
 		return nil, errors.Wrap(err, "get token by key")
 	}
 	return &token, nil
