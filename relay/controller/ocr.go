@@ -7,9 +7,10 @@ import (
 	"net/http"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
+
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/ctxkey"
@@ -17,6 +18,7 @@ import (
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/apitype"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
@@ -69,7 +71,11 @@ func RelayOCRHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	}
 	body, err := prepareOCRRequestBody(c, ocr, request)
 	if err != nil {
-		return refundRefusal(c, m, held, openai.ErrorWrapper(err, "convert_request_failed", http.StatusInternalServerError))
+		status := http.StatusInternalServerError
+		if m.APIType == apitype.Cohere {
+			status = http.StatusBadRequest
+		}
+		return refundRefusal(c, m, held, openai.ErrorWrapper(err, "convert_request_failed", status))
 	}
 	resp, logAnswer, refusal := dispatchReserved(c, m, provider, body, held, plan.quote, "ocr")
 	if refusal != nil {

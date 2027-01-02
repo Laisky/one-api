@@ -9,9 +9,10 @@ import (
 	"testing"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 
 	"github.com/Laisky/one-api/common"
 	"github.com/Laisky/one-api/common/client"
@@ -47,6 +48,8 @@ func ocrTestReceipt(usage string) string {
 // RelayOCRHelper against an httptest upstream and the real SQLite ledger.
 type ocrSettlementCase struct {
 	requestID    string
+	path         string
+	modelMapping map[string]string
 	channelType  int
 	configs      map[string]model.ModelConfigLocal
 	groupRatio   float64
@@ -65,6 +68,8 @@ type ocrSettlementResult struct {
 	apiErr         *relaymodel.ErrorWithStatusCode
 	dispatches     int32
 	forwardedBody  string
+	forwardedPath  string
+	clientBody     string
 	heldAtDispatch int64
 	userDelta      int64
 	tokenDelta     int64
@@ -112,7 +117,7 @@ func runOCRSettlementCase(t *testing.T, tc ocrSettlementCase) ocrSettlementResul
 
 	var dispatches atomic.Int32
 	var held atomic.Int64
-	var forwarded atomic.Value
+	var forwarded, forwardedPath atomic.Value
 	held.Store(-1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		dispatches.Add(1)
@@ -126,6 +131,7 @@ func runOCRSettlementCase(t *testing.T, tc ocrSettlementCase) ocrSettlementResul
 			}
 		}
 		forwarded.Store(body.String())
+		forwardedPath.Store(r.URL.Path)
 		var user model.User
 		if err := model.DB.Select("quota").Where("id = ?", fallbackUserID).First(&user).Error; err == nil {
 			held.Store(tc.userQuota - user.Quota)
@@ -149,14 +155,18 @@ func runOCRSettlementCase(t *testing.T, tc ocrSettlementCase) ocrSettlementResul
 		writer = ocrBrokenClientWriter{ResponseRecorder: recorder}
 	}
 	c, _ := gin.CreateTestContext(writer)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/layout_parsing", strings.NewReader(tc.payload))
+	path := tc.path
+	if path == "" {
+		path = "/v1/layout_parsing"
+	}
+	c.Request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.payload))
 	c.Request.Header.Set("Content-Type", "application/json")
 	c.Request.Header.Set("Authorization", "Bearer fixture-upstream-key")
 	gmw.SetLogger(c, logger.Logger)
 	for key, value := range map[string]any{
 		ctxkey.Channel: tc.channelType, ctxkey.ChannelId: fallbackChannelID, ctxkey.ChannelModel: channel,
 		ctxkey.TokenId: fallbackTokenID, ctxkey.TokenName: "fallback-token", ctxkey.Id: fallbackUserID,
-		ctxkey.Group: "default", ctxkey.ModelMapping: map[string]string{}, ctxkey.ChannelRatio: tc.groupRatio,
+		ctxkey.Group: "default", ctxkey.ModelMapping: tc.modelMapping, ctxkey.ChannelRatio: tc.groupRatio,
 		ctxkey.RequestModel: ocrTestModel, ctxkey.BaseURL: upstream.URL, ctxkey.ContentType: "application/json",
 		ctxkey.RequestId: tc.requestID, ctxkey.Username: "response-fallback",
 		ctxkey.UserObj: &model.User{Id: fallbackUserID, Quota: tc.userQuota}, ctxkey.Config: model.ChannelConfig{},
@@ -168,6 +178,10 @@ func runOCRSettlementCase(t *testing.T, tc ocrSettlementCase) ocrSettlementResul
 	result := ocrSettlementResult{apiErr: RelayOCRHelper(c)}
 	drainCriticalTasks(t)
 	result.dispatches = dispatches.Load()
+	result.clientBody = recorder.Body.String()
+	if v, ok := forwardedPath.Load().(string); ok {
+		result.forwardedPath = v
+	}
 	result.heldAtDispatch = held.Load()
 	if value, ok := forwarded.Load().(string); ok {
 		result.forwardedBody = value
