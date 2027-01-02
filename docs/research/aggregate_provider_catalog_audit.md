@@ -103,8 +103,9 @@ metering contract, not mistaken for the total input charge.
   `qwen/qwen3-max`, `qwen/qwen3-max-thinking`, `qwen/qwen3.6-max-preview`,
   `tencent/hy4-preview`, `x-ai/grok-build-0.1`. Keep existing compatibility
   configs, without representing them as currently verified public tariffs.
-  Nine non-simple-text configurations remain a separate modality-specific
-  review, not included in these tariff arithmetic counts.
+  Nine non-simple configurations and the flat audio input tariffs are
+  covered in [modality qualification](openrouter_modality_tariffs.md), with
+  four distinct image-output token contracts still requiring implementation.
 
 ## Verified unresolved catalog dimensions
 

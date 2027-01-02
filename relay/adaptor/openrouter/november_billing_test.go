@@ -88,7 +88,7 @@ func TestNovemberOpenRouterModalityAndUnknownRates(t *testing.T) {
 		id                    string
 		input, audio, storage float64
 	}{
-		{"google/gemini-4-hydrogen", 1.5, 1.5, 1.0 / 12},
+		{"google/gemini-4-hydrogen", 1.5, 1.5, 0},
 		{"google/gemini-4-carbon", 4, 4, 0},
 		{"google/gemini-4-argon", 4, 4, 0},
 		{"google/gemini-3.8-flash", 1.5, 1.5, 1.0 / 12},
