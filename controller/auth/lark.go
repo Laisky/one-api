@@ -104,6 +104,7 @@ func LarkOAuth(c *gin.Context) {
 	user := model.User{
 		LarkId: larkUser.OpenID,
 	}
+	controller.CaptureNativeProviderProof(c, "lark", user.LarkId)
 	if model.IsLarkIdAlreadyTaken(user.LarkId) {
 		err := user.FillUserByLarkId()
 		if err != nil {

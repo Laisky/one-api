@@ -263,6 +263,9 @@ func main() {
 		SameSite: http.SameSiteLaxMode,
 	})
 	server.Use(sessions.Sessions("session", sessionStore))
+	if err := router.ConfigureNativeProofStage(ctx, server, model.DB); err != nil {
+		logger.Logger.Fatal("configure native proof stage", zap.Error(err))
+	}
 
 	// Add Prometheus metrics endpoint if enabled
 	if config.EnablePrometheusMetrics {

@@ -55,6 +55,7 @@ func CompleteOAuthLogin(user *model.User, c *gin.Context) {
 	session := sessions.Default(c)
 	session.Set(oauthTotpPendingUserKey, user.Id)
 	session.Set(oauthTotpPendingExpiresKey, oauthTotpNow().Add(oauthTotpPendingTTL).Unix())
+	saveNativePendingProof(c, session)
 	if err := session.Save(); err != nil {
 		helper.RespondError(c, errors.Wrap(err, "save pending OAuth TOTP login"))
 		return
@@ -114,7 +115,8 @@ func OAuthTotpLogin(c *gin.Context) {
 		helper.RespondError(c, errkind.UnauthorizedErr(errors.New("Invalid TOTP code")))
 		return
 	}
-	SetupLogin(&user, c)
+	restoreNativePendingProof(c, sessions.Default(c))
+	SetupLoginWithProof(&user, c, true)
 }
 
 // pendingOAuthTotpUser returns the account id of an unexpired pending OAuth
@@ -142,6 +144,7 @@ func clearPendingOAuthTotp(c *gin.Context) {
 	session := sessions.Default(c)
 	session.Delete(oauthTotpPendingUserKey)
 	session.Delete(oauthTotpPendingExpiresKey)
+	clearNativePendingProof(session)
 	if err := session.Save(); err != nil {
 		gmw.GetLogger(c).Warn("failed to clear pending OAuth TOTP login", zap.Error(err))
 	}

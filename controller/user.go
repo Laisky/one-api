@@ -95,6 +95,7 @@ func Login(c *gin.Context) {
 		}
 	}
 
+	capturePasswordProof(c, username)
 	user := model.User{
 		Username: username,
 		Password: password,
@@ -155,13 +156,19 @@ func Login(c *gin.Context) {
 
 	// Successful login — clear any failed login records for this username.
 	middleware.ClearLoginFailure(username)
-	SetupLogin(&user, c)
+	SetupLoginWithProof(&user, c, user.TotpSecret != "")
 }
 
 // SetupLogin creates the authenticated dashboard session for user on c,
 // clearing any pending OAuth TOTP login, and writes the public user payload.
 // It returns no value; a session save failure is written as an error response.
 func SetupLogin(user *model.User, c *gin.Context) {
+	SetupLoginWithProof(user, c, false)
+}
+
+// SetupLoginWithProof establishes the ordinary native session and records the
+// verified factor result only when the isolated proof facility is injected.
+func SetupLoginWithProof(user *model.User, c *gin.Context, mfa bool) {
 	// BUG: 如果用户发送了一段不合法的 session cookie，因为 gorilla 对无法识别的 session 会默认返回 nil，
 	// 导致 session.Set 中会出现 panic
 	//
@@ -182,10 +189,14 @@ func SetupLogin(user *model.User, c *gin.Context) {
 	// An authenticated session supersedes any pending OAuth TOTP login.
 	session.Delete(oauthTotpPendingUserKey)
 	session.Delete(oauthTotpPendingExpiresKey)
+	if nativeProofStore(c) != nil {
+		clearNativePendingProof(session)
+	}
 	session.Set("id", user.Id)
 	session.Set("username", user.Username)
 	session.Set("role", user.Role)
 	session.Set("status", user.Status)
+	prepareNativeProof(c, session, user, mfa)
 	err := session.Save()
 	if err != nil {
 		helper.RespondError(c, errors.Wrap(err, "unable to save login session information"))
@@ -217,6 +228,10 @@ func SetupLogin(user *model.User, c *gin.Context) {
 
 func Logout(c *gin.Context) {
 	session := sessions.Default(c)
+	if err := revokeNativeProof(c, session); err != nil {
+		helper.RespondError(c, err)
+		return
+	}
 	session.Clear()
 	err := session.Save()
 	if err != nil {

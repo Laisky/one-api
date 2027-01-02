@@ -22,7 +22,9 @@ const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const AboutPage = lazy(() => import('@/pages/about/AboutPage'));
 const GitHubOAuthPage = lazy(() => import('@/pages/auth/GitHubOAuthPage'));
 const LarkOAuthPage = lazy(() => import('@/pages/auth/LarkOAuthPage'));
-const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
+const DashboardLoginPage = lazy(() => import('@/pages/auth/NativeSSOPages').then((m) => ({ default: m.DashboardLoginPage })));
+const NativeRecoveryPage = lazy(() => import('@/pages/auth/NativeSSOPages').then((m) => ({ default: m.NativeRecoveryPage })));
+const NativeSSOCompletionPage = lazy(() => import('@/pages/auth/NativeSSOPages').then((m) => ({ default: m.NativeSSOCompletionPage })));
 const OidcOAuthPage = lazy(() => import('@/pages/auth/OidcOAuthPage'));
 const PasswordResetConfirmPage = lazy(() => import('@/pages/auth/PasswordResetConfirmPage'));
 const PasswordResetPage = lazy(() => import('@/pages/auth/PasswordResetPage'));
@@ -85,7 +87,9 @@ function App() {
                   <Route path="tools" element={<ToolsPage />} />
                   <Route path="status" element={<StatusPage />} />
                   <Route path="about" element={<AboutPage />} />
-                  <Route path="login" element={<LoginPage />} />
+                  <Route path="login" element={<DashboardLoginPage />} />
+                  <Route path="auth/native/login" element={<NativeRecoveryPage />} />
+                  <Route path="auth/native/complete" element={<NativeSSOCompletionPage />} />
                   <Route path="register" element={<RegisterPage />} />
                   <Route path="reset" element={<PasswordResetPage />} />
                   <Route path="user/reset" element={<PasswordResetConfirmPage />} />

@@ -26,7 +26,7 @@ import (
 
 // csrfFixture installs a real account database and production API routes, returning
 // the database, router and a signed cookie for an enabled administrator.
-func csrfFixture(t *testing.T) (*gorm.DB, *gin.Engine, *http.Cookie) {
+func csrfFixture(t *testing.T, stagedMiddleware ...gin.HandlerFunc) (*gorm.DB, *gin.Engine, *http.Cookie) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "csrf.db")), &gorm.Config{})
 	require.NoError(t, err)
@@ -70,6 +70,7 @@ func csrfFixture(t *testing.T) (*gorm.DB, *gin.Engine, *http.Cookie) {
 		require.NoError(t, session.Save())
 		c.Status(http.StatusNoContent)
 	})
+	engine.Use(stagedMiddleware...)
 	SetApiRouter(engine)
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "https://gateway.test/issue-fixture", nil))

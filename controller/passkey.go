@@ -324,6 +324,7 @@ func PasskeyLoginFinish(c *gin.Context) {
 		if user.Status != model.UserStatusEnabled {
 			return nil, errors.New("user account is disabled")
 		}
+		captureNativeProof(c, user.UUID)
 		resolvedUser = user
 		wUser, err := model.NewWebAuthnUser(user)
 		if err != nil {
@@ -354,7 +355,7 @@ func PasskeyLoginFinish(c *gin.Context) {
 	_ = session.Save()
 
 	// Use the same login setup as password login.
-	SetupLogin(resolvedUser, c)
+	SetupLoginWithProof(resolvedUser, c, credential.Flags.UserVerified)
 }
 
 // ------------------------------------------------------------------
