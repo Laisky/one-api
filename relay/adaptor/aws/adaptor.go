@@ -58,8 +58,8 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	if relayMode == relaymode.Embeddings {
 		return nil, errors.Errorf("model '%s' does not support embedding", request.Model)
 	}
-	adaptor := GetAdaptor(request.Model)
-	if adaptor == nil {
+	provider := GetAdaptor(request.Model)
+	if provider == nil {
 		return nil, errors.New("adaptor not found")
 	}
 	if validationErr := ValidateUnsupportedParameters(request, request.Model); validationErr != nil {
@@ -69,8 +69,44 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 	if request.MaxCompletionTokens != nil && *request.MaxCompletionTokens > 0 {
 		request.MaxTokens = *request.MaxCompletionTokens
 	}
-	a.awsAdapter = adaptor
-	converted, err := adaptor.ConvertRequest(c, relayMode, request)
+	if utils.IsErgoModel(request.Model) {
+		// Validate the selected profile before prepared-body quota admission,
+		// and repeat at SDK invocation. Do not silently discard an override.
+		if m := meta.GetByContext(c); m != nil && m.ActualModelName == request.Model {
+			if err := a.ValidateRequestPricing(c, m); err != nil {
+				return nil, err
+			}
+		}
+		if relayMode != relaymode.ChatCompletions {
+			return nil, errors.New("Amazon Ergo uses Chat Completions through the Converse gateway")
+		}
+		if request.N != nil && *request.N != 1 {
+			return nil, errors.New("Amazon Ergo supports one response choice")
+		}
+		if output := request.ExplicitMaxOutputTokens(); output < 0 || output > 131_072 {
+			return nil, errors.New("Amazon Ergo output limit is 131072 tokens")
+		}
+		if request.ReasoningEffort != nil {
+			switch *request.ReasoningEffort {
+			case "low", "medium", "high", "xhigh", "max":
+			default:
+				return nil, errors.New("Amazon Ergo reasoning is fixed and cannot be disabled")
+			}
+		}
+		if err := adaptor.RefuseMedia(request, "Amazon Ergo"); err != nil {
+			return nil, err
+		}
+		copyRequest := *request
+		// Ergo accepts effort values but they cannot alter its fixed reasoning;
+		// Converse does not need a speculative model-native control.
+		copyRequest.ReasoningEffort = nil
+		if copyRequest.ExplicitMaxOutputTokens() == 0 {
+			copyRequest.DefaultMaxTokens = min(copyRequest.FallbackMaxTokens(), 131_072)
+		}
+		request = &copyRequest
+	}
+	a.awsAdapter = provider
+	converted, err := provider.ConvertRequest(c, relayMode, request)
 	return converted, errors.WithStack(err)
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Laisky/one-api/common/ctxkey"
+	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
 	metalib "github.com/Laisky/one-api/relay/meta"
@@ -54,6 +55,11 @@ func (o *Observer) snapshot() {
 		o.usage.CompletionTokens = o.completion
 		o.usage.TotalTokens = o.prompt + o.completion
 		o.usage.BillingEstimateReason = "aws_stream_usage_missing_or_partial"
+		if utils.IsErgoModel(o.model) {
+			o.usage.CacheWrite5mTokens = o.prompt
+			o.usage.PromptCache = relaymodel.PromptCacheIncluded
+			o.usage.PromptTokensDetails = nil
+		}
 	}
 }
 
@@ -158,6 +164,24 @@ func (o *Observer) Render(c *gin.Context, chunk *openai.ChatCompletionsStreamRes
 // RecordMetadata accepts only complete nonnegative counters as measured usage;
 // missing/invalid metadata cannot reset already observed work to zero.
 func (o *Observer) RecordMetadata(value *types.TokenUsage) bool {
+	if utils.IsErgoModel(o.model) {
+		usage, ok := utils.ErgoConverseReceipt(value)
+		if !ok {
+			input, output := utils.ErgoReceiptLowerBound(value)
+			o.prompt, o.completion = max(o.prompt, input), max(o.completion, output)
+			o.receipt = false
+			o.snapshot()
+			o.Fail(errors.New("missing or invalid Amazon Ergo cache usage counters"))
+			return false
+		}
+		o.prompt, o.completion = usage.PromptTokens, usage.CompletionTokens
+		o.receipt = true
+		*o.usage = *usage
+		if o.tracker != nil {
+			o.tracker.UpdateFinalUsage(o.usage)
+		}
+		return true
+	}
 	if value == nil || value.InputTokens == nil || value.OutputTokens == nil || *value.InputTokens < 0 || *value.OutputTokens < 0 {
 		o.Fail(errors.New("missing or invalid AWS stream usage counters"))
 		return false

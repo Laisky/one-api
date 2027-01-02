@@ -21,6 +21,25 @@ import (
 
 // awsFoundationModelPricing contains complete Bedrock foundation model defaults.
 var awsFoundationModelPricing = map[string]adaptor.ModelConfig{
+	// https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html
+	"global.amazon.ergo-1.0": {
+		Ratio: ratio.MilliTokensUsd, CompletionRatio: 3, CachedInputRatio: .03 * ratio.MilliTokensUsd,
+		CacheWrite5mRatio: 1.25 * ratio.MilliTokensUsd,
+		ContextLength:     1_000_000, MaxOutputTokens: 131_072,
+		InputModalities: awsTextInputs, OutputModalities: awsTextOutputs,
+		SupportedFeatures:           []string{"tools", "reasoning", "streaming"},
+		SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+		Description:                 "Amazon Ergo 1.0 Global CRIS, text Converse, fixed always-on reasoning. USD/M 1 input, .03 cache read, 1.25 30-minute cache write, 3 output. The 30-minute cache write is accounted through the gateway's standard write bucket. No automatic residency selection.",
+	},
+	"us.amazon.ergo-1.0": {
+		Ratio: 1.1 * ratio.MilliTokensUsd, CompletionRatio: 3, CachedInputRatio: .033 * ratio.MilliTokensUsd,
+		CacheWrite5mRatio: 1.375 * ratio.MilliTokensUsd,
+		ContextLength:     1_000_000, MaxOutputTokens: 131_072,
+		InputModalities: awsTextInputs, OutputModalities: awsTextOutputs,
+		SupportedFeatures:           []string{"tools", "reasoning", "streaming"},
+		SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+		Description:                 "Amazon Ergo 1.0 US Geo CRIS; text Converse, fixed always-on reasoning. USD/M 1.1 input, .033 cache read, 1.375 30-minute cache write, 3.3 output. US source regions only; never silently routes globally.",
+	},
 	"llama4-maverick-17b-1m": {
 		Ratio: 0.24 * ratio.MilliTokensUsd, CompletionRatio: 4.04,
 		ContextLength: 1000000, MaxOutputTokens: 8192,

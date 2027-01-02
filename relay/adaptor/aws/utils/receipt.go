@@ -31,6 +31,19 @@ const ConverseUsageMissing = "aws_converse_usage_missing_or_partial"
 // estimated; settlement never charges such a usage less than the reservation.
 func ConverseUsage(c *gin.Context, input *bedrockruntime.ConverseInput, output *bedrockruntime.ConverseOutput) *relaymodel.Usage {
 	receipt := output.Usage
+	originalReceipt := receipt
+	ergo := false
+	if m := meta.GetByContext(c); m != nil {
+		ergo = IsErgoModel(m.ActualModelName)
+	}
+	if ergo {
+		if usage, ok := ErgoConverseReceipt(receipt); ok {
+			return usage
+		}
+		// A malformed paid receipt must preserve the reservation. The legacy
+		// fallback estimates prompt/output; do not silently settle as measured.
+		receipt = nil
+	}
 	if receipt == nil {
 		receipt = &types.TokenUsage{}
 	}
@@ -52,11 +65,77 @@ func ConverseUsage(c *gin.Context, input *bedrockruntime.ConverseInput, output *
 			usage.CompletionTokens = min(usage.CompletionTokens, limit)
 		}
 	}
+	if ergo {
+		// A paid malformed receipt is an estimate and must never discard the
+		// nonnegative counts the provider actually supplied.
+		prompt, output := ErgoReceiptLowerBound(originalReceipt)
+		usage.PromptTokens = max(usage.PromptTokens, prompt)
+		usage.CompletionTokens = max(usage.CompletionTokens, output)
+		usage.CacheWrite5mTokens = usage.PromptTokens
+		usage.PromptCache = relaymodel.PromptCacheIncluded
+	}
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	if usage.BillingEstimateReason == "" {
 		usage.TotalTokens = max(usage.TotalTokens, int(aws.ToInt32(receipt.TotalTokens)))
 	}
 	return usage
+}
+
+// ErgoConverseReceipt normalizes Bedrock's exclusive (non-cached) input
+// counter plus the disjoint cache read and write buckets. AWS documents this
+// accounting at https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html.
+// Ergo sells one 30-minute write tariff; this maps to the gateway's existing
+// standard write bucket. Missing optional cache fields mean zero unless a
+// nonempty breakdown contradicts the aggregate.
+func ErgoConverseReceipt(receipt *types.TokenUsage) (*relaymodel.Usage, bool) {
+	if receipt == nil || receipt.InputTokens == nil || receipt.OutputTokens == nil || receipt.TotalTokens == nil {
+		return nil, false
+	}
+	input, output, read, write := int(*receipt.InputTokens), int(*receipt.OutputTokens), int(aws.ToInt32(receipt.CacheReadInputTokens)), int(aws.ToInt32(receipt.CacheWriteInputTokens))
+	if input < 0 || output < 0 || read < 0 || write < 0 {
+		return nil, false
+	}
+	if len(receipt.CacheDetails) > 0 {
+		sum := 0
+		for _, d := range receipt.CacheDetails {
+			if d.InputTokens == nil || *d.InputTokens < 0 || string(d.Ttl) != "30m" {
+				return nil, false
+			}
+			sum += int(*d.InputTokens)
+		}
+		if receipt.CacheWriteInputTokens == nil || sum != write {
+			return nil, false
+		}
+	}
+	prompt := input + read + write
+	// AWS defines totalTokens as inputTokens + outputTokens; cached fields are
+	// separate. Accept a combined total too, but never an inconsistent one.
+	total := int(*receipt.TotalTokens)
+	if total != input+output && total != prompt+output {
+		return nil, false
+	}
+	usage := &relaymodel.Usage{PromptTokens: prompt, CompletionTokens: output, TotalTokens: prompt + output, PromptCache: relaymodel.PromptCacheIncluded, CacheWrite5mTokens: write}
+	if read > 0 {
+		usage.PromptTokensDetails = &relaymodel.UsagePromptTokensDetails{CachedTokens: read}
+	}
+	return usage, true
+}
+
+// ErgoReceiptLowerBound retains positive provider evidence even when a
+// receipt is incomplete or internally inconsistent. No discounted cache claim
+// is made from such a receipt; callers estimate the whole observed prompt.
+func ErgoReceiptLowerBound(r *types.TokenUsage) (int, int) {
+	if r == nil {
+		return 0, 0
+	}
+	input := max(0, int(aws.ToInt32(r.InputTokens)))
+	read := max(0, int(aws.ToInt32(r.CacheReadInputTokens)))
+	written := max(0, int(aws.ToInt32(r.CacheWriteInputTokens)))
+	detail := 0
+	for _, d := range r.CacheDetails {
+		detail += max(0, int(aws.ToInt32(d.InputTokens)))
+	}
+	return input + read + max(written, detail), max(0, int(aws.ToInt32(r.OutputTokens)))
 }
 
 // DeliverJSON writes the answer of a finished, paid generation to the client. The
