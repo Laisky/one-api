@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { api } from '@/lib/api';
 import { isTotpRequiredResponse, resolveOAuthStateRedirect, type OAuthLoginUser } from '@/lib/oauth-totp';
 import { useAuthStore } from '@/lib/stores/auth';
+import { continueNativeProof } from '@/lib/native-proof-route';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -30,6 +31,7 @@ export function OidcOAuthPage() {
   const completeLogin = useCallback(
     (user: OAuthLoginUser, state: string | null) => {
       login(user, '');
+      if (continueNativeProof()) return;
       navigate(resolveOAuthStateRedirect(state), {
         state: { message: t('auth.oauth.oidc.login_success') },
       });

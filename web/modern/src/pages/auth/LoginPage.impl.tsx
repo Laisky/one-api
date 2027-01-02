@@ -12,6 +12,7 @@ import { api, isSafeInternalPath } from '@/lib/api';
 import { buildGitHubOAuthUrl, buildLarkOAuthUrl, buildOidcOAuthUrl, getOAuthState } from '@/lib/oauth';
 import { isTotpRequiredResponse, type OAuthLoginUser } from '@/lib/oauth-totp';
 import { useAuthStore } from '@/lib/stores/auth';
+import { continueNativeProof } from '@/lib/native-proof-route';
 import { zodResolver } from '@/lib/zod-resolver';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
@@ -99,7 +100,7 @@ export function LoginPage() {
             // Also bounce back to /dashboard if the target is another /login URL — that
             // would just send us back here.
             if (isSafeInternalPath(decodedPath) && !decodedPath.startsWith('/login')) {
-              navigate(decodedPath);
+              if (!continueNativeProof(decodedPath)) navigate(decodedPath);
             } else {
               navigate('/dashboard');
             }
@@ -216,7 +217,7 @@ export function LoginPage() {
       try {
         const decodedPath = decodeURIComponent(redirectTo);
         if (isSafeInternalPath(decodedPath) && !decodedPath.startsWith('/login')) {
-          navigate(decodedPath);
+          if (!continueNativeProof(decodedPath)) navigate(decodedPath);
           return;
         }
       } catch (err) {
@@ -327,7 +328,7 @@ export function LoginPage() {
           try {
             const decodedPath = decodeURIComponent(redirectTo);
             if (isSafeInternalPath(decodedPath) && !decodedPath.startsWith('/login')) {
-              navigate(decodedPath);
+              if (!continueNativeProof(decodedPath)) navigate(decodedPath);
             } else {
               navigate('/dashboard');
             }
