@@ -21,13 +21,30 @@ import (
 const DefaultBaseURL = "https://api.typesafe.ai"
 
 // Adaptor implements native evaluation; it deliberately rejects generative APIs.
-type Adaptor struct{ adaptor.DefaultPricingMethods }
+type Adaptor struct {
+	adaptor.DefaultPricingMethods
+	usRegional bool
+}
 
 var _ adaptor.Adaptor = (*Adaptor)(nil)
 var _ adaptor.RedirectPolicyAdaptor = (*Adaptor)(nil)
 
-// Init leaves request-specific state in the supplied relay metadata.
-func (a *Adaptor) Init(_ *meta.Meta) {}
+// Init binds the provider default tariff to the effective, documented
+// inference endpoint. It does not change the URL or operator price overrides.
+func (a *Adaptor) Init(m *meta.Meta) {
+	a.usRegional = false
+	if m == nil {
+		return
+	}
+	endpoint := m.UpstreamEndpointURLOverride()
+	if endpoint == "" {
+		endpoint = m.BaseURL
+	}
+	u, err := url.Parse(endpoint)
+	if err == nil && strings.EqualFold(u.Hostname(), "api.us.typesafe.ai") {
+		a.usRegional = true
+	}
+}
 
 // GetChannelName returns the provider identifier used in logs and catalogs.
 func (a *Adaptor) GetChannelName() string { return "typesafe" }
@@ -44,6 +61,11 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 	result := make(map[string]adaptor.ModelConfig, len(modelPricing))
 	for name, config := range modelPricing {
 		result[name] = config.Clone()
+		if a.usRegional {
+			regional := result[name]
+			regional.Ratio = jevUSInputRatio
+			result[name] = regional
+		}
 	}
 	return result
 }
@@ -51,6 +73,9 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 // GetModelRatio returns the default input price for a documented model.
 func (a *Adaptor) GetModelRatio(name string) float64 {
 	if config, ok := modelPricing[name]; ok {
+		if a.usRegional {
+			return jevUSInputRatio
+		}
 		return config.Ratio
 	}
 	return a.DefaultPricingMethods.GetModelRatio(name)
