@@ -250,5 +250,29 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			}},
 			Description: "DeepSeek V4.1 Flash on Qianfan v2 using the published lowercase API ID. 1M context and 393216 total output tokens. CNY/M input/cache/output 2/0.04/8 at 08:00-22:00 Asia/Shanghai, otherwise 1/0.02/4. No inherited holiday promotion, direct-provider USD price or native tool policy applies.",
 		},
+		// https://cloud.baidu.com/doc/qianfan/s/rmh4stp0j
+		// https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya
+		"deepseek-v4.1-flash-1214": {
+			Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02),
+			ContextLength: 1_000_000, MaxOutputTokens: 393_216,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			TimeWindows: adaptor.ChinaWeekdayPeakWindows(
+				adaptor.ModelConfig{Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02)},
+				adaptor.ModelConfig{Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04)},
+			),
+			Description: "Qianfan v2 DeepSeek V4.1 Flash 1214, published lowercase API ID. CNY/M 1/0.02/4 off-peak, 2/0.04/8 weekdays 09–12 and 14–18 Shanghai except holidays. The 1017 and unversioned Qianfan schedules remain distinct. Text gateway transport; no claim of native image/effort forwarding.",
+		},
+		"deepseek-v4-pro-0813": {
+			Ratio: nativeRate(4.5), CompletionRatio: 3, CachedInputRatio: nativeRate(.15),
+			ContextLength: 1_000_000, MaxOutputTokens: 393_216,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			TimeWindows: []adaptor.TimeWindow{{
+				Name: "qianfan-peak", TimeZone: "Asia/Shanghai", Ranges: []adaptor.ClockRange{{Start: "08:00", End: "22:00"}},
+				Overlay: adaptor.ModelConfig{Ratio: nativeRate(9), CompletionRatio: 3, CachedInputRatio: nativeRate(.3)},
+			}},
+			Description: "Qianfan v2 published lowercase DeepSeek V4 Pro 0813 snapshot, CNY/M 4.5/0.15/13.5 night and 9/0.3/27 08–22 Shanghai daily. Distinct from the unversioned V4 Pro model; legacy uppercase metadata retained.",
+		},
 	}
 }
