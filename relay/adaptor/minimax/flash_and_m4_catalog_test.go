@@ -8,9 +8,9 @@ import (
 	"github.com/Laisky/one-api/relay/billing/ratio"
 )
 
-// TestMiniMaxNovemberPublishedFlash checks the released pay-as-you-go ID,
+// TestMiniMaxPublishedFlashTariffs checks the released pay-as-you-go ID,
 // independent tariff and effective controls using t. It returns no values.
-func TestMiniMaxNovemberPublishedFlash(t *testing.T) {
+func TestMiniMaxPublishedFlashTariffs(t *testing.T) {
 	t.Parallel()
 	const id = "MiniMax-M3.1-Flash"
 	cfg, ok := ModelRatios[id]

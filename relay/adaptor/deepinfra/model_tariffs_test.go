@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestJanuary2ModelTariffs verifies published token prices and discovery of
+// TestModelTariffs verifies published token prices and discovery of
 // newly introduced exact provider IDs. It takes a testing handle and returns nothing.
-func TestJanuary2ModelTariffs(t *testing.T) {
+func TestModelTariffs(t *testing.T) {
 	for _, tc := range []struct {
 		id                   string
 		input, cache, output float64
@@ -36,10 +36,10 @@ func TestJanuary2ModelTariffs(t *testing.T) {
 	}
 }
 
-// TestJanuary2DeepInfraPublishedOutputLimits preserves the independent model-detail
+// TestPublishedOutputLimits preserves the independent model-detail
 // ceilings without treating missing values as provider restrictions. It takes t
 // and returns no values.
-func TestJanuary2DeepInfraPublishedOutputLimits(t *testing.T) {
+func TestPublishedOutputLimits(t *testing.T) {
 	for id, want := range map[string]int32{
 		"zai-org/GLM-5.4":                      131072,
 		"tencent/Hy4.1-flash":                  131072,

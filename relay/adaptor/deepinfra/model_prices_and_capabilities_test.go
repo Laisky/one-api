@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestOctoberDeepInfraPublishedPrices checks the provider's native input, cache,
+// TestDeepInfraPublishedPrices checks the provider's native input, cache,
 // and output prices using t. It returns no values and performs no network I/O.
-func TestOctoberDeepInfraPublishedPrices(t *testing.T) {
+func TestDeepInfraPublishedPrices(t *testing.T) {
 	t.Parallel()
 	a := &deepinfra.Adaptor{}
 	for _, tc := range []struct {
@@ -46,9 +46,9 @@ func TestOctoberDeepInfraPublishedPrices(t *testing.T) {
 	require.InDelta(t, 0.435, novita.ModelRatios["xiaomimimo/mimo-v2.6-pro"].Ratio/ratio.MilliTokensUsd, 1e-12, "Novita is a different host tariff")
 }
 
-// TestOctoberDeepInfraDiscountPreservation pins November discounted prices and
+// TestDeepInfraDiscountPreservation pins November discounted prices and
 // the current GLM Flash 40% discount so neither stale nor doubled discounts are used.
-func TestOctoberDeepInfraDiscountPreservation(t *testing.T) {
+func TestDeepInfraDiscountPreservation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		id                    string
@@ -69,9 +69,9 @@ func TestOctoberDeepInfraDiscountPreservation(t *testing.T) {
 	}
 }
 
-// TestOctoberDeepInfraNewCapabilities checks bounded published metadata and
+// TestDeepInfraModelCapabilities checks bounded published metadata and
 // unchanged text/tool conversion using t. It returns no values.
-func TestOctoberDeepInfraNewCapabilities(t *testing.T) {
+func TestDeepInfraModelCapabilities(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		id              string

@@ -15,9 +15,9 @@ import (
 	"testing"
 )
 
-// TestOctoberArkStandardModels checks exact IDs, rates and real compatible
+// TestArkStandardModelCatalog checks exact IDs, rates and real compatible
 // transport using t. It returns nothing and does not contact an Ark endpoint.
-func TestOctoberArkStandardModels(t *testing.T) {
+func TestArkStandardModelCatalog(t *testing.T) {
 	t.Parallel()
 	for id, rates := range map[string][3]float64{
 		"doubao-seed-evolving": {3, .15, 15}, "doubao-seed-2-1-pro-260915": {6, 1.2, 30}, "doubao-seed-2-1-lite-260915": {.8, .16, 2.7},

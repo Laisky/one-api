@@ -12,11 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestNovemberDeepInfraPublishedCatalog pins new model tariffs and host limits through
+// TestDeepInfraPublishedCatalog pins new model tariffs and host limits through
 // native and registered adaptor discovery. Fixtures were read from https://api.deepinfra.com/models/list;
 // output limits and cached decimals were rechecked on 2026-11-22 against
 // https://api.deepinfra.com/models/<model> (max_output_tokens) and https://deepinfra.com/<model>.
-func TestNovemberDeepInfraPublishedCatalog(t *testing.T) {
+func TestDeepInfraPublishedCatalog(t *testing.T) {
 	t.Parallel()
 	a := &deepinfra.Adaptor{}
 	registered := relay.GetAdaptor(apitype.DeepInfra)
@@ -52,9 +52,9 @@ func TestNovemberDeepInfraPublishedCatalog(t *testing.T) {
 	}
 }
 
-// TestNovemberDeepInfraRequestPreservation verifies each new model ID and a tool-bearing
+// TestDeepInfraCatalogRequestPreservation verifies each new model ID and a tool-bearing
 // request survive the provider converter without account-level catalogue filtering.
-func TestNovemberDeepInfraRequestPreservation(t *testing.T) {
+func TestDeepInfraCatalogRequestPreservation(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"RadixArk/DaisyRose-27B", "tencent/Hy4", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen4-Max", "moonshotai/Kimi-K3.1-Pro", "nvidia/NVIDIA-Nemotron-3.5-Super-VL", "thinkingmachines/Inkling-2-Small"} {
 		var request model.GeneralOpenAIRequest

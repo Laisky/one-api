@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestJanuary2ModelTariffs verifies newly cataloged IDs and their published
+// TestModelTariffs verifies newly cataloged IDs and their published
 // Standard token tariffs. It accepts a test handle and returns nothing.
-func TestJanuary2ModelTariffs(t *testing.T) {
+func TestModelTariffs(t *testing.T) {
 	for _, tc := range []struct {
 		id                   string
 		input, cache, output float64

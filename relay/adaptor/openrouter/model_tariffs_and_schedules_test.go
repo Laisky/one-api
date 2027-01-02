@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestOctoberOpenRouterPublishedRates checks host-specific token defaults through
+// TestOpenRouterPublishedRates checks host-specific token defaults through
 // both public channel surfaces using the November 16 API quotes; rows whose
 // listing moved were re-quoted from the 2026-11-22 fetch. It performs no I/O.
-func TestOctoberOpenRouterPublishedRates(t *testing.T) {
+func TestOpenRouterPublishedRates(t *testing.T) {
 	t.Parallel()
 	a := &openrouter.Adaptor{}
 	generic := &openai.Adaptor{ChannelType: channeltype.OpenRouter}
@@ -116,9 +116,9 @@ func TestOctoberOpenRouterPublishedRates(t *testing.T) {
 	}
 }
 
-// TestOctoberOpenRouterHaikuTier pins every Haiku tariff on either side of the
+// TestOpenRouterHaikuContextTier pins every Haiku tariff on either side of the
 // host's strict min_prompt_tokens bound (stored as 100,001). It accepts t and returns no values.
-func TestOctoberOpenRouterHaikuTier(t *testing.T) {
+func TestOpenRouterHaikuContextTier(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"anthropic/claude-haiku-5.5", "~anthropic/claude-haiku-latest"} {
 		for _, tokens := range []int{0, 99999, 100000, 100001, 500000} {
@@ -138,10 +138,10 @@ func TestOctoberOpenRouterHaikuTier(t *testing.T) {
 	}
 }
 
-// TestOctoberOpenRouterClockRates checks UTC boundaries and timezone invariance
+// TestOpenRouterClockRates checks UTC boundaries and timezone invariance
 // for Tencent and the retired schedules of the two listed DeepSeek IDs. Those
 // DeepSeek defaults stay flat because their 2026-11-22 API entries have no overrides.
-func TestOctoberOpenRouterClockRates(t *testing.T) {
+func TestOpenRouterClockRates(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		id, at                string
@@ -175,9 +175,9 @@ func TestOctoberOpenRouterClockRates(t *testing.T) {
 	}
 }
 
-// TestOctoberOpenRouterRequestPreservation verifies new IDs, text, tools and
+// TestOpenRouterTariffModelRequestPreservation verifies new IDs, text, tools and
 // reasoning survive conversion. It accepts t and returns nothing without I/O.
-func TestOctoberOpenRouterRequestPreservation(t *testing.T) {
+func TestOpenRouterTariffModelRequestPreservation(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"meta/muse-wonder", "stepfun/step-5-preview", "anthropic/claude-haiku-5.5", "mistralai/mistral-large-4-0"} {
 		var request model.GeneralOpenAIRequest
@@ -197,9 +197,9 @@ func TestOctoberOpenRouterRequestPreservation(t *testing.T) {
 	require.InDelta(t, 0.825, cfg.Ratio*cfg.Audio.PromptRatio/ratio.MilliTokensUsd, 1e-12)
 }
 
-// TestOctoberOpenRouterGoogleWriteTier verifies explicit cache storage is added
+// TestOpenRouterGoogleCacheWriteTier verifies explicit cache storage is added
 // to each tier's input price. It accepts t and returns no values.
-func TestOctoberOpenRouterGoogleWriteTier(t *testing.T) {
+func TestOpenRouterGoogleCacheWriteTier(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"google/gemini-2.5-pro", "google/gemini-2.5-pro-preview"} {
 		for _, tokens := range []int{199999, 200000, 200001} {

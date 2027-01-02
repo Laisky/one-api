@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestNovemberOpenRouterPublishedCatalog pins new model tariffs and host limits through
+// TestOpenRouterPublishedCatalog pins new model tariffs and host limits through
 // native and generic discovery. Fixtures were read from https://openrouter.ai/api/v1/models;
 // prices and limits were rechecked on 2026-11-22; scheduled models use peak base rates.
-func TestNovemberOpenRouterPublishedCatalog(t *testing.T) {
+func TestOpenRouterPublishedCatalog(t *testing.T) {
 	t.Parallel()
 	a := &openrouter.Adaptor{}
 	generic := &openai.Adaptor{ChannelType: channeltype.OpenRouter}
@@ -95,9 +95,9 @@ func TestNovemberOpenRouterPublishedCatalog(t *testing.T) {
 	}
 }
 
-// TestNovemberOpenRouterRequestPreservation verifies each new model ID and a tool-bearing
+// TestOpenRouterCatalogRequestPreservation verifies each new model ID and a tool-bearing
 // request survive the provider converter without account-level catalogue filtering.
-func TestNovemberOpenRouterRequestPreservation(t *testing.T) {
+func TestOpenRouterCatalogRequestPreservation(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"tencent/hy4-flash", "qwen/qwen4-max", "inclusionai/ling-3.2-flash:free", "google/gemini-4-hydrogen", "baidu/ernie-5.5-flash-preview:free", "baidu/ernie-light-dt-1.0-intl", "google/gemini-4-carbon", "nex-agi/nex-n2.6", "thinkingmachines/inkling-2-small", "thinkingmachines/inkling-2-small:free", "anthropic/claude-fable-5.2", "meta/muse-ember", "liquid/lfm-3-1.7b", "liquid/lfm-3-1.7b:free", "kt/midm-k-3.0-pro", "ricursiveai/ripple-65b-preview", "tencent/hy4", "motif-technologies/motif-3", "z-ai/glm-5.3-flashx-legal", "particle-ai/particle-1", "particle-ai/particle-1:free", "openai/gpt-6.1-terra-pro", "openai/gpt-6.1-terra", "moonshotai/kimi-k3.1-pro", "recursive/flint-v1.0:free", "minimax/minimax-m3.1-flash", "deepseek/deepseek-v4.1-flash-1017", "elorian/glimpse", "reflection/beam-1.0-501b-a23b", "prism-ml/ternary-bonsai-2-9b", "moondream/moondream3-preview", "moondream/moondream3.1-9b-a2b", "meta/muse-spark-open", "nvidia/nemotron-3.5-super-vl", "nvidia/nemotron-3.5-super-vl:free", "unbiased/pareto-26.10", "~unbiased/pareto-latest", "unbiased/pareto-26.9", "liquid/lfm-2.5-24b-a2b", "google/gemini-4-argon", "scaledown/summarize", "scaledown/extract", "inclusionai/ling-3.0-tiny"} {
 		var request model.GeneralOpenAIRequest

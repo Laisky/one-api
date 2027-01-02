@@ -12,20 +12,20 @@ import (
 	"github.com/Laisky/one-api/relay/quota"
 )
 
-// recheck20261118PMTariff is one OpenRouter /api/v1/models quote from the
+// publishedTariff is one OpenRouter /api/v1/models quote from the
 // November 18 fetch, refreshed against the 2026-11-22 listing, in USD per million tokens. A zero cached price
 // means the listing publishes no input_cache_read price, so cached prompt
 // tokens must fall back to the input rate; a zero write price means no
 // input_cache_write price is published.
-type recheck20261118PMTariff struct {
+type publishedTariff struct {
 	id                           string
 	input, cached, output, write float64
 }
 
-// recheck20261118PMTariffs lists every catalog entry whose listed price moved
+// publishedTariffs lists every catalog entry whose listed price moved
 // in the November 18 regression set. Published decimals are refreshed against
 // https://openrouter.ai/api/v1/models on 2026-11-22; scheduled models use the peak base.
-var recheck20261118PMTariffs = []recheck20261118PMTariff{
+var publishedTariffs = []publishedTariff{
 	{"deepseek/deepseek-r1-0528", 0.5, 0.35, 2.15, 0},
 	{"deepseek/deepseek-v3.1-terminus", 0.27, 0, 1, 0},
 	{"deepseek/deepseek-v4.1-flash", 0.05, 0.024, 0.24, 0},
@@ -54,14 +54,14 @@ var recheck20261118PMTariffs = []recheck20261118PMTariff{
 	{"z-ai/glm-5.3-prime", 1.68, 0.336, 5.28, 0},
 }
 
-// TestOpenRouterRecheck20261118PMPublishedTariffs pins each moved catalog entry
+// TestOpenRouterPublishedTariffBoundaries pins each moved catalog entry
 // to the current published decimals through both the raw catalog and adaptor
 // ratio accessors, retaining the original regression coverage. It accepts t
 // and returns no values.
-func TestOpenRouterRecheck20261118PMPublishedTariffs(t *testing.T) {
+func TestOpenRouterPublishedTariffBoundaries(t *testing.T) {
 	t.Parallel()
 	a := &openrouter.Adaptor{}
-	for _, tc := range recheck20261118PMTariffs {
+	for _, tc := range publishedTariffs {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
 			cfg, exists := openrouter.ModelRatios[tc.id]
@@ -83,7 +83,7 @@ func TestOpenRouterRecheck20261118PMPublishedTariffs(t *testing.T) {
 	}
 }
 
-// TestOpenRouterRecheck20261118PMUnpublishedCacheReadBillsAtInput settles a
+// TestOpenRouterUnpublishedCacheReadBillsAtInput settles a
 // fully cached prompt for each entry whose 2026-11-18 listing no longer
 // publishes an input_cache_read price. Without a published discount the cached
 // tokens must cost the full input price; the former catalog applied
@@ -91,7 +91,7 @@ func TestOpenRouterRecheck20261118PMPublishedTariffs(t *testing.T) {
 // refresh Gemma publishes a cache-read price and Qwen3.6 no longer does. The control row
 // proves the harness still applies a published cache-read price. It accepts t
 // and returns no values.
-func TestOpenRouterRecheck20261118PMUnpublishedCacheReadBillsAtInput(t *testing.T) {
+func TestOpenRouterUnpublishedCacheReadBillsAtInput(t *testing.T) {
 	t.Parallel()
 	a := &openrouter.Adaptor{}
 	const promptTokens = 1_000_000
@@ -123,13 +123,13 @@ func TestOpenRouterRecheck20261118PMUnpublishedCacheReadBillsAtInput(t *testing.
 	}
 }
 
-// TestOpenRouterRecheck20261118PMAstraAliasTier pins `~openai/gpt-astra-latest`
+// TestOpenRouterAstraAliasTariffTier pins `~openai/gpt-astra-latest`
 // on either side of OpenRouter's strict min_prompt_tokens 272,000 bound (stored
 // as 272,001). On 2026-11-18 the alias redirects to the newly published
 // openai/gpt-6.2-astra and quotes $8/$40 (cache read $0.40, write $10) below the
 // bound and $16/$60 (cache read $0.80, write $20) above it. It accepts t and
 // returns no values.
-func TestOpenRouterRecheck20261118PMAstraAliasTier(t *testing.T) {
+func TestOpenRouterAstraAliasTariffTier(t *testing.T) {
 	t.Parallel()
 	a := &openrouter.Adaptor{}
 	for _, tc := range []struct {
@@ -175,13 +175,13 @@ func TestOpenRouterRoutingAliasesKeepPublishedTariffs(t *testing.T) {
 	}
 }
 
-// TestOpenRouterRecheck20261118PMWindowBaseIsPeak sweeps every OpenRouter entry
+// TestOpenRouterScheduledTariffBaseIsPeak sweeps every OpenRouter entry
 // with time-of-day windows. OpenRouter's top-level price is whichever UTC
 // override is active when the listing is read, so the catalog keeps the highest
 // published window as the base: any path that reads the base without applying a
 // window must never price below a published rate. It accepts t and returns no
 // values.
-func TestOpenRouterRecheck20261118PMWindowBaseIsPeak(t *testing.T) {
+func TestOpenRouterScheduledTariffBaseIsPeak(t *testing.T) {
 	t.Parallel()
 	windowed := map[string]bool{}
 	for id, cfg := range openrouter.ModelRatios {

@@ -5,8 +5,8 @@ import (
 	"github.com/Laisky/one-api/relay/billing/ratio"
 )
 
-// decemberHostedChat returns independent catalog metadata for December 2026
-// Mistral-hosted multimodal chat releases. Rates are standard USD per million
+// hostedChat returns independent catalog metadata for
+// Mistral-hosted multimodal chat models. Rates are standard USD per million
 // tokens and outputLimit is the documented token ceiling. Sources:
 // https://docs.mistral.ai/inference/pricing
 // https://docs.mistral.ai/models/mistral-5-nano
@@ -14,7 +14,7 @@ import (
 // https://docs.mistral.ai/models/zai-glm-5-4
 // Model-specific reasoning-effort levels have not been published in the native
 // reasoning reference; do not copy the previous-generation control ladder.
-func decemberHostedChat(input, cached, output float64, outputLimit int32, hfID, description string) adaptor.ModelConfig {
+func hostedChat(input, cached, output float64, outputLimit int32, hfID, description string) adaptor.ModelConfig {
 	return adaptor.ModelConfig{
 		Ratio:                       input * ratio.MilliTokensUsd,
 		CachedInputRatio:            cached * ratio.MilliTokensUsd,

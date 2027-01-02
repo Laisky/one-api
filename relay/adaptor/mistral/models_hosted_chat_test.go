@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestDecemberHostedCatalog verifies the exact native IDs, USD/M token tariff,
+// TestHostedChatCatalog verifies the exact native IDs, USD/M token tariff,
 // model limits, and multimodal tool request conversion without provider calls.
-func TestDecemberHostedCatalog(t *testing.T) {
+func TestHostedChatCatalog(t *testing.T) {
 	cases := []struct {
 		id                    string
 		input, cached, output float64

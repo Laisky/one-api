@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestJanuaryAlibabaCatalog verifies exact IDs, price units and route separation.
-func TestJanuaryAlibabaCatalog(t *testing.T) {
+// TestAlibabaCatalog verifies exact IDs, price units and route separation.
+func TestAlibabaCatalog(t *testing.T) {
 	t.Parallel()
 	native := &ali.Adaptor{}
 	compatible := &openai.Adaptor{ChannelType: channeltype.AliBailian}

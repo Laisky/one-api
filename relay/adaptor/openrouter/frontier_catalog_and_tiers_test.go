@@ -46,9 +46,9 @@ func TestGPT62And63OpenRouterPricingBoundary(t *testing.T) {
 	}
 }
 
-// TestNovember22OpenRouterCapabilities preserves provider-specific modalities,
+// TestOpenRouterFrontierModelCapabilities preserves provider-specific modalities,
 // reasoning vocabularies and unknown prices. It accepts t and returns no values.
-func TestNovember22OpenRouterCapabilities(t *testing.T) {
+func TestOpenRouterFrontierModelCapabilities(t *testing.T) {
 	t.Parallel()
 	neon := openrouter.ModelRatios["google/gemini-4-neon"]
 	require.Equal(t, int32(65536), neon.MaxOutputTokens, "ordinary output follows the host FAQ and standard AI Studio endpoint")
@@ -68,9 +68,9 @@ func TestNovember22OpenRouterCapabilities(t *testing.T) {
 	require.Equal(t, []string{"text", "image"}, pixtral.InputModalities)
 }
 
-// TestNovember22OpenRouterRequests preserves supported tool requests and model
+// TestOpenRouterFrontierModelRequests preserves supported tool requests and model
 // IDs through the existing converter. It accepts t and returns no values.
-func TestNovember22OpenRouterRequests(t *testing.T) {
+func TestOpenRouterFrontierModelRequests(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"openai/gpt-6.2-astra", "openai/gpt-6.2-astra-pro", "openai/gpt-6.2-sol", "openai/gpt-6.2-sol-pro", "google/gemini-4-neon", "thinkingmachines/inkling-2-mini", "radixark/daisyrose-27b"} {
 		var request model.GeneralOpenAIRequest
@@ -85,10 +85,10 @@ func TestNovember22OpenRouterRequests(t *testing.T) {
 	}
 }
 
-// TestNovember22OpenRouterRefreshedParameters verifies removals and additions
+// TestOpenRouterFrontierModelParameters verifies removals and additions
 // from the current host parameter lists. It accepts t and returns no values;
 // absent advertised capabilities do not imply the native model lacks them.
-func TestNovember22OpenRouterRefreshedParameters(t *testing.T) {
+func TestOpenRouterFrontierModelParameters(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		id      string
