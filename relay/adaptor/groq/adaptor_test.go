@@ -85,6 +85,7 @@ func TestGetModelListMatchesCurrentCatalog(t *testing.T) {
 		"canopylabs/orpheus-v1-english",
 		"meta-llama/llama-prompt-guard-2-22m",
 		"meta-llama/llama-prompt-guard-2-86m",
+		"meta-models/muse-spark-open",
 		"minimaxai/minimax-m2.7",
 		"openai/gpt-oss-safeguard-20b",
 		"qwen/qwen3.8-27b",

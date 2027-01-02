@@ -8,7 +8,9 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/relay/adaptor/cohere"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
+	"github.com/Laisky/one-api/relay/apitype"
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -72,6 +74,12 @@ type ocrSettlement struct {
 // page selection and a server error for an ambiguous or unrepresentable tariff.
 func prepareOCRBillingPlan(c *gin.Context, m *metalib.Meta, request *relaymodel.OCRRequest) (ocrBillingPlan, *relaymodel.ErrorWithStatusCode) {
 	allowance, err := quoteOCRAllowance(request)
+	if m.APIType == apitype.Cohere {
+		err = cohere.ValidateParseRequest(request)
+		allowance = ocrAllowance{pages: 1, source: "single_image", inputTokens: ocrAllowanceInputTokensPerPage, outputTokens: ocrAllowanceOutputTokensPerPage}
+	} else if request.OutputFormat != "" {
+		err = errors.New("output_format is only supported by Cohere Parse")
+	}
 	if err != nil {
 		return ocrBillingPlan{}, openai.ErrorWrapper(err, "invalid_ocr_request", http.StatusBadRequest)
 	}
@@ -84,6 +92,8 @@ func prepareOCRBillingPlan(c *gin.Context, m *metalib.Meta, request *relaymodel.
 
 	cfg, found := pricing.ResolveModelConfig(prices.ModelName, prices.ChannelModelConfigs, prices.PricingAdaptor, prices.RequestTime)
 	switch {
+	case m.APIType == apitype.Cohere && (!found || cfg.PerPage == nil):
+		return ocrBillingPlan{}, openai.ErrorWrapper(errors.New("Cohere Parse requires a per_page tariff"), "invalid_ocr_pricing", http.StatusInternalServerError)
 	case found && cfg.PerCall != nil && cfg.PerPage != nil:
 		return ocrBillingPlan{}, openai.ErrorWrapper(errors.Errorf("model %s declares both per_call and per_page pricing", prices.ModelName),
 			"invalid_ocr_pricing", http.StatusInternalServerError)

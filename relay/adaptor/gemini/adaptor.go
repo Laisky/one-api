@@ -153,7 +153,7 @@ func Respond(c *gin.Context, resp *http.Response, meta *meta.Meta, estimateReaso
 
 // GetModelList returns the Gemini model IDs that have bundled pricing.
 func (a *Adaptor) GetModelList() []string {
-	return channelhelper.GetModelListFromPricing(ModelRatios)
+	return channelhelper.GetModelListFromPricing(a.GetDefaultModelPricing())
 }
 
 // GetChannelName returns the channel display name.
@@ -181,6 +181,7 @@ func (a *Adaptor) DefaultToolingConfigForModel(model string) channelhelper.Chann
 // Pricing methods - Gemini adapter manages its own model pricing
 func (a *Adaptor) GetDefaultModelPricing() map[string]channelhelper.ModelConfig {
 	pricing := maps.Clone(ModelRatios)
+	pricing[channelhelper.GeminiNanoBanana3Model] = geminiOpenaiCompatible.NativeNanoBanana3Config(false)
 	for _, name := range []string{geminiOpenaiCompatible.GeminiNanoBanana21Model, geminiOpenaiCompatible.GeminiHeliumModel} {
 		if cfg, ok := pricing[name]; ok {
 			pricing[name] = geminiOpenaiCompatible.NativeGeminiModelConfig(name, cfg)

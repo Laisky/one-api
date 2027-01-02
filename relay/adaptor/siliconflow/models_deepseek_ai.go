@@ -6,6 +6,20 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // It takes no arguments and returns independently owned, directly editable Go configurations.
 func deepseek_aiModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://www.siliconflow.cn/pricing
+		// https://docs.siliconflow.cn/docs/release-notes/overview
+		"deepseek-ai/DeepSeek-V4.1-Flash": {
+			Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02),
+			ContextLength: 1_048_576, MaxOutputTokens: 393_216,
+			TimeWindows: []adaptor.TimeWindow{{
+				Name: "siliconflow-daypart", TimeZone: "Asia/Shanghai",
+				Ranges:  []adaptor.ClockRange{{Start: "00:00", End: "02:00"}, {Start: "08:00", End: "00:00"}},
+				Overlay: adaptor.ModelConfig{Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04)},
+			}},
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens"},
+			Description: "SiliconFlow DeepSeek V4.1 Flash unversioned upstream ID, documented 1017 snapshot upgrade; current native CNY/M 1/0.02/4 between 02–08 Shanghai daily, 2/0.04/8 otherwise. Do not invent a version-suffixed route or direct-provider holiday tariff.",
+		},
 		"deepseek-ai/DeepSeek-V3.1": {
 			Ratio:                       nativeRate(1.89),
 			CompletionRatio:             7.0 / 1.89,
@@ -29,7 +43,7 @@ func deepseek_aiModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode"},
 			SupportedSamplingParameters: []string{"temperature", "top_p", "top_k", "max_tokens", "stop", "presence_penalty", "frequency_penalty", "seed", "response_format", "tools", "tool_choice"},
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V3.1-Terminus",
-			Description:                 "deepseek-ai/DeepSeek-V3.1-Terminus on siliconflow; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
+			Description:                 "DeepSeek V3.1 Terminus on SiliconFlow. Official discontinuation date 2027-01-08; historically configured IDs remain available for compatibility.",
 		},
 		"deepseek-ai/DeepSeek-V3.2": {
 			Ratio:                       nativeRate(4),

@@ -30,7 +30,7 @@ func quoteResponseTierAdmission(c *gin.Context, meta *metalib.Meta, request *ope
 	prices, provider := resolveAttemptPrices(c, meta, request.Model), resolvePricingAdaptor(meta)
 	cfg, known := pricing.ResolveModelConfigRatioOnly(request.Model, prices.configs, provider, meta.StartTime)
 	contract := promptCacheContractFor(meta, request.Model)
-	if !known || !contract.completeAdmission(cfg) {
+	if !known || (!contract.completeAdmission(cfg) && !xaiBetaIgnoresOutputLimit(meta, request)) {
 		return 0, false, nil
 	}
 	quoted, payload := request, responsePayload(request, prepared)
@@ -59,12 +59,30 @@ func quoteResponseTierAdmission(c *gin.Context, meta *metalib.Meta, request *ope
 			return 0, true, errors.Wrap(err, "budget owned Responses continuation")
 		}
 	}
+	ignoresCap := xaiBetaIgnoresOutputLimit(meta, quoted)
+	if ignoresCap {
+		// The beta provider may exceed a requested output cap when it resolves
+		// files or runs a hosted tool. Use its documented context window as
+		// the conservative token allowance, not the ignored client cap.
+		// This is not a provider-side spending cap: hosted calls and cumulative
+		// rounds are settled using the existing actual usage receipts.
+		effective, _ := pricing.ResolveModelConfig(quoted.Model, prices.configs, provider, meta.StartTime)
+		upstream, _ := pricing.ResolveModelMetadata(quoted.Model, provider, meta.StartTime)
+		window := max(int(effective.ContextLength), int(upstream.ContextLength))
+		if window <= 0 {
+			return 0, true, errors.New("cannot price Grok 5 Beta uncapped tool or file output without a model context bound")
+		}
+		maxOutput = max(maxOutput, window)
+		budget = max(budget, window)
+	}
 	cache, err := decideTierAdmissionCacheWrites(meta, quoted.Model, payload)
 	if err != nil {
 		return 0, true, errors.Wrap(err, "inspect prepared Responses cache controls")
 	}
 	input := prices.computeInput(meta, quoted.Model, &relaymodel.Usage{PromptTokens: budget})
-	options := contract.quoteOptions(cache, 0)
+	// An explicit flat operator tariff remains authoritative, but the
+	// documented ignored-cap exception still needs its conservative allowance.
+	options := contract.quoteOptionsForOutputAllowance(cache, 0, ignoresCap)
 	quote, applies, err := quotautil.EstimateTierAdmission(input, maxOutput, 0, options)
 	if err != nil {
 		return 0, applies, errors.Wrap(err, "quote complete Responses tier allowance")

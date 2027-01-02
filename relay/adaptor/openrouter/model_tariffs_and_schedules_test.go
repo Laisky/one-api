@@ -38,12 +38,12 @@ func TestOpenRouterPublishedRates(t *testing.T) {
 		{"x-ai/grok-4.7", 2, 0.5, 6},
 		{"prism-ml/ternary-bonsai-2-27b", 0.075, 0.0375, 0.5},
 		{"~deepseek/deepseek-pro-latest", 1.32, 0.044, 3.96},
-		{"~deepseek/deepseek-flash-latest", 0.02, 0.001, 0.2},
+		{"~deepseek/deepseek-flash-latest", 0.3, 0.006, 1.2},
 		{"~openai/gpt-sol-latest", 2, 0.1, 10},
 		{"inclusionai/ling-3.0-flash-vl", 0.06, 0.012, 0.18},
 		{"deepseek/deepseek-v4.1-flash", 0.05, 0.024, 0.24},
 		{"inclusionai/ling-3.0-flash-sante", 0.042, 0.0084, 0.1232},
-		{"google/gemini-3.8-flash", 0.825, 0.0825, 4.125},
+		{"google/gemini-3.8-flash", 1.5, 0.15, 7.5},
 		{"tencent/hy4-preview", 0.834, 0.042, 2.501},
 		{"inclusionai/ling-3.0-flash-fin", 0.042, 0.0084, 0.1232},
 		{"~z-ai/glm-flash-latest", 0.075, 0.015, 0.25},
@@ -52,12 +52,12 @@ func TestOpenRouterPublishedRates(t *testing.T) {
 		{"~z-ai/glm-latest", 1.4, 0.26, 4.4},
 		{"z-ai/glm-5.3", 0.0774, 0.0765, 1.554},
 		{"qwen/qwen3.8-27b", 0.06, 0.059, 1.96},
-		{"google/gemini-3.7-flash", 0.75, 0.075, 3.75},
+		{"google/gemini-3.7-flash", 1.5, 0.15, 7.5},
 		{"deepseek/deepseek-v4-pro-0813", 1.32, 0.044, 3.96},
 		{"nvidia/nemotron-3.5-lightning", 0.05, 0.01, 0.16},
 		{"~deepseek/deepseek-v4-flash-latest", 0.06, 0.015, 0.18},
 		{"deepseek/deepseek-v4-flash-0731", 0.06, 0.015, 0.18},
-		{"google/gemini-3.6-flash", 0.75, 0.075, 3.75},
+		{"google/gemini-3.6-flash", 1.5, 0.15, 7.5},
 		{"google/gemini-3.5-flash-lite", 0.3, 0.03, 2.5},
 		{"moonshotai/kimi-k3", 0.192, 0.182, 15.9},
 		{"~x-ai/grok-latest", 2, 0.5, 6},
@@ -65,7 +65,7 @@ func TestOpenRouterPublishedRates(t *testing.T) {
 		{"z-ai/glm-5.2", 0.065, 0.055, 5.2},
 		{"moonshotai/kimi-k2.7-code", 0.63, 0.15, 3.5},
 		{"~anthropic/claude-haiku-latest", 0.1, 0.01, 0.5},
-		{"~google/gemini-pro-latest", 2, 0.1, 10},
+		{"~google/gemini-pro-latest", 4, 0.2, 20},
 		{"~moonshotai/kimi-latest", 0.192, 0.182, 15.9},
 		{"~google/gemini-flash-latest", 1.5, 0.075, 7.5},
 		{"~anthropic/claude-sonnet-latest", 2, 0.1, 10},
@@ -192,9 +192,9 @@ func TestOpenRouterTariffModelRequestPreservation(t *testing.T) {
 		require.JSONEq(t, string(before), string(after))
 	}
 	cfg := openrouter.ModelRatios["google/gemini-3.8-flash"]
-	require.InDelta(t, 0.825+0.0416666666666667, cfg.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-12)
+	require.InDelta(t, 1.5+0.0833333333333333, cfg.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-12)
 	require.NotNil(t, cfg.Audio)
-	require.InDelta(t, 0.825, cfg.Ratio*cfg.Audio.PromptRatio/ratio.MilliTokensUsd, 1e-12)
+	require.InDelta(t, 1.5, cfg.Ratio*cfg.Audio.PromptRatio/ratio.MilliTokensUsd, 1e-12)
 }
 
 // TestOpenRouterGoogleCacheWriteTier verifies explicit cache storage is added

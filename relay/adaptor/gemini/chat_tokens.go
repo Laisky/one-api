@@ -182,6 +182,9 @@ func postNativeCount(c *gin.Context, countMeta *meta.Meta, endpoint string, body
 // context limit and for a count that cannot be priced.
 func nativeCountUsage(modelName string, prepared *ChatRequest, count *CountTokensResponse) (*relaymodel.Usage, error) {
 	limit := geminiOpenaiCompatible.ModelRatios[strings.ToLower(modelName)].ContextLength
+	if geminiOpenaiCompatible.IsGeminiNanoBanana3Model(modelName) {
+		limit = 131072
+	}
 	if limit > 0 && int64(count.TotalTokens) > int64(limit) {
 		return nil, errors.New("validation failed: media input exceeds the model context limit")
 	}

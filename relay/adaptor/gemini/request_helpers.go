@@ -76,7 +76,7 @@ func ConvertEmbeddingRequest(request model.GeneralOpenAIRequest) (*BatchEmbeddin
 func resolveGeminiAPIVersion(modelName string, configuredVersion string) string {
 	defaultVersion := config.GeminiVersion
 	modelName = strings.ToLower(modelName)
-	if geminiOpenaiCompatible.GeminiVersionAtLeast(modelName, 1.5) ||
+	if geminiOpenaiCompatible.IsGeminiNanoBanana3Model(modelName) || geminiOpenaiCompatible.GeminiVersionAtLeast(modelName, 1.5) ||
 		strings.Contains(modelName, "preview") ||
 		strings.Contains(modelName, "gemma-3") {
 		defaultVersion = "v1beta"

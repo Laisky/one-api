@@ -43,6 +43,8 @@ type Target struct {
 	NewAdapter func() utils.AwsAdapter
 	// NewRequest returns a fresh client request.
 	NewRequest func() *relaymodel.GeneralOpenAIRequest
+	// Region selects the fake SDK source region; empty keeps the legacy fixture.
+	Region string
 	// Stream selects the streaming path.
 	Stream bool
 	// ClientFailsOn makes every client write that contains this text fail.
@@ -100,8 +102,12 @@ func Run(t *testing.T, target Target, reply http.HandlerFunc) Outcome {
 		reply(w, r)
 	}))
 	defer server.Close()
+	region := target.Region
+	if region == "" {
+		region = "test-region-1"
+	}
 	client := bedrockruntime.New(bedrockruntime.Options{
-		Region:       "test-region-1",
+		Region:       region,
 		BaseEndpoint: aws.String(server.URL),
 		HTTPClient:   server.Client(),
 		Credentials:  credentials.NewStaticCredentialsProvider("test-access", "test-secret", ""),

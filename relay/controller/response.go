@@ -50,6 +50,9 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	meta.ActualModelName = metalib.GetMappedModelName(meta.OriginModelName, meta.ModelMapping)
 	metalib.Set2Context(c, meta)
 	meta.IsStream = responseAPIRequest.Stream != nil && *responseAPIRequest.Stream
+	if err := admitXAIResponsesOnlyRequest(c, meta); err != nil {
+		return openai.ErrorWrapper(err, "invalid_response_api_request", http.StatusBadRequest)
+	}
 	sanitizeResponseAPIRequest(responseAPIRequest, meta.ChannelType, meta.ActualModelName)
 	applyThinkingQueryToResponseRequest(c, responseAPIRequest, meta)
 	if normalized, changed := openai.NormalizeToolChoiceForResponse(responseAPIRequest.ToolChoice); changed {
@@ -144,7 +147,7 @@ func RelayResponseAPIHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	// the same normalized bytes. Other flat pricing retains its order.
 	var body []byte
 	tierConfig, _ := pricing.ResolveModelConfigRatioOnly(responseAPIRequest.Model, prices.configs, resolvePricingAdaptor(meta), meta.StartTime)
-	prepared := responseAPIRequest.ServiceTier != nil || promptCacheContractFor(meta, responseAPIRequest.Model).pricedByPreparedRequest(tierConfig)
+	prepared := responseAPIRequest.ServiceTier != nil || promptCacheContractFor(meta, responseAPIRequest.Model).pricedByPreparedRequest(tierConfig) || xaiBetaIgnoresOutputLimit(meta, responseAPIRequest)
 	if prepared {
 		if body, err = getResponseAPIRequestBody(c, meta, responseAPIRequest); err != nil {
 			return wrapConvertRequestError(errors.Wrap(err, "prepare tiered Responses provider body"))

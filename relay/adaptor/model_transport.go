@@ -8,7 +8,14 @@ import (
 
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
+
+// GeminiNanoBanana3Model is the exact model ID of the native image model.
+const GeminiNanoBanana3Model = "gemini-nano-banana-3"
+
+// ErrModelRequiresNativeImageChat marks other Google API routes for this model.
+var ErrModelRequiresNativeImageChat = errors.New("model requires native Gemini image Chat transport")
 
 // ErrModelRequiresLiveTransport marks a local Google REST incompatibility.
 // Another channel may bridge the same model over REST; this is neither an
@@ -61,13 +68,25 @@ func IsLiveOnlyGoogleModel(model string) bool {
 	return live
 }
 
-// IsRESTTransportMismatch reports whether err is the local routing condition where
-// a Google REST adaptor cannot serve a Live-only model. Parameters: err is a
-// normalized or wrapped error. Returns: true when another channel may still provide
-// a compatible REST bridge for the requested model.
+// XAIGrok5BetaModel is the documented xAI Responses-only model identifier.
+const XAIGrok5BetaModel = "grok-5-beta"
+
+// ErrModelRequiresResponsesTransport marks a local xAI transport mismatch;
+// another channel may offer a compatible bridge independently of xAI.
+var ErrModelRequiresResponsesTransport = errors.New("model requires native xAI Responses API")
+
+// IsXAIResponsesOnlyModel reports whether the selected native xAI channel and
+// mapped upstream model require the Responses endpoint.
+func IsXAIResponsesOnlyModel(m *meta.Meta) bool {
+	return m != nil && m.ChannelType == channeltype.XAI && m.ActualModelName == XAIGrok5BetaModel
+}
+
+// IsRESTTransportMismatch reports a local transport refusal rather than an
+// upstream fault. Another channel may offer a compatible bridge.
 func IsRESTTransportMismatch(err error) bool {
 	return errors.Is(err, ErrModelRequiresLiveTransport) || errors.Is(err, ErrModelRequiresLiveSessionTransport) ||
-		errors.Is(err, ErrModelRequiresLiveInteractions)
+		errors.Is(err, ErrModelRequiresLiveInteractions) || errors.Is(err, ErrModelRequiresResponsesTransport) ||
+		errors.Is(err, ErrModelRequiresNativeImageChat)
 }
 
 // ErrModelRequiresLiveSessionTransport marks an OpenAI GPT-Live model sent to
@@ -83,13 +102,28 @@ func IsOpenAILiveSessionModel(name string) bool {
 	return strings.HasPrefix(normalized, "gpt-live-") && !strings.HasPrefix(normalized, "gpt-live-transcribe")
 }
 
-// ValidateRESTModelTransport rejects known incompatible models before a Google
-// REST request can prepare credentials or reach the network. Parameters: m carries
-// the selected channel and mapped model. Returns: a Live requirement error or nil.
+// ValidateRESTModelTransport rejects known incompatible native REST routes before
+// credentials are prepared or the network is reached. Parameters: m carries the
+// selected channel and mapped model. Returns: a transport requirement error or nil.
 // Native realtime requests deliberately do not call this REST-only guard.
 func ValidateRESTModelTransport(m *meta.Meta) error {
 	if m == nil {
 		return nil
+	}
+	if IsXAIResponsesOnlyModel(m) {
+		path, _, _ := strings.Cut(m.RequestURLPath, "?")
+		if m.Mode != relaymode.ResponseAPI || m.ResponseAPIFallback || (path != "" && path != "/v1/responses") {
+			return errors.Wrapf(ErrModelRequiresResponsesTransport, "model %q requires POST /v1/responses; Chat and other native routes are not supported", m.ActualModelName)
+		}
+		// The official regional endpoint does not offer the beta. Never switch a
+		// regional or custom endpoint silently to global inference.
+		endpoint := m.UpstreamEndpointURLOverride()
+		if endpoint == "" {
+			endpoint = m.BaseURL
+		}
+		if parsed, err := url.Parse(endpoint); err == nil && strings.EqualFold(parsed.Hostname(), "us.api.grok.com") {
+			return errors.Wrapf(ErrModelRequiresResponsesTransport, "model %q is available on the global endpoint, not the US regional endpoint", m.ActualModelName)
+		}
 	}
 	if m.ChannelType == channeltype.OpenAI && IsOpenAILiveSessionModel(m.ActualModelName) {
 		return errors.Wrapf(ErrModelRequiresLiveSessionTransport,
@@ -100,6 +134,10 @@ func ValidateRESTModelTransport(m *meta.Meta) error {
 	case channeltype.Gemini, channeltype.VertextAI, channeltype.GeminiOpenAICompatible:
 	default:
 		return nil
+	}
+	if strings.EqualFold(m.ActualModelName, GeminiNanoBanana3Model) &&
+		(m.ChannelType == channeltype.GeminiOpenAICompatible || m.Mode != relaymode.ChatCompletions) {
+		return errors.Wrapf(ErrModelRequiresNativeImageChat, "model %q is qualified only for native Gemini or Vertex Chat with fixed 1K image output", m.ActualModelName)
 	}
 	if !IsLiveOnlyGoogleModel(m.ActualModelName) {
 		return nil

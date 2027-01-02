@@ -224,8 +224,14 @@ func estimatePreConsumedQuotaWithCachePolicy(request *relaymodel.GeneralOpenAIRe
 	normalInputRate := prices.inputRatio()
 	promptInputRate, processingFactor := normalInputRate, 1.0
 	var input quotautil.ComputeInput
+	var imageHold int64
 	if meta != nil {
 		input = prices.computeInput(meta, request.Model, promptUsage)
+		var err error
+		imageHold, err = nativeNano3ImageAdmission(input, meta)
+		if err != nil {
+			return -1, promptCacheAdmission{}, err
+		}
 		provider := input.PricingAdaptor
 		// A generation is priced once regardless of token estimates or receipts.
 		// Admission rejects unresolved contracts before this estimate can authorize work.
@@ -255,7 +261,7 @@ func estimatePreConsumedQuotaWithCachePolicy(request *relaymodel.GeneralOpenAIRe
 				if err != nil {
 					return -1, promptCacheAdmission{}, nil
 				}
-				return quote, cache, nil
+				return helper.SaturatingAdd(quote, imageHold), cache, nil
 			}
 		}
 	}
@@ -265,7 +271,10 @@ func estimatePreConsumedQuotaWithCachePolicy(request *relaymodel.GeneralOpenAIRe
 		return 0, promptCacheAdmission{}, errors.New("flat cache admission quote exceeds quota range")
 	}
 	quote = scaleProcessingQuote(quote, processingFactor)
-	return helper.SaturatingAdd(quote, quotautil.AdmissionAudioQuota(input, chatOutputLimit(request))), promptCacheAdmission{}, nil
+	if quote < 0 {
+		return quote, promptCacheAdmission{}, nil
+	}
+	return helper.SaturatingAdd(helper.SaturatingAdd(quote, imageHold), quotautil.AdmissionAudioQuota(input, chatOutputLimit(request))), promptCacheAdmission{}, nil
 }
 
 // choiceOutputLimit returns the output tokens that a Chat request permits for one

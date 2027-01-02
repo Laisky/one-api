@@ -58,6 +58,20 @@ var (
 // https://docs.cohere.com/docs/north-small-translate-1.0
 var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 
+	// Parse 5.0 remains available until 2027-02-15; 5.1 is the new version.
+	// https://docs.cohere.com/v2/changelog and https://docs.cohere.com/v2/reference/parse
+	"parse-v5.0": {
+		PerPage:         &adaptor.PerPagePricingConfig{UsdPerThousandPages: 1.5},
+		InputModalities: []string{"image"}, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Parse 5.0 image document parsing (Markdown or blocks); deprecated February 15, 2027.",
+	},
+	"parse-v5.1": {
+		ContextLength:   8192,
+		PerPage:         &adaptor.PerPagePricingConfig{UsdPerThousandPages: 1},
+		InputModalities: []string{"image"}, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Parse 5.1 image document parsing (Markdown or blocks); one page per image.",
+	},
+
 	// c4ai models.
 	"c4ai-aya-expanse-32b": {
 		Ratio: 0.5 * ratio.MilliTokensUsd, CompletionRatio: 3,
@@ -93,6 +107,28 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		},
 		HuggingFaceID: "CohereLabs/cohere-transcribe-03-2026",
 		Description:   "Cohere Transcribe (March 2026) state-of-the-art multilingual ASR model covering 14 languages with 25MB max file size.",
+	},
+
+	// Current native /v2/audio/transcriptions IDs. The API trial is
+	// free and rate-limited; dedicated production capacity is contracted.
+	// Without a public per-recording tariff, an explicit operator audio
+	// tariff is required rather than treating the zero placeholder as free.
+	// https://docs.cohere.com/docs/models
+	// https://docs.cohere.com/v2/changelog
+	"cohere-transcribe-2.0": {
+		InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+		Audio:       &adaptor.AudioPricingConfig{},
+		Description: "Cohere Transcribe 2: native multilingual ASR with optional word timestamps, automatic language detection and verbatim/clean modes. 25MB file limit. US and other production rates are operator-configured; no published per-recording production tariff.",
+	},
+	"cohere-transcribe-2.0-nano": {
+		InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+		Audio:       &adaptor.AudioPricingConfig{},
+		Description: "Cohere Transcribe 2 Nano: native multilingual ASR, same optional timestamps and transcript modes as Transcribe 2; 25MB file limit. Explicit channel audio tariff required.",
+	},
+	"cohere-transcribe-arabic-07-2026": {
+		InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+		Audio:       &adaptor.AudioPricingConfig{},
+		Description: "Cohere Transcribe Arabic: native audio transcription specialized for Arabic and English. 25MB file limit. Explicit channel audio tariff required.",
 	},
 
 	// command models.
@@ -341,6 +377,18 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 	},
 
 	// rerank models.
+	// Rerank 5 uses input-token receipts, not the earlier search-unit tariff.
+	// https://cohere.com/blog/rerank-5
+	"rerank-v5.0-pro": {
+		Ratio: 0.05 * ratio.MilliTokensUsd, ContextLength: 32768,
+		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Rerank 5 Pro, billed by input tokens ($0.05/M); calibrated relevance scores and optional Context Focus.",
+	},
+	"rerank-v5.0-fast": {
+		Ratio: 0.02 * ratio.MilliTokensUsd, ContextLength: 32768,
+		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Rerank 5 Fast, billed by input tokens ($0.02/M); calibrated relevance scores and optional Context Focus.",
+	},
 	"rerank-english-v3.0": {
 		Ratio:            (2.0 / 1000.0) * ratio.QuotaPerUsd,
 		PerCall:          &adaptor.PerCallPricingConfig{UsdPerThousandCalls: 2.0},

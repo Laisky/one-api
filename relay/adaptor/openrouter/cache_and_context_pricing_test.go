@@ -31,8 +31,8 @@ func TestOpenRouterLongContextThresholdIsStrictlyGreater(t *testing.T) {
 		baseInput, tierInput  float64
 		baseOutput, tierOuput float64
 	}{
-		{"openai/gpt-5.6-sol", 272000, 4, 8, 20, 30},
-		{"openai/gpt-5.6-sol-pro", 272000, 4, 8, 20, 30},
+		{"openai/gpt-5.6-sol", 272000, 5, 10, 30, 45},
+		{"openai/gpt-5.6-sol-pro", 272000, 5, 10, 30, 45},
 		{"~openai/gpt-terra-latest", 272000, 1, 2, 5, 7.5},
 		{"~x-ai/grok-latest", 200000, 2, 4, 6, 12},
 		{"x-ai/grok-4.7", 200000, 2, 4, 6, 12},

@@ -7,6 +7,29 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // Source: https://openrouter.ai/api/v1/models
 func zAiModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"~z-ai/glm-latest:free": {
+			Ratio:                       nativeRate(0),
+			CompletionRatio:             1,
+			ContextLength:               1048576,
+			MaxOutputTokens:             943718,
+			InputModalities:             []string{"text"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "max_tokens", "min_p", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_p"},
+			Description:                 "~z-ai/glm-latest:free on OpenRouter; public model catalog rates and top-provider metadata verified 2027-01-02. Provider selection and separately metered tools may affect actual cost. Published free token tariff; upstream availability and rate limits still apply.",
+		},
+		"z-ai/glm-5.3:free": {
+			Ratio:                       nativeRate(0),
+			CompletionRatio:             1,
+			ContextLength:               1048576,
+			MaxOutputTokens:             943718,
+			InputModalities:             []string{"text"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "max_tokens", "min_p", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_p"},
+			HuggingFaceID:               "zai-org/GLM-5.3",
+			Description:                 "z-ai/glm-5.3:free on OpenRouter; public model catalog rates and top-provider metadata verified 2027-01-02. Provider selection and separately metered tools may affect actual cost. Published free token tariff; upstream availability and rate limits still apply.",
+		},
 		"z-ai/glm-4-32b": {
 			Ratio:                       nativeRate(0.1),
 			CompletionRatio:             1,

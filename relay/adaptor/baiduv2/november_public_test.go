@@ -63,6 +63,8 @@ func TestNovemberQianfanPublishedIDs(t *testing.T) {
 		{"ernie-5.1", 128_000, 65_536},
 		{"deepseek-v4.1-flash", 1_000_000, 393_216},
 		{"deepseek-v4.1-flash-1017", 1_000_000, 393_216},
+		{"deepseek-v4.1-flash-1214", 1_000_000, 393_216},
+		{"deepseek-v4-pro-0813", 1_000_000, 393_216},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()

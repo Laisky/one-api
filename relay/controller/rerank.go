@@ -24,6 +24,7 @@ import (
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/cohere"
+	"github.com/Laisky/one-api/relay/adaptor/deepinfra"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -63,7 +64,28 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	modelConfig, _ := pricing.ResolveModelConfig(rerankRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
 	groupRatio := billedGroupFor(c, meta).Ratio
 
-	promptTokens := countRerankPromptTokens(ctx, rerankRequest)
+	tokenPricedCohere := meta.ChannelType == channeltype.Cohere && cohere.IsTokenPricedRerank(rerankRequest.Model)
+	if len(rerankRequest.RelevantSpans) != 0 && !tokenPricedCohere {
+		return openai.ErrorWrapper(errors.New("relevant_spans requires a compatible Rerank 5 model"), "unsupported_rerank_parameter", http.StatusBadRequest)
+	}
+	if tokenPricedCohere {
+		if err := cohere.ValidateRerankRelevantSpans(rerankRequest); err != nil {
+			return openai.ErrorWrapper(err, "invalid_rerank_request", http.StatusBadRequest)
+		}
+	}
+	if tokenPricedCohere && perCallBilling {
+		return openai.ErrorWrapper(errors.New("Cohere Rerank 5 requires a token tariff, not a search-unit tariff"), "invalid_cohere_rerank_quota", http.StatusBadRequest)
+	}
+	var promptTokens int
+	if meta.ChannelType == channeltype.DeepInfra && deepinfra.PairedRerankContext(rerankRequest.Model) > 0 {
+		budget, err := deepinfra.QuotePairedRerank(rerankRequest)
+		if err != nil {
+			return openai.ErrorWrapper(err, "invalid_deepinfra_rerank_request", http.StatusBadRequest)
+		}
+		promptTokens = budget
+	} else {
+		promptTokens = countRerankPromptTokens(ctx, rerankRequest)
+	}
 	if meta.ChannelType == channeltype.Jina {
 		budget, err := jina.QuoteRerank(rerankRequest)
 		if err != nil {
@@ -72,8 +94,27 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 		jina.StoreBillingBudget(c, budget)
 		promptTokens = budget.Input
 	}
+	if tokenPricedCohere {
+		budget, quoteErr := cohere.QuoteRerankInputTokens(rerankRequest)
+		if quoteErr != nil {
+			return openai.ErrorWrapper(quoteErr, "unbounded_cohere_rerank_request", http.StatusBadRequest)
+		}
+		if budget > int64(math.MaxInt) {
+			return openai.ErrorWrapper(errors.New("Cohere rerank token allowance overflows"), "unbounded_cohere_rerank_request", http.StatusBadRequest)
+		}
+		promptTokens = int(budget)
+	}
 	meta.PromptTokens = promptTokens
-	totalQuota := calculateRerankQuota(promptTokens, modelRatio, groupRatio, perCallBilling)
+	var totalQuota int64
+	if tokenPricedCohere {
+		var valid bool
+		totalQuota, valid = cohereUnitsQuota(int64(promptTokens), modelRatio, groupRatio)
+		if !valid {
+			return openai.ErrorWrapper(errors.New("Cohere rerank token quota is not representable"), "invalid_cohere_rerank_quota", http.StatusBadRequest)
+		}
+	} else {
+		totalQuota = calculateRerankQuota(promptTokens, modelRatio, groupRatio, perCallBilling)
+	}
 	if perCallBilling && meta.ChannelType == channeltype.Cohere {
 		units, quoteErr := cohere.QuoteRerankSearchUnits(rerankRequest, modelConfig.ContextLength)
 		if quoteErr != nil {
@@ -257,7 +298,9 @@ func postConsumeRerankQuota(ctx context.Context,
 	groupRatio float64,
 	perCallBilling bool) (quota int64) {
 	quota = max(totalQuota, 0)
-	if !perCallBilling && usage != nil && (usage.PromptTokens > 0 || meta.ChannelType == channeltype.Jina) {
+	if meta.ChannelType == channeltype.Cohere && cohere.IsTokenPricedRerank(request.Model) {
+		quota = reconcileCohereRerankTokens(usage, quota, modelRatio, groupRatio)
+	} else if !perCallBilling && usage != nil && (usage.PromptTokens > 0 || meta.ChannelType == channeltype.Jina) {
 		quota = calculateRerankQuota(usage.PromptTokens, modelRatio, groupRatio, false)
 	}
 

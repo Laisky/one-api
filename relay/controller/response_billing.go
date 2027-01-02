@@ -36,7 +36,7 @@ var postConsumeResponseAPIQuotaDetailed = billing.PostConsumeQuotaDetailed
 // exact provider body, or nil. It returns the reservation or the refusal.
 func preConsumeResponseAPIQuota(c *gin.Context, responseAPIRequest *openai.ResponseAPIRequest, promptTokens int, inputRatio, outputRatio float64, background bool, meta *metalib.Meta, prepared []byte) (int64, *relaymodel.ErrorWithStatusCode) {
 	admitted := &outputAdmission{payload: responsePayload(responseAPIRequest, prepared),
-		capped: responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens > 0}
+		capped: responseAPIRequest.MaxOutputTokens != nil && *responseAPIRequest.MaxOutputTokens > 0 && !xaiBetaIgnoresOutputLimit(meta, responseAPIRequest)}
 	recordOutputAdmission(c, admitted)
 	group := c.GetFloat64(ctxkey.ChannelRatio)
 	baseQuota, tiered, quoteErr := quoteResponseAPI(c, meta, responseAPIRequest, promptTokens, inputRatio, outputRatio, background, prepared)

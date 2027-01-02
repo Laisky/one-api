@@ -22,22 +22,7 @@ import (
 // UTC exceptions are billing-equivalent. Working weekends stay off-peak.
 func deepseekPricingWindowsWithHolidays(dateFrom, dateTo string, input, cachedInput, output float64) []adaptor.TimeWindow {
 	var windows []adaptor.TimeWindow
-	for _, dates := range [][2]string{
-		{"2026-01-01", "2026-01-04"},
-		{"2026-02-15", "2026-02-24"},
-		{"2026-04-04", "2026-04-07"},
-		{"2026-05-01", "2026-05-06"},
-		{"2026-06-19", "2026-06-22"},
-		{"2026-09-25", "2026-09-28"},
-		{"2026-10-01", "2026-10-08"},
-		{"2027-01-01", "2027-01-04"},
-		{"2027-02-05", "2027-02-14"},
-		{"2027-04-03", "2027-04-06"},
-		{"2027-05-01", "2027-05-06"},
-		{"2027-06-09", "2027-06-10"},
-		{"2027-09-15", "2027-09-16"},
-		{"2027-10-01", "2027-10-08"},
-	} {
+	for _, dates := range adaptor.ChinaPublicHolidayDateRanges() {
 		start, end := dates[0], dates[1]
 		if dateFrom != "" && start < dateFrom {
 			start = dateFrom

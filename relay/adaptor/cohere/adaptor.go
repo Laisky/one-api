@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/Laisky/errors/v2"
-	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/zap"
 	"github.com/gin-gonic/gin"
+
+	gmw "github.com/Laisky/one-api/internal/requestctx"
 
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/openai_compatible"
@@ -39,10 +40,16 @@ func (a *Adaptor) Init(meta *meta.Meta) {
 func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(meta.BaseURL, "/"), "/v2"), "/v1")
 	switch meta.Mode {
+	case relaymode.OCR:
+		return base + "/v2/parse", nil
 	case relaymode.Embeddings:
 		return base + "/v2/embed", nil
 	case relaymode.Rerank:
 		return base + "/v2/rerank", nil
+	case relaymode.AudioTranscription:
+		return TranscriptionURL(meta.BaseURL, meta.UpstreamEndpointURLOverride()), nil
+	case relaymode.AudioSpeech, relaymode.AudioTranslation:
+		return "", errors.New("Cohere native audio supports transcription only")
 	default:
 		return base + "/v2/chat", nil
 	}
@@ -57,6 +64,12 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
+	}
+	if IsTranscriptionModel(request.Model) {
+		return nil, errors.New("Cohere transcription models require the native audio transcription API")
+	}
+	if IsParseModel(request.Model) {
+		return nil, errors.New("Cohere Parse requires the layout_parsing endpoint")
 	}
 	if relayMode == relaymode.Embeddings {
 		return convertEmbedRequest(c, request)
@@ -87,6 +100,9 @@ func logLegacyModelRewrite(c *gin.Context, requested, upstream string) {
 func (a *Adaptor) ConvertRerankRequest(c *gin.Context, request *model.RerankRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
+	}
+	if IsParseModel(request.Model) {
+		return nil, errors.New("Cohere Parse requires the layout_parsing endpoint")
 	}
 	return ConvertRerankRequest(*request)
 }

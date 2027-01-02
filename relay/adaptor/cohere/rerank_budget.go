@@ -68,3 +68,40 @@ func QuoteRerankSearchUnits(request *model.RerankRequest, configuredContext int3
 	request.MaxTokensPerDoc = &normalizedCap
 	return units, nil
 }
+
+// IsTokenPricedRerank reports the Rerank 5 models whose authoritative
+// receipt is meta.billed_units.input_tokens rather than search_units.
+func IsTokenPricedRerank(modelName string) bool {
+	return modelName == "rerank-v5.0-pro" || modelName == "rerank-v5.0-fast"
+}
+
+// QuoteRerankInputTokens normalizes the document cap and reserves the full
+// provider context per possible document chunk. The documented v5 query
+// maximum is 2048 tokens; a half-window reserve is deliberately conservative.
+// No foreign tokenizer or byte length is treated as the provider's receipt.
+// https://docs.cohere.com/docs/reranking-best-practices
+func QuoteRerankInputTokens(request *model.RerankRequest) (int64, error) {
+	if request == nil || !IsTokenPricedRerank(request.Model) || request.HasStructuredInput() || len(request.Documents) == 0 || len(request.Documents) > rerankMaximumDocuments {
+		return 0, errors.New("Cohere Rerank 5 requires between 1 and 10000 text documents")
+	}
+	contextTokens := int64(ModelRatios[request.Model].ContextLength)
+	documentTokens := rerankDefaultDocumentTokens
+	if request.MaxTokensPerDoc != nil {
+		documentTokens = int64(*request.MaxTokensPerDoc)
+	}
+	if documentTokens <= 0 {
+		return 0, errors.New("Cohere max_tokens_per_doc must be positive")
+	}
+	chunkCapacity := contextTokens/2 - 4
+	chunks := documentTokens / chunkCapacity
+	if documentTokens%chunkCapacity != 0 {
+		chunks++
+	}
+	documents := int64(len(request.Documents))
+	if chunks > math.MaxInt64/documents || chunks*documents > math.MaxInt64/contextTokens {
+		return 0, errors.New("Cohere rerank aggregate token allowance overflows")
+	}
+	normalizedCap := int(documentTokens)
+	request.MaxTokensPerDoc = &normalizedCap
+	return chunks * documents * contextTokens, nil
+}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/geminiOpenaiCompatible"
 	claude "github.com/Laisky/one-api/relay/adaptor/vertexai/claude"
 	"github.com/Laisky/one-api/relay/adaptor/vertexai/deepseek"
@@ -46,6 +47,10 @@ func init() {
 	for _, model := range geminiOpenaiCompatible.ModelList {
 		modelMapping[model] = VertexAIGemini
 	}
+
+	// Native Nano Banana 3 has no OpenAI-compatible Gemini route.
+	modelList = append(modelList, adaptor.GeminiNanoBanana3Model)
+	modelMapping[adaptor.GeminiNanoBanana3Model] = VertexAIGemini
 
 	// Retain shared legacy routes and add Vertex-only Google IDs.
 	modelList = append(modelList, vertexGoogleModels...)

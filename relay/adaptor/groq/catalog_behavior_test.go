@@ -45,7 +45,7 @@ func TestGroqCatalogCapabilities(t *testing.T) {
 
 	// Sources: Groq's structured-outputs and prompt-caching guides, audited 2026-09-24.
 	require.ElementsMatch(t, []string{
-		"openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b", "qwen/qwen3.8-27b",
+		"openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open",
 	}, structuredModels)
 	require.ElementsMatch(t, []string{
 		"openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b",

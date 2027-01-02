@@ -149,11 +149,14 @@ func TestEveryCatalogAudioModelHasAPrice(t *testing.T) {
 	slices.Sort(refused)
 	t.Logf("%d audio prices, refused: %q", quoted, refused)
 	require.Greater(t, quoted, 100, "the sweep must reach the catalogs")
-	// Cohere publishes no price for its transcription model. The others are not served by
-	// an audio endpoint: music and video are sold per generation, and the free chat models
-	// hear recordings only in a chat.
-	want := []string{fmt.Sprintf("channel %d cohere-transcribe-03-2026 recording", channeltype.Cohere),
-		fmt.Sprintf("channel %d nvidia/nemotron-3-nano-omni-30b-a3b-reasoning recording", channeltype.NVIDIA)}
+	// Cohere's native transcription models have no published production
+	// per-recording price; every one requires an explicit channel audio tariff.
+	// The others are not served by an audio endpoint: music and video are
+	// sold per generation, and free chat models hear recordings only in chat.
+	want := []string{fmt.Sprintf("channel %d nvidia/nemotron-3-nano-omni-30b-a3b-reasoning recording", channeltype.NVIDIA)}
+	for _, name := range []string{"cohere-transcribe-03-2026", "cohere-transcribe-2.0", "cohere-transcribe-2.0-nano", "cohere-transcribe-arabic-07-2026"} {
+		want = append(want, fmt.Sprintf("channel %d %s recording", channeltype.Cohere, name))
+	}
 	for _, other := range []string{"google/lyria-3-clip-preview speech", "google/lyria-3-pro-preview speech", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free recording",
 		"thinkingmachines/inkling-small:free recording", "thinkingmachines/inkling:free recording"} {
 		want = append(want, fmt.Sprintf("channel %d %s", channeltype.OpenRouter, other))

@@ -163,8 +163,8 @@ func TestFlatCacheReadAdmissionAndSettlement(t *testing.T) {
 	}
 }
 
-// TestFlatCacheReadAdmissionUsesEffectiveCatalog checks the actual premium
-// tariff beyond the default Chat buffer, a modern override of that tariff,
+// TestFlatCacheReadAdmissionUsesEffectiveCatalog checks the actual discounted
+// catalog tariff, a synthetic premium override beyond the default Chat buffer,
 // and a catalog-free model with a nonzero group ratio.
 func TestFlatCacheReadAdmissionUsesEffectiveCatalog(t *testing.T) {
 	const deepseek = "~deepseek/deepseek-pro-latest"
@@ -178,8 +178,10 @@ func TestFlatCacheReadAdmissionUsesEffectiveCatalog(t *testing.T) {
 		name, modelName string
 		override        *model.ModelConfigLocal
 	}{
-		{name: "catalog_premium", modelName: deepseek},
-		{name: "channel_disables_catalog_premium", modelName: deepseek,
+		{name: "catalog_discount", modelName: deepseek},
+		{name: "channel_premium", modelName: deepseek,
+			override: &model.ModelConfigLocal{Ratio: 0.5, CompletionRatio: 2, CachedInputRatio: 1}},
+		{name: "channel_disables_cache_charge", modelName: deepseek,
 			override: &model.ModelConfigLocal{Ratio: 0.5, CompletionRatio: 2, CachedInputRatio: -1}},
 		{name: "catalog_free", modelName: free},
 	} {
@@ -210,10 +212,12 @@ func TestFlatCacheReadAdmissionUsesEffectiveCatalog(t *testing.T) {
 					legacy := int64(float64(promptTokens+buffer) * normal)
 					want := legacy
 					switch tc.name {
-					case "catalog_premium":
+					case "catalog_discount":
+						require.Less(t, settled, legacy, "the current catalog offers a cache discount")
+					case "channel_premium":
 						require.Greater(t, settled, legacy, "the actual cached rate defeats even the normal Chat buffer")
 						want = int64(math.Ceil(promptTokens*cfg.CachedInputRatio + float64(buffer)*normal))
-					case "channel_disables_catalog_premium":
+					case "channel_disables_cache_charge":
 						require.Equal(t, 0.5, normal)
 						require.Equal(t, -1.0, cfg.CachedInputRatio)
 					case "catalog_free":

@@ -27,8 +27,8 @@ func TestConvertRerankRequest(t *testing.T) {
 		TopN:      &topN,
 	})
 	require.NoError(t, err)
-	require.Equal(t, &upstreamRerankRequest{
-		Query:     "best database for vectors",
+	require.Equal(t, &pairedRerankRequest{
+		Queries:   []string{"best database for vectors", "best database for vectors", "best database for vectors"},
 		Documents: []string{"postgres", "redis", "sqlite"},
 	}, converted)
 	require.Equal(t, 2, context.GetInt(rerankTopNContextKey))
@@ -57,13 +57,13 @@ func TestHandleRerankResponse(t *testing.T) {
 
 	response := &http.Response{
 		StatusCode: http.StatusOK,
-		Body:       io.NopCloser(bytes.NewBufferString(`{"scores":[0.1,0.9,0.5]}`)),
+		Body:       io.NopCloser(bytes.NewBufferString(`{"scores":[0.1,0.9,0.5],"input_tokens":31}`)),
 		Header:     make(http.Header),
 	}
 	relayError, usage := handleRerankResponse(context, response, "Qwen/Qwen3-Reranker-8B", 42)
 	require.Nil(t, relayError)
 	require.NotNil(t, usage)
-	require.Equal(t, 42, usage.PromptTokens)
+	require.Equal(t, 31, usage.PromptTokens)
 
 	var body canonicalRerankResponse
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
@@ -87,7 +87,9 @@ func TestHandleRerankResponseRejectsScoreCardinalityMismatch(t *testing.T) {
 		Header:     make(http.Header),
 	}
 	relayError, usage := handleRerankResponse(context, response, "Qwen/Qwen3-Reranker-8B", 10)
-	require.Nil(t, usage)
+	require.NotNil(t, usage)
+	require.NotEmpty(t, usage.BillingEstimateReason)
+	require.Equal(t, 10, usage.PromptTokens)
 	require.NotNil(t, relayError)
 	require.Equal(t, http.StatusBadGateway, relayError.StatusCode)
 }
@@ -99,4 +101,29 @@ func TestBuildDeepInfraError(t *testing.T) {
 	err := buildDeepInfraError([]byte(`{"detail":[{"msg":"field required","type":"missing"}]}`), http.StatusUnprocessableEntity)
 	require.Equal(t, http.StatusUnprocessableEntity, err.StatusCode)
 	require.Equal(t, "field required", err.Message)
+}
+
+// TestPairedRerankBudget verifies exact documentation boundaries and keeps
+// multimodal and unsupported options out of the text-pair pricing contract.
+func TestPairedRerankBudget(t *testing.T) {
+	for modelID, context := range map[string]int{
+		"Qwen/Qwen3-Reranker-0.6B": 32768, "Qwen/Qwen3-Reranker-4B": 32768,
+		"Qwen/Qwen3-Reranker-8B": 32768, "nvidia/Nemotron-3.5-Rerank-8B-BF16": 32768,
+		"nvidia/llama-nemotron-rerank-vl-1b-v2": 10240,
+	} {
+		request := &model.RerankRequest{Model: modelID, Query: "shared", Documents: make([]string, 1024)}
+		for i := range request.Documents {
+			request.Documents[i] = "document"
+		}
+		budget, err := QuotePairedRerank(request)
+		require.NoError(t, err)
+		require.Equal(t, 1024*context, budget)
+		request.Documents = append(request.Documents, "extra")
+		_, err = QuotePairedRerank(request)
+		require.Error(t, err)
+		request.Documents = request.Documents[:1]
+		request.NativeDocuments = []json.RawMessage{json.RawMessage(`{"content":[{"type":"text","text":"document"}]}`)}
+		_, err = QuotePairedRerank(request)
+		require.Error(t, err)
+	}
 }

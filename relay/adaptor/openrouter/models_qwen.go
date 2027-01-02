@@ -369,10 +369,12 @@ func qwenModels() map[string]adaptor.ModelConfig {
 		"qwen/qwen3.5-plus-20260420": {
 			Ratio:             nativeRate(0.3),
 			CompletionRatio:   6,
+			CachedInputRatio:  nativeRate(0.03),
 			CacheWrite5mRatio: nativeRate(0.375),
 			Tiers: []adaptor.ModelRatioTier{{
 				Ratio:               nativeRate(0.375),
 				CompletionRatio:     6,
+				CachedInputRatio:    nativeRate(0.0375),
 				CacheWrite5mRatio:   nativeRate(0.46875),
 				InputTokenThreshold: 256001,
 			},
@@ -413,10 +415,12 @@ func qwenModels() map[string]adaptor.ModelConfig {
 		"qwen/qwen3.6-flash": {
 			Ratio:             nativeRate(0.1875),
 			CompletionRatio:   6,
+			CachedInputRatio:  nativeRate(0.01875),
 			CacheWrite5mRatio: nativeRate(0.234375),
 			Tiers: []adaptor.ModelRatioTier{{
 				Ratio:               nativeRate(0.75),
 				CompletionRatio:     4,
+				CachedInputRatio:    nativeRate(0.075),
 				CacheWrite5mRatio:   nativeRate(0.9375),
 				InputTokenThreshold: 256001,
 			},
@@ -451,10 +455,12 @@ func qwenModels() map[string]adaptor.ModelConfig {
 		"qwen/qwen3.6-plus": {
 			Ratio:             nativeRate(0.325),
 			CompletionRatio:   6,
+			CachedInputRatio:  nativeRate(0.0325),
 			CacheWrite5mRatio: nativeRate(0.40625),
 			Tiers: []adaptor.ModelRatioTier{{
 				Ratio:               nativeRate(1.3),
 				CompletionRatio:     3,
+				CachedInputRatio:    nativeRate(0.13),
 				CacheWrite5mRatio:   nativeRate(1.625),
 				InputTokenThreshold: 256001,
 			},
