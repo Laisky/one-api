@@ -186,6 +186,27 @@ func chatModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts: grokXHighReasoningEfforts, DefaultReasoningEffort: "high",
 			Description: "Alias for the current Grok 4.6 release.",
 		}).Clone(),
+		// https://docs.grok.com/developers/grok-5-beta (published December 31, 2026).
+		// The beta discount is current, with no published end date. The full
+		// request uses the higher rate from 256,000 prompt tokens inclusive.
+		adaptor.XAIGrok5BetaModel: {
+			Ratio:            1.0 * ratio.MilliTokensUsd,
+			CompletionRatio:  3,
+			CachedInputRatio: 0.1 * ratio.MilliTokensUsd,
+			Tiers: []adaptor.ModelRatioTier{{
+				Ratio: 2.0 * ratio.MilliTokensUsd, CompletionRatio: 3,
+				CachedInputRatio: 0.2 * ratio.MilliTokensUsd, InputTokenThreshold: 256_000,
+			}},
+			ContextLength:               576_000,
+			MaxOutputTokens:             128_000,
+			InputModalities:             append([]string(nil), grokVisionInputs...),
+			OutputModalities:            append([]string(nil), grokTextOutputs...),
+			SupportedFeatures:           []string{"tools", "reasoning", "streaming"},
+			SupportedSamplingParameters: []string{"max_output_tokens", "temperature", "top_p"},
+			SupportedReasoningEfforts:   []string{"low", "medium", "high", "max"},
+			DefaultReasoningEffort:      "medium",
+			Description:                 "Grok 5 Beta: global Responses API only, selected enterprise teams; upstream access is the channel operator's entitlement. 576K combined context, 128K default output including reasoning/tool calls. No batch sampling. Current beta prices $1/$0.10/$3 per million input/cache/output below 256K prompt tokens and $2/$0.20/$6 from 256K; published list prices are twice these, with no announced end to the beta discount.",
+		},
 		"grok-4.7": {
 			Ratio:            2.0 * ratio.MilliTokensUsd,
 			CompletionRatio:  6.0 / 2.0,
