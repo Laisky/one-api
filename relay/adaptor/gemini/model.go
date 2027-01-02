@@ -146,18 +146,25 @@ type ThinkingConfig struct {
 	ThinkingLevel string `json:"thinkingLevel,omitempty"`
 }
 
+// NativeImageConfig fixes the image size for the qualified Nano Banana 3 Chat wire.
+type NativeImageConfig struct {
+	ImageSize   string `json:"imageSize,omitempty"`
+	AspectRatio string `json:"aspectRatio,omitempty"`
+}
+
 type ChatGenerationConfig struct {
-	ThinkingConfig     *ThinkingConfig `json:"thinkingConfig,omitempty"`
-	ResponseMimeType   string          `json:"responseMimeType,omitempty"`
-	ResponseSchema     any             `json:"responseSchema,omitempty"`
-	ResponseJSONSchema any             `json:"responseJsonSchema,omitempty"`
-	Temperature        *float64        `json:"temperature,omitempty"`
-	TopP               *float64        `json:"topP,omitempty"`
-	TopK               float64         `json:"topK,omitempty"`
-	MaxOutputTokens    int             `json:"maxOutputTokens,omitempty"`
-	CandidateCount     int             `json:"candidateCount,omitempty"`
-	StopSequences      []string        `json:"stopSequences,omitempty"`
-	ResponseModalities []string        `json:"responseModalities,omitempty"`
+	ImageConfig        *NativeImageConfig `json:"imageConfig,omitempty"`
+	ThinkingConfig     *ThinkingConfig    `json:"thinkingConfig,omitempty"`
+	ResponseMimeType   string             `json:"responseMimeType,omitempty"`
+	ResponseSchema     any                `json:"responseSchema,omitempty"`
+	ResponseJSONSchema any                `json:"responseJsonSchema,omitempty"`
+	Temperature        *float64           `json:"temperature,omitempty"`
+	TopP               *float64           `json:"topP,omitempty"`
+	TopK               float64            `json:"topK,omitempty"`
+	MaxOutputTokens    int                `json:"maxOutputTokens,omitempty"`
+	CandidateCount     int                `json:"candidateCount,omitempty"`
+	StopSequences      []string           `json:"stopSequences,omitempty"`
+	ResponseModalities []string           `json:"responseModalities,omitempty"`
 }
 
 type FunctionCallingConfig struct {

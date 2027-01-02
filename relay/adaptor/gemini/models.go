@@ -50,6 +50,6 @@ var ModelsSupportSystemInstruction = []string{
 // Parameters: model is the upstream Gemini model ID. Returns: true when system instructions are supported.
 func IsModelSupportSystemInstruction(model string) bool {
 	return geminiOpenaiCompatible.IsGemini4Model(model) ||
-		geminiOpenaiCompatible.IsGeminiNanoBanana21Model(model) ||
+		geminiOpenaiCompatible.IsNativeNanoBananaModel(model) ||
 		slices.Contains(ModelsSupportSystemInstruction, model)
 }
