@@ -338,6 +338,7 @@ func DefaultEndpointsForChannelType(channelType int) []Endpoint {
 			EndpointChatCompletions,
 			EndpointEmbeddings,
 			EndpointRerank,
+			EndpointOCR,
 			EndpointResponseAPI,
 			EndpointClaudeMessages,
 		}

@@ -252,6 +252,18 @@ func TestZhipuSupportsOCR(t *testing.T) {
 	require.Contains(t, endpoints, EndpointOCR, "Zhipu should support OCR endpoint")
 }
 
+func TestCohereSupportsOCR(t *testing.T) {
+	t.Parallel()
+	endpoints := DefaultEndpointsForChannelType(Cohere)
+	for _, endpoint := range []Endpoint{EndpointChatCompletions, EndpointEmbeddings, EndpointRerank, EndpointResponseAPI, EndpointClaudeMessages, EndpointOCR} {
+		require.Contains(t, endpoints, endpoint)
+	}
+	require.Contains(t, DefaultEndpointNamesForChannelType(Cohere), "ocr")
+	require.NotContains(t, endpoints, EndpointImagesGenerations)
+	require.NotContains(t, endpoints, EndpointImagesEdits)
+	require.NotContains(t, endpoints, EndpointAudioSpeech)
+}
+
 func TestOpenAIDoesNotSupportOCR(t *testing.T) {
 	t.Parallel()
 	endpoints := DefaultEndpointsForChannelType(OpenAI)
