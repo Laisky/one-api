@@ -28,6 +28,11 @@ import (
 
 // relayResponseAPIThroughChat routes Response API requests through the Chat Completion fallback
 func relayResponseAPIThroughChat(c *gin.Context, meta *metalib.Meta, responseAPIRequest *openai.ResponseAPIRequest) *relaymodel.ErrorWithStatusCode {
+	if adaptor.IsXAIResponsesOnlyModel(meta) {
+		return openai.ErrorWrapper(errors.Wrap(adaptor.ErrModelRequiresResponsesTransport,
+			"this request requires a Chat fallback that Grok 5 Beta does not support"),
+			"unsupported_model_transport", http.StatusBadRequest)
+	}
 	lg := gmw.GetLogger(c)
 	ctx := gmw.Ctx(c)
 

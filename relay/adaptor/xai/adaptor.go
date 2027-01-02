@@ -155,7 +155,7 @@ func (a *Adaptor) Init(meta *meta.Meta) {}
 
 // GetRequestURL builds the URL of a request. xAI serves the OpenAI paths, except that a
 // Claude Messages request was converted to Chat and that video jobs have their own path.
-// Parameters: meta is the attempt metadata. Returns: the URL; the error is always nil.
+// Parameters: meta is the attempt metadata. Returns the URL or a local transport refusal.
 func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	path := meta.RequestURLPath
 	bare, _, _ := strings.Cut(path, "?")
@@ -164,7 +164,20 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	} else if bare == "/v1/videos" && meta.Mode == relaymode.Videos {
 		path = "/v1/videos/generations" + strings.TrimPrefix(path, bare)
 	}
-	return openai_compatible.GetFullRequestURL(meta.BaseURL, path, meta.ChannelType), nil
+	baseURL := meta.BaseURL
+	if meta.ActualModelName == adaptor.XAIGrok5BetaModel {
+		if err := adaptor.ValidateRESTModelTransport(meta); err != nil {
+			return "", err
+		}
+		// This release documents the global api.grok.com endpoint. The native
+		// channel's bundled legacy global default is api.x.ai; migrate just
+		// this model, retaining operator-selected proxies/endpoint overrides.
+		switch adaptor.NormalizeBaseURL(baseURL) {
+		case "", "https://api.x.ai", "https://api.x.ai/v1":
+			baseURL = "https://api.grok.com"
+		}
+	}
+	return openai_compatible.GetFullRequestURL(baseURL, path, meta.ChannelType), nil
 }
 
 // SetupRequestHeader configures the HTTP request headers for X.AI API calls.

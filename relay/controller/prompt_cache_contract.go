@@ -99,12 +99,18 @@ func (p promptCacheContract) meteredAutomaticWrites() bool {
 // decision of the prepared payload, and outputCount generated choices (zero
 // means one).
 func (p promptCacheContract) quoteOptions(cache promptCacheAdmission, outputCount int) quotautil.AdmissionOptions {
+	return p.quoteOptionsForOutputAllowance(cache, outputCount, false)
+}
+
+// quoteOptionsForOutputAllowance additionally opts in to flat-tariff admission
+// when a provider's output-limit exception requires a conservative allowance.
+func (p promptCacheContract) quoteOptionsForOutputAllowance(cache promptCacheAdmission, outputCount int, forceFlat bool) quotautil.AdmissionOptions {
 	return quotautil.AdmissionOptions{
 		CacheWrite5m:      cache.write5m,
 		CacheWrite1h:      cache.write1h,
 		CacheWrite12h:     cache.write12h,
 		OutputCount:       outputCount,
-		IncludeFlatTariff: p.meteredAutomaticWrites(),
+		IncludeFlatTariff: p.meteredAutomaticWrites() || forceFlat,
 	}
 }
 

@@ -107,6 +107,7 @@ func grokLongContextTier(input, output, cached float64) adaptor.ModelRatioTier {
 // publish a separate MaxOutputTokens limit for chat completions — the published
 // context window is the cap for input+output combined — so MaxOutputTokens is
 // left at zero (unspecified) and callers should fall back to ContextLength.
+// Grok 5 Beta is Responses-only and documents a 128K default output limit.
 //
 // Retirement notice (May 15, 2026): most legacy chat slugs below were retired
 // by xAI and now auto-redirect to grok-4.3 (billed at grok-4.3 rates):

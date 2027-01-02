@@ -85,6 +85,11 @@ func TestDefaultChannelModelsNeedNoOperatorPricing(t *testing.T) {
 		require.Contains(t, channelId2Models[item.channelType], item.name, "%s must remain in the full catalog", item.name)
 		require.NotContains(t, channelId2DefaultModels[item.channelType], item.name, "%s must not be a default model", item.name)
 	}
+	// A documented, priced XAI Responses-only model remains selectable and
+	// recommended even when the account used to configure it lacks beta access.
+	require.Contains(t, channelId2Models[channeltype.XAI], "grok-5-beta")
+	require.Contains(t, channelId2DefaultModels[channeltype.XAI], "grok-5-beta")
+
 	// Live-only models the Developer API catalog prices are billed at that
 	// verified price with empty model_configs, so they are defaults there.
 	for _, name := range []string{"gemini-3.8-live", "gemini-3.1-flash-live-preview", "gemini-3.5-transcribe-live"} {

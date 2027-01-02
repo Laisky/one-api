@@ -14,9 +14,14 @@ Scope: publicly documented model identifiers, native endpoint compatibility, and
 
 ## Deferred transport and billing qualification
 
-- [Grok 5 beta](https://docs.grok.com/developers/grok-5-beta): selected enterprise beta, Responses-only, promotional rates with context-length bands. The ordinary native chat adapter cannot be assumed to support it. Do not advertise until the correct endpoint, access and billing are qualified.
+- [Grok 5 beta](https://docs.grok.com/developers/grok-5-beta): supported through the existing native Responses adaptor, with model-specific global endpoint, actual 256K prompt-tier promotional rates, documented 576K combined context and 128K default output, and native reasoning effort. [Best practices](https://docs.grok.com/developers/model-capabilities/text/best-practices) document streaming, temperature and top_p controls. The model is selectable for operators with upstream beta entitlement; channel configuration and existing credentials are unchanged. No live inference or claim of account access. Chat fallback and official US regional dispatch are rejected rather than silently rerouted; list prices and beta rate limitation are recorded without an invented end date. Hosted tools and file attachments can ignore the explicit output cap; admission conservatively reserves a provider-context allowance for input and output rather than relying on that cap, with actual cumulative token/tool usage settled by the existing receipt path. A reservation is not a hard provider spending cap.
 - [Nano Banana 3 developer API](https://aistudio.google.com/docs/models/gemini-nano-banana-3) and [Vertex documentation](https://docs.cloud.google.com/gemini/platform/models/gemini/nano-banana-3): the high-resolution and layered image output accounting is distinct from existing Nano Banana 2.1. Existing fixed-size billing and OpenAI-compatible route cannot be assumed to implement that accounting. Defer until exact receipt/tariff handling and supported route are qualified.
 
 ## Offline qualification
 
 `go test ./relay/adaptor/deepseek -count=1` and `go test ./relay/adaptor/xai -count=1` exercise current aliases, holiday boundary windows, native Lite request restrictions and output price resolution. No paid inference or credential use.
+
+
+## Entitlement-neutral registry review
+
+Provider entitlement is an upstream account property, not a reason to omit a documented callable model from the gateway. The existing native catalog already includes restricted Anthropic Mythos (native and Bedrock), specialized OpenAI variants, and restricted Gemini/Vertex model metadata. The Grok 5 Beta omission is corrected above. Remaining deferred entries in this review are distinguished by missing exact callable IDs, unqualified host-specific prices/receipts, or unsupported transport, rather than the operator's account entitlement. New model metadata does not edit existing channel membership or grant upstream access.
