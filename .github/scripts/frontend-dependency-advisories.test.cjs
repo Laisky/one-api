@@ -123,8 +123,15 @@ test(`${theme}: lint-time minimatch resolves a patched v11 and keeps its consume
     const load = consumerRequire(...minimatchConsumerChain[consumer]);
     const { version } = load('minimatch/package.json');
     const release = /^11\.(\d+)\.(\d+)$/.exec(version);
-    assert.ok(release && (Number(release[1]) > 0 || Number(release[2]) >= 10),
-      `${consumer}: expected stable minimatch 11.0.10 or newer v11, got ${version}`);
+    assert.ok(release && (Number(release[1]) > 0 || Number(release[2]) >= 25),
+      `${consumer}: expected stable minimatch 11.0.25 or newer v11, got ${version}`);
+    // The patched minimatch now delegates to a newer nonrecursive dependency.
+    // Check the actual nested resolution, not only the hoisted package or lock.
+    const fromMinimatch = consumerRequire(...minimatchConsumerChain[consumer], 'minimatch');
+    const globVersion = fromMinimatch('@isaacs/nonrecursive-glob-match/package.json').version;
+    const globRelease = /^1\.(\d+)\.(\d+)$/.exec(globVersion);
+    assert.ok(globRelease && (Number(globRelease[1]) > 1 || (Number(globRelease[1]) === 1 && Number(globRelease[2]) >= 13)),
+      `${consumer}: expected stable nonrecursive-glob-match 1.1.13 or newer v1, got ${globVersion}`);
 
     const optimized = new Minimatch('src/**/pages/*.jsx', { optimizationLevel: 2 });
     assert.equal(optimized.match('src/features/pages/home.jsx'), true, `${consumer}: optimized glob matches`);
@@ -142,6 +149,28 @@ test(`${theme}: lint-time minimatch resolves a patched v11 and keeps its consume
     assert.equal(minimatch('scripts/x.ts', 'scripts/*.ts', { dot: true }), true, `${consumer}: minimatch() matches`);
   }
 });
+
+// Keep the actual lint/build configuration parser and Berry device consumer
+// on their patched major versions, with ordinary API compatibility controls.
+if (theme !== 'modern') {
+  test(`${theme}: cosmiconfig uses a patched js-yaml 4.x`, () => {
+    const load = consumerRequire('vite-plugin-svgr', '@svgr/core', 'cosmiconfig');
+    const {version} = load('js-yaml/package.json');
+    const v = /^4\.(\d+)\.(\d+)$/.exec(version);
+    assert.ok(v && (Number(v[1]) > 3 || (Number(v[1]) === 3 && Number(v[2]) >= 3)), `expected js-yaml >=4.3.3, got ${version}`);
+    assert.deepEqual(load('js-yaml').load('items:\n  - alpha\n  - beta\n'), {items:['alpha','beta']});
+  });
+}
+if (theme === 'berry') {
+  test(`${theme}: react-device-detect uses a patched ua-parser-js 1.x`, () => {
+    const load = consumerRequire('react-device-detect');
+    const {version} = load('ua-parser-js/package.json');
+    const v = /^1\.(\d+)\.(\d+)$/.exec(version);
+    assert.ok(v && (Number(v[1]) > 0 || Number(v[2]) >= 42), `expected ua-parser-js >=1.0.42, got ${version}`);
+    const parser = new (load('ua-parser-js'))('Mozilla/5.0 Chrome/120.0.0.0 Safari/537.36');
+    assert.equal(parser.getBrowser().name, 'Chrome');
+  });
+}
 
 // serveBody answers every request with body and runs fn against the loopback URL.
 async function serveBody(body, fn) {

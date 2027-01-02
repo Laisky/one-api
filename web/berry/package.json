@@ -76,7 +76,9 @@
   },
   "resolutions": {
     "**/eslint/cross-spawn": "7.1.1",
-    "**/eslint/minimatch": "11.0.13",
-    "**/@eslint/config-array/minimatch": "11.0.13"
+    "**/eslint/minimatch": "11.0.25",
+    "**/@eslint/config-array/minimatch": "11.0.25",
+    "**/cosmiconfig/js-yaml": "4.3.3",
+    "**/react-device-detect/ua-parser-js": "1.0.42"
   }
 }
