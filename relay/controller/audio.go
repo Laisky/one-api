@@ -22,6 +22,7 @@ import (
 	"github.com/Laisky/one-api/model"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/azure"
+	"github.com/Laisky/one-api/relay/adaptor/deepinfra"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
@@ -134,6 +135,8 @@ func (j *audioJob) resolveModel(c *gin.Context) *relaymodel.ErrorWithStatusCode 
 	j.meta.ActualModelName = name
 
 	switch {
+	case channel == channeltype.DeepInfra && deepinfra.RequiresOfflineTranscription(name) && j.mode != relaymode.AudioTranscription:
+		return openai.ErrorWrapper(errors.New("this DeepInfra model requires the offline transcription API"), "unsupported_audio_operation", http.StatusBadRequest)
 	case j.mode == relaymode.AudioTranslation && (channel == channeltype.Mistral || channel == channeltype.Zhipu || channel == channeltype.Zai):
 		return openai.ErrorWrapper(errors.New("this channel supports transcription, not a standard translation endpoint"), "unsupported_audio_translation", http.StatusBadRequest)
 	case j.mode == relaymode.AudioTranslation && channel == channeltype.Groq && name == "whisper-large-v3-turbo":
@@ -226,6 +229,8 @@ func (j *audioJob) newRequest(c *gin.Context) (*http.Request, error) {
 		// https://learn.microsoft.com/en-us/azure/ai-services/openai/whisper-quickstart?tabs=command-line#rest-api
 		// https://learn.microsoft.com/en-us/azure/ai-services/openai/text-to-speech-quickstart?tabs=command-line#rest-api
 		target = fmt.Sprintf("%s/openai/deployments/%s/audio/%s?api-version=%s", base, m.ActualModelName, operation, m.Config.APIVersion)
+	case m.ChannelType == channeltype.DeepInfra && deepinfra.RequiresOfflineTranscription(m.ActualModelName):
+		target = deepinfra.OfflineTranscriptionURL(base)
 	case m.ChannelType == channeltype.Zhipu || m.ChannelType == channeltype.Zai:
 		// The two brands of one platform serve the same endpoints; Z.AI has no speech model.
 		// https://docs.bigmodel.cn/api-reference/模型-api/文本转语音
