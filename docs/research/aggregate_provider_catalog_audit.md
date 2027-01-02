@@ -36,27 +36,76 @@ of string presence. Novita's 33 existing active flat-chat tariffs match. DeepInf
 90 active public text-generation tariffs match after applying each published
 discount (Qwen4-35B-A3B and HY4.1 Flash 20%, Kimi K3.1 Pro 5%).
 
-OpenRouter has 316 comparable ordinary flat text tariffs: 307 match public
-default input/output; 9 differ and require corroboration of current provider
-selection or promotions before changing an established tariff:
+OpenRouter had 316 comparable ordinary flat-text tariffs on the released
+snapshot: 307 matched the public price; 9 mismatches are reconciled below
+against the exact model page and [endpoint API](https://openrouter.ai/api/v1/models).
+The default is the published standard global model tariff, not a Flex,
+Priority, regional, negotiated, or otherwise provider-selected tariff. The
+existing reported-cost floor and explicit operator overrides remain unchanged;
+a default is not a quote for every route.
 
-| ID | Existing USD/M input/output | Public catalog USD/M input/output |
+| Model | Old USD/M input / output / cache read | Qualified standard default |
 | --- | --- | --- |
-| google/gemini-4-carbon | 2 / 10 | 4 / 20 |
-| google/gemini-4-argon | 2 / 10 | 4 / 20 |
-| ~deepseek/deepseek-flash-latest | 0.02 / 0.20 | 0.15 / 0.60 |
-| google/gemini-3.8-flash | 0.825 / 4.125 | 1.65 / 8.25 |
-| google/gemini-3.7-flash | 0.75 / 3.75 | 1.50 / 7.50 |
-| sakana/sakana-namazu | 0.95 / 4 | 1.90 / 6 |
-| google/gemini-3.6-flash | 0.75 / 3.75 | 1.50 / 7.50 |
-| ~google/gemini-pro-latest | 2 / 10 | 4 / 20 |
-| google/gemma-4-31b-it | 0.059 / 0.098 | 0.083 / 0.14 |
+| [Gemini 4 Carbon](https://openrouter.ai/google/gemini-4-carbon) | 2 / 10 / .1 (Flex) | 4 / 20 / .2 |
+| [Gemini 4 Argon](https://openrouter.ai/google/gemini-4-argon) | 2 / 10 / .1 (no current matching endpoint) | 4 / 20 / .2 |
+| [DeepSeek Flash latest](https://openrouter.ai/~deepseek/deepseek-flash-latest) | .02 / .20 / .001 | current 1214 alias: .15 / .6 / .003 off-peak; .3 / 1.2 / .006 peak |
+| [Gemini 3.8 Flash](https://openrouter.ai/google/gemini-3.8-flash) | .825 / 4.125 / .0825 | 1.5 / 7.5 / .15; list's 1.65 / 8.25 / .165 is verified Google regional surcharge, not standard |
+| [Gemini 3.7 Flash](https://openrouter.ai/google/gemini-3.7-flash) | .75 / 3.75 / .075 (Flex) | 1.5 / 7.5 / .15 |
+| [Sakana Namazu](https://openrouter.ai/sakana/sakana-namazu) | .95 / 4 / .15 | 1.9 / 6 / .3 (sole provider) |
+| [Gemini 3.6 Flash](https://openrouter.ai/google/gemini-3.6-flash) | .75 / 3.75 / .075 (Flex) | 1.5 / 7.5 / .15 |
+| [Gemini Pro latest](https://openrouter.ai/~google/gemini-pro-latest) | 2 / 10 / .1 | current Carbon alias: 4 / 20 / .2 |
+| [Gemma 4 31B](https://openrouter.ai/google/gemma-4-31b-it) | .059 / .098 / .029 | .083 / .14 / .042 (catalog and current PrimeIntellect endpoint) |
 
-57 existing OpenRouter tier/time-window configurations are not automatically
-comparable by flat-price arithmetic; they require full schedule/promotion
-boundary and receipt validation. Nine existing non-simple-text configurations
-were excluded for modality-specific comparisons. These counts are validation
-work, not completed full price-audit claims.
+Gemini 3.6/3.7/3.8 public standard storage is .083333333 USD/M tokens
+per 5 minutes; explicit writes therefore cost 1.583333333 including input.
+Gemini 4 Carbon/Argon and the current Pro alias do not publish a storage
+premium on the model or endpoint API; omit it rather than treating an
+unpublished premium as a verified charge. Zero config means normal input
+fallback, not free input. Provider receipt floors remain in force.
+
+### Tier and clock qualification
+
+All 57 active originally tiered/clock-configured IDs were compared (the
+54 former tiered entries have 109 explicit base/threshold test rows, including
+the now-flat Sonnet; three clock entries have boundary tests). Per
+[OpenRouter override schema](https://openrouter.ai/docs/client-sdks/go/models/components/pricingoverride),
+minimum prompt thresholds are strict; UTC start is inclusive, end exclusive,
+and crossing midnight wraps. Published absent fields inherit base prices.
+Google's cache-write storage component is added to input per the cache
+metering contract, not mistaken for the total input charge.
+
+- 50 entries require no change: 48 active tier configs (including Haiku,
+  Seed, Gemini Pro previews, OpenAI long context except the two Sol models,
+  Qwen except the three named below, Sakana Fugu, xAI Grok and current aliases)
+  and 2 clock configs (DeepSeek 1214 and Minimax M3.1 Flash). The latter's
+  standard provider schedule is .075/.3/.0075 UTC 15:00–01:00;
+  .15/.6/.015 UTC 01:00–15:00.
+- 7 corrected: [GPT-5.6 Sol](https://openrouter.ai/openai/gpt-5.6-sol) and
+  [Sol Pro](https://openrouter.ai/openai/gpt-5.6-sol-pro) standard global
+  5/30/.5/cache-write 6.25; >272000 10/45/1/write 12.5
+  (Sol list shows the 10% regional price, which its own card distinguishes).
+  [Claude Sonnet 4.5](https://openrouter.ai/anthropic/claude-sonnet-4.5)
+  currently has no >200000 price override on the model-list or sole Bedrock
+  endpoint; standard 3/15/.3 with 5-min/1h writes 3.75/6 over 1M context.
+  Alibaba Qwen 3.5 Plus 20260420, 3.6 Flash and 3.6 Plus each have cache-read
+  rates missing locally: .03/.0375, .01875/.075, .0325/.13 respectively
+  at base and >256000; model and endpoint APIs agree. DeepSeek Flash 1017
+  now has flat .04/.3/.0111 at the advertised Wafer endpoint; an Alibaba-only
+  .09/.36/.0018 off-peak, .18/.72/.0036 peak schedule is not the model-level
+  default. Retain model-specific 1214 schedule, matching the current alias
+  and native DeepSeek endpoint: weekdays 01:00–04:00 and 06:00–10:00
+  UTC peak .3/1.2/.006, all other hours .15/.6/.003.
+- 13 historical entries were no longer in the current public list:
+  `anthropic/claude-sonnet-4`, `bytedance-seed/seed-1.6`,
+  `bytedance-seed/seed-1.6-flash`, `bytedance-seed/seed-2.0-code`,
+  `google/gemini-2.5-pro`, `google/gemini-2.5-pro-preview`,
+  `qwen/qwen-plus-2025-07-28`, `qwen/qwen3-coder-plus`,
+  `qwen/qwen3-max`, `qwen/qwen3-max-thinking`, `qwen/qwen3.6-max-preview`,
+  `tencent/hy4-preview`, `x-ai/grok-build-0.1`. Keep existing compatibility
+  configs, without representing them as currently verified public tariffs.
+  Nine non-simple configurations and the flat audio input tariffs are
+  covered in [modality qualification](openrouter_modality_tariffs.md), with
+  four distinct image-output token contracts still requiring implementation.
 
 ## Verified unresolved catalog dimensions
 
@@ -65,6 +114,39 @@ OpenRouter asynchronous batch entries are specifically served by the [Batch API]
 ### OpenRouter: 92 batch entries
 
 `amazon/ergo-1.0:batch`, `anthropic/claude-fable-5.1:batch`, `anthropic/claude-fable-5.2:batch`, `anthropic/claude-fable-5:batch`, `anthropic/claude-haiku-4.5:batch`, `anthropic/claude-haiku-5.5:batch`, `anthropic/claude-opus-4.5:batch`, `anthropic/claude-opus-4.6:batch`, `anthropic/claude-opus-4.7:batch`, `anthropic/claude-opus-4.8:batch`, `anthropic/claude-opus-5.5:batch`, `anthropic/claude-opus-5.6:batch`, `anthropic/claude-opus-5:batch`, `anthropic/claude-sonnet-4.6:batch`, `anthropic/claude-sonnet-5.5:batch`, `anthropic/claude-sonnet-5.6:batch`, `anthropic/claude-sonnet-5:batch`, `deepseek/deepseek-v4-flash-0731:batch`, `deepseek/deepseek-v4.1-flash-1017:batch`, `deepseek/deepseek-v4.1-flash-1214:batch`, `deepseek/deepseek-v4.1-flash:batch`, `google/gemini-3-flash-preview:batch`, `google/gemini-3.1-flash-lite-image:batch`, `google/gemini-3.1-flash-lite:batch`, `google/gemini-3.1-pro-preview:batch`, `google/gemini-3.5-flash-lite:batch`, `google/gemini-3.5-flash:batch`, `google/gemini-3.6-flash:batch`, `google/gemini-3.7-flash:batch`, `google/gemini-3.8-flash:batch`, `google/gemini-4-argon:batch`, `google/gemini-4-carbon:batch`, `google/gemini-4-hydrogen:batch`, `google/gemini-4-neon:batch`, `google/gemini-helium:batch`, `google/gemini-nano-banana-2.1:batch`, `google/gemini-nano-banana-3:batch`, `meta/muse-glimmer-30b:batch`, `minimax/minimax-m3:batch`, `mistralai/ministral-8b-2512:batch`, `mistralai/mistral-large-2512:batch`, `mistralai/mistral-medium-3-5:batch`, `mistralai/mistral-small-2603:batch`, `moonshotai/kimi-k3.1-pro:batch`, `moonshotai/kimi-k3:batch`, `morph/morph-v3-large:batch`, `openai/gpt-4.1-mini:batch`, `openai/gpt-4.1:batch`, `openai/gpt-4o-mini:batch`, `openai/gpt-4o:batch`, `openai/gpt-5.1:batch`, `openai/gpt-5.2-pro:batch`, `openai/gpt-5.2:batch`, `openai/gpt-5.4-mini:batch`, `openai/gpt-5.4-nano:batch`, `openai/gpt-5.4-pro:batch`, `openai/gpt-5.4:batch`, `openai/gpt-5.5-pro:batch`, `openai/gpt-5.5:batch`, `openai/gpt-5.6-luna-pro:batch`, `openai/gpt-5.6-luna:batch`, `openai/gpt-5.6-sol-pro:batch`, `openai/gpt-5.6-sol:batch`, `openai/gpt-5.6-terra-pro:batch`, `openai/gpt-5.6-terra:batch`, `openai/gpt-6-astra-pro:batch`, `openai/gpt-6-astra:batch`, `openai/gpt-6-luna-pro:batch`, `openai/gpt-6-luna:batch`, `openai/gpt-6-sol-pro:batch`, `openai/gpt-6-sol:batch`, `openai/gpt-6.1-sol-pro:batch`, `openai/gpt-6.1-sol:batch`, `openai/gpt-6.1-terra-pro:batch`, `openai/gpt-6.1-terra:batch`, `openai/gpt-6.2-astra-pro:batch`, `openai/gpt-6.2-astra:batch`, `openai/gpt-6.2-sol-pro:batch`, `openai/gpt-6.2-sol:batch`, `openai/gpt-6.3-astra:batch`, `openai/gpt-oss-120b:batch`, `openai/gpt-oss-20b:batch`, `qwen/qwen3.7-plus:batch`, `qwen/qwen3.8-27b:batch`, `qwen/qwen3.8-max-0902:batch`, `qwen/qwen4-35b-a3b:batch`, `thinkingmachines/inkling-small:batch`, `x-ai/grok-4.3:batch`, `x-ai/grok-4.6:batch`, `x-ai/grok-4.7:batch`, `z-ai/glm-5.3-flash:batch`, `z-ai/glm-5.3:batch`
+
+#### Batch implementation qualification
+
+The [quickstart](https://openrouter.ai/docs/batch-quickstart) confirms that
+the API accepts a single base model and endpoint per job, not synchronous
+`:batch` requests. The 92 IDs comprise 89 text-output and three
+image/text-output models (Gemini Nano Banana 2.1, Nano Banana 3, Gemini 3.1
+Flash Lite Image). No batch embeddings or audio-output models appear in
+this snapshot. Counts by model family: OpenAI 36, Anthropic 16, Google 16
+(including the three image entries), DeepSeek 4, Qwen 4, Mistral 4, xAI 3,
+Moonshot 2, Zhipu 2, Amazon 1, Meta 1, Thinking Machines 1, MiniMax 1, Morph 1.
+
+The gateway has no `/v1/batches` route and its Files routes return not implemented.
+Existing durable asynchronous video task code is media lifecycle-specific, not
+a generic metered batch facility. A proxy pass-through would not establish
+per-tenant job ownership, aggregate reservation or terminal settlement.
+
+A dedicated protocol implementation should begin with the 89 text-output
+models and their supported Chat Completions / Responses / Messages variants.
+For each, select its exact batch-specific public price and capability (never
+assume universal 50% discount), bound admission, retain tenant ownership,
+channel and selected tariff snapshot, hold estimated quota, and settle once
+on verified final usage/cost including partial failures, cancellations,
+provider changes and restart recovery. Retrieve results by authenticated
+cursor without exposing other tenants. Validate syntax, cap sizes/requests
+and require valid model identity for each row. Mocked acceptance must cover
+duplicate submission/reconciliation, no debit on definite rejection,
+ambiguous 202/timeout, ledger restart and exactly-once settlement.
+Do not enable batch callbacks, BYOK bulk storage URI extensions or third-party
+file handling in the first phase. The three image-output models need separate
+per-image pricing and result artifact/expiry handling in the same lifecycle.
+Batch support is thus a new feature with its own deployment qualification,
+not a missing static price or a reason to relax synchronous allowlists.
 
 ### OpenRouter: 17 other entries
 

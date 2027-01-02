@@ -55,7 +55,7 @@ func TestOpenRouterFrontierModelCapabilities(t *testing.T) {
 	require.ElementsMatch(t, []string{"text", "image", "file", "audio", "video"}, neon.InputModalities)
 	require.NotNil(t, neon.Audio)
 	require.InDelta(t, 3, neon.Ratio*neon.Audio.PromptRatio/ratio.MilliTokensUsd, 1e-12)
-	require.InDelta(t, 3+1.0/12, neon.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-12)
+	require.Zero(t, neon.CacheWrite5mRatio, "no current published storage surcharge")
 	require.Equal(t, []string{"xhigh", "high", "medium", "low"}, neon.SupportedReasoningEfforts)
 	require.Equal(t, "medium", neon.DefaultReasoningEffort)
 	inkling := openrouter.ModelRatios["thinkingmachines/inkling-2-mini"]

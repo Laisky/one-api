@@ -64,9 +64,9 @@ func sakanaModels() map[string]adaptor.ModelConfig {
 			Description:                 "sakana/fugu-ultra-v2 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"sakana/sakana-namazu": {
-			Ratio:                       nativeRate(0.95),
-			CompletionRatio:             4.0 / 0.95,
-			CachedInputRatio:            nativeRate(0.15),
+			Ratio:                       nativeRate(1.9),
+			CompletionRatio:             6.0 / 1.9,
+			CachedInputRatio:            nativeRate(0.3),
 			ContextLength:               262144,
 			MaxOutputTokens:             65536,
 			InputModalities:             []string{"text", "image", "file"},
@@ -75,7 +75,7 @@ func sakanaModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"include_reasoning", "reasoning", "reasoning_effort", "structured_outputs", "tool_choice", "tools", "web_search_options"},
 			SupportedReasoningEfforts:   []string{"high", "none"},
 			DefaultReasoningEffort:      "high",
-			Description:                 "sakana/sakana-namazu on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "sakana/sakana-namazu on OpenRouter; current public model list and sole Sakana endpoint tariff verified. Metered tools can affect actual cost.",
 		},
 	}
 }
