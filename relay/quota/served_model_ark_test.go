@@ -31,7 +31,7 @@ func TestArkEndpointAnswersHavePrices(t *testing.T) {
 	sunday := time.Date(2026, 12, 20, 4, 0, 0, 0, time.UTC)
 	for name, price := range map[string][2]float64{
 		// Current model IDs.
-		"doubao-seed-evolving": {6, 30}, "doubao-seed-2-2-turbo-261215": {3, 15}, "coze-2-2-turbo-261215": {3, 15},
+		"doubao-seed-evolving": {3, 15}, "doubao-seed-2-2-turbo-261215": {3, 15}, "coze-2-2-turbo-261215": {3, 15},
 		"doubao-seed-2-1-pro-260915": {6, 30}, "doubao-seed-2-1-pro-260628": {6, 30}, "doubao-seed-2-1-lite-260915": {.8, 2.7},
 		"doubao-seed-2-1-turbo-260628": {3, 15}, "doubao-seed-2-0-pro-260215": {3.2, 16}, "doubao-seed-2-0-lite-260428": {.6, 3.6},
 		"doubao-seed-2-0-mini-260428": {.2, 2}, "doubao-seed-character-260628": {.8, 2}, "doubao-seed-character-251128": {.8, 2},

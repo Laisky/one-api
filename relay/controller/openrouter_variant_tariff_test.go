@@ -23,9 +23,12 @@ import (
 // own price or on another provider is not touched.
 func TestOpenRouterVariantsUseTheModelTariff(t *testing.T) {
 	const (
-		base = "openai/gpt-oss-20b"
-		// 1,000 input tokens at 0.17 USD and 100 output tokens at 0.36 USD per million.
-		catalog = int64(103)
+		base = "openai/gpt-oss-120b"
+		// 1,000 input tokens at 0.09 USD and 100 output tokens at 0.36 USD/M
+		// (OpenRouter Google Vertex provider tariff). This exceeds the
+		// independently reported 50-quota receipt, so the alias test
+		// actually distinguishes catalog resolution from the receipt floor.
+		catalog = int64(63)
 		// The default price of an unknown model, 2.5 USD per million.
 		unknown = int64(1375)
 	)
