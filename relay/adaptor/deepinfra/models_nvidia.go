@@ -7,6 +7,14 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // Source: https://api.deepinfra.com/models/list
 func nvidiaModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"nvidia/Nemotron-3.5-Rerank-8B-BF16": {
+			Ratio: nativeRate(.05), ContextLength: 32768, InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedSamplingParameters: []string{"top_n"}, Description: "DeepInfra paired text reranker, $0.05/M input tokens. Provider input_tokens receipt reconciles paired-context admission.",
+		},
+		"nvidia/llama-nemotron-rerank-vl-1b-v2": {
+			Ratio: nativeRate(.01), ContextLength: 10240, InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedSamplingParameters: []string{"top_n"}, Description: "DeepInfra paired reranker, $0.01/M input tokens. Text document pairs are supported; structured image documents are not yet qualified for gateway admission.",
+		},
 		"nvidia/NVIDIA-Nemotron-3-Super-120B-A12B": {
 			Ratio:                       nativeRate(0.075),
 			CompletionRatio:             0.4 / 0.075,
