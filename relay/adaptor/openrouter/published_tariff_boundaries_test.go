@@ -29,9 +29,10 @@ var publishedTariffs = []publishedTariff{
 	{"deepseek/deepseek-r1-0528", 0.5, 0.35, 2.15, 0},
 	{"deepseek/deepseek-v3.1-terminus", 0.27, 0, 1, 0},
 	{"deepseek/deepseek-v4.1-flash", 0.05, 0.024, 0.24, 0},
-	{"deepseek/deepseek-v4.1-flash-1017", 0.3, 0.006, 1.2, 0},
+	{"deepseek/deepseek-v4.1-flash-1017", 0.04, 0.0111, 0.3, 0},
 	{"google/gemma-3-27b-it", 0.08, 0.04, 0.45, 0},
-	{"google/gemma-4-31b-it", 0.059, 0.029, 0.098, 0},
+	{"google/gemma-4-31b-it", 0.083, 0.042, 0.14, 0},
+	{"sakana/sakana-namazu", 1.9, .3, 6, 0},
 	{"meta/muse-glimmer-30b", 0.3, 0.04, 1.2, 0},
 	{"meta-llama/llama-3.1-8b-instruct", 0.05, 0.025, 0.08, 0},
 	{"mistralai/mistral-medium-3", 0.44, 0.044, 2.2, 0},
@@ -74,11 +75,7 @@ func TestOpenRouterPublishedTariffBoundaries(t *testing.T) {
 			require.InDelta(t, tc.write, cfg.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-12)
 			require.Zero(t, cfg.CacheWrite1hRatio)
 			require.Empty(t, cfg.Tiers, "the listing publishes no long-context override for %s", tc.id)
-			if tc.id == "deepseek/deepseek-v4.1-flash-1017" {
-				require.Len(t, cfg.TimeWindows, 2, "weekday and weekend off-peak windows are published")
-			} else {
-				require.Empty(t, cfg.TimeWindows, "the listing publishes no time-of-day override for %s", tc.id)
-			}
+			require.Empty(t, cfg.TimeWindows, "the listing publishes no time-of-day override for %s", tc.id)
 		})
 	}
 }
@@ -101,7 +98,7 @@ func TestOpenRouterUnpublishedCacheReadBillsAtInput(t *testing.T) {
 	}{
 		{"deepseek/deepseek-r1-0528", 0.35},
 		{"deepseek/deepseek-v3.1-terminus", 0.27},
-		{"google/gemma-4-31b-it", 0.029},
+		{"google/gemma-4-31b-it", 0.042},
 		{"meta-llama/llama-3.1-8b-instruct", 0.025},
 		{"mistralai/mistral-small-3.2-24b-instruct", 0.075},
 		{"z-ai/glm-4.7-flash", 0.0605},
@@ -161,8 +158,8 @@ func TestOpenRouterRoutingAliasesKeepPublishedTariffs(t *testing.T) {
 		input, cached, output float64
 		windows               int
 	}{
-		{"~deepseek/deepseek-flash-latest", 0.02, 0.001, 0.2, 0},
-		{"deepseek/deepseek-v4.1-flash-1017", 0.3, 0.006, 1.2, 2},
+		{"~deepseek/deepseek-flash-latest", 0.3, 0.006, 1.2, 2},
+		{"deepseek/deepseek-v4.1-flash-1017", 0.04, 0.0111, 0.3, 0},
 		{"~z-ai/glm-flash-latest", 0.075, 0.015, 0.25, 0},
 		{"z-ai/glm-5.3-flash", 0.075, 0.015, 0.25, 0},
 	} {
@@ -209,7 +206,7 @@ func TestOpenRouterScheduledTariffBaseIsPeak(t *testing.T) {
 			require.LessOrEqualf(t, cached, cfg.CachedInputRatio, "%s window %s cached input", id, window.Name)
 		}
 	}
-	for _, id := range []string{"minimax/minimax-m3.1-flash", "deepseek/deepseek-v4.1-flash-1017", "tencent/hy4-preview"} {
+	for _, id := range []string{"minimax/minimax-m3.1-flash", "deepseek/deepseek-v4.1-flash-1214", "~deepseek/deepseek-flash-latest", "tencent/hy4-preview"} {
 		require.True(t, windowed[id], "%s still publishes UTC time-of-day overrides", id)
 	}
 	require.False(t, windowed["tencent/hy3"], "the 2026-11-22 listing publishes a flat Hy3 tariff")

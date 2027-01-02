@@ -34,7 +34,7 @@ func TestNovemberOpenRouterTerraTier(t *testing.T) {
 
 // TestNovemberOpenRouterClockBoundaries checks weekday, weekend, and midnight
 // transitions in the exact host schedules rather than importing native tariffs.
-// The 2026-11-22 listing restores DeepSeek Flash 1017 weekday peak windows;
+// The current model listing assigns these DeepSeek weekday peak windows to 1214 and its latest alias;
 // weekend requests keep the off-peak tariff.
 func TestNovemberOpenRouterClockBoundaries(t *testing.T) {
 	t.Parallel()
@@ -42,16 +42,26 @@ func TestNovemberOpenRouterClockBoundaries(t *testing.T) {
 		id, at                string
 		input, cached, output float64
 	}{
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T00:59:59Z", .15, .003, .6},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T01:00:00Z", .3, .006, 1.2},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T03:59:59Z", .3, .006, 1.2},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T04:00:00Z", .15, .003, .6},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T05:59:59Z", .15, .003, .6},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T06:00:00Z", .3, .006, 1.2},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T09:59:59Z", .3, .006, 1.2},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-23T10:00:00Z", .15, .003, .6},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-21T01:00:00Z", .15, .003, .6},
-		{"deepseek/deepseek-v4.1-flash-1017", "2026-11-22T06:00:00Z", .15, .003, .6},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T00:59:59Z", .15, .003, .6},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T00:59:59Z", .15, .003, .6},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T01:00:00Z", .3, .006, 1.2},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T01:00:00Z", .3, .006, 1.2},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T03:59:59Z", .3, .006, 1.2},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T03:59:59Z", .3, .006, 1.2},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T04:00:00Z", .15, .003, .6},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T04:00:00Z", .15, .003, .6},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T05:59:59Z", .15, .003, .6},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T05:59:59Z", .15, .003, .6},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T06:00:00Z", .3, .006, 1.2},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T06:00:00Z", .3, .006, 1.2},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T09:59:59Z", .3, .006, 1.2},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T09:59:59Z", .3, .006, 1.2},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-23T10:00:00Z", .15, .003, .6},
+		{"~deepseek/deepseek-flash-latest", "2026-11-23T10:00:00Z", .15, .003, .6},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-21T01:00:00Z", .15, .003, .6},
+		{"~deepseek/deepseek-flash-latest", "2026-11-21T01:00:00Z", .15, .003, .6},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-11-22T06:00:00Z", .15, .003, .6},
+		{"~deepseek/deepseek-flash-latest", "2026-11-22T06:00:00Z", .15, .003, .6},
 		{"minimax/minimax-m3.1-flash", "2026-11-16T00:59:59Z", .075, .0075, .3},
 		{"minimax/minimax-m3.1-flash", "2026-11-16T01:00:00Z", .15, .015, .6},
 		{"minimax/minimax-m3.1-flash", "2026-11-16T14:59:59Z", .15, .015, .6},
@@ -79,16 +89,20 @@ func TestNovemberOpenRouterModalityAndUnknownRates(t *testing.T) {
 		input, audio, storage float64
 	}{
 		{"google/gemini-4-hydrogen", 1.5, 1.5, 1.0 / 12},
-		{"google/gemini-4-carbon", 2, 2, .1875},
-		{"google/gemini-4-argon", 2, 2, .1875},
-		{"google/gemini-3.8-flash", .825, .825, .5 / 12},
+		{"google/gemini-4-carbon", 4, 4, 0},
+		{"google/gemini-4-argon", 4, 4, 0},
+		{"google/gemini-3.8-flash", 1.5, 1.5, 1.0 / 12},
 		{"google/gemini-3.1-flash-lite", .25, .5, 1.0 / 12},
 		{"google/gemini-2.5-flash", .3, 1, 1.0 / 12},
 	} {
 		cfg := openrouter.ModelRatios[tc.id]
 		require.NotNil(t, cfg.Audio, tc.id)
 		require.InDelta(t, tc.audio, cfg.Ratio*cfg.Audio.PromptRatio/ratio.MilliTokensUsd, 1e-10, tc.id)
-		require.InDelta(t, tc.input+tc.storage, cfg.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-10, tc.id)
+		if tc.storage == 0 {
+			require.Zero(t, cfg.CacheWrite5mRatio, tc.id+" has no published storage premium")
+		} else {
+			require.InDelta(t, tc.input+tc.storage, cfg.CacheWrite5mRatio/ratio.MilliTokensUsd, 1e-10, tc.id)
+		}
 	}
 	for _, id := range []string{"typesafe/jev-router", "nvidia/switchyard", "openrouter/bodybuilder", "google/gemini-4-carbon:batch", "openai/gpt-6.1-terra:batch"} {
 		require.NotContains(t, (&openrouter.Adaptor{}).GetModelList(), id)

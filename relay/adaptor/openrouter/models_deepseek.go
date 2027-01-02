@@ -255,40 +255,9 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			Description:                 "deepseek/deepseek-v4.1-flash on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"deepseek/deepseek-v4.1-flash-1017": {
-			// The 2026-11-22 listing again publishes weekday UTC peak windows.
-			// Base defaults retain the peak price; explicit off-peak windows cover
-			// the remaining weekday hours and weekends, preserving conservative preflight.
-			TimeWindows: []adaptor.TimeWindow{
-				{
-					Name:       "openrouter-weekend-off-peak",
-					TimeZone:   "UTC",
-					DaysOfWeek: []int{0, 6},
-					Ranges:     []adaptor.ClockRange{{Start: "00:00", End: "00:00"}},
-					Overlay: adaptor.ModelConfig{
-						Ratio:            nativeRate(0.15),
-						CompletionRatio:  4,
-						CachedInputRatio: nativeRate(0.003),
-					},
-				},
-				{
-					Name:       "openrouter-weekday-off-peak",
-					TimeZone:   "UTC",
-					DaysOfWeek: []int{1, 2, 3, 4, 5},
-					Ranges: []adaptor.ClockRange{
-						{Start: "00:00", End: "01:00"},
-						{Start: "04:00", End: "06:00"},
-						{Start: "10:00", End: "00:00"},
-					},
-					Overlay: adaptor.ModelConfig{
-						Ratio:            nativeRate(0.15),
-						CompletionRatio:  4,
-						CachedInputRatio: nativeRate(0.003),
-					},
-				},
-			},
-			Ratio:                       nativeRate(0.3),
-			CompletionRatio:             4,
-			CachedInputRatio:            nativeRate(0.006),
+			Ratio:                       nativeRate(0.04),
+			CompletionRatio:             0.3 / 0.04,
+			CachedInputRatio:            nativeRate(0.0111),
 			ContextLength:               1048576,
 			MaxOutputTokens:             393216,
 			InputModalities:             []string{"text", "image"},
@@ -298,12 +267,13 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-			Description:                 "deepseek/deepseek-v4.1-flash-1017 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "deepseek/deepseek-v4.1-flash-1017 on OpenRouter; the current model card and Wafer model-list tariff agree. Alibaba endpoint-specific time schedule is not a global tariff. Provider routing and tools can change actual cost.",
 		},
 		"~deepseek/deepseek-flash-latest": {
-			Ratio:                       nativeRate(0.02),
-			CompletionRatio:             0.2 / 0.02,
-			CachedInputRatio:            nativeRate(0.001),
+			Ratio:                       nativeRate(0.3),
+			CompletionRatio:             1.2 / 0.3,
+			CachedInputRatio:            nativeRate(0.006),
+			TimeWindows:                 flash1214Windows(),
 			ContextLength:               1048576,
 			MaxOutputTokens:             943718,
 			InputModalities:             []string{"text", "image"},
@@ -312,7 +282,7 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_completion_tokens", "max_tokens", "min_p", "parallel_tool_calls", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			SupportedReasoningEfforts:   []string{"max", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
-			Description:                 "~deepseek/deepseek-flash-latest on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "~deepseek/deepseek-flash-latest on OpenRouter; current public alias resolves to V4.1 Flash 1214 with published weekday UTC schedule. Provider routing and future alias target may change.",
 		},
 		"~deepseek/deepseek-pro-latest": {
 			Ratio:                       nativeRate(1.32),
@@ -343,13 +313,10 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			Description:                 "~deepseek/deepseek-v4-flash-latest on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"deepseek/deepseek-v4.1-flash-1214": {
-			Ratio:            nativeRate(0.3),
-			CompletionRatio:  1.2 / 0.3,
-			CachedInputRatio: nativeRate(0.006),
-			TimeWindows: []adaptor.TimeWindow{
-				{Name: "openrouter-weekend-off-peak", TimeZone: "UTC", DaysOfWeek: []int{0, 6}, Ranges: []adaptor.ClockRange{{Start: "00:00", End: "00:00"}}, Overlay: adaptor.ModelConfig{Ratio: nativeRate(0.15), CompletionRatio: 4, CachedInputRatio: nativeRate(0.003)}},
-				{Name: "openrouter-weekday-off-peak", TimeZone: "UTC", DaysOfWeek: []int{1, 2, 3, 4, 5}, Ranges: []adaptor.ClockRange{{Start: "00:00", End: "01:00"}, {Start: "04:00", End: "06:00"}, {Start: "10:00", End: "00:00"}}, Overlay: adaptor.ModelConfig{Ratio: nativeRate(0.15), CompletionRatio: 4, CachedInputRatio: nativeRate(0.003)}},
-			},
+			Ratio:                       nativeRate(0.3),
+			CompletionRatio:             1.2 / 0.3,
+			CachedInputRatio:            nativeRate(0.006),
+			TimeWindows:                 flash1214Windows(),
 			ContextLength:               1048576,
 			MaxOutputTokens:             393216,
 			InputModalities:             []string{"text", "image"},
@@ -359,5 +326,14 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			HuggingFaceID:               "deepseek-ai/DeepSeek-V4.1-Flash-1214",
 			Description:                 "deepseek/deepseek-v4.1-flash-1214 on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
 		},
+	}
+}
+
+// flash1214Windows returns independently owned UTC off-peak tariff overlays for
+// the current DeepSeek Flash 1214 and its published latest alias.
+func flash1214Windows() []adaptor.TimeWindow {
+	return []adaptor.TimeWindow{
+		{Name: "openrouter-weekend-off-peak", TimeZone: "UTC", DaysOfWeek: []int{0, 6}, Ranges: []adaptor.ClockRange{{Start: "00:00", End: "00:00"}}, Overlay: adaptor.ModelConfig{Ratio: nativeRate(0.15), CompletionRatio: 4, CachedInputRatio: nativeRate(0.003)}},
+		{Name: "openrouter-weekday-off-peak", TimeZone: "UTC", DaysOfWeek: []int{1, 2, 3, 4, 5}, Ranges: []adaptor.ClockRange{{Start: "00:00", End: "01:00"}, {Start: "04:00", End: "06:00"}, {Start: "10:00", End: "00:00"}}, Overlay: adaptor.ModelConfig{Ratio: nativeRate(0.15), CompletionRatio: 4, CachedInputRatio: nativeRate(0.003)}},
 	}
 }
