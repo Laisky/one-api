@@ -99,6 +99,13 @@ func nvidiaModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty", "repetition_penalty", "stop", "seed", "max_tokens", "logprobs", "top_logprobs", "response_format", "tools", "tool_choice", "n"},
 			Description:                 "nvidia/Nemotron-3-Nano-30B-A3B on deepinfra; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		"nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B": {
+			Ratio: 0, CompletionRatio: 1,
+			Audio:           &adaptor.AudioPricingConfig{InputUnit: "seconds", InputPriceQuantity: 60, InputPriceUsd: 0.002, UsdPerSecond: 0.002 / 60},
+			InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+			SupportedSamplingParameters: []string{"language", "prompt", "response_format", "temperature", "timestamp_granularities"},
+			Description:                 "Nemotron 3.5 Transcribe is offline ASR at $0.002 per minute; up to one hour. The OpenAI-compatible transcription API supports word timestamps and diarized output. Source https://docs.deepinfra.com/apis/speech.",
+		},
 		"nvidia/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b": {
 			Ratio:           nativeRate(0.3333333333333333),
 			CompletionRatio: 1,

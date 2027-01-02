@@ -77,5 +77,6 @@ func TestNovemberFireworksCatalog(t *testing.T) {
 		})
 	}
 	require.Contains(t, a.GetModelList(), "accounts/fireworks/models/qwen3p8-2p4t-a95b")
-	require.NotContains(t, a.GetModelList(), "accounts/fireworks/models/qwen3p8-max")
+	// The exact qwen3p8-max ID is now explicitly serverless on the official card.
+	require.Contains(t, a.GetModelList(), "accounts/fireworks/models/qwen3p8-max")
 }

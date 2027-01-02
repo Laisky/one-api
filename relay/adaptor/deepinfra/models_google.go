@@ -7,6 +7,18 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // Source: https://api.deepinfra.com/models/list
 func googleModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"google/embeddinggemma-2": {
+			Ratio: nativeRate(0.02), CompletionRatio: 0,
+			Embedding: &adaptor.EmbeddingPricingConfig{
+				TextTokenRatio: nativeRate(0.02), ImageTokenRatio: nativeRate(0.02),
+				AudioTokenRatio: nativeRate(0.02), VideoTokenRatio: nativeRate(0.02),
+			},
+			ContextLength:               8192,
+			InputModalities:             []string{"text", "image", "audio", "video"},
+			OutputModalities:            []string{"embedding"},
+			SupportedSamplingParameters: []string{"dimensions", "encoding_format"},
+			Description:                 "EmbeddingGemma 2: uniform $0.02 per million embedding input tokens across supported modalities, with aggregate prompt token usage on the OpenAI-compatible embeddings API. Source https://deepinfra.com/google/embeddinggemma-2/api.",
+		},
 		// DeepInfra deprecates this model at 2026-11-23T17:09:54Z and then
 		// forwards requests to google/embeddinggemma-2, published at $0.02 per 1M
 		// input tokens (model API, checked 2026-11-18). From that UTC date the

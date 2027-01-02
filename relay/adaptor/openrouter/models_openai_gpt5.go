@@ -7,6 +7,28 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // Source: https://openrouter.ai/api/v1/models
 func openaiGpt5Models() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"openai/gpt-5.6-cyber": {
+			Ratio:             nativeRate(12.5),
+			CompletionRatio:   75 / 12.5,
+			CachedInputRatio:  nativeRate(1.25),
+			CacheWrite5mRatio: nativeRate(15.625),
+			Tiers: []adaptor.ModelRatioTier{
+				{
+					Ratio:               nativeRate(25),
+					CompletionRatio:     112.5 / 25.0,
+					CachedInputRatio:    nativeRate(2.5),
+					CacheWrite5mRatio:   nativeRate(31.25),
+					InputTokenThreshold: 272001,
+				},
+			},
+			ContextLength:               400000,
+			MaxOutputTokens:             128000,
+			InputModalities:             []string{"text", "image"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "structured_outputs", "tool_choice", "tools", "verbosity"},
+			Description:                 "openai/gpt-5.6-cyber on OpenRouter; public model catalog rates and top-provider metadata verified 2027-01-02. Provider selection and separately metered tools may affect actual cost. Upstream OpenAI-approved bring-your-own provider key is required. This catalogue does not configure provider keys or grant access.",
+		},
 		"openai/gpt-5": {
 			Ratio:                       nativeRate(1.25),
 			CompletionRatio:             8,

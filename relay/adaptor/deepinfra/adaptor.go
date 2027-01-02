@@ -78,6 +78,27 @@ func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 	return adaptor.ChannelToolConfig{}
 }
 
+// RequiresOfflineTranscription reports whether model is served only under the
+// documented OpenAI-compatible offline transcription endpoint.
+func RequiresOfflineTranscription(model string) bool {
+	switch model {
+	case "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B", "salesforce-sovereign-intelligence/SOV-Transcribe-1":
+		return true
+	default:
+		return false
+	}
+}
+
+// OfflineTranscriptionURL returns the documented endpoint, preserving a custom
+// base prefix and accepting a base already ending in /v1/openai.
+func OfflineTranscriptionURL(base string) string {
+	base = adaptor.NormalizeBaseURL(base)
+	if strings.HasSuffix(base, "/v1/openai") {
+		return adaptor.JoinBaseURLAndPath(base, "/audio/transcriptions")
+	}
+	return adaptor.JoinBaseURLAndPath(base, "/v1/openai/audio/transcriptions")
+}
+
 // GetRequestURL maps each one-api relay mode to the corresponding DeepInfra surface.
 func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	if meta == nil {
@@ -85,6 +106,14 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	}
 
 	baseURL := adaptor.NormalizeBaseURL(meta.BaseURL)
+	// The current offline transcription model cards specify the explicit
+	// OpenAI-compatible route. Preserve the established route for other IDs.
+	if RequiresOfflineTranscription(meta.ActualModelName) {
+		if meta.Mode != relaymode.AudioTranscription {
+			return "", errors.New("this DeepInfra model requires the offline transcription API")
+		}
+		return OfflineTranscriptionURL(baseURL), nil
+	}
 	switch meta.Mode {
 	case relaymode.ChatCompletions, relaymode.ResponseAPI:
 		return adaptor.JoinBaseURLAndPath(baseURL, "/v1/openai/chat/completions"), nil

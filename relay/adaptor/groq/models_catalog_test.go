@@ -20,16 +20,16 @@ func TestCurrentGroqTokenPricing(t *testing.T) {
 		maxOutputTokens     int32
 	}{
 		"openai/gpt-oss-120b": {
-			inputUSDPerMillion:  0.15,
-			cachedUSDPerMillion: 0.075,
-			outputUSDPerMillion: 0.60,
+			inputUSDPerMillion:  0.33,
+			cachedUSDPerMillion: 0.165,
+			outputUSDPerMillion: 0.71,
 			contextLength:       131_072,
 			maxOutputTokens:     65_536,
 		},
 		"openai/gpt-oss-20b": {
-			inputUSDPerMillion:  0.075,
-			cachedUSDPerMillion: 0.0375,
-			outputUSDPerMillion: 0.30,
+			inputUSDPerMillion:  0.17,
+			cachedUSDPerMillion: 0.085,
+			outputUSDPerMillion: 0.36,
 			contextLength:       131_072,
 			maxOutputTokens:     65_536,
 		},
@@ -46,9 +46,9 @@ func TestCurrentGroqTokenPricing(t *testing.T) {
 			maxOutputTokens:     512,
 		},
 		"openai/gpt-oss-safeguard-20b": {
-			inputUSDPerMillion:  0.075,
-			cachedUSDPerMillion: 0.0375,
-			outputUSDPerMillion: 0.30,
+			inputUSDPerMillion:  0.17,
+			cachedUSDPerMillion: 0.085,
+			outputUSDPerMillion: 0.36,
 			contextLength:       131_072,
 			maxOutputTokens:     65_536,
 		},
@@ -114,7 +114,7 @@ func TestCurrentGroqNonTokenPricing(t *testing.T) {
 		require.InDelta(t, price, audio.InputPriceUsd, 1e-12)
 	}
 
-	for _, modelID := range []string{"groq/compound", "groq/compound-mini", "minimaxai/minimax-m2.7"} {
+	for _, modelID := range []string{"groq/compound", "groq/compound-mini", "minimaxai/minimax-m2.7", "meta-models/muse-spark-open"} {
 		require.Zero(t, ModelRatios[modelID].Ratio)
 	}
 }

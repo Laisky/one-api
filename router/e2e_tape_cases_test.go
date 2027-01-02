@@ -63,7 +63,9 @@ func tapeProviders() []tapeProvider {
 				"web_search":  tapeSearch("claude-haiku-5-5"),
 				"cache_write": tapeClaudeCache("claude-haiku-5-5"),
 			}},
-		{name: "groq", kind: channeltype.Groq, base: "https://api.groq.com/openai", model: "openai/gpt-oss-20b", price: tapePrice{in: 0.075, cached: 0.0375, out: 0.3}},
+		// https://console.groq.com/docs/model/openai/gpt-oss-20b quotes $0.17/$0.36 per million;
+		// https://console.groq.com/docs/prompt-caching specifies the exact 50% cache discount.
+		{name: "groq", kind: channeltype.Groq, base: "https://api.groq.com/openai", model: "openai/gpt-oss-20b", price: tapePrice{in: 0.17, cached: 0.085, out: 0.36}},
 		{name: "deepseek", kind: channeltype.DeepSeek, base: "https://api.deepseek.com", model: "deepseek-flash", price: tapePrice{in: 0.14, cached: 0.014, out: 0.56}, operatorPrice: true},
 		{name: "cloudflare", kind: channeltype.Cloudflare, base: "https://api.cloudflare.com", config: map[string]any{"user_id": "tape-account"},
 			model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", price: tapePrice{in: 0.293, cached: 0.293, out: 2.253},

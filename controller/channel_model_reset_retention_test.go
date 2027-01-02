@@ -19,6 +19,8 @@ const (
 	// resetRetentionMiniMax is the Groq catalog model that needs an operator
 	// tariff and is therefore absent from Groq's zero-config default list.
 	resetRetentionMiniMax = "minimaxai/minimax-m2.7"
+	// Muse Spark is also contact-sales only; both are excluded without an explicit tariff.
+	resetRetentionMuse = "meta-models/muse-spark-open"
 	// resetRetentionValidTariff is a complete positive Groq tariff for it.
 	resetRetentionValidTariff = `{"minimaxai/minimax-m2.7":{"ratio":1,"completion_ratio":2}}`
 	// resetRetentionGroups are the groups every reset scenario channel serves.
@@ -48,13 +50,14 @@ type resetRetentionScenario struct {
 func resetRetentionString(value string) *string { return &value }
 
 // groqResetDefaults returns Groq's raw adaptor catalog and that catalog minus
-// the operator-priced MiniMax model, which is the zero-config default list a
+// the two operator-priced models, which is the zero-config default list a
 // reset writes. Parameters: t is the test handle. Returns: raw and defaults.
 func groqResetDefaults(t *testing.T) (raw, defaults []string) {
 	t.Helper()
 	raw = rawAdaptorModelList(t, channeltype.Groq)
 	require.Contains(t, raw, resetRetentionMiniMax, "the fixture model must stay in Groq's catalog")
-	defaults = slices.DeleteFunc(slices.Clone(raw), func(name string) bool { return name == resetRetentionMiniMax })
+	require.Contains(t, raw, resetRetentionMuse, "documented Muse model must remain in the catalog")
+	defaults = slices.DeleteFunc(slices.Clone(raw), func(name string) bool { return name == resetRetentionMiniMax || name == resetRetentionMuse })
 	require.NotEmpty(t, defaults)
 	return raw, defaults
 }
@@ -70,6 +73,17 @@ func resetRetentionScenarios(t *testing.T) []resetRetentionScenario {
 	require.Contains(t, defaults, resetRetentionDefaultAlias, "the alias fixture must be a Groq default")
 	otherDefault := defaults[slices.IndexFunc(defaults, func(name string) bool { return name != resetRetentionDefaultAlias })]
 	return []resetRetentionScenario{
+		{
+			name:       "Muse excluded without its independent tariff",
+			models:     first + "," + resetRetentionMuse,
+			wantModels: defaults,
+		},
+		{
+			name:         "Muse with explicit contract tariff is retained",
+			models:       first + "," + resetRetentionMuse,
+			modelConfigs: resetRetentionString(`{"meta-models/muse-spark-open":{"ratio":1,"completion_ratio":2}}`),
+			wantModels:   append(slices.Clone(defaults), resetRetentionMuse),
+		},
 		{
 			name:         "listed explicitly priced excluded model is retained",
 			models:       first + "," + resetRetentionMiniMax + ",retired-custom-model",

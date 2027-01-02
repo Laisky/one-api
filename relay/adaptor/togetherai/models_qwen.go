@@ -7,6 +7,12 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // Source: https://docs.together.ai/docs/serverless/models
 func qwenModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"Qwen/Qwen3-TTS-12Hz-1.7B": {
+			Ratio: nativeRate(20), CompletionRatio: 1,
+			InputModalities: []string{"text"}, OutputModalities: []string{"audio"},
+			Audio:       &adaptor.AudioPricingConfig{InputUnit: "characters", InputPriceQuantity: 1000000, InputPriceUsd: 20},
+			Description: "Together serverless Qwen3 TTS 12Hz 1.7B uses /v1/audio/speech; $20 per million input characters, not language-model tokens. Source https://docs.together.ai/docs/serverless/models.",
+		},
 		"Qwen/Qwen4-Max": {
 			Ratio:             nativeRate(1.425),
 			CompletionRatio:   4.275 / 1.425,

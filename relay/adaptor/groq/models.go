@@ -156,9 +156,9 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		Description:   "Whisper large-v3 turbo multilingual speech-to-text model. Supports transcription, not translation. Transcription supports word/segment timestamps with response_format=verbose_json; audio billing has a 10-second minimum.",
 	},
 	"openai/gpt-oss-120b": {
-		Ratio:                       0.15 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.075 * ratio.MilliTokensUsd,
-		CompletionRatio:             0.60 / 0.15,
+		Ratio:                       0.33 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.165 * ratio.MilliTokensUsd,
+		CompletionRatio:             0.71 / 0.33,
 		ContextLength:               131072,
 		MaxOutputTokens:             65536,
 		InputModalities:             groqTextOnlyModalities,
@@ -173,9 +173,9 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		Description:               "OpenAI's 120B open-weight Mixture-of-Experts reasoning model with built-in web search and code execution.",
 	},
 	"openai/gpt-oss-20b": {
-		Ratio:                       0.075 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.0375 * ratio.MilliTokensUsd,
-		CompletionRatio:             0.30 / 0.075,
+		Ratio:                       0.17 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.085 * ratio.MilliTokensUsd,
+		CompletionRatio:             0.36 / 0.17,
 		ContextLength:               131072,
 		MaxOutputTokens:             65536,
 		InputModalities:             groqTextOnlyModalities,
@@ -228,9 +228,9 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		Description:                 "86M-parameter multilingual classifier (mDeBERTa) detecting prompt injections across 8 languages.",
 	},
 	"openai/gpt-oss-safeguard-20b": {
-		Ratio:                       0.075 * ratio.MilliTokensUsd,
-		CachedInputRatio:            0.0375 * ratio.MilliTokensUsd,
-		CompletionRatio:             0.30 / 0.075,
+		Ratio:                       0.17 * ratio.MilliTokensUsd,
+		CachedInputRatio:            0.085 * ratio.MilliTokensUsd,
+		CompletionRatio:             0.36 / 0.17,
 		ContextLength:               131072,
 		MaxOutputTokens:             65536,
 		InputModalities:             groqTextOnlyModalities,
@@ -293,6 +293,17 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		DefaultReasoningEffort:      "none",
 		HuggingFaceID:               "Qwen/Qwen3.8-27B",
 		Description:                 "Alibaba Qwen3.8-27B multimodal preview with 131K context, 16K maximum output, tool calling, and strict/best-effort structured outputs. Accepts text and up to 3 images. Groq reasoning_effort accepts none/default/low/medium/high and defaults to none; no discounted prompt caching is published.",
+	},
+	// https://console.groq.com/docs/model/meta-models/muse-spark-open
+	"meta-models/muse-spark-open": {
+		Ratio: 0, CompletionRatio: 1,
+		ContextLength: 131072, MaxOutputTokens: 131072,
+		InputModalities: groqTextImageInModalities, OutputModalities: groqTextOnlyModalities,
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+		SupportedSamplingParameters: groqReasoningSamplingParams,
+		SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh"},
+		DefaultReasoningEffort:      "xhigh",
+		Description:                 "Muse Spark Open enterprise preview with text and up to five input images; reasoning always on. Pricing is contact-sales only: configure explicit operator contract input and output rates before dispatch.",
 	},
 	"minimaxai/minimax-m2.7": {
 		Ratio:                       0,
@@ -359,7 +370,7 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 	},
 }
 
-// ModelList mirrors Groq's supported catalog as of 2026-10-12, including
+// ModelList mirrors Groq's supported catalog as of 2027-01-02, including
 // enterprise-only models. Account permissions belong to channel administrators.
 // Legacy IDs not listed here remain configurable through their retained metadata.
 var ModelList = []string{
@@ -373,6 +384,7 @@ var ModelList = []string{
 	"canopylabs/orpheus-v1-english",
 	"meta-llama/llama-prompt-guard-2-22m",
 	"meta-llama/llama-prompt-guard-2-86m",
+	"meta-models/muse-spark-open",
 	"minimaxai/minimax-m2.7",
 	"openai/gpt-oss-safeguard-20b",
 	"qwen/qwen3.8-27b",
