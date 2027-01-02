@@ -22,6 +22,7 @@ import (
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
 
 // GetModelsDisplay returns models available to the current user grouped by channel/adaptor with pricing information.
@@ -79,9 +80,14 @@ func GetModelsDisplay(c *gin.Context) {
 			}
 		}
 		m := &meta.Meta{ChannelType: channel.Type}
-		adaptor.Init(m)
-		// Only azure_speech_endpoint is read here, for per-model Speech routes.
+		// Configuration is needed by host-specific display tariffs. Do not
+		// attach credentials or initialize other provider connection details.
 		cfg, _ := channel.LoadConfig()
+		if channel.Type == channeltype.TypeSafe {
+			m.BaseURL, m.Mode = channel.GetBaseURL(), relaymode.SystemOne
+			m.Config = cfg
+		}
+		adaptor.Init(m)
 
 		dc := modelDisplayContext{
 			channel:        channel,
@@ -140,6 +146,21 @@ func GetModelsDisplay(c *gin.Context) {
 
 			override := lookupDisplayOverride(overrides, actual)
 			info := modelDC.buildModelDisplay(actual, override)
+			if channel.Type == channeltype.TypeSafe {
+				// System One bills input only even if a local token config
+				// carries a completion multiplier. Match native settlement.
+				info.OutputPrice = 0
+				if info.InactiveBasePricing != nil {
+					info.InactiveBasePricing.OutputPrice = 0
+				}
+				for i := range info.TimeWindows {
+					window := &info.TimeWindows[i]
+					window.Overlay.OutputPrice = 0
+					if window.EffectivePricing != nil {
+						window.EffectivePricing.OutputPrice = 0
+					}
+				}
+			}
 			if !filters.matchesModel(info) {
 				continue
 			}
