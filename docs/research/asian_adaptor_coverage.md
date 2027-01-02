@@ -27,3 +27,5 @@ Source baseline: main 0896d0a770c5dc042defd5ee08ef0e8a857fe42d. Public official 
 ## Acceptance
 
 Source-qualified model additions use existing text/compatible API surfaces and existing quote resolver; unsupported media/control capabilities are not claimed. Date boundaries use the 2026/2027 published national holidays shared with DeepSeek and verified weekdays/off-hours; no guessed lunar holidays or provider-specific tariff crossover. Retired identifiers remain present for compatibility. Existing channel configuration is unchanged. Real upstream entitlement, spend and live data were not tested.
+
+Ali tariff selection is documented at provider response completion. The existing gateway freezes the schedule at request admission; requests spanning a tariff boundary can differ from the eventual upstream invoice. Correcting that cross-boundary settlement policy requires separate admission/receipt work.

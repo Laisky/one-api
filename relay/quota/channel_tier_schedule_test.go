@@ -156,8 +156,8 @@ func TestComputeInheritedTierNeverDiscountsUngrantedCache(t *testing.T) {
 // TestComputeChannelEntryInheritsProviderTimeWindows verifies a channel entry
 // that inherits the provider's base ratio and defines no windows of its own
 // inherits the provider's time windows: Ali's deepseek-v4.1-flash-1017 bills
-// CNY 2/8 per million input/output from 08:00 to 22:00 Asia/Shanghai and 1/4
-// otherwise. Before the fix a metadata-only entry billed the peak at the
+// CNY 2/8 per million input/output on weekdays 09–12 and 14–18 Asia/Shanghai,
+// except public holidays, and 1/4 otherwise. Source: https://help.aliyun.com/zh/model-studio/model-pricing . Before the fix a metadata-only entry billed the peak at the
 // unwindowed base input price. An entry without a cache price still bills
 // cached tokens at the window's input price, never the window's cache discount.
 func TestComputeChannelEntryInheritsProviderTimeWindows(t *testing.T) {
@@ -166,8 +166,10 @@ func TestComputeChannelEntryInheritsProviderTimeWindows(t *testing.T) {
 	provider := relay.GetAdaptor(apitype.Ali)
 	require.NotNil(t, provider)
 	r := billingratio.MilliTokensRmb
-	peak := time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC)     // 12:00 Asia/Shanghai
-	offPeak := time.Date(2026, 11, 24, 16, 0, 0, 0, time.UTC) // 00:00 Asia/Shanghai
+	peak := time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)      // 11:00 Asia/Shanghai
+	lunch := time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC)     // 12:00 Asia/Shanghai
+	afternoon := time.Date(2026, 11, 24, 6, 0, 0, 0, time.UTC) // 14:00 Asia/Shanghai
+	offPeak := time.Date(2026, 11, 24, 16, 0, 0, 0, time.UTC)  // 00:00 Asia/Shanghai
 	usage := func() *relaymodel.Usage {
 		return &relaymodel.Usage{PromptTokens: 10_000, CompletionTokens: 1_000,
 			PromptTokensDetails: &relaymodel.UsagePromptTokensDetails{CachedTokens: 4_000}}
@@ -181,6 +183,8 @@ func TestComputeChannelEntryInheritsProviderTimeWindows(t *testing.T) {
 		// Peak: every input token at CNY 2 (no granted cache price), output at 2*4.
 		{name: "metadata_only_peak", local: model.ModelConfigLocal{MaxTokens: 4096}, at: peak, want: int64(math.Ceil(10_000*2*r + 1_000*8*r))},
 		{name: "metadata_only_off_peak", local: model.ModelConfigLocal{MaxTokens: 4096}, at: offPeak, want: int64(math.Ceil(10_000*1*r + 1_000*4*r))},
+		{name: "metadata_only_lunch", local: model.ModelConfigLocal{MaxTokens: 4096}, at: lunch, want: int64(math.Ceil(10_000*1*r + 1_000*4*r))},
+		{name: "metadata_only_afternoon", local: model.ModelConfigLocal{MaxTokens: 4096}, at: afternoon, want: int64(math.Ceil(10_000*2*r + 1_000*8*r))},
 		// A stated cache price is never undercut by the window's (CNY 0.04).
 		{name: "stated_cache_price_peak", local: model.ModelConfigLocal{CachedInputRatio: 0.03 * r}, at: peak,
 			want: int64(math.Ceil(6_000*2*r + 4_000*0.04*r + 1_000*8*r))},
