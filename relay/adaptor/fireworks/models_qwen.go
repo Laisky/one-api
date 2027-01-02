@@ -95,6 +95,13 @@ var qwenModels = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: fwChatSamplingParams,
 		Description:                 "Alibaba Qwen3.7 Plus (MoE) flagship closed multimodal model, available exclusively through Fireworks AI, with 256K context and function calling.",
 	},
+	"accounts/fireworks/models/qwen3p8-max": {
+		Ratio: 2.0 * ratio.MilliTokensUsd, CachedInputRatio: 0.25 * ratio.MilliTokensUsd, CompletionRatio: 3,
+		InputModalities: []string{"text", "image"}, OutputModalities: []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		ServiceTiers:      map[string]adaptor.ServiceTierPricing{adaptor.ServiceTierPriority: {Multiplier: 1.5}},
+		Description:       "Qwen 3.8 Max Fireworks serverless model card; documented Standard/Priority rates and image/function capabilities. Context and output ceilings not published. https://fireworks.ai/models/fireworks/qwen3p8-max",
+	},
 	"accounts/fireworks/models/qwen4-max": {
 		Ratio:             1.5 * ratio.MilliTokensUsd,
 		CompletionRatio:   4.5 / 1.5,

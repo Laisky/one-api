@@ -85,6 +85,14 @@ func deepseekAiModels() map[string]adaptor.ModelConfig {
 			OutputModalities:  []string{"text"},
 			Description:       "deepseek-ai/DeepSeek-V4.1-Flash-1017 on Together Standard serverless; published token prices and metadata checked 2026-11-16. Dedicated deployments and US-only endpoint surcharges are separate contracts. Unpublished output limits remain unspecified.",
 		},
+		"deepseek-ai/DeepSeek-V4.1-Flash-1017-fast": {
+			Ratio: nativeRate(0.6), CompletionRatio: 4,
+			CachedInputRatio: nativeRate(0.012), ContextLength: 1000000,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"tools", "structured_outputs"},
+			Quantization:      "fp8",
+			Description:       "DeepSeek V4.1 Flash 1017 Fast, the separately priced Together serverless API model; exact ID and prices from https://docs.together.ai/docs/serverless/models. No inferred output limit or regional surcharge.",
+		},
 		"deepseek-ai/DeepSeek-V4.1-Flash-1017-spot": {
 			Ratio:             nativeRate(0.2),
 			CompletionRatio:   0.8 / 0.2,

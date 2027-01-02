@@ -11,6 +11,32 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // https://openrouter.ai/docs/guides/best-practices/prompt-caching
 func googleModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"~google/gemini-neon-latest": {
+			Ratio:                       nativeRate(3),
+			CompletionRatio:             15 / 3.0,
+			CachedInputRatio:            nativeRate(0.15),
+			ContextLength:               1048576,
+			MaxOutputTokens:             943718,
+			InputModalities:             []string{"audio", "file", "image", "text", "video"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"},
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 1},
+			Description:                 "~google/gemini-neon-latest on OpenRouter; public model catalog rates and top-provider metadata verified 2027-01-02. Provider selection and separately metered tools may affect actual cost. Alias routes to the latest model and actual served-provider charges may vary.",
+		},
+		"~google/gemini-carbon-latest": {
+			Ratio:                       nativeRate(4),
+			CompletionRatio:             20 / 4.0,
+			CachedInputRatio:            nativeRate(0.2),
+			ContextLength:               1048576,
+			MaxOutputTokens:             943718,
+			InputModalities:             []string{"audio", "file", "image", "text", "video"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"},
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 1},
+			Description:                 "~google/gemini-carbon-latest on OpenRouter; public model catalog rates and top-provider metadata verified 2027-01-02. Provider selection and separately metered tools may affect actual cost. Alias routes to the latest model and actual served-provider charges may vary.",
+		},
 		"google/gemini-2.0-flash-001": {
 			Ratio:                       nativeRate(0.1),
 			CompletionRatio:             4,

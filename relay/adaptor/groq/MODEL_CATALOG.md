@@ -15,8 +15,8 @@ explicit units in its price column. Enterprise prices are not public quotes.
 | --- | --- | --- | --- |
 | `llama-3.1-8b-instant` | Enterprise production | Contact sales | 131,072 / 131,072 |
 | `llama-3.3-70b-versatile` | Enterprise production | Contact sales | 131,072 / 32,768 |
-| `openai/gpt-oss-120b` | Production | $0.15 / $0.60 | 131,072 / 65,536 |
-| `openai/gpt-oss-20b` | Production | $0.075 / $0.30 | 131,072 / 65,536 |
+| `openai/gpt-oss-120b` | Production | $0.33 / $0.71 | 131,072 / 65,536 |
+| `openai/gpt-oss-20b` | Production | $0.17 / $0.36 | 131,072 / 65,536 |
 | `whisper-large-v3` | Production | $0.111/audio-hour | Not published |
 | `whisper-large-v3-turbo` | Production | $0.04/audio-hour | Not published |
 | `canopylabs/orpheus-arabic-saudi` | Preview | $40/million characters | 4,000 / 50,000 |
@@ -24,7 +24,8 @@ explicit units in its price column. Enterprise prices are not public quotes.
 | `meta-llama/llama-prompt-guard-2-22m` | Preview | $0.03 / $0.03 | 512 / 512 |
 | `meta-llama/llama-prompt-guard-2-86m` | Preview | $0.04 / $0.04 | 512 / 512 |
 | `minimaxai/minimax-m2.7` | Enterprise preview | Contact sales | 196,608 / 131,072 |
-| `openai/gpt-oss-safeguard-20b` | Preview | $0.075 / $0.30 | 131,072 / 65,536 |
+| `meta-models/muse-spark-open` | Enterprise preview | Contact sales; explicit operator tariff required | 131,072 / 131,072 |
+| `openai/gpt-oss-safeguard-20b` | Preview | $0.17 / $0.36 | 131,072 / 65,536 |
 | `qwen/qwen3.8-27b` | Preview | $0.80 / $4.00 | 131,072 / 16,384 |
 
 ## Corrected audio metadata
@@ -55,8 +56,7 @@ listed parameter applies to every endpoint of a model.
 
 [Prompt caching](https://console.groq.com/docs/prompt-caching) publishes a 50%
 input discount for GPT-OSS 120B, GPT-OSS 20B, and GPT-OSS Safeguard 20B only. The
-existing exact cached rates, including $0.0375 rather than rounded $0.037,
-remain intact. No discounted Qwen or MiniMax cache tariff is invented.
+current exact cached rates are $0.165 and $0.085 per million tokens (50% of the documented base rates). No discounted Qwen or MiniMax cache tariff is invented.
 
 [Structured outputs](https://console.groq.com/docs/structured-outputs) lists
 strict support for GPT-OSS 120B/20B and Qwen3.8-27B, with best-effort support also

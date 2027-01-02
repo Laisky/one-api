@@ -18,7 +18,7 @@ var (
 // MiniMax's direct API price is not a Groq tariff. Parameters: modelName is the
 // mapped model. Returns: true when only an explicit channel tariff may bill it.
 func (a *Adaptor) RequiresOperatorTariff(modelName string) bool {
-	return modelName == "minimaxai/minimax-m2.7"
+	return modelName == "minimaxai/minimax-m2.7" || modelName == "meta-models/muse-spark-open"
 }
 
 // ValidateRequestPricing prevents retired Compound models and unpriced

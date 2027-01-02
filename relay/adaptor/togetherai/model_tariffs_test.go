@@ -18,6 +18,7 @@ func TestModelTariffs(t *testing.T) {
 		{"deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.24, 0.0048, 0.96},
 		{"deepseek-ai/DeepSeek-V4.1-Flash-1214-fast", 0.48, 0.0096, 1.92},
 		{"deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.075, 0.0015, 0.3},
+		{"deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", 0.6, 0.012, 2.4},
 		{"stepfun-ai/Step-5", 1, 0.1, 2.7},
 	} {
 		cfg, ok := togetherai.ModelRatios[tc.id]
@@ -27,4 +28,15 @@ func TestModelTariffs(t *testing.T) {
 		require.InDelta(t, tc.cache, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-9, tc.id)
 		require.InDelta(t, tc.output, cfg.Ratio*cfg.CompletionRatio/ratio.MilliTokensUsd, 1e-9, tc.id)
 	}
+}
+
+// TestQwenTTSCharacterTariff verifies Together's published character-billing unit.
+func TestQwenTTSCharacterTariff(t *testing.T) {
+	const id = "Qwen/Qwen3-TTS-12Hz-1.7B"
+	require.Contains(t, togetherai.ModelList, id)
+	cfg := togetherai.ModelRatios[id]
+	require.NotNil(t, cfg.Audio)
+	require.Equal(t, "characters", cfg.Audio.InputUnit)
+	require.EqualValues(t, 1000000, cfg.Audio.InputPriceQuantity)
+	require.InDelta(t, 20, cfg.Audio.InputPriceUsd, 1e-12)
 }

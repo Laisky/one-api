@@ -32,7 +32,7 @@ func TestGroqPricingPreflightDispatch(t *testing.T) {
 	t.Cleanup(func() { config.TraceSinks = previousSinks })
 
 	const receipt = `{"usage":{"prompt_tokens":73,"completion_tokens":19}}`
-	for _, name := range []string{"minimaxai/minimax-m2.7", "groq/compound", "groq/compound-mini"} {
+	for _, name := range []string{"minimaxai/minimax-m2.7", "meta-models/muse-spark-open", "groq/compound", "groq/compound-mini"} {
 		for _, tc := range []struct {
 			name, config string
 			configured   bool
@@ -68,7 +68,7 @@ func TestGroqPricingPreflightDispatch(t *testing.T) {
 				if resp != nil && resp.Body != nil {
 					defer resp.Body.Close()
 				}
-				if tc.configured && name == "minimaxai/minimax-m2.7" {
+				if tc.configured && a.RequiresOperatorTariff(name) {
 					require.NoError(t, err)
 					require.NotNil(t, resp)
 					require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -80,7 +80,7 @@ func TestGroqPricingPreflightDispatch(t *testing.T) {
 					return
 				}
 				require.ErrorContains(t, err, "validate request pricing")
-				if name == "minimaxai/minimax-m2.7" {
+				if a.RequiresOperatorTariff(name) {
 					require.ErrorContains(t, err, "requires explicit positive input and output pricing")
 				} else {
 					require.ErrorContains(t, err, "is retired")

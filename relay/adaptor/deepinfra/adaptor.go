@@ -85,6 +85,15 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	}
 
 	baseURL := adaptor.NormalizeBaseURL(meta.BaseURL)
+	// The current offline transcription model cards specify the explicit
+	// OpenAI-compatible route. Preserve the established route for other IDs.
+	switch meta.ActualModelName {
+	case "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B", "salesforce-sovereign-intelligence/SOV-Transcribe-1":
+		if meta.Mode != relaymode.AudioTranscription {
+			return "", errors.New("this DeepInfra model requires the offline transcription API")
+		}
+		return adaptor.JoinBaseURLAndPath(baseURL, "/v1/openai/audio/transcriptions"), nil
+	}
 	switch meta.Mode {
 	case relaymode.ChatCompletions, relaymode.ResponseAPI:
 		return adaptor.JoinBaseURLAndPath(baseURL, "/v1/openai/chat/completions"), nil

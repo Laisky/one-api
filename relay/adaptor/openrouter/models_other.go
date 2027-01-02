@@ -7,6 +7,27 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // Source: https://openrouter.ai/api/v1/models
 func otherModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"river/river-1-base": {
+			Ratio:                       nativeRate(0.5),
+			CompletionRatio:             2.5 / 0.5,
+			CachedInputRatio:            nativeRate(0.05),
+			ContextLength:               1048576,
+			MaxOutputTokens:             131072,
+			InputModalities:             []string{"text"},
+			OutputModalities:            []string{"text"},
+			SupportedSamplingParameters: []string{"max_tokens", "seed", "stop", "temperature", "top_k", "top_p"},
+			HuggingFaceID:               "riverai-org/River-1-Base",
+			Description:                 "River-1 Base is a raw-text continuation model, not instruction-tuned chat. Set max_tokens or a stop sequence. OpenRouter public prices and top-provider metadata verified 2027-01-02; actual provider charges may vary.",
+		},
+		"juice/juice-1": {
+			Ratio:            nativeRate(4),
+			CompletionRatio:  22 / 4.0,
+			ContextLength:    32000,
+			MaxOutputTokens:  28800,
+			InputModalities:  []string{"text", "image"},
+			OutputModalities: []string{"text"},
+			Description:      "juice/juice-1 on OpenRouter; public model catalog rates and top-provider metadata verified 2027-01-02. Provider selection and separately metered tools may affect actual cost.",
+		},
 		"ai21/jamba-large-1.7": {
 			Ratio:                       nativeRate(2),
 			CompletionRatio:             4,
