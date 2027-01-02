@@ -9,6 +9,15 @@ import (
 // Source: https://help.aliyun.com/zh/model-studio/model-pricing
 func qwenOpenWeightsModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://help.aliyun.com/zh/model-studio/qwen4-35b-a3b (2027-01-02).
+		"qwen4-35b-a3b": {
+			Ratio: nativeRate(.4), CompletionRatio: 6, CachedInputRatio: nativeRate(.02),
+			ContextLength: 1_000_000, MaxOutputTokens: 256_000,
+			InputModalities: []string{"text", "image", "video"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			Description:                 "Qwen4-35B-A3B via Model Studio OpenAI-compatible API; Beijing list CNY 0.4 input, 0.02 cache hit and 2.4 output per million tokens. The non-thinking output limit is 128K. Explicit cache write prices are CNY 0.5/0.8 per million tokens for 5m/1h, but TTL-specific write receipt support is not qualified and is not advertised.",
+		},
 		"qwen3.5-122b-a10b": {
 			Ratio:           nativeRate(0.8),
 			CompletionRatio: 8,

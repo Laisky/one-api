@@ -43,3 +43,21 @@ func TestMiniMaxNovemberPublishedFlash(t *testing.T) {
 	require.Equal(t, "low", minimaxMSeriesModels()[id].SupportedReasoningEfforts[0])
 	require.Equal(t, "text", ModelRatios[id].InputModalities[0])
 }
+
+// TestMiniMaxM4Catalog checks both independent direct-tariff model IDs.
+func TestMiniMaxM4Catalog(t *testing.T) {
+	t.Parallel()
+	for id, rate := range map[string]float64{"MiniMax-M4": 5, "MiniMax-M4-Highspeed": 10} {
+		cfg := ModelRatios[id]
+		require.Contains(t, ModelList, id)
+		require.InDelta(t, rate, cfg.Ratio/ratio.MilliTokensRmb, 1e-12)
+		require.InDelta(t, rate*.06, cfg.CachedInputRatio/ratio.MilliTokensRmb, 1e-12)
+		require.InDelta(t, rate*4, cfg.Ratio*cfg.CompletionRatio/ratio.MilliTokensRmb, 1e-12)
+		require.EqualValues(t, 1000000, cfg.ContextLength)
+		require.EqualValues(t, 262144, cfg.MaxOutputTokens)
+		require.Contains(t, cfg.Description, "Native transport is not implemented")
+		require.NotContains(t, cfg.SupportedFeatures, "structured_outputs")
+	}
+	require.Contains(t, ModelRatios["MiniMax-M4"].SupportedFeatures, "json_mode")
+	require.NotContains(t, ModelRatios["MiniMax-M4-Highspeed"].SupportedFeatures, "json_mode")
+}

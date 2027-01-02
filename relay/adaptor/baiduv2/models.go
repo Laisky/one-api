@@ -10,7 +10,7 @@ import (
 // Provider-specific prices, unknown fields, and retained historical IDs remain distinct.
 // Source: https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya
 // ModelRatios contains each provider model exactly once, with no patch overlays.
-var ModelRatios = adaptor.JoinModelCatalogs(deepseekModels(), ernieModels(), glmModels(), qwenModels())
+var ModelRatios = adaptor.JoinModelCatalogs(deepseekModels(), ernieModels(), glmModels(), minimaxModels(), qwenModels())
 
 // ModelList retains the existing channel discovery interface.
 var ModelList = adaptor.GetModelListFromPricing(ModelRatios)

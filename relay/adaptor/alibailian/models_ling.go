@@ -11,6 +11,14 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // https://help.aliyun.com/zh/model-studio/context-cache
 func lingModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://help.aliyun.com/zh/model-studio/ling-3-2-air-by-antdigital
+		"antdigital/ling-3.2-air": {
+			Ratio: nativeRate(.5), CompletionRatio: 3, CachedInputRatio: nativeRate(.1),
+			ContextLength: 1_048_576, MaxOutputTokens: 262_144,
+			InputModalities: []string{"text", "image"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"tools", "reasoning"},
+			Description:       "AntDigital Ling 3.2 Air through the Beijing workspace OpenAI-compatible API. Text and image input; thinking on by default. CNY 0.5 input, 0.1 cached input and 1.5 output per million tokens. Model card does not advertise structured output or built-in web search; native DashScope transport is not documented.",
+		},
 		"antdigital/Ling-3.1-flash": {
 			Ratio: nativeRate(.5), CompletionRatio: 3, CachedInputRatio: nativeRate(.1),
 			ContextLength: 1_048_576, MaxOutputTokens: 262_144,

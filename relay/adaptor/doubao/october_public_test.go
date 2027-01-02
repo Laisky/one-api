@@ -20,7 +20,7 @@ import (
 func TestOctoberArkStandardModels(t *testing.T) {
 	t.Parallel()
 	for id, rates := range map[string][3]float64{
-		"doubao-seed-evolving": {6, 1.2, 30}, "doubao-seed-2-1-pro-260915": {6, 1.2, 30}, "doubao-seed-2-1-lite-260915": {.8, .16, 2.7},
+		"doubao-seed-evolving": {3, .15, 15}, "doubao-seed-2-1-pro-260915": {6, 1.2, 30}, "doubao-seed-2-1-lite-260915": {.8, .16, 2.7},
 		"doubao-seed-2-1-turbo-260628": {3, .6, 15}, "doubao-seed-2-1-pro-260628": {6, 1.2, 30},
 		"glm-5-3-flash-260828": {.8, .23, 2.8}, "glm-5-2-260617": {8, 2, 28},
 		"deepseek-v4-pro-ga-260813": {9, .30, 27}, "deepseek-v4-flash-ga-260731": {3, .10, 9}, "doubao-seed-translation-250915": {1.2, 0, 3.6},
@@ -40,8 +40,14 @@ func TestOctoberArkStandardModels(t *testing.T) {
 			require.Empty(t, cfg.TimeWindows)
 			require.Empty(t, cfg.Tiers)
 			require.Zero(t, cfg.MaxTokens)
-			require.NotContains(t, cfg.InputModalities, "audio")
-			require.Nil(t, cfg.Audio)
+			if id == "doubao-seed-evolving" {
+				require.Contains(t, cfg.InputModalities, "audio")
+				require.NotNil(t, cfg.Audio)
+				require.InDelta(t, 15, cfg.Audio.PromptRatio, 1e-12)
+			} else {
+				require.NotContains(t, cfg.InputModalities, "audio")
+				require.Nil(t, cfg.Audio)
+			}
 			require.Empty(t, cfg.SupportedReasoningEfforts)
 			url, err := a.GetRequestURL(m)
 			require.NoError(t, err)

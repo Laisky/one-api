@@ -30,6 +30,7 @@ func TestMoonshotCurrentCatalogPricingAndLimits(t *testing.T) {
 		input, output, hit, five, hour float64
 		context                        int32
 	}{
+		{"kimi-k3.2-flash", 2, 8, .04, 2, 4, 1048576},
 		{"kimi-k3.1-pro", 13, 68, 1.3, 13, 26, 1048576},
 		{"kimi-k3.1-pro-highspeed", 26, 136, 1.3, 26, 52, 1048576},
 		{"kimi-k3", 20, 100, 2, 20, 40, 1048576},
@@ -67,7 +68,7 @@ func TestMoonshotCurrentCatalogPricingAndLimits(t *testing.T) {
 func TestMoonshotCurrentModelsWireCompatibility(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	a := &moonshot.Adaptor{}
-	for _, name := range []string{"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"} {
+	for _, name := range []string{"kimi-k3.2-flash", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"} {
 		for _, format := range []string{"chat", "messages", "responses"} {
 			t.Run(name+"/"+format, func(t *testing.T) {
 				temperature, topP, penalty, n, limit := 0.7, 0.5, 1.0, 2, 65536
@@ -128,6 +129,20 @@ func TestMoonshotK31ReasoningEffortPreserved(t *testing.T) {
 				require.Equal(t, name, request.Model)
 			})
 		}
+	}
+}
+
+// TestMoonshotK32ReasoningEffortPreserved verifies all five documented effort
+// levels survive request conversion without the K3.1 fallback mapping.
+func TestMoonshotK32ReasoningEffortPreserved(t *testing.T) {
+	a := &moonshot.Adaptor{}
+	for _, effort := range []string{"low", "medium", "high", "xhigh", "max"} {
+		converted, err := a.ConvertRequest(nil, 0, &model.GeneralOpenAIRequest{Model: "kimi-k3.2-flash", ReasoningEffort: &effort})
+		require.NoError(t, err)
+		request, ok := converted.(*model.GeneralOpenAIRequest)
+		require.True(t, ok)
+		require.NotNil(t, request.ReasoningEffort)
+		require.Equal(t, effort, *request.ReasoningEffort)
 	}
 }
 

@@ -347,7 +347,7 @@ func doubaoModels() map[string]adaptor.ModelConfig {
 			},
 			Description: "ByteDance Doubao multimodal embedding model for text, image, and short video inputs.",
 		},
-		"doubao-seed-evolving":           arkChatConfig(6, 1.2, 30, 1024000, 256000, multimodal, structured, "Rapidly evolving Coding/Agent model; version changes upstream without a new ID."),
+		"doubao-seed-evolving":           withArkAudio(arkChatConfig(3, .15, 15, 1024000, 256000, multimodal, structured, "Rapidly evolving Coding/Agent model; version changes upstream without a new ID. December 2026 tariff and audio support: https://docs.volcengine.com/docs/ark/model-pricing?lang=zh")),
 		"doubao-seed-2-1-pro-260915":     arkChatConfig(6, 1.2, 30, 1024000, 256000, multimodal, structured, "Seed 2.1 Pro September snapshot with 1024K context."),
 		"doubao-seed-2-1-lite-260915":    arkChatConfig(.8, .16, 2.7, 1024000, 256000, multimodal, structured, "Seed 2.1 Lite September snapshot. This gateway entry advertises non-audio use only. Native audio costs CNY 12 input and 2.4 cached input per million; modality-specific cached-audio settlement requires separate integration."),
 		"doubao-seed-2-1-turbo-260628":   arkChatConfig(3, .6, 15, 256000, 256000, multimodal, structured, "Seed 2.1 Turbo June snapshot with 256K context."),

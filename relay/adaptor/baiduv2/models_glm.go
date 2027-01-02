@@ -11,6 +11,14 @@ import (
 // https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya
 func glmModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// Qianfan official model list and prices, checked 2027-01-02.
+		"glm-5.4": {
+			Ratio: nativeRate(8), CompletionRatio: 3.5, CachedInputRatio: nativeRate(2),
+			ContextLength: 1000000, MaxOutputTokens: 131072,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			Description: "GLM-5.4 on Qianfan v2; exact lowercase API ID, Standard CNY 8 input, 2 cached input and 28 output per million. Host-specific controls are not inferred from other providers.",
+		},
 		"GLM-5.3": {
 			Ratio:            nativeRate(8),
 			CompletionRatio:  3.5,

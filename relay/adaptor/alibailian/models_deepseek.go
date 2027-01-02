@@ -19,6 +19,24 @@ import (
 // https://web.archive.org/web/20260827135845/https://help.aliyun.com/zh/model-studio/context-cache
 func deepseekModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://help.aliyun.com/zh/model-studio/deepseek-v4-1-flash-by-vanchin
+		"vanchin/deepseek-v4.1-flash-1214": {
+			Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04),
+			ContextLength: 1_048_576, MaxOutputTokens: 393_216,
+			InputModalities: []string{"text", "image"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			Description:                 "Vanchin supplier deployment in Beijing, flat CNY 2 input, 0.04 cache hit, 8 output per million tokens. No native web search or direct DeepSeek peak/off-peak schedule.",
+		},
+		// https://help.aliyun.com/zh/model-studio/deepseek-v4-1-flash-by-vanchin
+		"vanchin/deepseek-v4.1-flash-1017": {
+			Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04),
+			ContextLength: 1_048_576, MaxOutputTokens: 393_216,
+			InputModalities: []string{"text", "image"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			Description:                 "Vanchin supplier deployment in Beijing, flat CNY 2 input, 0.04 cache hit, 8 output per million tokens. No native web search or direct DeepSeek peak/off-peak schedule.",
+		},
 		"deepseek-r1": {
 			Ratio:                       nativeRate(4),
 			CompletionRatio:             4,
