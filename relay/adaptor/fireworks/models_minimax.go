@@ -67,4 +67,14 @@ var minimaxModels = map[string]adaptor.ModelConfig{
 		Description:                 "Fireworks-hosted MiniMax M3.1 Flash with native text/image input and 1M context. The card describes always-on reasoning with adjustable effort, but does not enumerate the hosted effort vocabulary or default." + " Maximum output and hosted precision are unspecified. Priority, Fast, Ultra-fast and deployment-specific charges are separate operator configuration.",
 		SupportedFeatures:           []string{"tools", "reasoning"},
 	},
+	"accounts/fireworks/models/minimax-m4": {
+		Ratio:             0.8 * ratio.MilliTokensUsd,
+		CompletionRatio:   3.1 / 0.8,
+		CachedInputRatio:  0.05 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		Description:       "accounts/fireworks/models/minimax-m4 on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
 }

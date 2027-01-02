@@ -466,5 +466,18 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures: []string{"tools", "structured_outputs", "reasoning"},
 			Description:       "qwen/qwen4-max on Novita; exact USD decimal tariff and metadata checked 2026-11-16. No creator tariff, priority surcharge, or unpublished reasoning-effort ladder is inferred.",
 		},
+		"qwen/qwen4-35b-a3b": {
+			Ratio:             nativeRate(0.057),
+			CompletionRatio:   0.339 / 0.057,
+			CachedInputRatio:  nativeRate(0.02),
+			CacheWrite5mRatio: nativeRate(0.071),
+			CacheWrite1hRatio: nativeRate(0.113),
+			ContextLength:     1000000,
+			MaxOutputTokens:   128000,
+			InputModalities:   []string{"text", "image", "video"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "structured_outputs", "reasoning"},
+			Description:       "qwen/qwen4-35b-a3b on Novita; current host token tariff and published format/limits checked 2027-01-02.",
+		},
 	}
 }

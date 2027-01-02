@@ -168,5 +168,17 @@ func minimaxModels() map[string]adaptor.ModelConfig {
 			HuggingFaceID:               "MiniMaxAI/MiniMax-M3.1-Flash",
 			Description:                 "minimax/minimax-m3.1-flash on OpenRouter; public routing-default token tariff checked 2026-11-18 (listing fetched 14:16 UTC). Provider selection and separately metered tools can change charges.",
 		},
+		"minimax/minimax-m4": {
+			Ratio:                       nativeRate(0.8),
+			CompletionRatio:             3.1 / 0.8,
+			CachedInputRatio:            nativeRate(0.05),
+			ContextLength:               1048576,
+			MaxOutputTokens:             524288,
+			InputModalities:             []string{"text", "image", "video"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
+			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "parallel_tool_calls", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
+			Description:                 "minimax/minimax-m4 on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
+		},
 	}
 }

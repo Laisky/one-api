@@ -258,5 +258,27 @@ func zaiOrgModels() map[string]adaptor.ModelConfig {
 			HuggingFaceID:               "zai-org/GLM-OCR",
 			Description:                 "Z.AI GLM-OCR layout/parsing model accepting image input. Retired: absent from Novita's live serverless catalog and pricing page as of 2026-07-13.",
 		},
+		"zai-org/glm-5.3-flash-z-ai": {
+			Ratio:             nativeRate(0.15),
+			CompletionRatio:   0.5 / 0.15,
+			CachedInputRatio:  nativeRate(0.03),
+			ContextLength:     1048576,
+			MaxOutputTokens:   131072,
+			InputModalities:   []string{"text", "image", "video"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "structured_outputs", "reasoning"},
+			Description:       "zai-org/glm-5.3-flash-z-ai on Novita; current host token tariff and published format/limits checked 2027-01-02.",
+		},
+		"zai-org/glm-5.4": {
+			Ratio:             nativeRate(1.4),
+			CompletionRatio:   4.4 / 1.4,
+			CachedInputRatio:  nativeRate(0.26),
+			ContextLength:     1048576,
+			MaxOutputTokens:   131072,
+			InputModalities:   []string{"text", "image", "video"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "structured_outputs", "reasoning"},
+			Description:       "zai-org/glm-5.4 on Novita; current host token tariff and published format/limits checked 2027-01-02.",
+		},
 	}
 }

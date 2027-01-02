@@ -213,5 +213,16 @@ func otherModels() map[string]adaptor.ModelConfig {
 			HuggingFaceID:               "THUDM/GLM-4-32B-0414",
 			Description:                 "thudm/glm-4-32b-0414 on novita; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		"stepfun/step-5": {
+			Ratio:             nativeRate(1),
+			CompletionRatio:   2.7 / 1,
+			CachedInputRatio:  nativeRate(0.1),
+			ContextLength:     1000000,
+			MaxOutputTokens:   64000,
+			InputModalities:   []string{"text", "image", "video"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "structured_outputs", "reasoning"},
+			Description:       "stepfun/step-5 on Novita; current host token tariff and published format/limits checked 2027-01-02.",
+		},
 	}
 }

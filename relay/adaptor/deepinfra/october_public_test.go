@@ -29,7 +29,7 @@ func TestOctoberDeepInfraPublishedPrices(t *testing.T) {
 		{"mistralai/Mistral-Nemo-Instruct-2407", 0.029, 0, 0.03},
 		{"Qwen/Qwen3.6-35B-A3B", 0.1, 0.1, 0.95},
 		{"google/gemma-4-31B-it", 0.2, 0, 0.4},
-		{"google/gemini-3.7-flash", 0.75, 0, 3.75},
+		{"google/gemini-3.7-flash", 1.5, 0, 7.5},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
@@ -54,7 +54,7 @@ func TestOctoberDeepInfraDiscountPreservation(t *testing.T) {
 		id                    string
 		input, cached, output float64
 	}{
-		{"zai-org/GLM-5.3-Flash", 0.09, 0.018, 0.3},
+		{"zai-org/GLM-5.3-Flash", 0.15, 0.03, 0.5},
 		{"deepseek-ai/DeepSeek-V4.1-Flash", 0.14, 0.0042, 0.42},
 		{"Qwen/Qwen3.8-27B", 0.15, 0.0375, 1.875},
 		{"zai-org/GLM-5.3", 0.5625, 0.125, 2.5},

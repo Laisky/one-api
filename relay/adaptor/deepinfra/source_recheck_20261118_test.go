@@ -57,7 +57,7 @@ func TestDeepInfraCachedPricesUsePublishedDecimals(t *testing.T) {
 		{"Qwen/Qwen3.8-Flash", 0.113, 0.0141, 0.382, 1.13e-05, 3.82e-05, 0, 0.12477876},
 		{"Qwen/Qwen3.8-Max", 1.65, 0.206, 4.951, 0.000165, 0.0004951, 0, 0.12484848},
 		{"Qwen/Qwen4-Max", 1.413, 0.071, 4.24, 0.0001413, 0.000424, 0, 0.0502477},
-		{"thinkingmachines/Inkling-2-Small", 0.285, 0.0285, 0.95, 3e-05, 0.0001, 0.05, 0.1},
+		{"thinkingmachines/Inkling-2-Small", 0.3, 0.03, 1, 3e-05, 0.0001, 0, 0.1},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
@@ -84,8 +84,8 @@ func TestDeepInfraCachedPricesUsePublishedDecimals(t *testing.T) {
 // the page price instead of sitting one rounding step below it. Sources:
 // https://api.deepinfra.com/models/<model> (2026-11-18T14:25Z) and
 // https://deepinfra.com/<model> (2026-11-18T14:27Z): Nemotron-3.5-Super-VL
-// $0.15 in / $0.50 out; Inkling-2-Small $0.285 in / $0.95 out after the
-// published 5% discount ($0.30 / $1.00 list). It accepts t and returns no values.
+// $0.15 in / $0.50 out; Inkling-2-Small $0.30 in / $1.00 out after the
+// public price recheck 2027-01-02 removed the prior discount. It accepts t and returns no values.
 func TestDeepInfraCompletionRatiosAreExactPublishedQuotients(t *testing.T) {
 	t.Parallel()
 	catalog := (&deepinfra.Adaptor{}).GetDefaultModelPricing()
@@ -94,7 +94,7 @@ func TestDeepInfraCompletionRatiosAreExactPublishedQuotients(t *testing.T) {
 		input, output float64
 	}{
 		{"nvidia/NVIDIA-Nemotron-3.5-Super-VL", 0.15, 0.5},
-		{"thinkingmachines/Inkling-2-Small", 0.285, 0.95},
+		{"thinkingmachines/Inkling-2-Small", 0.3, 1.0},
 	} {
 		cfg, exists := catalog[tc.id]
 		require.True(t, exists, tc.id)

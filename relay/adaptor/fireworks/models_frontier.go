@@ -73,4 +73,36 @@ var frontierModels = map[string]adaptor.ModelConfig{
 		SupportedSamplingParameters: []string{"temperature", "top_p", "max_tokens", "max_completion_tokens", "stop"},
 		Description:                 "Fireworks-hosted Ultramarine 1 Flash LoRA with text/image input and 1M context. On 2026-11-16 both the model card and central table agree on 0.15/0.03/0.50 USD/M input/cache/output. The current card describes global capacity despite the -us ID and explicitly does not support function calling; no base-GLM tool or effort metadata is inherited." + " Maximum output and hosted precision are unspecified. Priority, Fast, Ultra-fast and deployment-specific charges are separate operator configuration." + " The card publishes an approximate 1M context; the exact token ceiling is unconfirmed.",
 	},
+	"accounts/fireworks/models/inkling-2-mini": {
+		Ratio:             0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:   0.5 / 0.15,
+		CachedInputRatio:  0.015 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"tools", "reasoning"},
+		Description:       "accounts/fireworks/models/inkling-2-mini on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
+
+	"accounts/fireworks/models/ultramarine-1p5-flash": {
+		Ratio:             0.3 * ratio.MilliTokensUsd,
+		CompletionRatio:   1.0 / 0.3,
+		CachedInputRatio:  0.03 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{},
+		Description:       "accounts/fireworks/models/ultramarine-1p5-flash on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
+
+	"accounts/fireworks/models/hy4-flash": {
+		Ratio:             0.07 * ratio.MilliTokensUsd,
+		CompletionRatio:   0.281 / 0.07,
+		CachedInputRatio:  0.003 * ratio.MilliTokensUsd,
+		ContextLength:     524000,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		Description:       "accounts/fireworks/models/hy4-flash on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
 }

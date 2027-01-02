@@ -103,9 +103,9 @@ func tencentModels() map[string]adaptor.ModelConfig {
 			Description:                 "tencent/hy4 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"tencent/hy4-flash": {
-			// The 2026-11-18 listing (sole endpoint Tencent fp8) carries a 50% discount.
-			Ratio:                       nativeRate(0.07),
-			CompletionRatio:             0.281 / 0.07,
+			// The host listing on 2027-01-02 publishes this flat token quote.
+			Ratio:                       nativeRate(0.05),
+			CompletionRatio:             0.2 / 0.05,
 			CachedInputRatio:            nativeRate(0.003),
 			ContextLength:               1048576,
 			MaxOutputTokens:             65536,
@@ -113,7 +113,7 @@ func tencentModels() map[string]adaptor.ModelConfig {
 			OutputModalities:            []string{"text"},
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
 			SupportedSamplingParameters: []string{"include_reasoning", "max_completion_tokens", "max_tokens", "reasoning", "response_format", "stop", "structured_outputs", "temperature", "tool_choice", "tools"},
-			Description:                 "tencent/hy4-flash on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "tencent/hy4-flash on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"tencent/hy4-preview": {
 			Ratio:            nativeRate(0.834),
@@ -151,6 +151,19 @@ func tencentModels() map[string]adaptor.ModelConfig {
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "tencent/Hy4-preview",
 			Description:                 "tencent/hy4-preview on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+		},
+		"tencent/hy4.1-flash": {
+			Ratio:                       nativeRate(0.035),
+			CompletionRatio:             0.1405 / 0.035,
+			CachedInputRatio:            nativeRate(0.0015),
+			ContextLength:               1048576,
+			MaxOutputTokens:             65536,
+			InputModalities:             []string{"text", "image"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "max_completion_tokens", "max_tokens", "min_p", "parallel_tool_calls", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_p"},
+			HuggingFaceID:               "tencent/Hy4.1-flash",
+			Description:                 "tencent/hy4.1-flash on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
 		},
 	}
 }

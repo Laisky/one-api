@@ -238,6 +238,20 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		Description:                 "Workers AI DeepSeek V4.1 Flash 1017 with vision, tools and a 1,048,576-token context. Native none/low/high/max reasoning, default high; upstream accepts additional compatibility aliases. USD/M input/cache/output: 0.30/0.006/1.20. Maximum output and hosted precision are not specified. Workers Paid or prepaid AI Gateway credits are required upstream.",
 	},
 
+	"@cf/deepseek-ai/deepseek-v4.1-flash-1214": {
+		Ratio:                       0.3 * ratio.MilliTokensUsd,
+		CompletionRatio:             1.2 / 0.3,
+		CachedInputRatio:            0.006 * ratio.MilliTokensUsd,
+		ContextLength:               1048576,
+		InputModalities:             []string{"text", "image"},
+		OutputModalities:            []string{"text"},
+		SupportedFeatures:           []string{"tools", "reasoning"},
+		SupportedReasoningEfforts:   []string{"none", "low", "high", "max"},
+		DefaultReasoningEffort:      "high",
+		SupportedSamplingParameters: []string{"temperature", "top_p", "max_tokens", "max_completion_tokens", "stop", "tools", "tool_choice", "response_format", "reasoning_effort"},
+		Description:                 "Workers AI DeepSeek V4.1 Flash 1214 model card and Standard token rates verified 2027-01-02. Workers Paid or prepaid AI Gateway credits required upstream; no output ceiling or hosted precision specified.",
+	},
+
 	// google models.
 	"@cf/google/embeddinggemma-2": {
 		Ratio: 0.0017 * ratio.MilliTokensUsd, CompletionRatio: 1,

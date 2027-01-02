@@ -95,6 +95,18 @@ var ModelRatios = map[string]adaptor.ModelConfig{
 		HuggingFaceID:               "google/gemma-4-31B-it",
 		Description:                 "Gemma 4 31B on Cerebras dedicated endpoints; no longer in the public shared catalog. Reasoning defaults to none; low/medium/high are equivalent enable switches. Historical shared-tier pricing and limits are retained, not a current enterprise quote. Configure contracted rates and deployment limits before use.",
 	},
+	"inkling-2-small": {
+		Ratio:                       0.19 * ratio.MilliTokensUsd,
+		CompletionRatio:             1.5 / 0.19,
+		ContextLength:               262144,
+		MaxOutputTokens:             40960,
+		InputModalities:             []string{"text", "image"},
+		OutputModalities:            []string{"text"},
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
+		SupportedSamplingParameters: []string{"temperature", "top_p", "seed", "stop", "max_tokens", "max_completion_tokens", "logprobs", "top_logprobs", "frequency_penalty", "presence_penalty", "logit_bias", "response_format", "tools", "tool_choice", "parallel_tool_calls"},
+		HuggingFaceID:               "thinkingmachines/Inkling-2-Small",
+		Description:                 "Cerebras public shared preview; exact API prices, capabilities and limits checked 2027-01-02. Mixed precision and unpublished effort vocabulary are not inferred.",
+	},
 }
 
 // ModelList includes configurable compatibility entries as well as public models.

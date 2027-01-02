@@ -84,9 +84,9 @@ func nvidiaModels() map[string]adaptor.ModelConfig {
 			Description:                 "nvidia/nemotron-3-super-120b-a12b:free on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"nvidia/nemotron-3-ultra-550b-a55b": {
-			Ratio:                       nativeRate(0.5),
-			CompletionRatio:             2.15 / 0.5,
-			CachedInputRatio:            nativeRate(0.1),
+			Ratio:                       nativeRate(0.3),
+			CompletionRatio:             1.2 / 0.3,
+			CachedInputRatio:            nativeRate(0.06),
 			ContextLength:               262144,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"text"},
@@ -96,7 +96,7 @@ func nvidiaModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"high", "medium", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
-			Description:                 "nvidia/nemotron-3-ultra-550b-a55b on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "nvidia/nemotron-3-ultra-550b-a55b on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"nvidia/nemotron-3-ultra-550b-a55b:free": {
 			Ratio:                       0,

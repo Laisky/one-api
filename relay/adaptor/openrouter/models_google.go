@@ -483,9 +483,9 @@ func googleModels() map[string]adaptor.ModelConfig {
 			Description:                 "Gemma 3n E4B-it is optimized for efficient execution on mobile and low-resource devices, such as phones, laptops, and tablets. It supports multimodal inputs—including text, visual data, and audio—enabling diverse tasks...",
 		},
 		"google/gemma-4-26b-a4b-it": {
-			Ratio:                       nativeRate(0.0765),
-			CompletionRatio:             0.255 / 0.0765,
-			CachedInputRatio:            nativeRate(0.0425),
+			Ratio:                       nativeRate(0.032878),
+			CompletionRatio:             0.120553 / 0.032878,
+			CachedInputRatio:            nativeRate(0.009225),
 			ContextLength:               262144,
 			MaxOutputTokens:             235929,
 			InputModalities:             []string{"image", "text", "video"},
@@ -493,7 +493,7 @@ func googleModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_completion_tokens", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "google/gemma-4-26B-A4B-it",
-			Description:                 "google/gemma-4-26b-a4b-it on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "google/gemma-4-26b-a4b-it on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"google/gemma-4-26b-a4b-it:free": {
 			Ratio:                       0,
@@ -508,10 +508,10 @@ func googleModels() map[string]adaptor.ModelConfig {
 			Description:                 "google/gemma-4-26b-a4b-it:free on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"google/gemma-4-31b-it": {
-			Ratio:           nativeRate(0.2),
-			CompletionRatio: 2,
-			// The 2026-11-18 listing publishes no input_cache_read price, so cached
-			// prompt tokens bill at the input rate instead of the former $0.05 discount.
+			Ratio:            nativeRate(0.059),
+			CachedInputRatio: nativeRate(0.029),
+			CompletionRatio:  0.098 / 0.059,
+			// The 2027-01-02 listing again publishes a distinct $0.029/M cached-input price.
 			ContextLength:               262144,
 			MaxOutputTokens:             16384,
 			InputModalities:             []string{"image", "text", "video"},
@@ -519,7 +519,7 @@ func googleModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_completion_tokens", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "google/gemma-4-31B-it",
-			Description:                 "google/gemma-4-31b-it on OpenRouter; public routing-default token tariff checked 2026-11-18 (listing fetched 14:16 UTC). Provider selection and separately metered tools can change charges. Explicit cache writes include input plus the published five-minute storage component; implicit caching has no write surcharge.",
+			Description:                 "google/gemma-4-31b-it on OpenRouter; flat routing-default token tariff rechecked 2027-01-02. Distinct cache-read price is published; no cache-write tariff is asserted. Provider selection and separately metered tools can change charges.",
 		},
 		"google/gemma-4-31b-it:free": {
 			Ratio:                       0,
@@ -611,6 +611,32 @@ func googleModels() map[string]adaptor.ModelConfig {
 			DefaultReasoningEffort:      "medium",
 			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 1},
 			Description:                 "google/gemini-4-neon on OpenRouter; host metadata checked 2026-11-22. Ordinary output uses the FAQ and standard AI Studio limit of 65,536; Vertex and aggregate catalog advertise a higher limit requiring separate qualification. The published cache-write storage quote is normalized with input cost for reported writes; explicit cache availability is unqualified. Provider routing and separately metered tools can change charges.",
+		},
+		"~google/gemini-helium-latest": {
+			Ratio:                       nativeRate(1.5),
+			CompletionRatio:             7.5 / 1.5,
+			CachedInputRatio:            nativeRate(0.075),
+			ContextLength:               1048576,
+			MaxOutputTokens:             65536,
+			InputModalities:             []string{"audio", "file", "image", "text", "video"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"},
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 1},
+			Description:                 "~google/gemini-helium-latest on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
+		},
+		"google/gemini-helium": {
+			Ratio:                       nativeRate(1.5),
+			CompletionRatio:             7.5 / 1.5,
+			CachedInputRatio:            nativeRate(0.075),
+			ContextLength:               1048576,
+			MaxOutputTokens:             65536,
+			InputModalities:             []string{"audio", "file", "image", "text", "video"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"},
+			Audio:                       &adaptor.AudioPricingConfig{PromptRatio: 1},
+			Description:                 "google/gemini-helium on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
 		},
 	}
 }

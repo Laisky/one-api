@@ -33,8 +33,8 @@ func qwenCoderModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen/qwen3-coder on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"qwen/qwen3-coder-30b-a3b-instruct": {
-			Ratio:                       nativeRate(0.07),
-			CompletionRatio:             0.28 / 0.07,
+			Ratio:                       nativeRate(0.15),
+			CompletionRatio:             0.6 / 0.15,
 			ContextLength:               262144,
 			MaxOutputTokens:             235929,
 			InputModalities:             []string{"text"},
@@ -42,7 +42,7 @@ func qwenCoderModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "max_tokens", "response_format", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_p"},
 			HuggingFaceID:               "Qwen/Qwen3-Coder-30B-A3B-Instruct",
-			Description:                 "qwen/qwen3-coder-30b-a3b-instruct on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "qwen/qwen3-coder-30b-a3b-instruct on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"qwen/qwen3-coder-flash": {
 			Ratio:             nativeRate(0.195),
