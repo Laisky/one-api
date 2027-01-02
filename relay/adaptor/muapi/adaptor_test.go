@@ -68,6 +68,21 @@ func TestGetRequestURLMapsMuAPIVideoLifecycle(t *testing.T) {
 	}
 }
 
+// TestCurrentVideoDiscovery verifies newly documented native video endpoints.
+// Pricing remains dynamic and no static price is inferred.
+func TestCurrentVideoDiscovery(t *testing.T) {
+	t.Parallel()
+	a := &Adaptor{}
+	for _, id := range []string{"wan3.0-text-to-video", "kling-4.0-text-to-video"} {
+		require.Contains(t, a.GetModelList(), id)
+		require.True(t, a.SupportsDynamicVideoPricing(id))
+		require.Empty(t, a.GetDefaultModelPricing())
+		url, err := a.GetRequestURL(&meta.Meta{Mode: relaymode.MuAsyncVideos, BaseURL: "https://api.muapi.ai", ActualModelName: id, RequestURLPath: "/v1/async/videos"})
+		require.NoError(t, err)
+		require.Equal(t, "https://api.muapi.ai/api/v1/"+id, url)
+	}
+}
+
 // TestGetRequestURLRejectsUnsafeModel ensures an untrusted model name cannot
 // escape the fixed MuAPI endpoint path.
 func TestGetRequestURLRejectsUnsafeModel(t *testing.T) {

@@ -23,7 +23,7 @@ import (
 // TestCatalog checks official IDs, input pricing and independent metadata copies.
 func TestCatalog(t *testing.T) {
 	a := &Adaptor{}
-	require.Equal(t, []string{"jev-1.13.0", "jev-1.14.0", "jev-latest", "jev-preview"}, a.GetModelList())
+	require.Equal(t, []string{"jev-1.13.0", "jev-1.14.0", "jev-1.16.0", "jev-latest", "jev-preview"}, a.GetModelList())
 	for name, config := range a.GetDefaultModelPricing() {
 		require.Equal(t, 0.042*billingratio.MilliTokensUsd, config.Ratio)
 		require.Equal(t, config.Ratio, a.GetModelRatio(name))
@@ -36,13 +36,14 @@ func TestCatalog(t *testing.T) {
 		config.InputModalities[0] = "image"
 		require.Equal(t, []string{"text"}, a.GetDefaultModelPricing()[name].InputModalities)
 	}
-	// Both mutable aliases now target 1.14.0. The historical pinned 1.13.0
-	// ID remains usable without changing its independently configured pricing.
+	// Stable and preview target different versions. Historical pinned IDs
+	// retain their independently configured pricing.
 	catalog := a.GetDefaultModelPricing()
 	require.Contains(t, catalog, "jev-1.13.0")
 	require.Contains(t, catalog, "jev-1.14.0")
 	require.Contains(t, catalog["jev-latest"].Description, "jev-1.14.0")
-	require.Contains(t, catalog["jev-preview"].Description, "jev-1.14.0")
+	require.Contains(t, catalog, "jev-1.16.0")
+	require.Contains(t, catalog["jev-preview"].Description, "jev-1.16.0")
 }
 
 // TestURLsAndHeaders prevents cleartext credentials and normalizes version suffixes.
