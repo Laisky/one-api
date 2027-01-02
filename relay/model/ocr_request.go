@@ -4,6 +4,7 @@ package model
 // The format mirrors the Zhipu layout_parsing API so that callers can send requests
 // in the native OCR format through one-api.
 type OCRRequest struct {
+	OutputFormat            string `json:"output_format,omitempty"`
 	Model                   string `json:"model"`
 	File                    string `json:"file"`
 	RequestID               string `json:"request_id,omitempty"`

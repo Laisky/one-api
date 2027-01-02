@@ -58,6 +58,20 @@ var (
 // https://docs.cohere.com/docs/north-small-translate-1.0
 var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 
+	// Parse 5.0 remains available until 2027-02-15; 5.1 is the new version.
+	// https://docs.cohere.com/v2/changelog and https://docs.cohere.com/v2/reference/parse
+	"parse-v5.0": {
+		PerPage:         &adaptor.PerPagePricingConfig{UsdPerThousandPages: 1.5},
+		InputModalities: []string{"image"}, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Parse 5.0 image document parsing (Markdown or blocks); deprecated February 15, 2027.",
+	},
+	"parse-v5.1": {
+		ContextLength:   8192,
+		PerPage:         &adaptor.PerPagePricingConfig{UsdPerThousandPages: 1},
+		InputModalities: []string{"image"}, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Parse 5.1 image document parsing (Markdown or blocks); one page per image.",
+	},
+
 	// c4ai models.
 	"c4ai-aya-expanse-32b": {
 		Ratio: 0.5 * ratio.MilliTokensUsd, CompletionRatio: 3,
