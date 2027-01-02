@@ -66,7 +66,7 @@ func deepseekProModelConfig() adaptor.ModelConfig {
 }
 
 // ModelRatios contains the current DeepSeek API names, including documented
-// compatibility aliases. Verified on 2026-10-17 against:
+// compatibility aliases. Verified on 2027-01-02 against:
 //   - https://api-docs.deepseek.com/updates/
 //   - https://api-docs.deepseek.com/quick_start/pricing/
 //   - https://api-docs.deepseek.com/guides/thinking_mode/
@@ -80,9 +80,9 @@ func deepseekProModelConfig() adaptor.ModelConfig {
 // see TariffModelName. Old V4 weight/quantization metadata is not attached to
 // aliases now served by the newer V4.1 model.
 var ModelRatios = map[string]adaptor.ModelConfig{
-	"deepseek-flash":               deepseekFlashModelConfig("DeepSeek-V4.1-Flash-1017, the recommended multimodal Flash API name, with thinking and non-thinking modes, 1M context, and native Responses and Anthropic API support."),
-	"deepseek-v4-flash":            deepseekFlashModelConfig("Compatibility alias for DeepSeek-V4.1-Flash-1017; the original V4 Flash model is retired. Temporarily routes to the current Flash model with text and image input and current Flash prices."),
-	"deepseek-v4-flash-vision-exp": deepseekFlashModelConfig("Compatibility alias for DeepSeek-V4.1-Flash-1017; the experimental V4 vision model is retired. Temporarily routes to the current Flash model with text and image input and current Flash prices."),
+	"deepseek-flash":               deepseekFlashModelConfig("DeepSeek-V4.1-Flash-1214, the recommended multimodal Flash API name, with thinking and non-thinking modes, 1M context, and native Responses and Anthropic API support."),
+	"deepseek-v4-flash":            deepseekFlashModelConfig("Compatibility alias for DeepSeek-V4.1-Flash-1214; the original V4 Flash model is retired. Temporarily routes to the current Flash model with text and image input and current Flash prices."),
+	"deepseek-v4-flash-vision-exp": deepseekFlashModelConfig("Compatibility alias for DeepSeek-V4.1-Flash-1214; the experimental V4 vision model is retired. Temporarily routes to the current Flash model with text and image input and current Flash prices."),
 	"deepseek-v4-pro":              deepseekProModelConfig(),
 }
 

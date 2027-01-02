@@ -1,10 +1,10 @@
 # DeepSeek model defaults
 
-Verified against the official documentation on **2026-10-17**. This update refreshes source metadata and preserves complete source pricing schedules when loading channel defaults. It does not migrate live channel settings or billing records.
+Verified against the official documentation on **2027-01-02**. This update refreshes source metadata and preserves complete source pricing schedules when loading channel defaults. It does not migrate live channel settings or billing records.
 
 ## API names
 
-`deepseek-flash` is the recommended name for **DeepSeek-V4.1-Flash-1017**. The October 17 upgrade changes neither the API identifier nor the published Flash rates.
+`deepseek-flash` is the recommended name for **DeepSeek-V4.1-Flash-1214**. The December 14 upgrade changes neither the API identifier nor the published Flash rates.
 `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` remain temporarily accepted compatibility aliases,
 but their former models are retired. All three names have the same current
 Flash prices, text/image input support, 1,048,576-token context limit, and
@@ -39,8 +39,8 @@ the inspected provider table does not specify endpoint inclusivity or whether
 request start or settlement selects a rate. Base ratios are current off-peak
 defaults.
 
-Calendar coverage is explicitly **2026 only**. The reviewed source fixture uses
-the published full holiday leave ranges. Beyond 2026, existing weekday/weekend
+Calendar coverage is explicitly **2026 and 2027**. The reviewed source fixture uses
+the published full holiday leave ranges. Beyond 2027, existing weekday/weekend
 pricing continues without reviewed holiday exceptions; this is an unqualified
 calendar fallback, not a claim that later years have no holidays or that their
 holiday rates are correct. A new official calendar review is required before

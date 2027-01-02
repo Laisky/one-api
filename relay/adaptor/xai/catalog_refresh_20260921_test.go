@@ -44,6 +44,7 @@ func TestOfficialAliasesMirrorCanonicalModels(t *testing.T) {
 	tests := map[string]string{
 		"grok-build-latest":                   "grok-4.5",
 		"grok-4.3-latest":                     "grok-4.3",
+		"grok-4.7-latest":                     "grok-4.7",
 		"grok-code-fast":                      "grok-build-0.1",
 		"grok-code-fast-1-0825":               "grok-build-0.1",
 		"grok-4.20-reasoning-latest":          "grok-4.20-0309-reasoning",

@@ -39,6 +39,16 @@ func (a *Adaptor) PrepareVideoRequest(c *gin.Context, request *model.VideoReques
 	if payload == nil || strings.TrimSpace(request.Model) == "" {
 		return 0, errors.New("xAI video request requires a model and JSON object")
 	}
+	if request.Model == imagineVideoLiteModel {
+		// Lite supports only text and one explicit image URL; reject pinned
+		// frames, reference lists and file-ID inputs before billing admission.
+		// https://docs.grok.com/developers/model-capabilities/video/overview
+		for _, field := range []string{"reference_images", "reference_audios", "last_frame", "keyframes", "image_file_id", "reference_image_file_ids", "reference_audio_file_ids", "video_file_id"} {
+			if _, exists := payload[field]; exists {
+				return 0, errors.Errorf("%s is not supported by the xAI video 1.5 Lite adaptor", field)
+			}
+		}
+	}
 	duration, err := videoDuration(payload)
 	if err != nil {
 		return 0, err
