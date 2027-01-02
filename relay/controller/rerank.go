@@ -24,6 +24,7 @@ import (
 	"github.com/Laisky/one-api/relay"
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/cohere"
+	"github.com/Laisky/one-api/relay/adaptor/deepinfra"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/billing"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -63,7 +64,16 @@ func RelayRerankHelper(c *gin.Context) *relaymodel.ErrorWithStatusCode {
 	modelConfig, _ := pricing.ResolveModelConfig(rerankRequest.Model, channelModelConfigs, pricingAdaptor, meta.StartTime)
 	groupRatio := billedGroupFor(c, meta).Ratio
 
-	promptTokens := countRerankPromptTokens(ctx, rerankRequest)
+	var promptTokens int
+	if meta.ChannelType == channeltype.DeepInfra && deepinfra.PairedRerankContext(rerankRequest.Model) > 0 {
+		budget, err := deepinfra.QuotePairedRerank(rerankRequest)
+		if err != nil {
+			return openai.ErrorWrapper(err, "invalid_deepinfra_rerank_request", http.StatusBadRequest)
+		}
+		promptTokens = budget
+	} else {
+		promptTokens = countRerankPromptTokens(ctx, rerankRequest)
+	}
 	if meta.ChannelType == channeltype.Jina {
 		budget, err := jina.QuoteRerank(rerankRequest)
 		if err != nil {

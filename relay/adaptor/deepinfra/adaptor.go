@@ -106,6 +106,9 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 	}
 
 	baseURL := adaptor.NormalizeBaseURL(meta.BaseURL)
+	if PairedRerankContext(meta.ActualModelName) > 0 && meta.Mode != relaymode.Rerank {
+		return "", errors.New("this DeepInfra model requires the native rerank API")
+	}
 	// The current offline transcription model cards specify the explicit
 	// OpenAI-compatible route. Preserve the established route for other IDs.
 	if RequiresOfflineTranscription(meta.ActualModelName) {
