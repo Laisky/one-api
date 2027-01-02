@@ -341,6 +341,18 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 	},
 
 	// rerank models.
+	// Rerank 5 uses input-token receipts, not the earlier search-unit tariff.
+	// https://cohere.com/blog/rerank-5
+	"rerank-v5.0-pro": {
+		Ratio: 0.05 * ratio.MilliTokensUsd, ContextLength: 32768,
+		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Rerank 5 Pro, billed by input tokens ($0.05/M); calibrated relevance scores and optional Context Focus.",
+	},
+	"rerank-v5.0-fast": {
+		Ratio: 0.02 * ratio.MilliTokensUsd, ContextLength: 32768,
+		InputModalities: cohereTextInputs, OutputModalities: cohereTextOutputs,
+		Description: "Cohere Rerank 5 Fast, billed by input tokens ($0.02/M); calibrated relevance scores and optional Context Focus.",
+	},
 	"rerank-english-v3.0": {
 		Ratio:            (2.0 / 1000.0) * ratio.QuotaPerUsd,
 		PerCall:          &adaptor.PerCallPricingConfig{UsdPerThousandCalls: 2.0},

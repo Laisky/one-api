@@ -9,12 +9,13 @@ import (
 
 // RerankRequest represents the canonical request payload for /v1/rerank operations.
 type RerankRequest struct {
-	Model           string   `json:"model,omitempty"`
-	Query           string   `json:"query,omitempty"`
-	Documents       []string `json:"documents,omitempty"`
-	TopN            *int     `json:"top_n,omitempty"`
-	MaxTokensPerDoc *int     `json:"max_tokens_per_doc,omitempty"`
-	Priority        *int     `json:"priority,omitempty"`
+	Model           string          `json:"model,omitempty"`
+	Query           string          `json:"query,omitempty"`
+	Documents       []string        `json:"documents,omitempty"`
+	TopN            *int            `json:"top_n,omitempty"`
+	MaxTokensPerDoc *int            `json:"max_tokens_per_doc,omitempty"`
+	Priority        *int            `json:"priority,omitempty"`
+	RelevantSpans   json.RawMessage `json:"relevant_spans,omitempty"`
 
 	// NativeQuery and NativeDocuments preserve structured input for adaptors that
 	// explicitly opt in. Query/Documents remain text-only accounting estimates;
@@ -67,6 +68,7 @@ func (r *RerankRequest) Clone() *RerankRequest {
 		return nil
 	}
 	clone := *r
+	clone.RelevantSpans = append(json.RawMessage(nil), r.RelevantSpans...)
 	if len(r.Documents) > 0 {
 		clone.Documents = append([]string(nil), r.Documents...)
 	}
