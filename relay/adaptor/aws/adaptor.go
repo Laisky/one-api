@@ -73,7 +73,11 @@ func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.G
 		// Validate the selected profile before prepared-body quota admission,
 		// and repeat at SDK invocation. Do not silently discard an override.
 		if m := meta.GetByContext(c); m != nil && m.ActualModelName == request.Model {
-			if err := a.ValidateRequestPricing(c, m); err != nil {
+			region := m.Config.Region
+			if region == "" && a.AwsClient != nil {
+				region = a.AwsClient.Options().Region
+			}
+			if _, err := utils.ErgoTarget(request.Model, m.InferenceProfile, region); err != nil {
 				return nil, err
 			}
 		}

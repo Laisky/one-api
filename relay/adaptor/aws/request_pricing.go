@@ -13,7 +13,6 @@ import (
 	"github.com/Laisky/one-api/relay/adaptor"
 	"github.com/Laisky/one-api/relay/adaptor/anthropic"
 	awsClaude "github.com/Laisky/one-api/relay/adaptor/aws/claude"
-	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
 	"github.com/Laisky/one-api/relay/meta"
 	"github.com/Laisky/one-api/relay/pricing"
 )
@@ -30,16 +29,6 @@ func (a *Adaptor) ValidateRequestPricing(c *gin.Context, m *meta.Meta) error {
 	name := m.ActualModelName
 	if name == "" {
 		name = m.OriginModelName
-	}
-	if utils.IsErgoModel(name) {
-		region := m.Config.Region
-		if region == "" && a.AwsClient != nil {
-			region = a.AwsClient.Options().Region
-		}
-		if _, err := utils.ErgoTarget(name, m.InferenceProfile, region); err != nil {
-			return adaptor.RequestPricingNotConfigured(err)
-		}
-		return nil
 	}
 	if !anthropic.IsClaude52(name) {
 		return nil
