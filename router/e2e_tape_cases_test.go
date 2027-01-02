@@ -73,7 +73,9 @@ func tapeProviders() []tapeProvider {
 			model: "gemini-3.1-flash-lite", price: tapePrice{in: 0.25, cached: 0.025, out: 1.5},
 			prices: map[string]tapePrice{"gemini-embedding-2": {in: 0.2}},
 			extra:  map[string]func(*tapeRun){"embedding": tapeEmbedding("gemini-embedding-2", 128)}},
-		{name: "openrouter", kind: channeltype.OpenRouter, base: "https://openrouter.ai/api", model: "openai/gpt-oss-20b", price: tapePrice{in: 0.17, cached: 0.09, out: 0.36}},
+		// Current OpenRouter model-list quote (2027-01-02), USD per 1M tokens.
+		// The recorded provider receipt still supplies the independent historical cost floor.
+		{name: "openrouter", kind: channeltype.OpenRouter, base: "https://openrouter.ai/api", model: "openai/gpt-oss-20b", price: tapePrice{in: 0.03, cached: 0.03, out: 0.13}},
 		{name: "xai", kind: channeltype.XAI, base: "https://api.x.ai", model: "grok-4.20-0309-non-reasoning", price: tapePrice{in: 1.25, cached: 0.2, out: 2.5}},
 		{name: "cohere", kind: channeltype.Cohere, base: "https://api.cohere.ai", model: "command-r7b-12-2024", price: tapePrice{in: 0.0375, cached: 0.0375, out: 0.15},
 			prices: map[string]tapePrice{"embed-v4.0": {in: 0.12}, "rerank-v3.5": {fee: 0.002}},

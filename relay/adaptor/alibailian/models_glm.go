@@ -12,6 +12,15 @@ import (
 // https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions
 func glmModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://help.aliyun.com/zh/model-studio/glm-5-4
+		"glm-5.4": {
+			Ratio: nativeRate(8), CompletionRatio: 3.5, CachedInputRatio: nativeRate(2),
+			ContextLength: 1_048_576, MaxOutputTokens: 131_072,
+			InputModalities: []string{"text", "image", "video"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			Description:                 "GLM-5.4 deployed by Model Studio; distinct from ZHIPU/GLM-5.4 supplier route. Beijing CNY 8 input, 2 cache hit and 28 output per million tokens. No built-in web search; gateway effort forwarding not advertised.",
+		},
 		"ZHIPU/GLM-5": {
 			Ratio:           nativeRate(6),
 			CompletionRatio: 22.0 / 6.0,

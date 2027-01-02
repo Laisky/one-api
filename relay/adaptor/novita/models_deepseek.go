@@ -358,5 +358,16 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures: []string{"tools"},
 			Description:       "deepseek/deepseek_v3 on novita; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		"deepseek/deepseek-v4.1-flash-1214": {
+			Ratio:             nativeRate(0.3),
+			CompletionRatio:   1.2 / 0.3,
+			CachedInputRatio:  nativeRate(0.006),
+			ContextLength:     1048576,
+			MaxOutputTokens:   393216,
+			InputModalities:   []string{"text", "image"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "structured_outputs", "reasoning"},
+			Description:       "deepseek/deepseek-v4.1-flash-1214 on Novita; current host token tariff and published format/limits checked 2027-01-02.",
+		},
 	}
 }

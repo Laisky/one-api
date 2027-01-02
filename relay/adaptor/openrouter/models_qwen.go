@@ -106,8 +106,8 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen/qwen3-235b-a22b on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"qwen/qwen3-235b-a22b-2507": {
-			Ratio:                       nativeRate(0.14),
-			CompletionRatio:             5.71428571428571,
+			Ratio:                       nativeRate(0.09),
+			CompletionRatio:             0.55 / 0.09,
 			ContextLength:               262144,
 			MaxOutputTokens:             117964,
 			InputModalities:             []string{"text"},
@@ -115,8 +115,7 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "Qwen/Qwen3-235B-A22B-Instruct-2507",
-			Description:                 "qwen/qwen3-235b-a22b-2507 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
-			CachedInputRatio:            nativeRate(0.05),
+			Description:                 "qwen/qwen3-235b-a22b-2507 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"qwen/qwen3-235b-a22b-thinking-2507": {
 			Ratio:                       nativeRate(0.45),
@@ -144,7 +143,7 @@ func qwenModels() map[string]adaptor.ModelConfig {
 		},
 		"qwen/qwen3-30b-a3b-instruct-2507": {
 			Ratio:                       nativeRate(0.1),
-			CompletionRatio:             (0.3 * 1.0) / 0.1,
+			CompletionRatio:             0.32 / 0.1,
 			ContextLength:               262144,
 			MaxOutputTokens:             235929,
 			InputModalities:             []string{"text"},
@@ -152,8 +151,8 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "logit_bias", "logprobs", "max_tokens", "presence_penalty", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "Qwen/Qwen3-30B-A3B-Instruct-2507",
-			Description:                 "qwen/qwen3-30b-a3b-instruct-2507 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
-			CachedInputRatio:            nativeRate(0.1),
+			Description:                 "qwen/qwen3-30b-a3b-instruct-2507 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges. [Flat host token quote rechecked 2027-01-02.]",
+			CachedInputRatio:            nativeRate(0.05),
 		},
 		"qwen/qwen3-30b-a3b-thinking-2507": {
 			Ratio:                       nativeRate(0.2),
@@ -242,9 +241,8 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen/qwen3-max-thinking on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"qwen/qwen3-next-80b-a3b-instruct": {
-			Ratio:                       nativeRate(0.1),
-			CompletionRatio:             1.1 / 0.1,
-			CachedInputRatio:            nativeRate(0.07),
+			Ratio:                       nativeRate(0.09),
+			CompletionRatio:             1.1 / 0.09,
 			ContextLength:               262144,
 			MaxOutputTokens:             235929,
 			InputModalities:             []string{"text"},
@@ -252,7 +250,7 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "Qwen/Qwen3-Next-80B-A3B-Instruct",
-			Description:                 "qwen/qwen3-next-80b-a3b-instruct on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "qwen/qwen3-next-80b-a3b-instruct on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"qwen/qwen3-next-80b-a3b-instruct:free": {
 			Ratio:                       0,
@@ -290,8 +288,8 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen/qwen3.5-122b-a10b on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"qwen/qwen3.5-27b": {
-			Ratio:                       nativeRate(0.26),
-			CompletionRatio:             2.6 / 0.26,
+			Ratio:                       nativeRate(0.195),
+			CompletionRatio:             1.56 / 0.195,
 			ContextLength:               262144,
 			MaxOutputTokens:             81920,
 			InputModalities:             []string{"text", "image", "video"},
@@ -299,7 +297,7 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "Qwen/Qwen3.5-27B",
-			Description:                 "qwen/qwen3.5-27b on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "qwen/qwen3.5-27b on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"qwen/qwen3.5-35b-a3b": {
 			Ratio:                       nativeRate(0.14),
@@ -388,9 +386,8 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			Description:                 "qwen/qwen3.5-plus-20260420 on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"qwen/qwen3.6-27b": {
-			Ratio:                       nativeRate(0.25),
-			CompletionRatio:             2.0 / 0.25,
-			CachedInputRatio:            nativeRate(0.025),
+			Ratio:                       nativeRate(0.32),
+			CompletionRatio:             3.2 / 0.32,
 			ContextLength:               262144,
 			MaxOutputTokens:             81920,
 			InputModalities:             []string{"text", "image", "video"},
@@ -398,7 +395,7 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "Qwen/Qwen3.6-27B",
-			Description:                 "qwen/qwen3.6-27b on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "qwen/qwen3.6-27b on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"qwen/qwen3.6-35b-a3b": {
 			Ratio:                       nativeRate(0.12),
@@ -649,6 +646,18 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"xhigh", "high", "low", "none"},
 			DefaultReasoningEffort:      "high",
 			Description:                 "qwen/qwen4-max on OpenRouter; public routing-default token tariff checked 2026-11-18 (listing fetched 14:16 UTC). Provider selection and separately metered tools can change charges.",
+		},
+		"qwen/qwen4-35b-a3b": {
+			Ratio:                       nativeRate(0.02),
+			CompletionRatio:             0.15 / 0.02,
+			ContextLength:               1048576,
+			MaxOutputTokens:             65536,
+			InputModalities:             []string{"text", "image", "video"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
+			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_completion_tokens", "max_tokens", "min_p", "parallel_tool_calls", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
+			HuggingFaceID:               "Qwen/Qwen4-35B-A3B",
+			Description:                 "qwen/qwen4-35b-a3b on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
 		},
 	}
 }

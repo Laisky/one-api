@@ -407,5 +407,16 @@ func qwenModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures: []string{"tools", "json_mode", "structured_outputs", "reasoning"},
 			Description:       "Qwen/Qwen4-Max on DeepInfra; Standard host token tariff and capability tags checked 2026-11-16. Unpublished output limits and reasoning controls remain unspecified.",
 		},
+		"Qwen/Qwen4-35B-A3B": {
+			Ratio:             nativeRate(0.048),
+			CompletionRatio:   0.288 / 0.048,
+			CachedInputRatio:  nativeRate(0.0024),
+			ContextLength:     1048576,
+			InputModalities:   []string{"text", "image", "video"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			Quantization:      "fp4",
+			Description:       "Qwen/Qwen4-35B-A3B on DeepInfra; public Standard token tariff and capability tags checked 2027-01-02. Unpublished output limits and reasoning controls remain unspecified.",
+		},
 	}
 }

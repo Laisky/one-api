@@ -5,10 +5,11 @@ import (
 	billingratio "github.com/Laisky/one-api/relay/billing/ratio"
 )
 
-// modelPricing records TypeSafe's published Jev catalog checked on 2026-11-16.
+// modelPricing records TypeSafe's published Jev catalog checked on 2027-01-02.
 // Source: https://docs.typesafe.ai/models
-// Jev 1.14.0 was released on 2026-10-14. Both stable and preview aliases now
-// target 1.14.0; aliases can change independently.
+// Jev 1.16.0 launched on 2026-12-16 with a 24-month support promise.
+// The introductory discount ended 2027-01-01 at 00:00 UTC. Stable still
+// targets 1.14.0; preview now targets 1.16.0; aliases change independently.
 // $42/B input tokens = $0.042/M input tokens; output tokens are free.
 var modelPricing = func() map[string]adaptor.ModelConfig {
 	versions := []struct {
@@ -16,8 +17,9 @@ var modelPricing = func() map[string]adaptor.ModelConfig {
 	}{
 		{"jev-1.13.0", "Pinned Jev 1.13 release."},
 		{"jev-1.14.0", "Pinned Jev 1.14 release."},
+		{"jev-1.16.0", "Pinned Jev 1.16 LTSafe release; support through at least 2028-12-16. Standard price since 2027-01-01 00:00 UTC."},
 		{"jev-latest", "Mutable stable alias; documented target: jev-1.14.0."},
-		{"jev-preview", "Mutable preview alias; documented target: jev-1.14.0."},
+		{"jev-preview", "Mutable preview alias; documented target: jev-1.16.0."},
 	}
 	models := make(map[string]adaptor.ModelConfig, len(versions))
 	for _, version := range versions {

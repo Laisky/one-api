@@ -9,6 +9,15 @@ import (
 // Source: https://help.aliyun.com/zh/model-studio/model-pricing
 func stepfunModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://help.aliyun.com/zh/model-studio/step-5
+		"stepfun/step-5": {
+			Ratio: nativeRate(7), CompletionRatio: 20.0 / 7.0, CachedInputRatio: nativeRate(.7),
+			ContextLength: 1_048_576, MaxOutputTokens: 65_536,
+			InputModalities: []string{"text", "image", "video"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			Description:                 "StepFun Step 5 Beijing supplier deployment on Model Studio OpenAI-compatible API, CNY 7 input, 0.7 cache hit and 20 output per million tokens. Fixed-on thinking; no provider web search. Native DashScope transport is not documented.",
+		},
 		"stepfun/step-3.7-flash": {
 			Ratio:           nativeRate(1.35),
 			CompletionRatio: 6,

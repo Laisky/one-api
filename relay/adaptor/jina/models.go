@@ -8,9 +8,9 @@ import (
 )
 
 // ModelRatios contains only Jina IDs accepted by the native inference schemas.
-// Research date: 2026-09-17. Sources:
+// Research date: 2027-01-02. Sources:
 //   - https://jina.ai/models/
-//   - https://api.jina.ai/openapi.json (2026.09.17.0130)
+//   - https://api.jina.ai/openapi.json (2026.12.31.0125)
 //   - https://api.jina.ai/v1/models (prices are USD per token, not per million)
 //
 // ReaderLM, jina-vlm, and jina-embedding-b-en-v1 appear in the catalog but are
@@ -19,9 +19,9 @@ import (
 var ModelRatios = buildModelRatios()
 
 // buildModelRatios constructs catalog metadata without treating vector dimensions
-// as generated token limits. It returns 25 unique native inference model IDs.
+// as generated token limits. It returns 27 unique native inference model IDs.
 func buildModelRatios() map[string]adaptor.ModelConfig {
-	models := make(map[string]adaptor.ModelConfig, 25)
+	models := make(map[string]adaptor.ModelConfig, 27)
 	for _, spec := range []struct {
 		name       string
 		context    int32
@@ -40,6 +40,8 @@ func buildModelRatios() map[string]adaptor.ModelConfig {
 		{"jina-embeddings-v5-text-nano", 8192, 768, 0.02, []string{"text"}},
 		{"jina-embeddings-v5-omni-small", 32768, 1024, 0.05, []string{"text", "image", "audio", "video", "file"}},
 		{"jina-embeddings-v5-omni-nano", 8192, 768, 0.02, []string{"text", "image", "audio", "video", "file"}},
+		{"jina-embeddings-v5.1-omni-small", 32768, 1024, 0.05, []string{"text", "image", "audio", "video", "file"}},
+		{"jina-embeddings-v5.1-omni-nano", 8192, 768, 0.02, []string{"text", "image", "audio", "video", "file"}},
 		{"jina-code-embeddings-0.5b", 32768, 896, 0.05, []string{"text"}},
 		{"jina-code-embeddings-1.5b", 32768, 1536, 0.05, []string{"text"}},
 		{"jina-clip-v1", 8192, 768, 0.05, []string{"text", "image"}},

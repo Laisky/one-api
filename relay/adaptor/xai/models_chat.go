@@ -227,7 +227,8 @@ func chatModels() map[string]adaptor.ModelConfig {
 	}
 
 	// Official aliases own deep copies of the canonical configuration.
-	// Source: https://docs.x.ai/developers/models (verified 2026-09-21).
+	// Sources: https://docs.x.ai/developers/models (verified 2026-09-21)
+	// and https://docs.grok.com/developers/models/grok-4.7 (verified 2027-01-02).
 	for alias, canonical := range map[string]string{
 		"grok-4.20":                                        "grok-4.20-0309-reasoning",
 		"grok-4.20-0309":                                   "grok-4.20-0309-reasoning",
@@ -259,6 +260,7 @@ func chatModels() map[string]adaptor.ModelConfig {
 		"grok-4.20-reasoning-gv2":                          "grok-4.20-0309-reasoning",
 		"grok-4.20-reasoning-latest":                       "grok-4.20-0309-reasoning",
 		"grok-4.3-latest":                                  "grok-4.3",
+		"grok-4.7-latest":                                  "grok-4.7",
 		"grok-build-latest":                                "grok-4.5",
 		"grok-code-fast":                                   "grok-build-0.1",
 		"grok-code-fast-1-0825":                            "grok-build-0.1",

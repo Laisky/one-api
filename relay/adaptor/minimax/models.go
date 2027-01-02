@@ -37,6 +37,26 @@ const minimaxM2RetirementNotice = " Pay-as-you-go access closes to new users on 
 // Standard and Priority are separate tariffs, not different model identifiers.
 func minimaxMSeriesModels() map[string]adaptor.ModelConfig {
 	models := map[string]adaptor.ModelConfig{
+		// https://platform.minimax.cn/docs/pricing/overview
+		// https://platform.minimax.cn/docs/guides/text-models-matrix (2027-01-02).
+		"MiniMax-M4": {
+			Ratio: 5 * ratio.MilliTokensRmb, CompletionRatio: 4, CachedInputRatio: .3 * ratio.MilliTokensRmb,
+			ContextLength: 1_000_000, MaxOutputTokens: 262_144,
+			InputModalities: []string{"text", "image", "video"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"}, DefaultReasoningEffort: "max",
+			Description: "MiniMax-M4: direct API CNY 5 input, 0.3 cache read and 20 output per million tokens. Always-on adaptive reasoning; five effort levels, max default, fixed sampling. JSON object output is supported, not strict JSON Schema. Native transport is not implemented by this catalogue-only adaptor.",
+		},
+		"MiniMax-M4-Highspeed": {
+			Ratio: 10 * ratio.MilliTokensRmb, CompletionRatio: 4, CachedInputRatio: .6 * ratio.MilliTokensRmb,
+			ContextLength: 1_000_000, MaxOutputTokens: 262_144,
+			InputModalities: []string{"text", "image", "video"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			SupportedReasoningEfforts:   []string{"low", "medium", "high", "xhigh", "max"}, DefaultReasoningEffort: "max",
+			Description: "MiniMax-M4-Highspeed: direct API CNY 10 input, 0.6 cache read and 40 output per million tokens. Always-on adaptive reasoning; five effort levels, max default, fixed sampling. Text outputs only, tool_choice auto and no parallel controls. Native transport is not implemented by this catalogue-only adaptor.",
+		},
 		"MiniMax-M3": {
 			Ratio: 2.10 * ratio.MilliTokensRmb, CompletionRatio: 8.40 / 2.10,
 			CachedInputRatio: 0.42 * ratio.MilliTokensRmb,

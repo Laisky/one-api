@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestNovemberNovitaPublishedCatalog pins new model tariffs and host limits through
+// TestNovitaPublishedCatalog pins new model tariffs and host limits through
 // the adaptor that serves the channel. Fixtures were read from https://api.novita.ai/v3/openai/models.
-func TestNovemberNovitaPublishedCatalog(t *testing.T) {
+func TestNovitaPublishedCatalog(t *testing.T) {
 	t.Parallel()
 	a := &openai.Adaptor{ChannelType: channeltype.Novita}
 	for _, tc := range []struct {
@@ -27,7 +27,7 @@ func TestNovemberNovitaPublishedCatalog(t *testing.T) {
 		context, maxOutput    int32
 	}{
 		{"tencent/hy4-flash", 0.07, 0.003, 0.281, 1000000, 64000},
-		{"tencent/hy4", 0.417, 0.021, 1.2505, 1000000, 64000},
+		{"tencent/hy4", 0.834, 0.042, 2.501, 1000000, 64000},
 		{"deepseek/deepseek-v4.1-flash-1017", 0.3, 0.006, 1.2, 1048576, 393216},
 		{"zai-org/glm-5.3-flashX", 0.37, 0.075, 1.25, 1048576, 131072},
 		{"moonshotai/kimi-k3.1-pro-highspeed", 4, 0.2, 20, 1048576, 1048576},
@@ -54,9 +54,9 @@ func TestNovemberNovitaPublishedCatalog(t *testing.T) {
 	}
 }
 
-// TestNovemberNovitaRequestPreservation verifies each new model ID and a tool-bearing
+// TestNovitaCatalogRequestPreservation verifies each new model ID and a tool-bearing
 // request survive the request converter without account-level catalogue filtering.
-func TestNovemberNovitaRequestPreservation(t *testing.T) {
+func TestNovitaCatalogRequestPreservation(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"tencent/hy4-flash", "tencent/hy4", "deepseek/deepseek-v4.1-flash-1017", "zai-org/glm-5.3-flashX", "moonshotai/kimi-k3.1-pro-highspeed", "moonshotai/kimi-k3.1-pro", "minimax/minimax-m3.1-flash", "qwen/qwen4-max", "stepfun/step-5-preview", "inclusionai/ling-3.1-flash",
 		"xiaomimimo/mimo-v2.6-pro", "deepseek/deepseek-v4.1-flash-p", "inclusionai/ling-3.0-flash-sante"} {

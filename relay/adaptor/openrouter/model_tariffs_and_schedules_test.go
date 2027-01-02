@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestOctoberOpenRouterPublishedRates checks host-specific token defaults through
+// TestOpenRouterPublishedRates checks host-specific token defaults through
 // both public channel surfaces using the November 16 API quotes; rows whose
 // listing moved were re-quoted from the 2026-11-22 fetch. It performs no I/O.
-func TestOctoberOpenRouterPublishedRates(t *testing.T) {
+func TestOpenRouterPublishedRates(t *testing.T) {
 	t.Parallel()
 	a := &openrouter.Adaptor{}
 	generic := &openai.Adaptor{ChannelType: channeltype.OpenRouter}
@@ -29,7 +29,7 @@ func TestOctoberOpenRouterPublishedRates(t *testing.T) {
 		{"stepfun/step-5-preview", 1, 0.1, 2.7},
 		{"anthropic/claude-haiku-5.5", 0.1, 0.01, 0.5},
 		{"mistralai/mistral-large-4-0", 0.7, 0.07, 2.1},
-		{"inclusionai/ling-3.1-flash", 0.075, 0.015, 0.225},
+		{"inclusionai/ling-3.1-flash", 0.4, 0.08, 1.2},
 		{"apodex/apodex-1.1-mini:free", 0, 0, 0},
 		{"unbiased/pareto-26.10-preview", 0.8, 0.03, 3.2},
 		{"anthropic/claude-sonnet-5.5", 2, 0.1, 10},
@@ -37,49 +37,49 @@ func TestOctoberOpenRouterPublishedRates(t *testing.T) {
 		{"fireworks/ember-1", 3, 0.3, 15},
 		{"x-ai/grok-4.7", 2, 0.5, 6},
 		{"prism-ml/ternary-bonsai-2-27b", 0.075, 0.0375, 0.5},
-		{"~deepseek/deepseek-pro-latest", 0.2475, 0.25, 4.4},
+		{"~deepseek/deepseek-pro-latest", 1.32, 0.044, 3.96},
 		{"~deepseek/deepseek-flash-latest", 0.02, 0.001, 0.2},
 		{"~openai/gpt-sol-latest", 2, 0.1, 10},
 		{"inclusionai/ling-3.0-flash-vl", 0.06, 0.012, 0.18},
-		{"deepseek/deepseek-v4.1-flash", 0.051, 0.018, 0.48},
+		{"deepseek/deepseek-v4.1-flash", 0.05, 0.024, 0.24},
 		{"inclusionai/ling-3.0-flash-sante", 0.042, 0.0084, 0.1232},
 		{"google/gemini-3.8-flash", 0.825, 0.0825, 4.125},
 		{"tencent/hy4-preview", 0.834, 0.042, 2.501},
 		{"inclusionai/ling-3.0-flash-fin", 0.042, 0.0084, 0.1232},
-		{"~z-ai/glm-flash-latest", 0.15, 0.03, 0.5},
-		{"z-ai/glm-5.3-flash", 0.15, 0.03, 0.5},
-		{"deepseek/deepseek-v4-flash-vision-exp", 0.2156, 0.00686, 0.6468},
+		{"~z-ai/glm-flash-latest", 0.075, 0.015, 0.25},
+		{"z-ai/glm-5.3-flash", 0.075, 0.015, 0.25},
+		{"deepseek/deepseek-v4-flash-vision-exp", 0.2156, 0.0069, 0.6468},
 		{"~z-ai/glm-latest", 1.4, 0.26, 4.4},
-		{"z-ai/glm-5.3", 0.0697, 0.0689, 1.4},
+		{"z-ai/glm-5.3", 0.0774, 0.0765, 1.554},
 		{"qwen/qwen3.8-27b", 0.06, 0.059, 1.96},
 		{"google/gemini-3.7-flash", 0.75, 0.075, 3.75},
-		{"deepseek/deepseek-v4-pro-0813", 0.275, 0.274, 4.3},
+		{"deepseek/deepseek-v4-pro-0813", 1.32, 0.044, 3.96},
 		{"nvidia/nemotron-3.5-lightning", 0.05, 0.01, 0.16},
-		{"~deepseek/deepseek-v4-flash-latest", 0.0456, 0.035, 0.27},
-		{"deepseek/deepseek-v4-flash-0731", 0.13, 0.125, 0.23},
+		{"~deepseek/deepseek-v4-flash-latest", 0.06, 0.015, 0.18},
+		{"deepseek/deepseek-v4-flash-0731", 0.06, 0.015, 0.18},
 		{"google/gemini-3.6-flash", 0.75, 0.075, 3.75},
 		{"google/gemini-3.5-flash-lite", 0.3, 0.03, 2.5},
-		{"moonshotai/kimi-k3", 0.192, 0.182, 16},
+		{"moonshotai/kimi-k3", 0.192, 0.182, 15.9},
 		{"~x-ai/grok-latest", 2, 0.5, 6},
 		{"tencent/hy3", 0.14, 0.035, 0.58},
-		{"z-ai/glm-5.2", 0.62, 0.14, 2.42},
+		{"z-ai/glm-5.2", 0.065, 0.055, 5.2},
 		{"moonshotai/kimi-k2.7-code", 0.63, 0.15, 3.5},
 		{"~anthropic/claude-haiku-latest", 0.1, 0.01, 0.5},
 		{"~google/gemini-pro-latest", 2, 0.1, 10},
-		{"~moonshotai/kimi-latest", 0.1453, 0.14, 12.2894},
+		{"~moonshotai/kimi-latest", 0.192, 0.182, 15.9},
 		{"~google/gemini-flash-latest", 1.5, 0.075, 7.5},
 		{"~anthropic/claude-sonnet-latest", 2, 0.1, 10},
 		{"qwen/qwen3.6-35b-a3b", 0.12, 0.108, 0.9},
-		{"qwen/qwen3.6-27b", 0.25, 0.025, 2},
-		{"deepseek/deepseek-v4-pro", 0.888188, 0.2, 1.5082},
+		{"qwen/qwen3.6-27b", 0.32, 0, 3.2},
+		{"deepseek/deepseek-v4-pro", 1.3, 0.1, 2.6},
 		{"deepseek/deepseek-v4-flash", 0.09, 0.018, 0.18},
 		{"moonshotai/kimi-k2.6", 0.65, 0.15, 3.41},
 		{"minimax/minimax-m2.7", 0.6, 0, 1.8},
 		{"qwen/qwen3.5-35b-a3b", 0.14, 0.05, 1},
-		{"qwen/qwen3.5-27b", 0.26, 0, 2.6},
+		{"qwen/qwen3.5-27b", 0.195, 0, 1.56},
 		{"google/gemini-3.1-pro-preview-customtools", 2, 0.2, 12},
 		{"google/gemini-3.1-pro-preview", 2, 0.2, 12},
-		{"moonshotai/kimi-k2.5", 0.5, 0.15, 2.5},
+		{"moonshotai/kimi-k2.5", 0.6, 0.1, 3},
 		{"z-ai/glm-4.7", 0.4, 0.08, 1.75},
 		{"nvidia/nemotron-3-nano-30b-a3b", 0.06, 0.012, 0.24},
 		{"deepseek/deepseek-v3.2", 0.26, 0.13, 0.38},
@@ -87,11 +87,11 @@ func TestOctoberOpenRouterPublishedRates(t *testing.T) {
 		{"qwen/qwen3-vl-30b-a3b-thinking", 0.29, 0, 1},
 		{"qwen/qwen3-vl-30b-a3b-instruct", 0.15, 0, 0.6},
 		{"z-ai/glm-4.6", 0.5, 0.1, 2},
-		{"openai/gpt-oss-120b", 0.03, 0.03, 0.187},
-		{"openai/gpt-oss-20b", 0.17, 0.09, 0.36},
-		{"qwen/qwen3-30b-a3b-instruct-2507", 0.1, 0.1, 0.3},
+		{"openai/gpt-oss-120b", 0.09, 0, 0.36},
+		{"openai/gpt-oss-20b", 0.03, 0.03, 0.13},
+		{"qwen/qwen3-30b-a3b-instruct-2507", 0.1, 0.05, 0.32},
 		{"qwen/qwen3-235b-a22b-thinking-2507", 0.45, 0, 3.5},
-		{"qwen/qwen3-235b-a22b-2507", 0.14, 0.05, 0.8},
+		{"qwen/qwen3-235b-a22b-2507", 0.09, 0, 0.55},
 		{"minimax/minimax-m1", 0.55, 0, 2.2},
 		{"google/gemini-2.5-pro", 1.25, 0.125, 10},
 		{"google/gemini-2.5-pro-preview", 1.25, 0.125, 10},
@@ -116,9 +116,9 @@ func TestOctoberOpenRouterPublishedRates(t *testing.T) {
 	}
 }
 
-// TestOctoberOpenRouterHaikuTier pins every Haiku tariff on either side of the
+// TestOpenRouterHaikuContextTier pins every Haiku tariff on either side of the
 // host's strict min_prompt_tokens bound (stored as 100,001). It accepts t and returns no values.
-func TestOctoberOpenRouterHaikuTier(t *testing.T) {
+func TestOpenRouterHaikuContextTier(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"anthropic/claude-haiku-5.5", "~anthropic/claude-haiku-latest"} {
 		for _, tokens := range []int{0, 99999, 100000, 100001, 500000} {
@@ -138,21 +138,27 @@ func TestOctoberOpenRouterHaikuTier(t *testing.T) {
 	}
 }
 
-// TestOctoberOpenRouterClockRates checks UTC boundaries and timezone invariance
+// TestOpenRouterClockRates checks UTC boundaries and timezone invariance
 // for Tencent and the retired schedules of the two listed DeepSeek IDs. Those
 // DeepSeek defaults stay flat because their 2026-11-22 API entries have no overrides.
-func TestOctoberOpenRouterClockRates(t *testing.T) {
+func TestOpenRouterClockRates(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		id, at                string
 		input, cached, output float64
 	}{
-		{"deepseek/deepseek-v4.1-flash", "2026-11-16T00:59:59Z", 0.051, 0.018, 0.48},
-		{"deepseek/deepseek-v4.1-flash", "2026-11-16T01:00:00Z", 0.051, 0.018, 0.48},
-		{"deepseek/deepseek-v4.1-flash", "2026-11-16T04:00:00Z", 0.051, 0.018, 0.48},
-		{"deepseek/deepseek-v4-pro-0813", "2026-11-16T06:00:00Z", 0.275, 0.274, 4.3},
-		{"deepseek/deepseek-v4-pro-0813", "2026-11-16T10:00:00Z", 0.275, 0.274, 4.3},
-		{"deepseek/deepseek-v4-pro-0813", "2026-11-15T06:00:00Z", 0.275, 0.274, 4.3},
+		{"deepseek/deepseek-v4.1-flash", "2026-11-16T00:59:59Z", 0.05, 0.024, 0.24},
+		{"deepseek/deepseek-v4.1-flash", "2026-11-16T01:00:00Z", 0.05, 0.024, 0.24},
+		{"deepseek/deepseek-v4.1-flash", "2026-11-16T04:00:00Z", 0.05, 0.024, 0.24},
+		{"deepseek/deepseek-v4-pro-0813", "2026-11-16T06:00:00Z", 1.32, 0.044, 3.96},
+		{"deepseek/deepseek-v4-pro-0813", "2026-11-16T10:00:00Z", 1.32, 0.044, 3.96},
+		{"deepseek/deepseek-v4-pro-0813", "2026-11-15T06:00:00Z", 1.32, 0.044, 3.96},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-12-28T00:59:59Z", 0.15, 0.003, 0.60},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-12-28T01:00:00Z", 0.30, 0.006, 1.20},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-12-28T04:00:00Z", 0.15, 0.003, 0.60},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-12-28T06:00:00Z", 0.30, 0.006, 1.20},
+		{"deepseek/deepseek-v4.1-flash-1214", "2026-12-28T10:00:00Z", 0.15, 0.003, 0.60},
+		{"deepseek/deepseek-v4.1-flash-1214", "2027-01-02T06:00:00Z", 0.15, 0.003, 0.60},
 		{"tencent/hy3", "2026-10-12T15:59:59Z", 0.14, 0.035, 0.58},
 		{"tencent/hy3", "2026-10-12T16:00:00Z", 0.14, 0.035, 0.58},
 		{"tencent/hy4-preview", "2026-10-12T15:59:59Z", 0.834, 0.042, 2.501},
@@ -169,9 +175,9 @@ func TestOctoberOpenRouterClockRates(t *testing.T) {
 	}
 }
 
-// TestOctoberOpenRouterRequestPreservation verifies new IDs, text, tools and
+// TestOpenRouterTariffModelRequestPreservation verifies new IDs, text, tools and
 // reasoning survive conversion. It accepts t and returns nothing without I/O.
-func TestOctoberOpenRouterRequestPreservation(t *testing.T) {
+func TestOpenRouterTariffModelRequestPreservation(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"meta/muse-wonder", "stepfun/step-5-preview", "anthropic/claude-haiku-5.5", "mistralai/mistral-large-4-0"} {
 		var request model.GeneralOpenAIRequest
@@ -191,9 +197,9 @@ func TestOctoberOpenRouterRequestPreservation(t *testing.T) {
 	require.InDelta(t, 0.825, cfg.Ratio*cfg.Audio.PromptRatio/ratio.MilliTokensUsd, 1e-12)
 }
 
-// TestOctoberOpenRouterGoogleWriteTier verifies explicit cache storage is added
+// TestOpenRouterGoogleCacheWriteTier verifies explicit cache storage is added
 // to each tier's input price. It accepts t and returns no values.
-func TestOctoberOpenRouterGoogleWriteTier(t *testing.T) {
+func TestOpenRouterGoogleCacheWriteTier(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"google/gemini-2.5-pro", "google/gemini-2.5-pro-preview"} {
 		for _, tokens := range []int{199999, 200000, 200001} {

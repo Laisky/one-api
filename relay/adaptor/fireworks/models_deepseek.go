@@ -164,4 +164,14 @@ var deepseekModels = map[string]adaptor.ModelConfig{
 		Description:                 "Fireworks-hosted DeepSeek V4.1 Flash 1017 with native text/image input and 1M context. The previous unversioned Fireworks ID remains independently configured." + " Maximum output and hosted precision are unspecified. Priority, Fast, Ultra-fast and deployment-specific charges are separate operator configuration.",
 		SupportedFeatures:           []string{"tools", "reasoning"},
 	},
+	"accounts/fireworks/models/deepseek-v4p1-flash-1214": {
+		Ratio:             0.15 * ratio.MilliTokensUsd,
+		CompletionRatio:   0.6 / 0.15,
+		CachedInputRatio:  0.003 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"tools", "reasoning"},
+		Description:       "accounts/fireworks/models/deepseek-v4p1-flash-1214 on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
 }

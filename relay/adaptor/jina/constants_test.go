@@ -13,7 +13,7 @@ func TestModelCatalog(t *testing.T) {
 	t.Parallel()
 	a := &Adaptor{}
 	require.Equal(t, "jina", a.GetChannelName())
-	require.Len(t, a.GetModelList(), 25)
+	require.Len(t, a.GetModelList(), 27)
 	for name, cfg := range a.GetDefaultModelPricing() {
 		require.Contains(t, a.GetModelList(), name)
 		require.Positive(t, cfg.ContextLength, name)
@@ -21,7 +21,7 @@ func TestModelCatalog(t *testing.T) {
 		require.NotEmpty(t, cfg.InputModalities, name)
 		require.Nil(t, cfg.PerCall, "search must not become per-call billing: %s", name)
 		usd := 0.05
-		if name == "jina-embeddings-v5-text-nano" || name == "jina-embeddings-v5-omni-nano" {
+		if name == "jina-embeddings-v5-text-nano" || name == "jina-embeddings-v5-omni-nano" || name == "jina-embeddings-v5.1-omni-nano" {
 			usd = 0.02
 		}
 		if name == "jina-ocr-v1" {
@@ -40,5 +40,14 @@ func TestModelCatalog(t *testing.T) {
 	require.Contains(t, ModelRatios["jina-reranker-m0"].InputModalities, "image")
 	require.NotContains(t, ModelRatios["jina-embeddings-v5-omni-small"].InputModalities, "audio", "unbounded modalities must not be advertised by the gateway")
 	require.Contains(t, ModelRatios["jina-embeddings-v5-omni-small"].InputModalities, "image")
+	for name, context := range map[string]int32{"jina-embeddings-v5.1-omni-small": 32768, "jina-embeddings-v5.1-omni-nano": 8192} {
+		cfg, ok := ModelRatios[name]
+		require.True(t, ok)
+		require.Equal(t, context, cfg.ContextLength)
+		require.Equal(t, []string{"text", "image"}, cfg.InputModalities)
+		require.Equal(t, []string{"embeddings"}, cfg.OutputModalities)
+		require.Zero(t, cfg.MaxOutputTokens)
+		require.Equal(t, "jinaai/"+name, cfg.HuggingFaceID)
+	}
 	require.InDelta(t, 2.5*ratio.MilliTokensUsd, a.GetModelRatio("custom-model"), 1e-12)
 }

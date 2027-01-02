@@ -93,6 +93,33 @@ var ModelRatios = adaptor.JoinModelCatalogs(buildModelRatios())
 // https://build.nvidia.com/meta/muse-glimmer-30b
 func buildModelRatios() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"poolside/laguna-xs-2.1": {
+			Ratio:             0,
+			CompletionRatio:   1,
+			ContextLength:     262000,
+			InputModalities:   []string{"text"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "reasoning"},
+			Description:       "poolside/laguna-xs-2.1 on NVIDIA native hosted trial; exact model ID and available free endpoint verified 2027-01-02. API credits/rate limits apply. No contractual production price or max output assumed.",
+		},
+		"thinkingmachines/inkling-2-mini": {
+			Ratio:             0,
+			CompletionRatio:   1,
+			ContextLength:     1000000,
+			InputModalities:   []string{"text", "image"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "reasoning", "structured_outputs"},
+			Description:       "thinkingmachines/inkling-2-mini on NVIDIA native hosted trial; exact model ID and available free endpoint verified 2027-01-02. API credits/rate limits apply. No contractual production price or max output assumed.",
+		},
+		"thinkingmachines/inkling-2-small": {
+			Ratio:             0,
+			CompletionRatio:   1,
+			ContextLength:     1000000,
+			InputModalities:   []string{"text", "image"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "reasoning", "structured_outputs"},
+			Description:       "thinkingmachines/inkling-2-small on NVIDIA native hosted trial; exact model ID and available free endpoint verified 2027-01-02. API credits/rate limits apply. No contractual production price or max output assumed.",
+		},
 
 		// deepseek-ai models.
 		"deepseek-ai/deepseek-v4-flash": {

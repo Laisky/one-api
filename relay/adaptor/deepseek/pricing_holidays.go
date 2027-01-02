@@ -9,11 +9,15 @@ import (
 // to an existing UTC schedule. Parameters are inclusive/exclusive ISO date bounds
 // and off-peak USD/M input, cached-input and output prices. It returns independent
 // windows clipped to the caller's pricing era; bridge windows are built separately.
-// Sources, verified 2026-10-12:
+// Sources, verified 2027-01-02:
+//
 //   - https://api-docs.deepseek.com/quick_start/pricing/
+//
 //   - https://www.bjdch.gov.cn/zwgk/hygq/202601/t20260123_4459144.html
 //
-// These are the published 2026 national dates, never a recurring lunar calendar.
+//   - https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html
+//
+// These are the published 2026 and 2027 national dates, never a recurring lunar calendar.
 // All peak hours are within the same Beijing and UTC calendar day, so full-day
 // UTC exceptions are billing-equivalent. Working weekends stay off-peak.
 func deepseekPricingWindowsWithHolidays(dateFrom, dateTo string, input, cachedInput, output float64) []adaptor.TimeWindow {
@@ -26,6 +30,13 @@ func deepseekPricingWindowsWithHolidays(dateFrom, dateTo string, input, cachedIn
 		{"2026-06-19", "2026-06-22"},
 		{"2026-09-25", "2026-09-28"},
 		{"2026-10-01", "2026-10-08"},
+		{"2027-01-01", "2027-01-04"},
+		{"2027-02-05", "2027-02-14"},
+		{"2027-04-03", "2027-04-06"},
+		{"2027-05-01", "2027-05-06"},
+		{"2027-06-09", "2027-06-10"},
+		{"2027-09-15", "2027-09-16"},
+		{"2027-10-01", "2027-10-08"},
 	} {
 		start, end := dates[0], dates[1]
 		if dateFrom != "" && start < dateFrom {

@@ -464,5 +464,19 @@ func openaiGpt6Models() map[string]adaptor.ModelConfig {
 			DefaultReasoningEffort:      "medium",
 			Description:                 "openai/gpt-6.2-sol on OpenRouter; published host tariff, limits and capabilities checked 2026-11-22. Provider routing and separately metered tools can change charges.",
 		},
+		"openai/gpt-6.3-astra": {
+			Ratio:                       nativeRate(8),
+			CompletionRatio:             40 / 8,
+			CachedInputRatio:            nativeRate(0.4),
+			CacheWrite5mRatio:           nativeRate(10),
+			Tiers:                       []adaptor.ModelRatioTier{{Ratio: nativeRate(16), CompletionRatio: 60.0 / 16, CachedInputRatio: nativeRate(0.8), CacheWrite5mRatio: nativeRate(20), InputTokenThreshold: 272001}},
+			ContextLength:               1050000,
+			MaxOutputTokens:             128000,
+			InputModalities:             []string{"file", "image", "text", "audio"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_completion_tokens", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "structured_outputs", "tool_choice", "tools", "verbosity"},
+			Description:                 "openai/gpt-6.3-astra on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
+		},
 	}
 }

@@ -104,3 +104,37 @@ func TestXAIVideoOperations(t *testing.T) {
 		})
 	}
 }
+
+// TestImagineVideoLitePreparation confirms Lite admits its priced native
+// text and image requests while refusing modes or uncounted media it cannot bill.
+func TestImagineVideoLitePreparation(t *testing.T) {
+	for _, tc := range []struct {
+		fields     string
+		wantImages int
+		wantError  bool
+	}{
+		{`"duration":5,"resolution":"1080p"`, 0, false},
+		{`"duration":5,"resolution":"720p","image":{"url":"https://example.com/frame.jpg"}`, 1, false},
+		{`"duration":5,"reference_images":[{"url":"https://example.com/frame.jpg"}]`, 0, true},
+		{`"duration":5,"reference_audios":[{"voice_id":"eve"}]`, 0, true},
+		{`"duration":5,"last_frame":{"url":"https://example.com/frame.jpg"}`, 0, true},
+		{`"duration":5,"keyframes":[]`, 0, true},
+		{`"duration":5,"image_file_id":"opaque-id"`, 0, true},
+	} {
+		body := `{"model":"` + imagineVideoLiteModel + `","prompt":"A paper boat.",` + tc.fields + `}`
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(body))
+		gmw.SetLogger(c, logger.Logger)
+		c.Request.Header.Set("Content-Type", "application/json")
+		var request model.VideoRequest
+		require.NoError(t, json.Unmarshal([]byte(body), &request))
+		count, err := (&Adaptor{}).PrepareVideoRequest(c, &request)
+		if tc.wantError {
+			require.Error(t, err, tc.fields)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, tc.wantImages, count)
+		require.Equal(t, float64(5), request.RequestedDurationSeconds())
+	}
+}

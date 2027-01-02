@@ -2,6 +2,7 @@ package xai
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -53,4 +54,21 @@ func TestLongContextPricingBoundaries(t *testing.T) {
 	require.InDelta(t, 4.0*ratio.MilliTokensUsd, long.InputRatio, 1e-9)
 	require.InDelta(t, 6.0*ratio.MilliTokensUsd, short.OutputRatio, 1e-9)
 	require.InDelta(t, 12.0*ratio.MilliTokensUsd, long.OutputRatio, 1e-9)
+}
+
+// TestImagineVideoLiteTariff checks the exact published per-second and image
+// prices through the shared tariff resolver. It exercises all three resolutions.
+func TestImagineVideoLiteTariff(t *testing.T) {
+	t.Parallel()
+	require.Contains(t, ModelList, imagineVideoLiteModel)
+	cfg := ModelRatios[imagineVideoLiteModel]
+	require.Equal(t, []string{"text", "image"}, cfg.InputModalities)
+	require.Equal(t, []string{"video"}, cfg.OutputModalities)
+	tariff := pricing.ResolveVideoTariff(imagineVideoLiteModel, nil, &Adaptor{}, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
+	require.NotNil(t, tariff.PerSecond)
+	require.Nil(t, tariff.PerCall)
+	require.InDelta(t, .01, tariff.PerSecond.InputImageUsd, 1e-12)
+	for resolution, expected := range map[string]float64{"480p": .02, "720p": .03, "1080p": .14} {
+		require.InDelta(t, expected, tariff.PerSecond.PerSecondUsd*tariff.PerSecond.EffectiveMultiplier(resolution), 1e-12, resolution)
+	}
 }

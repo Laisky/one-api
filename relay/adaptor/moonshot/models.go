@@ -39,6 +39,18 @@ var (
 // ModelRatios contains complete definitions for current and retained legacy IDs.
 // No catalogue metadata is used to rewrite a caller's model or impose access caps.
 var ModelRatios = map[string]adaptor.ModelConfig{
+	// https://platform.kimi.com/docs/guide/kimi-k3-2-flash-quickstart
+	// https://platform.kimi.com/docs/pricing/chat (2027-01-02).
+	"kimi-k3.2-flash": {
+		Ratio: 2 * ratio.MilliTokensRmb, CompletionRatio: 4,
+		CachedInputRatio:  .04 * ratio.MilliTokensRmb,
+		CacheWrite5mRatio: 2 * ratio.MilliTokensRmb, CacheWrite1hRatio: 4 * ratio.MilliTokensRmb,
+		ContextLength: 1_048_576, MaxOutputTokens: 1_048_576,
+		InputModalities: moonshotMultimodalInputs, OutputModalities: moonshotTextOutputs,
+		SupportedFeatures: moonshotReasoningFeatures, SupportedSamplingParameters: moonshotK3SamplingParams,
+		SupportedReasoningEfforts: []string{"low", "medium", "high", "xhigh", "max"}, DefaultReasoningEffort: "max",
+		Description: "Kimi K3.2 Flash: native CNY 2 input, 0.04 cache hit, 8 output, 2/4 cache write 5m/1h per million tokens. Always-on reasoning supports low/medium/high/xhigh/max, defaults max. Default output budget 131072; maximum 1048576 subject to remaining context. Text/image/video input. Use base64 or ms:// for visual input. Native 1h cache write accounting remains unqualified; upstream search is not recommended for production.",
+	},
 	"kimi-k3.1-pro": {
 		Ratio: 13.0 * ratio.MilliTokensRmb, CompletionRatio: 68.0 / 13.0,
 		CachedInputRatio:  1.3 * ratio.MilliTokensRmb,

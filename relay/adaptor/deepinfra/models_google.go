@@ -83,14 +83,14 @@ func googleModels() map[string]adaptor.ModelConfig {
 			Description:                 "google/gemini-3.5-flash on DeepInfra; Standard host token tariff and capability tags checked 2026-11-16. Unpublished output limits and reasoning controls remain unspecified.",
 		},
 		"google/gemini-3.7-flash": {
-			Ratio:                       nativeRate(0.75),
-			CompletionRatio:             (3.75 * 1.0) / 0.75,
+			Ratio:                       nativeRate(1.5),
+			CompletionRatio:             7.5 / 1.5,
 			ContextLength:               1000000,
 			InputModalities:             []string{"text", "image", "audio"},
 			OutputModalities:            []string{"text"},
 			SupportedFeatures:           []string{"tools", "json_mode", "reasoning", "structured_outputs"},
 			SupportedSamplingParameters: []string{"temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty", "repetition_penalty", "stop", "seed", "max_tokens", "logprobs", "top_logprobs", "response_format", "tools", "tool_choice", "n"},
-			Description:                 "google/gemini-3.7-flash on DeepInfra; Standard host token tariff and capability tags checked 2026-11-16. Unpublished output limits and reasoning controls remain unspecified.",
+			Description:                 "google/gemini-3.7-flash on DeepInfra; Standard host token tariff and capability tags checked 2026-11-16. Unpublished output limits and reasoning controls remain unspecified. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"google/gemma-3-12b-it": {
 			Ratio:                       nativeRate(0.05),

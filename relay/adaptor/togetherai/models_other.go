@@ -350,5 +350,16 @@ func otherModels() map[string]adaptor.ModelConfig {
 			Description:      "together/Tev1-4B-experimental on Together Standard serverless; published token prices and metadata checked 2026-11-16. Dedicated deployments and US-only endpoint surcharges are separate contracts. Unpublished output limits remain unspecified.",
 			OutputModalities: []string{"text"},
 		},
+		"stepfun-ai/Step-5": {
+			Ratio:             nativeRate(1),
+			CompletionRatio:   2.7 / 1,
+			CachedInputRatio:  nativeRate(0.1),
+			ContextLength:     1048576,
+			InputModalities:   []string{"text", "image"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools"},
+			Quantization:      "fp4",
+			Description:       "stepfun-ai/Step-5 on Together; exact published serverless ID, token tariff and known capabilities verified 2027-01-02. Separate US-only or dedicated contracts are not implied.",
+		},
 	}
 }

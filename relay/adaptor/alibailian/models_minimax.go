@@ -12,6 +12,15 @@ import (
 // https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions
 func minimaxModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://help.aliyun.com/zh/model-studio/minimax-m4
+		"MiniMax/MiniMax-M4": {
+			Ratio: nativeRate(5), CompletionRatio: 4, CachedInputRatio: nativeRate(.3),
+			ContextLength:   1_048_576,
+			InputModalities: []string{"text", "image", "video"}, OutputModalities: []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"max_tokens", "max_completion_tokens"},
+			Description:                 "MiniMax M4 Beijing supplier deployment on Model Studio OpenAI-compatible API, CNY 5 input, 0.3 cache read, 20 output per million tokens. Always-on reasoning; the gateway does not forward adjustable effort. Hosted output maximum is not published. Native DashScope transport is not documented.",
+		},
 		"MiniMax-M2.1": {
 			Ratio:           nativeRate(2.1),
 			CompletionRatio: 4,

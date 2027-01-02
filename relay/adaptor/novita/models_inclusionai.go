@@ -102,5 +102,16 @@ func inclusionaiModels() map[string]adaptor.ModelConfig {
 			HuggingFaceID:               "inclusionAI/Ring-1T",
 			Description:                 "Inclusion AI Ring 2.6 1T MoE reasoning chat model with 256K context.",
 		},
+		"inclusionai/ling-3.3-flash": {
+			Ratio:             nativeRate(0.35),
+			CompletionRatio:   1.4 / 0.35,
+			CachedInputRatio:  nativeRate(0.035),
+			ContextLength:     1000000,
+			MaxOutputTokens:   262144,
+			InputModalities:   []string{"text", "image", "video"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "structured_outputs", "reasoning"},
+			Description:       "inclusionai/ling-3.3-flash on Novita; current host token tariff and published format/limits checked 2027-01-02.",
+		},
 	}
 }

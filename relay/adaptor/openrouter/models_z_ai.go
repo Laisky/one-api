@@ -123,9 +123,9 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			Description:                 "z-ai/glm-4.7-flash on OpenRouter; public routing-default token tariff checked 2026-11-18 (listing fetched 14:16 UTC). Provider selection and separately metered tools can change charges.",
 		},
 		"z-ai/glm-5": {
-			Ratio:                       nativeRate(1),
-			CompletionRatio:             3.2,
-			CachedInputRatio:            nativeRate(0.2),
+			Ratio:                       nativeRate(0.6),
+			CompletionRatio:             1.92 / 0.6,
+			CachedInputRatio:            nativeRate(0.12),
 			ContextLength:               204800,
 			MaxOutputTokens:             131072,
 			InputModalities:             []string{"text"},
@@ -133,7 +133,7 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logprobs", "max_tokens", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "zai-org/GLM-5",
-			Description:                 "z-ai/glm-5 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "z-ai/glm-5 on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"z-ai/glm-5-turbo": {
 			Ratio:                       nativeRate(1.2),
@@ -148,9 +148,9 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			Description:                 "z-ai/glm-5-turbo on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"z-ai/glm-5.1": {
-			Ratio:                       nativeRate(1.4),
-			CompletionRatio:             4.4 / 1.4,
-			CachedInputRatio:            nativeRate(0.26),
+			Ratio:                       nativeRate(1.19),
+			CompletionRatio:             3.74 / 1.19,
+			CachedInputRatio:            nativeRate(0.6),
 			ContextLength:               204800,
 			MaxOutputTokens:             131072,
 			InputModalities:             []string{"text"},
@@ -158,12 +158,12 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning", "logprobs"},
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logprobs", "max_tokens", "presence_penalty", "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			HuggingFaceID:               "zai-org/GLM-5.1",
-			Description:                 "z-ai/glm-5.1 on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "z-ai/glm-5.1 on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"z-ai/glm-5.2": {
-			Ratio:                       nativeRate(0.62),
-			CompletionRatio:             2.42 / 0.62,
-			CachedInputRatio:            nativeRate(0.14),
+			Ratio:                       nativeRate(0.065),
+			CompletionRatio:             5.2 / 0.065,
+			CachedInputRatio:            nativeRate(0.055),
 			ContextLength:               1048576,
 			MaxOutputTokens:             943718,
 			InputModalities:             []string{"text"},
@@ -173,7 +173,7 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"xhigh", "high", "none"},
 			DefaultReasoningEffort:      "high",
 			HuggingFaceID:               "zai-org/GLM-5.2",
-			Description:                 "z-ai/glm-5.2 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges.",
+			Description:                 "z-ai/glm-5.2 on OpenRouter; public routing-default token tariff and published host limits checked 2026-11-22. Provider selection and separately metered tools can change charges. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"z-ai/glm-5.2:free": {
 			Ratio:                       0,
@@ -190,9 +190,9 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			Description:                 "z-ai/glm-5.2:free on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"z-ai/glm-5.3": {
-			Ratio:                       nativeRate(0.0697),
-			CompletionRatio:             1.4 / 0.0697,
-			CachedInputRatio:            nativeRate(0.0689),
+			Ratio:                       nativeRate(0.0774),
+			CompletionRatio:             1.554 / 0.0774,
+			CachedInputRatio:            nativeRate(0.0765),
 			ContextLength:               1048576,
 			MaxOutputTokens:             943718,
 			InputModalities:             []string{"text"},
@@ -202,12 +202,12 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "low"},
 			DefaultReasoningEffort:      "max",
 			HuggingFaceID:               "zai-org/GLM-5.3",
-			Description:                 "z-ai/glm-5.3 on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "z-ai/glm-5.3 on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"z-ai/glm-5.3-flash": {
-			Ratio:                       nativeRate(0.15),
-			CompletionRatio:             0.5 / 0.15,
-			CachedInputRatio:            nativeRate(0.03),
+			Ratio:                       nativeRate(0.075),
+			CompletionRatio:             0.25 / 0.075,
+			CachedInputRatio:            nativeRate(0.015),
 			ContextLength:               1048576,
 			MaxOutputTokens:             131072,
 			InputModalities:             []string{"text", "image", "video"},
@@ -217,7 +217,7 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			SupportedReasoningEfforts:   []string{"max", "high", "low"},
 			DefaultReasoningEffort:      "max",
 			HuggingFaceID:               "zai-org/GLM-5.3-Flash",
-			Description:                 "z-ai/glm-5.3-flash on OpenRouter [Provider tariff verified 2026-12-03.]",
+			Description:                 "z-ai/glm-5.3-flash on OpenRouter [Provider tariff verified 2027-01-02.]",
 		},
 		"z-ai/glm-5.3-flashx": {
 			Ratio:                       nativeRate(0.37),
@@ -274,15 +274,11 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			Description:                 "z-ai/glm-5v-turbo on openrouter; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
 		"~z-ai/glm-flash-latest": {
-			// The alias redirects to z-ai/glm-5.3-flash. On 2026-11-18 the alias entry
-			// still quoted the Relace fp4 endpoint ($0.0399 input, $0.0784 output),
-			// while the target's own entry moved to the $0.15/$0.50 tier that most of
-			// its providers, including Z.ai, charge. Both quotes describe the same
-			// routed model, so the alias bills like its target (the funded quote)
-			// rather than at the cheaper alias quote.
-			Ratio:                       nativeRate(0.15),
-			CompletionRatio:             0.5 / 0.15,
-			CachedInputRatio:            nativeRate(0.03),
+			// The alias and its listed GLM-5.3-Flash target both publish the same
+			// $0.075/$0.015/$0.25 token quote on 2027-01-02.
+			Ratio:                       nativeRate(0.075),
+			CompletionRatio:             0.25 / 0.075,
+			CachedInputRatio:            nativeRate(0.015),
 			ContextLength:               1048576,
 			MaxOutputTokens:             131072,
 			InputModalities:             []string{"text", "image", "video"},
@@ -291,7 +287,7 @@ func zAiModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "parallel_tool_calls", "presence_penalty", "reasoning", "reasoning_effort", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_k", "top_logprobs", "top_p"},
 			SupportedReasoningEfforts:   []string{"max", "high", "low"},
 			DefaultReasoningEffort:      "max",
-			Description:                 "OpenRouter rolling alias; use the higher cache, input and completion quote of the alias and its current target for admission. Verified 2026-12-03.",
+			Description:                 "OpenRouter rolling alias; use the higher cache, input and completion quote of the alias and its current target for admission. Verified 2026-12-03. [Flat host token quote rechecked 2027-01-02.]",
 		},
 		"~z-ai/glm-latest": {
 			Ratio:                       nativeRate(1.4),

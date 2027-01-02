@@ -9,6 +9,21 @@ import (
 // Source: https://help.aliyun.com/zh/model-studio/model-pricing
 func embeddingModels() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		// https://help.aliyun.com/zh/model-studio/qwen3-7-text-embedding
+		// https://help.aliyun.com/zh/model-studio/qwen3-7-text-embedding-flash
+		// https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api
+		"qwen3.7-text-embedding": {
+			Ratio: nativeRate(.5), CompletionRatio: 1, ContextLength: 128_000,
+			Embedding:       &adaptor.EmbeddingPricingConfig{TextTokenRatio: nativeRate(.5)},
+			InputModalities: []string{"text"}, OutputModalities: []string{},
+			Description: "Qwen3.7 text embedding, CNY 0.5 per million input tokens at Beijing list rate, up to 128000 tokens per input and 20 inputs. Dense embeddings only; asynchronous batch discounts are not applied by this entry.",
+		},
+		"qwen3.7-text-embedding-flash": {
+			Ratio: nativeRate(.125), CompletionRatio: 1, ContextLength: 128_000,
+			Embedding:       &adaptor.EmbeddingPricingConfig{TextTokenRatio: nativeRate(.125)},
+			InputModalities: []string{"text"}, OutputModalities: []string{},
+			Description: "Qwen3.7 text embedding Flash, CNY 0.125 per million input tokens at Beijing list rate, up to 128000 tokens per input and 20 inputs. Dense embeddings only; asynchronous batch discounts are not applied by this entry.",
+		},
 		"text-embedding-async-v1": {
 			Ratio:           nativeRate(0.7),
 			CompletionRatio: 1,

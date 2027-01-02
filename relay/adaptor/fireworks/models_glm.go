@@ -94,4 +94,14 @@ var glmModels = map[string]adaptor.ModelConfig{
 		HuggingFaceID:               "zai-org/GLM-5.3-Flash",
 		Description:                 "Z.ai GLM-5.3-Flash is a 320B native multimodal model with 18B active parameters, 1M-token context, function calling, and lower-cost long-context inference.",
 	},
+	"accounts/fireworks/models/glm-5p4": {
+		Ratio:             1.4 * ratio.MilliTokensUsd,
+		CompletionRatio:   4.4 / 1.4,
+		CachedInputRatio:  0.26 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		Description:       "accounts/fireworks/models/glm-5p4 on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
 }

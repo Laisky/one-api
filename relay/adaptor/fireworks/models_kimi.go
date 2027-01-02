@@ -81,4 +81,14 @@ var kimiModels = map[string]adaptor.ModelConfig{
 		Description:                 "Fireworks-hosted Kimi K3.1 Pro with native text/image input and 1M context." + " Maximum output and hosted precision are unspecified. Priority, Fast, Ultra-fast and deployment-specific charges are separate operator configuration.",
 		SupportedFeatures:           []string{"tools", "reasoning"},
 	},
+	"accounts/fireworks/models/kimi-k3p2-flash": {
+		Ratio:             0.3 * ratio.MilliTokensUsd,
+		CompletionRatio:   1.2 / 0.3,
+		CachedInputRatio:  0.006 * ratio.MilliTokensUsd,
+		ContextLength:     1000000,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"tools", "reasoning"},
+		Description:       "accounts/fireworks/models/kimi-k3p2-flash on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
 }

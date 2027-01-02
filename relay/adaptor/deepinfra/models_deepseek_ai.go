@@ -184,5 +184,17 @@ func deepseekAiModels() map[string]adaptor.ModelConfig {
 			OutputModalities: []string{"image"},
 			Description:      "Janus Pro 7B image generation model. Removed by DeepInfra: https://api.deepinfra.com/models/deepseek-ai/Janus-Pro-7B returns 404 model not found and the model is absent from /models/list (checked 2026-11-18), so requests fail upstream; kept only for channels that still name it.",
 		},
+		"deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+			Ratio:             nativeRate(0.098),
+			CompletionRatio:   0.294 / 0.098,
+			CachedInputRatio:  nativeRate(0.00294),
+			ContextLength:     1048576,
+			MaxOutputTokens:   393216,
+			InputModalities:   []string{"text", "image"},
+			OutputModalities:  []string{"text"},
+			SupportedFeatures: []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			Quantization:      "fp8",
+			Description:       "deepseek-ai/DeepSeek-V4.1-Flash-1214 on DeepInfra; public Standard token tariff and capability tags checked 2027-01-02. The model-detail API also publishes the output ceiling; reasoning-control vocabulary remains unspecified.",
+		},
 	}
 }

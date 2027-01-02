@@ -325,6 +325,10 @@ var ModelRatios = withPriorityTier(withReplacementPrices(adaptor.JoinModelCatalo
 		Description:                 "Mistral Large 3 (2025-12) 675B sparse-MoE multimodal model with 256k context.",
 		CachedInputRatio:            .05 * ratio.MilliTokensUsd,
 	},
+	"mistral-5-nano":       hostedChat(.105, .0125, .30, 256_000, "mistralai/NemoChonk-Nano-95B-A7B-Preview", "Mistral 5 Nano (Public Preview); December 17, 2026 release."),
+	"mistral-5-0-nano":     hostedChat(.105, .0125, .30, 256_000, "mistralai/NemoChonk-Nano-95B-A7B-Preview", "Mistral 5 Nano (Public Preview); versioned alias."),
+	"mistral-5-flash":      hostedChat(.21, .025, .60, 256_000, "mistralai/NemoChonk-Flash-422B-A24B-Preview", "Mistral 5 Flash (Public Preview); December 17, 2026 release."),
+	"mistral-5-0-flash":    hostedChat(.21, .025, .60, 256_000, "mistralai/NemoChonk-Flash-422B-A24B-Preview", "Mistral 5 Flash (Public Preview); versioned alias."),
 	"mistral-large-4":      large4ModelConfig(),
 	"mistral-large-4-0":    large4ModelConfig(),
 	"mistral-large-latest": large4LatestModelConfig(),
@@ -533,6 +537,7 @@ var ModelRatios = withPriorityTier(withReplacementPrices(adaptor.JoinModelCatalo
 		},
 		Description: "Deprecated; retired on 2026-10-31. Use zai-glm-5-3 at the same tariff." + " Mistral-hosted GLM model with 1M context and 128K maximum output. Uses Mistral's model ID and USD tariff: $1.40 input, $0.14 cached input, and $4.40 output per million tokens; not Z.AI's cached-input price. Reasoning controls are advertised only when documented for this hosted model.",
 	},
+	"zai-glm-5-4": hostedChat(1.40, .18, 4.40, 128_000, "", "Mistral-hosted GLM 5.4 (GA); December 2, 2026 release."),
 	"zai-glm-5-3": {
 		Ratio:                       1.4 * ratio.MilliTokensUsd,
 		CachedInputRatio:            0.14 * ratio.MilliTokensUsd,

@@ -38,6 +38,8 @@ func TestAliMultimodalEmbeddingRouting(t *testing.T) {
 		"multimodal-embedding-v1":                  "multimodal-embedding/multimodal-embedding",
 		"qwen3-vl-embedding":                       "multimodal-embedding/multimodal-embedding",
 		"qwen2.5-vl-embedding":                     "multimodal-embedding/multimodal-embedding",
+		"qwen3.7-text-embedding":                   "text-embedding/text-embedding",
+		"qwen3.7-text-embedding-flash":             "text-embedding/text-embedding",
 		"text-embedding-v4":                        "text-embedding/text-embedding",
 		"text-embedding-async-v2":                  "text-embedding/text-embedding",
 	} {

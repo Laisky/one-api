@@ -107,8 +107,8 @@ func TestOpenRouterGLMFlashOutputQuote(t *testing.T) {
 	for _, id := range []string{"z-ai/glm-5.3-flash", "~z-ai/glm-flash-latest"} {
 		cfg, exists := openrouter.ModelRatios[id]
 		require.True(t, exists, id)
-		require.InDelta(t, 0.15, cfg.Ratio/ratio.MilliTokensUsd, 1e-12, id)
-		require.InDelta(t, 0.03, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-12, id)
-		require.Equal(t, 0.5/0.15, cfg.CompletionRatio, id)
+		require.InDelta(t, 0.075, cfg.Ratio/ratio.MilliTokensUsd, 1e-12, id)
+		require.InDelta(t, 0.015, cfg.CachedInputRatio/ratio.MilliTokensUsd, 1e-12, id)
+		require.Equal(t, 0.25/0.075, cfg.CompletionRatio, id)
 	}
 }

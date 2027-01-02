@@ -40,6 +40,24 @@ func TestBillingBudgetSearchCountsAllWork(t *testing.T) {
 	require.Greater(t, larger.Input, all.Input)
 }
 
+// TestOmni51Admission reserves the model-specific input liability and keeps
+// the gateway's bounded text/image admission contract for the new native IDs.
+func TestOmni51Admission(t *testing.T) {
+	t.Parallel()
+	for name, context := range map[string]int{"jina-embeddings-v5.1-omni-small": 32768, "jina-embeddings-v5.1-omni-nano": 8192} {
+		r := &model.GeneralOpenAIRequest{Model: name, Input: []any{"hello", map[string]any{"image": "https://example.com/image.png"}}}
+		q, err := QuoteRequest(r, relaymode.Embeddings)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, q.Input, 2*context)
+		require.Zero(t, q.Output)
+		for _, modality := range []string{"audio", "video", "pdf"} {
+			r.Input = map[string]any{modality: "https://example.com/media"}
+			_, err := QuoteRequest(r, relaymode.Embeddings)
+			require.Error(t, err)
+		}
+	}
+}
+
 // TestBillingBudgetRejectsUnknownLiability checks unsupported modalities, batch
 // bounds, unverified models and wrong endpoint/model combinations before dispatch.
 func TestBillingBudgetRejectsUnknownLiability(t *testing.T) {

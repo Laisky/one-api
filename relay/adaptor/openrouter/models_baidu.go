@@ -116,5 +116,18 @@ func baiduModels() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"temperature", "top_p", "frequency_penalty", "presence_penalty", "repetition_penalty", "stop", "seed", "max_tokens"},
 			Description:                 "Qianfan-OCR-Fast is a domain-specific multimodal large model purpose-built for OCR. By leveraging specialized OCR training data while preserving versatile multimodal intelligence, it provides a powerful performance upgrade over Qianfan-OCR. [Deprecated: no longer listed on OpenRouter's live model catalog as of 2026-07-13]",
 		},
+		"baidu/ernie-5.5-flash-preview": {
+			Ratio:                       nativeRate(0.28),
+			CompletionRatio:             1.13 / 0.28,
+			CachedInputRatio:            nativeRate(0.028),
+			ContextLength:               1024000,
+			MaxOutputTokens:             921600,
+			InputModalities:             []string{"text"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"},
+			HuggingFaceID:               "baidu/ERNIE-5.5-Flash-Preview",
+			Description:                 "baidu/ernie-5.5-flash-preview on OpenRouter; published routing-default tariff and capabilities checked 2027-01-02. Provider routing and separately metered tools can change charges.",
+		},
 	}
 }
