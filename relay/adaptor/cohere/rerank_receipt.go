@@ -57,18 +57,28 @@ func parseCohereCount(raw []byte) (int, bool) {
 const (
 	cohereSearchUnitsMissing = "cohere_search_units_missing"
 	cohereSearchUnitsInvalid = "cohere_search_units_invalid"
+	cohereInputTokensMissing = "cohere_rerank_input_tokens_missing"
+	cohereInputTokensInvalid = "cohere_rerank_input_tokens_invalid"
 )
 
 // UnmarshalJSON parses an integral search-unit receipt without allowing malformed
 // billing metadata to discard an otherwise useful successful provider response.
 // Missing and invalid counts remain distinct, and reused receivers are reset.
 func (units *RerankBilledUnits) UnmarshalJSON(data []byte) error {
-	*units = RerankBilledUnits{receiptReason: cohereSearchUnitsMissing}
+	*units = RerankBilledUnits{receiptReason: cohereSearchUnitsMissing, inputTokenReason: cohereInputTokensMissing}
 	var wire struct {
 		SearchUnits json.RawMessage `json:"search_units"`
+		InputTokens json.RawMessage `json:"input_tokens"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return errors.Wrap(err, "decode Cohere billed-unit object")
+	}
+	if len(wire.InputTokens) != 0 && !bytes.Equal(bytes.TrimSpace(wire.InputTokens), []byte("null")) {
+		if count, valid := parseCohereCount(wire.InputTokens); valid && count > 0 {
+			units.InputTokens, units.inputTokenReason = count, ""
+		} else {
+			units.inputTokenReason = cohereInputTokensInvalid
+		}
 	}
 	if len(wire.SearchUnits) == 0 || bytes.Equal(bytes.TrimSpace(wire.SearchUnits), []byte("null")) {
 		return nil

@@ -24,7 +24,7 @@ func configureToolChoice(converted *gemini.ChatRequest, source *model.GeneralOpe
 	if choice == nil {
 		choice = source.FunctionCall
 	}
-	if choice == nil || geminiOpenaiCompatible.IsGeminiNanoBanana21Model(modelName) {
+	if choice == nil || geminiOpenaiCompatible.IsNativeNanoBananaModel(modelName) {
 		return nil
 	}
 	config, err := functionCallingConfig(choice, source.ToolChoice == nil)

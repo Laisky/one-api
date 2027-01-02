@@ -7,6 +7,28 @@ import "github.com/Laisky/one-api/relay/adaptor"
 // Source: https://openrouter.ai/api/v1/models
 func openaiGpt5Models() map[string]adaptor.ModelConfig {
 	return map[string]adaptor.ModelConfig{
+		"openai/gpt-5.6-cyber": {
+			Ratio:             nativeRate(12.5),
+			CompletionRatio:   75 / 12.5,
+			CachedInputRatio:  nativeRate(1.25),
+			CacheWrite5mRatio: nativeRate(15.625),
+			Tiers: []adaptor.ModelRatioTier{
+				{
+					Ratio:               nativeRate(25),
+					CompletionRatio:     112.5 / 25.0,
+					CachedInputRatio:    nativeRate(2.5),
+					CacheWrite5mRatio:   nativeRate(31.25),
+					InputTokenThreshold: 272001,
+				},
+			},
+			ContextLength:               400000,
+			MaxOutputTokens:             128000,
+			InputModalities:             []string{"text", "image"},
+			OutputModalities:            []string{"text"},
+			SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+			SupportedSamplingParameters: []string{"include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "structured_outputs", "tool_choice", "tools", "verbosity"},
+			Description:                 "openai/gpt-5.6-cyber on OpenRouter; public model catalog rates and top-provider metadata verified 2027-01-02. Provider selection and separately metered tools may affect actual cost. Upstream OpenAI-approved bring-your-own provider key is required. This catalogue does not configure provider keys or grant access.",
+		},
 		"openai/gpt-5": {
 			Ratio:                       nativeRate(1.25),
 			CompletionRatio:             8,
@@ -426,16 +448,16 @@ func openaiGpt5Models() map[string]adaptor.ModelConfig {
 			Description:                 "openai/gpt-5.6-luna-pro on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
 		},
 		"openai/gpt-5.6-sol": {
-			Ratio:             nativeRate(4),
-			CompletionRatio:   5,
-			CachedInputRatio:  nativeRate(0.4),
-			CacheWrite5mRatio: nativeRate(5),
+			Ratio:             nativeRate(5),
+			CompletionRatio:   30 / 5,
+			CachedInputRatio:  nativeRate(0.5),
+			CacheWrite5mRatio: nativeRate(6.25),
 			Tiers: []adaptor.ModelRatioTier{
 				{
-					Ratio:               nativeRate(8),
-					CompletionRatio:     3.75,
-					CachedInputRatio:    nativeRate(0.8),
-					CacheWrite5mRatio:   nativeRate(10),
+					Ratio:               nativeRate(10),
+					CompletionRatio:     45.0 / 10,
+					CachedInputRatio:    nativeRate(1),
+					CacheWrite5mRatio:   nativeRate(12.5),
 					InputTokenThreshold: 272001,
 				},
 			},
@@ -447,19 +469,19 @@ func openaiGpt5Models() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"include_reasoning", "max_completion_tokens", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "structured_outputs", "tool_choice", "tools", "verbosity"},
 			SupportedReasoningEfforts:   []string{"max", "xhigh", "high", "medium", "low", "none"},
 			DefaultReasoningEffort:      "medium",
-			Description:                 "openai/gpt-5.6-sol on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "openai/gpt-5.6-sol on OpenRouter; standard global provider tariff and long-context override verified against current endpoint catalog and model card. Flex, fast, and regional pricing differ.",
 		},
 		"openai/gpt-5.6-sol-pro": {
-			Ratio:             nativeRate(4),
-			CompletionRatio:   5,
-			CachedInputRatio:  nativeRate(0.4),
-			CacheWrite5mRatio: nativeRate(5),
+			Ratio:             nativeRate(5),
+			CompletionRatio:   30 / 5,
+			CachedInputRatio:  nativeRate(0.5),
+			CacheWrite5mRatio: nativeRate(6.25),
 			Tiers: []adaptor.ModelRatioTier{
 				{
-					Ratio:               nativeRate(8),
-					CompletionRatio:     3.75,
-					CachedInputRatio:    nativeRate(0.8),
-					CacheWrite5mRatio:   nativeRate(10),
+					Ratio:               nativeRate(10),
+					CompletionRatio:     45.0 / 10,
+					CachedInputRatio:    nativeRate(1),
+					CacheWrite5mRatio:   nativeRate(12.5),
 					InputTokenThreshold: 272001,
 				},
 			},
@@ -471,7 +493,7 @@ func openaiGpt5Models() map[string]adaptor.ModelConfig {
 			SupportedSamplingParameters: []string{"include_reasoning", "max_completion_tokens", "max_tokens", "reasoning", "reasoning_effort", "response_format", "seed", "structured_outputs", "tool_choice", "tools", "verbosity"},
 			SupportedReasoningEfforts:   []string{"max", "xhigh", "high", "medium", "low", "none"},
 			DefaultReasoningEffort:      "medium",
-			Description:                 "openai/gpt-5.6-sol-pro on OpenRouter; public routing-default token tariff and metadata checked 2026-11-16. Provider selection and separately metered tools can change charges.",
+			Description:                 "openai/gpt-5.6-sol-pro on OpenRouter; standard global provider tariff and long-context override verified against current endpoint catalog and model card. Flex, fast, and regional pricing differ.",
 		},
 		"openai/gpt-5.6-terra": {
 			Ratio:             nativeRate(2),

@@ -83,7 +83,11 @@ func relayEffortWire(t *testing.T, channel int, surface effortSurface, modelID, 
 		bodies = append(bodies, raw)
 		paths = append(paths, r.URL.Path)
 		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
+		contentType := "application/json"
+		if strings.HasPrefix(reply, "event:") || strings.HasPrefix(reply, "data:") {
+			contentType = "text/event-stream"
+		}
+		w.Header().Set("Content-Type", contentType)
 		_, _ = io.WriteString(w, reply)
 	}))
 	t.Cleanup(upstream.Close)
@@ -276,6 +280,11 @@ func TestXAIReasoningEffortWire(t *testing.T) {
 		{name: "responses case variant", surface: effortResponses, model: "grok-3-mini", effort: " HIGH ", want: "high"},
 		{name: "responses unlisted", surface: effortResponses, model: "grok-4.20-multi-agent-0309", effort: "none", want: ""},
 		{name: "responses invalid", surface: effortResponses, model: "grok-3-mini", effort: "extreme", want: ""},
+		{name: "beta max", surface: effortResponses, model: "grok-5-beta", effort: " MAX ", want: "max"},
+		{name: "beta low", surface: effortResponses, model: "grok-5-beta", effort: "low", want: "low"},
+		{name: "beta medium", surface: effortResponses, model: "grok-5-beta", effort: "medium", want: "medium"},
+		{name: "beta high", surface: effortResponses, model: "grok-5-beta", effort: "high", want: "high"},
+		{name: "beta unlisted xhigh", surface: effortResponses, model: "grok-5-beta", effort: "xhigh", want: ""},
 		{name: "responses unknown model keeps explicit effort", surface: effortResponses, model: "grok-future", effort: " HIGH ", want: " HIGH "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

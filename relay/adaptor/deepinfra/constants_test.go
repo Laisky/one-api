@@ -26,9 +26,13 @@ func TestModelCatalogCoversSupportedModalities(t *testing.T) {
 	require.Contains(t, ModelRatios, "black-forest-labs/FLUX-2-klein-4b")
 	require.Contains(t, ModelRatios, "ByteDance/Seedream-4.5")
 
+	// The current DeepInfra schema accepts plain text for the VL reranker;
+	// advertise only text until structured image admission has a qualified contract.
+	require.Equal(t, []string{"text"}, ModelRatios["nvidia/llama-nemotron-rerank-vl-1b-v2"].InputModalities)
+	require.Contains(t, ModelRatios, "nvidia/Nemotron-3.5-Rerank-8B-BF16")
 	// These live catalog entries require relay or billing contracts that one-api
 	// cannot represent exactly yet, so they must not be advertised as supported.
-	require.NotContains(t, ModelRatios, "nvidia/llama-nemotron-rerank-vl-1b-v2")
+
 	require.NotContains(t, ModelRatios, "Qwen/Qwen-Image-Edit")
 	require.NotContains(t, ModelRatios, "google/nano-banana-pro")
 }
@@ -88,7 +92,7 @@ func TestGetModelListIsSorted(t *testing.T) {
 	t.Parallel()
 
 	models := (&Adaptor{}).GetModelList()
-	require.Len(t, models, 215)
+	require.Len(t, models, 220)
 	require.Contains(t, models, "RadixArk/DaisyRose-27B")
 	require.Contains(t, models, "tencent/Hy4")
 	require.True(t, sort.StringsAreSorted(models))

@@ -47,6 +47,7 @@ func modelCatalog() map[string]adaptor.ModelConfig {
 		sakanaModels(),
 		sao10kModels(),
 		stepfunModels(),
+		teeModels(),
 		tencentModels(),
 		thedrummerModels(),
 		thinkingmachinesModels(),

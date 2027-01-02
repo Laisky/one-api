@@ -37,6 +37,7 @@ func registeredProviders() map[string]*provider {
 	}
 	for family, parameters := range map[*converse.Family][]string{
 		converse.Cohere:   {"tools", "tool_choice", "stop"},
+		converse.Ergo:     {"tools", "tool_choice", "reasoning_effort"},
 		converse.DeepSeek: {"reasoning_effort", "stop"},
 		converse.Llama3:   {"stop"},
 		// Mistral tool calls need InvokeModel, which reports no token usage.

@@ -417,6 +417,13 @@ func otherModels() map[string]adaptor.ModelConfig {
 			Description:                 "thinkingmachines/Inkling-Small on DeepInfra; Standard host token tariff and capability tags checked 2026-11-16. Published output limit checked 2026-11-18; reasoning controls remain unspecified.",
 			Quantization:                "fp4",
 		},
+		"salesforce-sovereign-intelligence/SOV-Transcribe-1": {
+			Ratio: 0, CompletionRatio: 1,
+			Audio:           &adaptor.AudioPricingConfig{InputUnit: "seconds", InputPriceQuantity: 1, InputPriceUsd: 0.00003333, UsdPerSecond: 0.00003333},
+			InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+			SupportedSamplingParameters: []string{"language", "prompt", "response_format", "temperature"},
+			Description:                 "SOV-Transcribe-1 offline transcription only, up to 30 minutes, no word timestamps or srt/vtt. Published API price 0.003333 cents per input second (approximately $0.002/min). Source https://deepinfra.com/salesforce-sovereign-intelligence/SOV-Transcribe-1.",
+		},
 		"salesforce-sovereign-intelligence/SOV-Omni-1-Mini": {
 			Ratio:             nativeRate(0.2),
 			CompletionRatio:   0.4 / 0.2,

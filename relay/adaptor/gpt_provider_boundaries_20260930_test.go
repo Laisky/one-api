@@ -124,7 +124,8 @@ func TestGPTOSSProviderPrices20260930(t *testing.T) {
 		id            string
 		input, output float64
 	}{
-		{"groq", groq.ModelRatios, "openai/gpt-oss-120b", 0.15, 0.60},
+		// https://console.groq.com/docs/model/openai/gpt-oss-120b (standard USD/M).
+		{"groq", groq.ModelRatios, "openai/gpt-oss-120b", 0.33, 0.71},
 		{"cerebras", cerebras.ModelRatios, "gpt-oss-120b", 0.35, 0.75},
 		{"fireworks", fireworks.ModelRatios, "accounts/fireworks/models/gpt-oss-120b", 0.15, 0.60},
 		{"deepinfra", deepinfra.ModelRatios, "openai/gpt-oss-120b", 0.037, 0.17},

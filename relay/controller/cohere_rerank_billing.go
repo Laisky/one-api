@@ -8,10 +8,10 @@ import (
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
-// cohereSearchUnitsQuota prices a positive provider search-unit count using the
+// cohereUnitsQuota prices a positive provider unit count using the
 // selected decimal tariff and group rate. It rejects unrepresentable results
 // instead of converting a floating-point overflow into a free or negative charge.
-func cohereSearchUnitsQuota(units int64, unitRate, groupRate float64) (int64, bool) {
+func cohereUnitsQuota(units int64, unitRate, groupRate float64) (int64, bool) {
 	if units <= 0 || math.IsNaN(unitRate) || math.IsInf(unitRate, 0) || unitRate < 0 ||
 		math.IsNaN(groupRate) || math.IsInf(groupRate, 0) || groupRate < 0 {
 		return 0, false
@@ -35,6 +35,29 @@ func cohereSearchUnitsQuota(units int64, unitRate, groupRate float64) (int64, bo
 		return 0, false
 	}
 	return whole.Int64(), true
+}
+
+// cohereSearchUnitsQuota prices Cohere's legacy billed search units.
+func cohereSearchUnitsQuota(units int64, unitRate, groupRate float64) (int64, bool) {
+	return cohereUnitsQuota(units, unitRate, groupRate)
+}
+
+// reconcileCohereRerankTokens uses the billed-token receipt, not a search
+// unit or optional unbilled token count. Missing/invalid receipts retain the
+// admission quote, and unrepresentable actual costs are explicitly flagged.
+func reconcileCohereRerankTokens(usage *relaymodel.Usage, quoted int64, rate, group float64) int64 {
+	if rate == 0 || group == 0 {
+		return 0
+	}
+	if usage == nil || usage.BillingEstimateReason != "" {
+		return max(quoted, 0)
+	}
+	quota, ok := cohereUnitsQuota(int64(usage.PromptTokens), rate, group)
+	if !ok {
+		usage.BillingEstimateReason = "cohere_rerank_input_token_cost_invalid"
+		return max(quoted, 0)
+	}
+	return quota
 }
 
 // reconcileCohereSearchUnits chooses the measured search charge or retains the

@@ -230,22 +230,31 @@ func TestGetModelsDisplayMetadataEntryInheritsProviderTiers(t *testing.T) {
 // TestGetModelsDisplayMetadataEntryInheritsProviderWindows verifies a channel
 // entry that omits ratio and windows displays the provider's time window that
 // billing now applies: Ali's deepseek-v4.1-flash-1017 Beijing peak (CNY 2/8
-// from 08:00 to 22:00 Asia/Shanghai, 1/4 otherwise), without the window's
+// on weekdays 09–12 and 14–18 Asia/Shanghai, holidays off-peak, 1/4 otherwise), without the window's
 // cache discount the entry never granted.
 func TestGetModelsDisplayMetadataEntryInheritsProviderWindows(t *testing.T) {
 	setupModelsDisplayTestEnv(t)
 	const name = "deepseek-v4.1-flash-1017"
 	ch := createDisplayChannel(t, "provider-windows-inherited", channeltype.Ali, name, "public", map[string]model.ModelConfigLocal{name: {MaxTokens: 4096}})
 	provider := displayProvider(t, ch)
-	require.Len(t, provider.GetDefaultModelPricing()[name].TimeWindows, 1)
-	peak := time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC)     // 12:00 Asia/Shanghai
+	providerWindows := provider.GetDefaultModelPricing()[name].TimeWindows
+	require.Greater(t, len(providerWindows), 1, "provider declares weekday and holiday windows")
+	peak := time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)     // 11:00 Asia/Shanghai
 	offPeak := time.Date(2026, 11, 24, 16, 0, 0, 0, time.UTC) // 00:00 Asia/Shanghai
 
 	pinModelsDisplayClock(t, offPeak)
 	info := fetchModelsDisplay(t, 0, "").Data[channeltype.IdToName(ch.Type)+":"+ch.Name].Models[name]
-	require.Len(t, info.TimeWindows, 1, "the entry inherits the provider's peak window")
-	window := info.TimeWindows[0]
-	require.Equal(t, "beijing-peak", window.Name)
+	require.Len(t, info.TimeWindows, len(providerWindows), "the entry inherits every provider window")
+	var window TimeWindowDisplay
+	for i, displayed := range info.TimeWindows {
+		require.Equal(t, providerWindows[i].Name, displayed.Name)
+		if displayed.Name == "china-weekday-peak" {
+			window = displayed
+		}
+	}
+	require.Equal(t, "china-weekday-peak", window.Name)
+	require.Equal(t, []ClockRangeDisplay{{Start: "09:00", End: "12:00"}, {Start: "14:00", End: "18:00"}}, window.Ranges)
+	require.Equal(t, []int{1, 2, 3, 4, 5}, window.DaysOfWeek)
 	require.Zero(t, window.Overlay.CachedInputPrice, "no ungranted window cache discount")
 	r := ratio.MilliTokensRmb
 	require.InDelta(t, convertDisplayRatio(2*r), window.Overlay.InputPrice, 1e-9)
@@ -266,13 +275,27 @@ func TestGetModelsDisplayMetadataEntryInheritsProviderWindows(t *testing.T) {
 	// During the peak the top-level prices are the peak tariff billing charges.
 	pinModelsDisplayClock(t, peak)
 	atPeak := fetchModelsDisplay(t, 0, "").Data[channeltype.IdToName(ch.Type)+":"+ch.Name].Models[name]
-	require.Equal(t, "beijing-peak", atPeak.ActiveTimeWindow)
+	require.Equal(t, "china-weekday-peak", atPeak.ActiveTimeWindow)
 	require.Equal(t, billedTierQuotaAt(t, ch, name, provider, u, peak),
 		displayedTierQuota(atPeak.InputPrice, atPeak.OutputPrice, atPeak.CachedInputPrice, u), "the top-level row quotes peak billing")
 	require.NotNil(t, atPeak.InactiveBasePricing)
 	base := atPeak.InactiveBasePricing
 	require.Equal(t, billedTierQuotaAt(t, ch, name, provider, u, offPeak),
 		displayedTierQuota(base.InputPrice, base.OutputPrice, base.CachedInputPrice, u), "the inactive base still quotes off-peak billing")
+
+	// Noon begins off-peak; a weekday public holiday takes priority over peak.
+	for _, tc := range []struct {
+		at     time.Time
+		active string
+	}{
+		{time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC), ""},
+		{time.Date(2027, 1, 1, 3, 0, 0, 0, time.UTC), "china-holiday-2027-01-01"},
+	} {
+		pinModelsDisplayClock(t, tc.at)
+		row := fetchModelsDisplay(t, 0, "").Data[channeltype.IdToName(ch.Type)+":"+ch.Name].Models[name]
+		require.Equal(t, tc.active, row.ActiveTimeWindow)
+		require.Equal(t, billedTierQuotaAt(t, ch, name, provider, u, tc.at), displayedTierQuota(row.InputPrice, row.OutputPrice, row.CachedInputPrice, u))
+	}
 }
 
 // TestGetModelsDisplayLocalRatioTiersQuoteBilling verifies a channel entry

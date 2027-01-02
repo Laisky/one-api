@@ -65,6 +65,9 @@ func convertRequest(ctx context.Context, request model.GeneralOpenAIRequest) (*C
 		return nil, errors.Wrap(err, "validation failed: reasoning effort")
 	}
 	generation := &out.GenerationConfig
+	if geminiOpenaiCompatible.IsGeminiNanoBanana3Model(request.Model) {
+		generation.ImageConfig = &NativeImageConfig{ImageSize: "1K", AspectRatio: "1:1"}
+	}
 	configureResponseFormat(generation, request.ResponseFormat)
 	if geminiOpenaiCompatible.IsGeminiImageGenerationModel(request.Model) {
 		generation.Temperature, generation.TopP = nil, nil // image models refuse them
@@ -210,7 +213,7 @@ func convertMessageParts(ctx context.Context, modelName string, message model.Me
 				continue
 			}
 			mimeType, data, err := image.GetImageFromUrlWithContext(ctx, content.ImageURL.Url)
-			if geminiOpenaiCompatible.IsGeminiNanoBanana21Model(modelName) {
+			if geminiOpenaiCompatible.IsNativeNanoBananaModel(modelName) {
 				if err != nil {
 					return nil, errors.New("validation failed: invalid or inaccessible input image")
 				}

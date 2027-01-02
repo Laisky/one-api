@@ -83,5 +83,6 @@ func TestCurrentServerlessCatalogCapabilities(t *testing.T) {
 	require.Equal(t, fwTextOnlyModalities, ModelRatios["accounts/fireworks/models/glm-5p3"].InputModalities)
 	require.Equal(t, fwTextOnlyModalities, ModelRatios["accounts/fireworks/models/minimax-m3"].InputModalities)
 	require.Contains(t, ModelRatios["accounts/fireworks/models/gpt-oss-120b"].SupportedFeatures, "tools")
-	require.NotContains(t, ModelRatios, "accounts/fireworks/models/qwen3p8-max")
+	// The exact qwen3p8-max ID is now explicitly serverless on the official card.
+	require.Contains(t, ModelRatios, "accounts/fireworks/models/qwen3p8-max")
 }

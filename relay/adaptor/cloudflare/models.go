@@ -41,6 +41,32 @@ var (
 // https://developers.cloudflare.com/workers-ai/models/embeddinggemma-2/
 // https://developers.cloudflare.com/changelog/product/workers-ai/
 var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
+	"@cf/daily-co/phonellm-mini-alpha-2": {
+		Ratio: 0.06 * ratio.MilliTokensUsd, CompletionRatio: 4,
+		ContextLength: 262140, InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		Description:       "PhoneLLM Mini Alpha 2, text generation for voice-agent applications with thinking disabled; documented Cloudflare token tariff and chat/function/stream support. https://developers.cloudflare.com/workers-ai/models/phonellm-mini-alpha-2/",
+	},
+	"@cf/mistral/mistral-7b-instruct-v0.2-lora": {
+		Ratio: 0, CompletionRatio: 1, ContextLength: 15000,
+		InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+		SupportedSamplingParameters: []string{"max_tokens", "temperature", "top_p", "top_k", "seed", "repetition_penalty", "frequency_penalty", "presence_penalty", "stream"},
+		Description:                 "Mistral v0.2 LoRA-capable Cloudflare chat model. Public model card does not state a tariff; explicit operator contract rates are required. LoRA training/adapter management is outside this catalogue. https://developers.cloudflare.com/workers-ai/models/mistral-7b-instruct-v0.2-lora/",
+	},
+	// Access may be restricted and public model cards do not disclose pricing.
+	// The operator tariff policy keeps these IDs selectable without free defaults.
+	"@cf/swiss-ai/apertus-v1.5-8b": {
+		Ratio: 0, CompletionRatio: 1, ContextLength: 262144,
+		InputModalities: []string{"text", "image"}, OutputModalities: []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		Description:       "Cloudflare-hosted Apertus 1.5 8B; text/image input, tools, streaming. Restricted upstream access and unpublished tariff; explicit positive operator contract rates are required. https://developers.cloudflare.com/workers-ai/models/apertus-v1.5-8b/",
+	},
+	"@cf/utter-project/eurollm-9b-it": {
+		Ratio: 0, CompletionRatio: 1, ContextLength: 32000,
+		InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		Description:       "Cloudflare-hosted EuroLLM 9B; text input, tools, streaming. Restricted upstream access and unpublished tariff; explicit positive operator contract rates are required. https://developers.cloudflare.com/workers-ai/models/eurollm-9b-it/",
+	},
 
 	// ai4bharat models.
 	"@cf/ai4bharat/indictrans2-en-indic-1B": {

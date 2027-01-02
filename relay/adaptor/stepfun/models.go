@@ -60,6 +60,20 @@ var stepfunSamplingParams = []string{
 // step-1o-turbo-vision); other models are left without a CachedInputRatio per
 // https://platform.stepfun.com/docs/zh/guides/developer/prompt-cache.
 var ModelRatios = map[string]adaptor.ModelConfig{
+	// https://platform.stepfun.com/docs/zh/guides/models/deepseek-v4-1-flash
+	// https://platform.stepfun.com/docs/zh/guides/pricing/details
+	"deepseek-v4.1-flash": {
+		Ratio: ratio.MilliTokensRmb, CompletionRatio: 4, CachedInputRatio: .02 * ratio.MilliTokensRmb,
+		ContextLength: 1_048_576, MaxOutputTokens: 393_216,
+		InputModalities: []string{"text", "image"}, OutputModalities: stepfunTextOutputs,
+		SupportedFeatures:           []string{"tools", "json_mode", "structured_outputs", "reasoning"},
+		SupportedSamplingParameters: []string{"max_tokens"},
+		TimeWindows: adaptor.ChinaWeekdayPeakWindows(
+			adaptor.ModelConfig{Ratio: ratio.MilliTokensRmb, CompletionRatio: 4, CachedInputRatio: .02 * ratio.MilliTokensRmb},
+			adaptor.ModelConfig{Ratio: 2 * ratio.MilliTokensRmb, CompletionRatio: 4, CachedInputRatio: .04 * ratio.MilliTokensRmb},
+		),
+		Description: "StepFun-hosted DeepSeek V4.1 Flash. CNY/M 1/0.02/4 off-peak; 2/0.04/8 weekday peaks excluding China public holidays. Compatible text/image chat; upstream video is Responses-only and effort controls require separate wire qualification.",
+	},
 	// Step-2 family (current generation).
 	"step-2-mini": {
 		Ratio:                       1.0 * ratio.MilliTokensRmb,

@@ -26,6 +26,13 @@ var frontierModels = map[string]adaptor.ModelConfig{
 		Description:                 "Fireworks Ember-1, a Kimi K3-based vision and reasoning model released 2026-09-22. Uses Fireworks serverless rates, not dedicated GPU pricing.",
 		HuggingFaceID:               "",
 	},
+	"accounts/fireworks/models/inkling-2-small": {
+		Ratio: 0.30 * ratio.MilliTokensUsd, CachedInputRatio: 0.03 * ratio.MilliTokensUsd, CompletionRatio: 1.0 / 0.30,
+		ContextLength: 1040000, InputModalities: []string{"text", "image"}, OutputModalities: []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		ServiceTiers:      map[string]adaptor.ServiceTierPricing{adaptor.ServiceTierPriority: {Multiplier: 1.25}},
+		Description:       "Inkling 2 Small exact Fireworks serverless model; Standard and Priority rates published; 1040K context, image input and function calling. No inferred output limit. https://fireworks.ai/models/fireworks/inkling-2-small",
+	},
 	"accounts/fireworks/models/inkling": {
 		Ratio:                       1.00 * ratio.MilliTokensUsd,
 		CompletionRatio:             4.05 / 1.00,
@@ -93,6 +100,18 @@ var frontierModels = map[string]adaptor.ModelConfig{
 		OutputModalities:  []string{"text"},
 		SupportedFeatures: []string{},
 		Description:       "accounts/fireworks/models/ultramarine-1p5-flash on Fireworks Standard serverless; model card and pricing table checked 2027-01-02. No inferred output ceiling, precision or non-standard tier rate.",
+	},
+
+	// https://fireworks.ai/models/fireworks/hy4p1-flash
+	"accounts/fireworks/models/hy4p1-flash": {
+		Ratio:             0.07 * ratio.MilliTokensUsd,
+		CompletionRatio:   0.281 / 0.07,
+		CachedInputRatio:  0.003 * ratio.MilliTokensUsd,
+		ContextLength:     524288,
+		InputModalities:   []string{"text", "image"},
+		OutputModalities:  []string{"text"},
+		SupportedFeatures: []string{"tools"},
+		Description:       "HY4.1 Flash on Fireworks Standard serverless. Public model card lists text/image input, function calling and 524K context, without a verified output ceiling or other service tier rate.",
 	},
 
 	"accounts/fireworks/models/hy4-flash": {
