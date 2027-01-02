@@ -336,6 +336,7 @@ func DefaultEndpointsForChannelType(channelType int) []Endpoint {
 	case Cohere:
 		return []Endpoint{
 			EndpointChatCompletions,
+			EndpointAudioTranscription,
 			EndpointEmbeddings,
 			EndpointRerank,
 			EndpointResponseAPI,

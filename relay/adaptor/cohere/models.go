@@ -95,6 +95,28 @@ var ModelRatios = adaptor.JoinModelCatalogs(map[string]adaptor.ModelConfig{
 		Description:   "Cohere Transcribe (March 2026) state-of-the-art multilingual ASR model covering 14 languages with 25MB max file size.",
 	},
 
+	// Current native /v2/audio/transcriptions IDs. The API trial is
+	// free and rate-limited; dedicated production capacity is contracted.
+	// Without a public per-recording tariff, an explicit operator audio
+	// tariff is required rather than treating the zero placeholder as free.
+	// https://docs.cohere.com/docs/models
+	// https://docs.cohere.com/v2/changelog
+	"cohere-transcribe-2.0": {
+		InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+		Audio:       &adaptor.AudioPricingConfig{},
+		Description: "Cohere Transcribe 2: native multilingual ASR with optional word timestamps, automatic language detection and verbatim/clean modes. 25MB file limit. US and other production rates are operator-configured; no published per-recording production tariff.",
+	},
+	"cohere-transcribe-2.0-nano": {
+		InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+		Audio:       &adaptor.AudioPricingConfig{},
+		Description: "Cohere Transcribe 2 Nano: native multilingual ASR, same optional timestamps and transcript modes as Transcribe 2; 25MB file limit. Explicit channel audio tariff required.",
+	},
+	"cohere-transcribe-arabic-07-2026": {
+		InputModalities: []string{"audio"}, OutputModalities: []string{"text"},
+		Audio:       &adaptor.AudioPricingConfig{},
+		Description: "Cohere Transcribe Arabic: native audio transcription specialized for Arabic and English. 25MB file limit. Explicit channel audio tariff required.",
+	},
+
 	// command models.
 	"command": {
 		Ratio: 1 * ratio.MilliTokensUsd, CompletionRatio: 2, // $1/$2 per 1M tokens

@@ -43,6 +43,10 @@ func (a *Adaptor) GetRequestURL(meta *meta.Meta) (string, error) {
 		return base + "/v2/embed", nil
 	case relaymode.Rerank:
 		return base + "/v2/rerank", nil
+	case relaymode.AudioTranscription:
+		return TranscriptionURL(meta.BaseURL, meta.UpstreamEndpointURLOverride()), nil
+	case relaymode.AudioSpeech, relaymode.AudioTranslation:
+		return "", errors.New("Cohere native audio supports transcription only")
 	default:
 		return base + "/v2/chat", nil
 	}
@@ -57,6 +61,9 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 func (a *Adaptor) ConvertRequest(c *gin.Context, relayMode int, request *model.GeneralOpenAIRequest) (any, error) {
 	if request == nil {
 		return nil, errors.New("request is nil")
+	}
+	if IsTranscriptionModel(request.Model) {
+		return nil, errors.New("Cohere transcription models require the native audio transcription API")
 	}
 	if relayMode == relaymode.Embeddings {
 		return convertEmbedRequest(c, request)
