@@ -11,6 +11,7 @@ import (
 
 	"github.com/Laisky/one-api/common/ctxkey"
 	"github.com/Laisky/one-api/relay/adaptor"
+	"github.com/Laisky/one-api/relay/adaptor/geminiOpenaiCompatible"
 	"github.com/Laisky/one-api/relay/billing/ratio"
 	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -85,6 +86,18 @@ func applyOutputImageCharges(c *gin.Context, usagePtr **relaymodel.Usage, meta *
 	}
 
 	groupRatio := billingCtx.Billed.Ratio
+	// The fixed-size wire should yield 1120 image tokens for each observed
+	// image. An inconsistent provider receipt must not underprice the excess.
+	if isNativeNanoImageBilling(meta) && geminiOpenaiCompatible.IsGeminiNanoBanana3Model(meta.ActualModelName) && usage.CandidateImageTokens > 0 {
+		equivalentCount := usage.CandidateImageTokens / 1120
+		if usage.CandidateImageTokens%1120 != 0 {
+			equivalentCount++
+		}
+		if equivalentCount > imageCount {
+			imageCount = equivalentCount
+			labelOutputEstimate(usage, "native_nano3_image_receipt_exceeds_fixed_size")
+		}
+	}
 	imageQuota, err := calculateImageBaseQuota(tariff.UnitUsd, 0, tariff.Tier, groupRatio, imageCount)
 	if err != nil {
 		// The provider's own image count cannot reach this range in a real

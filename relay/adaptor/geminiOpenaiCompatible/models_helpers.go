@@ -179,7 +179,7 @@ func GeminiToolingDefaults() adaptor.ChannelToolConfig {
 func GeminiToolingDefaultsForModel(model string) adaptor.ChannelToolConfig {
 	// The upstream offers search, but this gateway cannot send native search
 	// tools for Nano Banana yet. Expose no pricing that could imply admission.
-	if IsGeminiNanoBanana21Model(model) {
+	if IsNativeNanoBananaModel(model) {
 		return adaptor.ChannelToolConfig{}
 	}
 	if GeminiGroundsPerQuery(model) {
@@ -207,11 +207,22 @@ func IsGeminiNanoBanana21Model(model string) bool {
 	return strings.EqualFold(model, GeminiNanoBanana21Model)
 }
 
+// IsNativeNanoBananaModel identifies the image models sharing the restricted
+// native default-image wire contract (not OpenAI-compatible availability).
+func IsNativeNanoBananaModel(model string) bool {
+	return IsGeminiNanoBanana21Model(model) || IsGeminiNanoBanana3Model(model)
+}
+
+// IsGeminiNanoBanana3Model matches the native-only model ID.
+func IsGeminiNanoBanana3Model(model string) bool {
+	return strings.EqualFold(model, adaptor.GeminiNanoBanana3Model)
+}
+
 // GetModelModalities returns the modalities of the model.
 func GetModelModalities(model string) []string {
 	// The named Nano Banana model does not match the numeric Gemini version rule;
 	// omitting IMAGE would turn image requests into text-only generation.
-	if IsGeminiNanoBanana21Model(model) {
+	if IsNativeNanoBananaModel(model) {
 		return []string{ModalityText, ModalityImage}
 	}
 	normalized := strings.ToLower(model)
@@ -230,7 +241,7 @@ func GetModelModalities(model string) []string {
 // named Nano Banana family. Parameters: model is the upstream ID. Returns: whether
 // the model generates images and needs image-safe generation configuration.
 func IsGeminiImageGenerationModel(model string) bool {
-	return strings.Contains(strings.ToLower(model), "-image") || IsGeminiNanoBanana21Model(model)
+	return strings.Contains(strings.ToLower(model), "-image") || IsNativeNanoBananaModel(model)
 }
 
 // shouldOmitResponseModalities reports whether the request should skip responseModalities.

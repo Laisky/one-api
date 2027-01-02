@@ -44,7 +44,7 @@ const channelName = "vertexai"
 // by checking whether its numeric version is at least 2.5.
 func IsRequireGlobalEndpoint(model string) bool {
 	// Nano Banana uses a named ID and is offered only at Vertex's global endpoint.
-	return geminiOpenaiCompatible.IsGeminiNanoBanana21Model(model) || geminiOpenaiCompatible.GeminiVersionAtLeast(model, 2.5)
+	return geminiOpenaiCompatible.IsNativeNanoBananaModel(model) || geminiOpenaiCompatible.GeminiVersionAtLeast(model, 2.5)
 }
 
 type Adaptor struct {
@@ -221,6 +221,7 @@ func (a *Adaptor) GetDefaultModelPricing() map[string]adaptor.ModelConfig {
 		}
 	}
 
+	pricing[adaptor.GeminiNanoBanana3Model] = geminiOpenaiCompatible.NativeNanoBanana3Config(true)
 	maps.Copy(pricing, VertexGoogleModelConfigs())
 	// Live-only models bill at Vertex's own published Live tariffs, never at
 	// the Developer API catalog skipped above.
@@ -281,7 +282,7 @@ func (a *Adaptor) DefaultToolingConfig() adaptor.ChannelToolConfig {
 // Gemini 3 and later pay grounding by query; other models keep the channel-wide defaults. Parameters: modelName is the
 // upstream model. Returns: the effective provider tooling configuration.
 func (a *Adaptor) DefaultToolingConfigForModel(modelName string) adaptor.ChannelToolConfig {
-	if geminiOpenaiCompatible.IsGeminiNanoBanana21Model(modelName) {
+	if geminiOpenaiCompatible.IsNativeNanoBananaModel(modelName) {
 		return adaptor.ChannelToolConfig{}
 	}
 	if getModelEndpointType(modelName) == EndpointTypeClaude {

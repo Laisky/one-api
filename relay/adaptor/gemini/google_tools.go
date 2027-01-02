@@ -119,7 +119,7 @@ func refuseGoogleTools(tools []GoogleTool, functions bool, modelName string, ver
 	// The catalog lists the search of every model that has one; the gateway has no search
 	// contract for Helium and Nano Banana 2.1.
 	supported := strings.HasPrefix(name, "gemini-") && !geminiOpenaiCompatible.IsGeminiHeliumModel(name) &&
-		!geminiOpenaiCompatible.IsGeminiNanoBanana21Model(name) && (!listed || slices.Contains(entry.SupportedFeatures, "web_search"))
+		!geminiOpenaiCompatible.IsNativeNanoBananaModel(name) && (!listed || slices.Contains(entry.SupportedFeatures, "web_search"))
 	for _, tool := range tools {
 		switch {
 		case !supported, tool.Name != realtime.HostedWebSearch && geminiOpenaiCompatible.IsGeminiImageGenerationModel(name):

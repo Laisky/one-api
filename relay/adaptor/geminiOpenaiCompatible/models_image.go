@@ -175,6 +175,27 @@ func geminiNanoBanana21Config() adaptor.ModelConfig {
 	}
 }
 
+// NativeNanoBanana3Config describes only the gateway's qualified native Chat
+// subset. Do not include it in the OpenAI-compatible model catalog.
+// Sources: https://aistudio.google.com/docs/models/gemini-nano-banana-3
+// https://aistudio.google.com/docs/pricing#gemini-nano-banana-3
+// https://docs.cloud.google.com/gemini/platform/models/gemini/nano-banana-3
+// https://cloud.google.com/model-garden/pricing
+func NativeNanoBanana3Config(vertex bool) adaptor.ModelConfig {
+	cfg := geminiNanoBanana21Config()
+	cfg.Image.SizeMultipliers = map[string]float64{"1024x1024": 1}
+	cfg.InputModalities = []string{"text", "image"}
+	cfg.MaxOutputTokens = 65_536
+	if vertex {
+		cfg.CachedInputRatio = 0.15 * ratio.MilliTokensUsd
+	}
+	cfg.Description = "Gemini Nano Banana 3, native global generateContent Chat only; 1K square image and text output, text/image inputs, 128K context and up to 64K output tokens. Standard input $1.50/M, text/thinking $7.50/M, 1K image $0.0336 (1120 image tokens at $30/M). Configurable thinking levels minimal, medium, high. Search, function tools, structured output, other media, custom resolutions, layers, SVG, upsampling, masks, Interactions API, native OpenAI-compatible protocol, and nonstandard processing tiers are not qualified by this gateway."
+	if vertex {
+		cfg.Description += " Vertex global cached input $0.15/M; the route is global-only."
+	}
+	return cfg
+}
+
 // NativeGeminiModelConfig returns transport-specific discovery metadata without changing shared pricing.
 func NativeGeminiModelConfig(modelName string, cfg adaptor.ModelConfig) adaptor.ModelConfig {
 	if IsGeminiHeliumModel(modelName) {

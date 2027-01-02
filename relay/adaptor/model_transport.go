@@ -8,7 +8,14 @@ import (
 
 	"github.com/Laisky/one-api/relay/channeltype"
 	"github.com/Laisky/one-api/relay/meta"
+	"github.com/Laisky/one-api/relay/relaymode"
 )
+
+// GeminiNanoBanana3Model is the exact model ID of the native image model.
+const GeminiNanoBanana3Model = "gemini-nano-banana-3"
+
+// ErrModelRequiresNativeImageChat marks other Google API routes for this model.
+var ErrModelRequiresNativeImageChat = errors.New("model requires native Gemini image Chat transport")
 
 // ErrModelRequiresLiveTransport marks a local Google REST incompatibility.
 // Another channel may bridge the same model over REST; this is neither an
@@ -67,7 +74,7 @@ func IsLiveOnlyGoogleModel(model string) bool {
 // a compatible REST bridge for the requested model.
 func IsRESTTransportMismatch(err error) bool {
 	return errors.Is(err, ErrModelRequiresLiveTransport) || errors.Is(err, ErrModelRequiresLiveSessionTransport) ||
-		errors.Is(err, ErrModelRequiresLiveInteractions)
+		errors.Is(err, ErrModelRequiresLiveInteractions) || errors.Is(err, ErrModelRequiresNativeImageChat)
 }
 
 // ErrModelRequiresLiveSessionTransport marks an OpenAI GPT-Live model sent to
@@ -100,6 +107,10 @@ func ValidateRESTModelTransport(m *meta.Meta) error {
 	case channeltype.Gemini, channeltype.VertextAI, channeltype.GeminiOpenAICompatible:
 	default:
 		return nil
+	}
+	if strings.EqualFold(m.ActualModelName, GeminiNanoBanana3Model) &&
+		(m.ChannelType == channeltype.GeminiOpenAICompatible || m.Mode != relaymode.ChatCompletions) {
+		return errors.Wrapf(ErrModelRequiresNativeImageChat, "model %q is qualified only for native Gemini or Vertex Chat with fixed 1K image output", m.ActualModelName)
 	}
 	if !IsLiveOnlyGoogleModel(m.ActualModelName) {
 		return nil
