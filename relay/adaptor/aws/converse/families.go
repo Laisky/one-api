@@ -5,6 +5,7 @@ package converse
 import (
 	"cmp"
 
+	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
 	relaymodel "github.com/Laisky/one-api/relay/model"
@@ -65,6 +66,18 @@ var chatFinishReasons = map[types.StopReason]string{
 	types.StopReasonEndTurn:         "stop",
 	types.StopReasonStopSequence:    "stop",
 	types.StopReasonContentFiltered: "content_filter",
+}
+
+// Ergo uses the documented fixed-residency Converse profiles, without
+// implicit cross-region profile selection or configurable reasoning effort.
+var Ergo = &Family{
+	ModelIDs: map[string]string{utils.ErgoGlobal: utils.ErgoGlobal, utils.ErgoUS: utils.ErgoUS},
+	name:     "Amazon Ergo", tools: fullTools, needsMessages: true, answer: reasoningMessage,
+	finishReasons: map[types.StopReason]string{
+		types.StopReasonMaxTokens: "length", types.StopReasonEndTurn: "stop",
+		types.StopReasonContentFiltered: "content_filter", types.StopReasonToolUse: "tool_calls",
+	},
+	streamsReasoning: true, usage: chatUsage,
 }
 
 // Cohere serves the Command R models.

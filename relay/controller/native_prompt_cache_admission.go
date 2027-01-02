@@ -26,6 +26,10 @@ func decideTierAdmissionCacheWrites(m *metalib.Meta, modelName string, payload a
 		return promptCacheAdmission{}, err
 	}
 	contract := promptCacheContractFor(m, modelName)
+	if contract.host == promptCacheHostBedrockErgo {
+		// Implicit caching is always on; Converse does not forward OpenAI cache controls.
+		return promptCacheAdmission{write5m: true}, nil
+	}
 	if !contract.meteredAutomaticWrites() {
 		return promptCacheAdmission{write5m: write5m, write1h: write1h}, nil
 	}

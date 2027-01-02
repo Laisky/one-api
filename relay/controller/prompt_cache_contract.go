@@ -2,6 +2,7 @@ package controller
 
 import (
 	"github.com/Laisky/one-api/relay/adaptor"
+	awutils "github.com/Laisky/one-api/relay/adaptor/aws/utils"
 	"github.com/Laisky/one-api/relay/adaptor/openai"
 	"github.com/Laisky/one-api/relay/adaptor/openrouter"
 	"github.com/Laisky/one-api/relay/channeltype"
@@ -11,9 +12,9 @@ import (
 
 // promptCacheContract is the resolved prompt-cache contract of one dispatch:
 // whether the selected host bills OpenAI-style automatic cache writes that this
-// gateway meters. Two hosts qualify today: native OpenAI GPT-5.6+ models whose
-// implicit 30m writes are metered, and OpenRouter GPT-5.6/GPT-6 models whose
-// automatic writes OpenRouter bills separately at its own published rate.
+// gateway meters. Native OpenAI GPT-5.6+, OpenRouter GPT-5.6/GPT-6 and
+// Bedrock Ergo have published implicit cache-write tariffs. Bedrock uses its
+// native Converse controls, not OpenAI prompt-cache options.
 //
 // Every decision that depends on that contract reads this one value: complete
 // admission under a flat channel override, the admission options passed to the
@@ -39,6 +40,8 @@ const (
 	promptCacheHostNativeOpenAI
 	// promptCacheHostOpenRouter is OpenRouter GPT-5.6/GPT-6 (automatic writes).
 	promptCacheHostOpenRouter
+	// Bedrock Ergo implicit 30m writes use the standard write tariff bucket.
+	promptCacheHostBedrockErgo
 )
 
 // resolvePromptCacheContract resolves the contract of the host identified by
@@ -49,6 +52,8 @@ const (
 // admission prices the resolved channel tariff without restoring provider tiers.
 func resolvePromptCacheContract(channelType int, modelName string) promptCacheContract {
 	switch {
+	case channelType == channeltype.AwsClaude && awutils.IsErgoModel(modelName):
+		return promptCacheContract{host: promptCacheHostBedrockErgo}
 	case openai.ImplicitPromptCacheWrites(channelType, modelName):
 		return promptCacheContract{host: promptCacheHostNativeOpenAI, extended: openai.ExtendedPromptCacheWrites(channelType, modelName)}
 	case channelType == channeltype.OpenRouter && openrouter.ImplicitPromptCacheWrites(modelName):
@@ -113,5 +118,5 @@ func (p promptCacheContract) quoteOptions(cache promptCacheAdmission, outputCoun
 // sanitized value must reach it on every protocol path. It returns false for
 // every other host, which keeps its historical forwarding behavior.
 func (p promptCacheContract) forwardsPromptCacheOptions() bool {
-	return p.meteredAutomaticWrites()
+	return p.meteredAutomaticWrites() && p.host != promptCacheHostBedrockErgo
 }

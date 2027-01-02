@@ -15,6 +15,7 @@ import (
 	"github.com/Laisky/one-api/common/image"
 	gmw "github.com/Laisky/one-api/internal/requestctx"
 	"github.com/Laisky/one-api/relay/adaptor/aws/utils"
+	metalib "github.com/Laisky/one-api/relay/meta"
 	relaymodel "github.com/Laisky/one-api/relay/model"
 )
 
@@ -135,7 +136,19 @@ func (f *Family) input(c *gin.Context, region string, stream bool) (*bedrockrunt
 	if !ok {
 		return nil, errors.Errorf("awsModelID: model %s not found", model)
 	}
-	id = utils.ConvertModelID2CrossRegionProfile(gmw.Ctx(c), id, region)
+	if utils.IsErgoModel(model) {
+		override := ""
+		if m := metalib.GetByContext(c); m != nil {
+			override = m.InferenceProfile
+		}
+		var err error
+		id, err = utils.ErgoTarget(model, override, region)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		id = utils.ConvertModelID2CrossRegionProfile(gmw.Ctx(c), id, region)
+	}
 	stored, _ := c.Get(ctxkey.ConvertedRequest)
 	request, ok := stored.(*Request)
 	if !ok {
