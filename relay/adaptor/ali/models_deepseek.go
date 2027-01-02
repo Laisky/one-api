@@ -262,35 +262,39 @@ func deepseekModels() map[string]adaptor.ModelConfig {
 			},
 			Description: "deepseek-v4-pro-0813 on ali; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
 		},
+		// https://help.aliyun.com/en/model-studio/deepseek-v4-1-flash
 		"deepseek-v4.1-flash": {
-			Ratio:           nativeRate(1),
-			CompletionRatio: 4,
-			TimeWindows: []adaptor.TimeWindow{{
-				Name:     "beijing-peak",
-				TimeZone: "Asia/Shanghai",
-				Ranges: []adaptor.ClockRange{{
-					Start: "08:00",
-					End:   "22:00",
-				},
-				},
-				Overlay: adaptor.ModelConfig{
-					Ratio:           nativeRate(2),
-					CompletionRatio: 4,
-				},
-			},
-			},
-			Description: "deepseek-v4.1-flash on ali; official catalog snapshot 2026-09-24. Provider access and deployment configuration remain administrator-controlled.",
+			Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02),
+			ContextLength: 1_000_000, MaxOutputTokens: 393_216,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens"},
+			TimeWindows: adaptor.ChinaWeekdayPeakWindows(
+				adaptor.ModelConfig{Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02)},
+				adaptor.ModelConfig{Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04)},
+			),
+			Description: "DeepSeek V4.1 Flash alias currently serves 1214. Alibaba Beijing/global CNY/M input/cache/output 1/0.02/4 off-peak, 2/0.04/8 weekday peak 09–12 and 14–18 Shanghai, holidays and weekends off-peak. Singapore international tariff differs; operator overrides remain authoritative. The gateway qualifies the native DashScope text route; upstream image and other wire controls are not implied.",
 		},
 		"deepseek-v4.1-flash-1017": {
 			Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02),
+			ContextLength: 1_000_000, MaxOutputTokens: 393_216,
 			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
 			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens"},
-			TimeWindows: []adaptor.TimeWindow{{
-				Name: "beijing-peak", TimeZone: "Asia/Shanghai",
-				Ranges:  []adaptor.ClockRange{{Start: "08:00", End: "22:00"}},
-				Overlay: adaptor.ModelConfig{Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04)},
-			}},
-			Description: "Alibaba-deployed DeepSeek V4.1 Flash 1017, Beijing tariff. CNY/M input/cache/output is 2/0.04/8 from 08:00 to 22:00 Asia/Shanghai, otherwise 1/0.02/4. Native Ali forwards text and tools, no images; direct DeepSeek USD tariffs, holidays and tool protocols do not apply.",
+			TimeWindows: adaptor.ChinaWeekdayPeakWindows(
+				adaptor.ModelConfig{Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02)},
+				adaptor.ModelConfig{Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04)},
+			),
+			Description: "DeepSeek V4.1 Flash 1017 historical callable snapshot. Alibaba Beijing/global CNY/M input/cache/output 1/0.02/4 off-peak, 2/0.04/8 weekday peak 09–12 and 14–18 Shanghai, holidays and weekends off-peak. Singapore international tariff differs; operator overrides remain authoritative. The gateway qualifies the native DashScope text route; upstream image and other wire controls are not implied.",
+		},
+		"deepseek-v4.1-flash-1214": {
+			Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02),
+			ContextLength: 1_000_000, MaxOutputTokens: 393_216,
+			InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+			SupportedFeatures: []string{"reasoning"}, SupportedSamplingParameters: []string{"max_tokens"},
+			TimeWindows: adaptor.ChinaWeekdayPeakWindows(
+				adaptor.ModelConfig{Ratio: nativeRate(1), CompletionRatio: 4, CachedInputRatio: nativeRate(.02)},
+				adaptor.ModelConfig{Ratio: nativeRate(2), CompletionRatio: 4, CachedInputRatio: nativeRate(.04)},
+			),
+			Description: "DeepSeek V4.1 Flash 1214 December callable snapshot. Alibaba Beijing/global CNY/M input/cache/output 1/0.02/4 off-peak, 2/0.04/8 weekday peak 09–12 and 14–18 Shanghai, holidays and weekends off-peak. Singapore international tariff differs; operator overrides remain authoritative. The gateway qualifies the native DashScope text route; upstream image and other wire controls are not implied.",
 		},
 		"siliconflow/deepseek-r1-0528": {
 			Ratio:           nativeRate(4),

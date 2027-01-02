@@ -69,9 +69,9 @@ func TestNovemberAlibabaProviderDefaults(t *testing.T) {
 				require.InDelta(t, input*.2, resolved.CachedInputRatio/ratio.MilliTokensRmb, 1e-12)
 				require.InDelta(t, input*4, resolved.OutputRatio/ratio.MilliTokensRmb, 1e-12)
 			}
-			for _, hour := range []int{0, 14} {
+			for _, hour := range []int{1, 14} {
 				cfg := provider.a.GetDefaultModelPricing()["deepseek-v4.1-flash-1017"]
-				resolved := pricing.ResolveEffectivePricingFromConfig(512, pricing.ApplyTimeWindow(cfg, time.Date(2026, 11, 15, hour, 0, 0, 0, time.UTC)))
+				resolved := pricing.ResolveEffectivePricingFromConfig(512, pricing.ApplyTimeWindow(cfg, time.Date(2026, 11, 16, hour, 0, 0, 0, time.UTC)))
 				input := 2.0
 				if hour == 14 {
 					input = 1
@@ -89,7 +89,7 @@ func TestNovemberAlibabaProviderDefaults(t *testing.T) {
 // compatible multimodal preservation for the new IDs using t. It returns nothing.
 func TestNovemberAlibabaRequestCompatibility(t *testing.T) {
 	t.Parallel()
-	for _, id := range []string{"qwen4-max", "MiniMax/MiniMax-M3.1-Flash", "kimi-k3.1-pro", "kimi-k3.1-pro-prime", "kimi/kimi-k3.1-pro", "kimi/kimi-k3.1-pro-highspeed", "glm-5.3-prime", "xiaomi/mimo-v2.6-pro-ultraspeed", "deepseek-v4.1-flash-1017"} {
+	for _, id := range []string{"qwen4-max", "MiniMax/MiniMax-M3.1-Flash", "kimi-k3.1-pro", "kimi-k3.1-pro-prime", "kimi/kimi-k3.1-pro", "kimi/kimi-k3.1-pro-highspeed", "glm-5.3-prime", "xiaomi/mimo-v2.6-pro-ultraspeed", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
 			native := &ali.Adaptor{}

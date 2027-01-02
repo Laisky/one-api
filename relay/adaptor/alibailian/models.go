@@ -27,6 +27,7 @@ var ModelRatios = adaptor.JoinModelCatalogs(
 	qwenVisionModels(),
 	stepfunModels(),
 	utilityModels(),
+	xingModels(),
 )
 
 // ModelList retains the existing channel discovery interface.
